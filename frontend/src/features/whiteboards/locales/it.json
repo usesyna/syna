@@ -10,7 +10,7 @@
     "emptyTitle": "Ancora nessuna lavagna.",
     "previewAlt": "Anteprima di {{title}}",
     "blank": "Ancora niente di disegnato",
-    "noPreview": "Ancora nessuna anteprima",
+    "outlineAlt": "Schema di {{title}}",
     "loading": "Caricamento delle lavagne",
     "loadFailed": "Non è stato possibile caricare le lavagne."
   },

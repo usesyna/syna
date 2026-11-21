@@ -376,6 +376,27 @@ test('the project shows a preview of the board', async () => {
   })
 })
 
+test('opening a board with a missing preview uploads one without an edit', async () => {
+  const metadata = `**/api/v1/whiteboards/${boardId}`
+  // Simulate missing metadata even if the background worker has already made a preview.
+  await page.route(metadata, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), has_preview: false } })
+  })
+  try {
+    const uploaded = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/api/v1/whiteboards/${boardId}/preview`,
+      { timeout: 15_000 },
+    )
+    await openBoard(page)
+    expect((await uploaded).status()).toBe(204)
+  } finally {
+    await page.unroute(metadata)
+  }
+})
+
 test('leaving the board and coming straight back shows the drawing at once', async () => {
   await openBoard(page)
   await expect.poll(async () => live(await sceneOf(page)).length).toBe(3)

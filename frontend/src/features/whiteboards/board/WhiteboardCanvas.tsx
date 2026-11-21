@@ -9,14 +9,7 @@ import type {
   UIOptions,
 } from '@excalidraw/excalidraw/types'
 import { Download, FileImage, Plus } from 'lucide-react'
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TargetPicker } from '@/features/embeds/TargetPicker'
 import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
@@ -192,6 +185,7 @@ function SnapshotCanvas({
 function BoundCanvas({
   session,
   whiteboardId,
+  hasPreview,
   user,
   canEdit,
   editable,
@@ -215,6 +209,7 @@ function BoundCanvas({
   const binding = useRef<BoardBinding | null>(null)
   const cards = useCardsHost({ whiteboardId, excalidraw, editable, onOpenCard })
   const writable = useRef(editable)
+  const needsOpeningPreview = useRef(!hasPreview)
   useEffect(() => {
     writable.current = editable
   }, [editable])
@@ -262,33 +257,55 @@ function BoundCanvas({
     [whiteboardId, reportUploads, onUploadFailed],
   )
 
-  // A preview still waiting when the canvas goes away is drawn before the canvas unmounts: by the
-  // time effects are cleaned up, the board has already emptied its scene.
-  const flushPreview = useRef<(() => void) | null>(null)
-  useLayoutEffect(() => () => flushPreview.current?.(), [])
-
   // The binding lives as long as the canvas and the session.
   useEffect(() => {
     if (!excalidraw) return
     let previewTimer: ReturnType<typeof setTimeout> | null = null
-    const flush = () => {
-      if (!previewTimer) return
-      clearTimeout(previewTimer)
-      savePreview()
-    }
-    flushPreview.current = flush
-    const savePreview = () => {
+    const savePreview = async () => {
       previewTimer = null
-      void previewOf(excalidraw, kindName)
-        .then((image) => (image ? uploadPreview(whiteboardId, image) : undefined))
-        .then(onPreviewSaved)
-        .catch(() => undefined)
+      if (!canEdit || !writable.current || !provider.synced) return
+      try {
+        const scene = await fetchScene(whiteboardId)
+        const elements = excalidraw.getSceneElements()
+        const files = excalidraw.getFiles()
+        // The canvas may be ahead of the stored scene, or still loading its images.
+        if (
+          elements.length === 0 ||
+          elements.length !== scene.elements.length ||
+          elements.some((element, index) => {
+            const stored = scene.elements[index]!
+            return (
+              stored.id !== element.id ||
+              stored.version !== element.version ||
+              stored.versionNonce !== element.versionNonce ||
+              (element.type === 'image' &&
+                (!element.fileId || !scene.files[element.fileId] || !files[element.fileId]))
+            )
+          })
+        )
+          return
+        const image = await previewOf(excalidraw, kindName)
+        if (image) {
+          await uploadPreview(whiteboardId, image, scene.version)
+          onPreviewSaved()
+        }
+      } catch {
+        // The worker provides a preview if the client cannot save one.
+      }
+    }
+    const schedulePreview = () => {
+      if (previewTimer) clearTimeout(previewTimer)
+      previewTimer = setTimeout(() => void savePreview(), PREVIEW_DELAY_MS)
     }
     let fitted = false
-    const fit = () => {
-      if (fitted) return
+    const fit = (synced: boolean) => {
+      if (!synced || fitted) return
       fitted = true
       requestAnimationFrame(() => requestAnimationFrame(() => fitContent(excalidraw)))
+      if (canEdit && needsOpeningPreview.current) {
+        needsOpeningPreview.current = false
+        schedulePreview()
+      }
     }
     const bound = bindBoard({
       doc,
@@ -298,13 +315,10 @@ function BoundCanvas({
       canWrite: () => canEdit && writable.current,
       upload,
       onPeople,
-      onLocalChange: () => {
-        if (previewTimer) clearTimeout(previewTimer)
-        previewTimer = setTimeout(savePreview, PREVIEW_DELAY_MS)
-      },
+      onLocalChange: schedulePreview,
       // Open on what is drawn, not on an empty corner of the board.
       onReady: () => {
-        if (provider.synced) fit()
+        if (provider.synced) fit(true)
         else provider.on('sync', fit)
       },
     })
@@ -316,8 +330,7 @@ function BoundCanvas({
     return () => {
       window.removeEventListener('pagehide', leave)
       provider.off('sync', fit)
-      flush()
-      flushPreview.current = null
+      if (previewTimer) clearTimeout(previewTimer)
       bound.destroy()
       binding.current = null
     }

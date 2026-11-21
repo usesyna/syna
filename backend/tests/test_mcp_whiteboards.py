@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from pycrdt import Doc, Map
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
@@ -15,7 +15,7 @@ from syna.config import get_settings
 from syna.mcp.drawing import FILLS, STROKES
 from syna.mcp.server import rate_limit
 from syna.memory.models import MemoryItem
-from syna.whiteboards import document, service
+from syna.whiteboards import document, service, tasks
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import WhiteboardRoomManager, rooms
 
@@ -562,6 +562,38 @@ async def test_a_viewer_is_refused_like_the_api_refuses_them(
 
 
 # --- Drawing ------------------------------------------------------------------
+
+
+async def test_drawing_schedules_a_preview_without_opening_the_board(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(client, "create_whiteboard", project_id=world.general, title="Flow")
+        board_id = created.data["whiteboard"]["id"]
+        for kind in ("rectangle", "ellipse"):
+            await ok(
+                client,
+                "add_whiteboard_elements",
+                whiteboard_id=board_id,
+                elements=[{"kind": kind, "x": 10, "y": 20, "text": "Flow"}],
+            )
+
+    queued = await db.scalar(
+        text(
+            "SELECT count(*) FROM procrastinate_jobs "
+            "WHERE task_name = 'whiteboards.render_preview' "
+            "AND status = 'todo' AND queueing_lock = :lock"
+        ),
+        {"lock": f"whiteboard-preview:{board_id}"},
+    )
+    assert queued == 1
+    await tasks.render_preview.func(whiteboard_id=board_id)
+    preview = await world.editor.client.get(f"/whiteboards/{board_id}/preview")
+    assert preview.status_code == 200
+    assert preview.headers["content-type"] == "image/svg+xml"
+    assert all(mark in preview.text for mark in ("<rect", "<ellipse", ">Flow<"))
+    listing = await world.editor.client.get(f"/projects/{world.general}/whiteboards")
+    assert next(board for board in listing.json() if board["id"] == board_id)["has_preview"]
 
 
 async def test_drawn_elements_read_back_and_make_a_valid_scene(

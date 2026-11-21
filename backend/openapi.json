@@ -57047,6 +57047,16 @@
               "title": "Whiteboard Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "outline",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Outline",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -57104,6 +57114,22 @@
               "title": "Whiteboard Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
           }
         ],
         "responses": {
@@ -57129,6 +57155,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {

@@ -38731,7 +38731,9 @@ export interface operations {
   }
   get_whiteboard_preview: {
     parameters: {
-      query?: never
+      query?: {
+        outline?: boolean
+      }
       header?: never
       path: {
         whiteboard_id: string
@@ -38772,7 +38774,9 @@ export interface operations {
   }
   put_whiteboard_preview: {
     parameters: {
-      query?: never
+      query?: {
+        version?: number | null
+      }
       header?: never
       path: {
         whiteboard_id: string
@@ -38799,6 +38803,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

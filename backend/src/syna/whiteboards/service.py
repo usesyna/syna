@@ -29,7 +29,7 @@ from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
 from syna.storage.models import Attachment
-from syna.whiteboards import document
+from syna.whiteboards import document, preview
 from syna.whiteboards.models import (
     MirrorState,
     Whiteboard,
@@ -64,6 +64,7 @@ MAX_REFERENCES = 1000
 # The largest preview a client may store.
 PREVIEW_MAX_BYTES = 512 * 1024
 PREVIEW_TYPES = {"image/png", "image/svg+xml"}
+PREVIEW_DELAY = timedelta(seconds=5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -819,6 +820,8 @@ async def store_content(
         "content_text": text,
         "content_json": snapshot,
         "version": version,
+        "preview": None,
+        "preview_type": None,
         "updated_at": datetime.now(UTC),
         "updated_by_id": editor_id or board.updated_by_id,
     }
@@ -832,6 +835,8 @@ async def store_content(
         .execution_options(synchronize_session=False)
     )
     await replace_references(session, whiteboard_id, snapshot)
+    if snapshot.get("elements") and board.trashed_at is None:
+        await enqueue_preview(session, whiteboard_id, delay=PREVIEW_DELAY)
     if pending:
         await enqueue_mirror(session, whiteboard_id, delay=MIRROR_DELAY)
     await events.emit(
@@ -908,29 +913,83 @@ async def add_image(session: AsyncSession, found: WhiteboardAccess, attachment: 
 # --- Preview ----------------------------------------------------------------
 
 
-async def set_preview(
-    session: AsyncSession, found: WhiteboardAccess, *, data: bytes, content_type: str
+async def enqueue_preview(
+    session: AsyncSession, whiteboard_id: uuid.UUID, *, delay: timedelta | None = None
 ) -> None:
-    found = await _fresh(session, found)
-    await session.execute(
-        update(Whiteboard)
-        .where(Whiteboard.id == found.whiteboard.id)
-        .values(preview=data, preview_type=content_type)
-        .execution_options(synchronize_session=False)
+    await jobs.enqueue(
+        session,
+        "whiteboards.render_preview",
+        whiteboard_id=whiteboard_id,
+        idempotency_key=f"whiteboard-preview:{whiteboard_id}",
+        delay=delay,
     )
 
 
-async def get_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> tuple[bytes, str] | None:
+async def set_preview(
+    session: AsyncSession,
+    found: WhiteboardAccess,
+    *,
+    data: bytes,
+    content_type: str,
+    version: int | None = None,
+) -> None:
+    found = await _fresh(session, found)
+    statement = update(Whiteboard).where(Whiteboard.id == found.whiteboard.id)
+    if version is not None:
+        statement = statement.where(Whiteboard.version == version)
+    saved = await session.scalar(
+        statement.values(preview=data, preview_type=content_type)
+        .returning(Whiteboard.id)
+        .execution_options(synchronize_session=False)
+    )
+    if saved is None:
+        raise ApiError(409, "whiteboard.preview_conflict", "The whiteboard has changed.")
+
+
+async def refresh_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> None:
+    """Fill a missing preview for the latest stored scene."""
+    pending = (
+        Whiteboard.id == whiteboard_id,
+        Whiteboard.preview_type.is_(None),
+        Whiteboard.trashed_at.is_(None),
+    )
+    row = (
+        await session.execute(select(Whiteboard.version, Whiteboard.content_json).where(*pending))
+    ).one_or_none()
+    if row is None or (data := preview.render(row.content_json)) is None:
+        return
+    await session.execute(
+        update(Whiteboard)
+        .where(*pending, Whiteboard.version == row.version)
+        .values(preview=data, preview_type=preview.SVG_TYPE)
+    )
+
+
+async def get_preview(
+    session: AsyncSession, found: WhiteboardAccess, *, outline: bool = False
+) -> tuple[bytes, str] | None:
+    scope = permissions.access_scope_cte(found.principal)
+    columns = [Whiteboard.preview, Whiteboard.preview_type]
+    if outline:
+        columns.append(Whiteboard.content_json)
     row = (
         await session.execute(
-            select(Whiteboard.preview, Whiteboard.preview_type).where(
-                Whiteboard.id == whiteboard_id
+            select(*columns)
+            .join(
+                scope,
+                permissions.content_visible(
+                    found.principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+                ),
             )
+            .where(Whiteboard.id == found.whiteboard.id)
         )
     ).one_or_none()
-    if row is None or row.preview is None or row.preview_type is None:
-        return None
-    return row.preview, row.preview_type
+    if row is not None:
+        if row.preview is not None and row.preview_type is not None:
+            return row.preview, row.preview_type
+        if outline and (data := preview.render(row.content_json, outline=True)) is not None:
+            return data, preview.SVG_TYPE
+    return None
 
 
 # --- Following the pages ----------------------------------------------------

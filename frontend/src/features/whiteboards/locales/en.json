@@ -10,7 +10,7 @@
     "emptyTitle": "No whiteboards yet.",
     "previewAlt": "Preview of {{title}}",
     "blank": "Nothing drawn yet",
-    "noPreview": "No preview yet",
+    "outlineAlt": "Outline of {{title}}",
     "loading": "Loading whiteboards",
     "loadFailed": "The whiteboards couldn't be loaded."
   },

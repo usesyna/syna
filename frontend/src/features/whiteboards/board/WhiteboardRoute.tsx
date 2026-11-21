@@ -363,6 +363,7 @@ function BoardView({
             <WhiteboardCanvas
               key={trashed ? 'snapshot' : 'live'}
               whiteboardId={board.id}
+              hasPreview={board.has_preview}
               snapshot={trashed}
               autoFocus={!created}
               user={{ id: me.user.id, name: me.user.name }}

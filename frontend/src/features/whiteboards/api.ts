@@ -34,12 +34,23 @@ function fetchWhiteboards(projectId: string): Promise<Whiteboard[]> {
 }
 
 /** The whiteboards of a project this person can open, most recently changed first. */
-export function useWhiteboards(projectId: string, enabled = true) {
+export function useWhiteboards(projectId: string, enabled = true, watchPreviews = false) {
   return useQuery({
     queryKey: whiteboardKeys.list(projectId),
     queryFn: () => fetchWhiteboards(projectId),
     enabled,
     staleTime: 30_000,
+    refetchInterval: watchPreviews
+      ? (query) =>
+          query.state.data?.some(
+            (board) =>
+              !board.has_preview &&
+              board.version > 0 &&
+              Date.now() - Date.parse(board.updated_at) < 30_000,
+          )
+            ? 3_000
+            : false
+      : false,
   })
 }
 
@@ -296,7 +307,7 @@ export function useWhiteboardLevelPreview(whiteboardId: string, levelRank: numbe
   })
 }
 
-/** The scene as stored, for a board that is not open for editing (in the trash). */
+/** The latest stored scene, including its version. */
 export function fetchScene(whiteboardId: string) {
   return unwrap(
     api.GET('/api/v1/whiteboards/{whiteboard_id}/scene', {
@@ -373,13 +384,20 @@ export function uploadImage(
 }
 
 /** Stores the preview drawn here, a PNG or an SVG of at most 512 KiB. */
-export async function uploadPreview(whiteboardId: string, image: Blob): Promise<void> {
-  const response = await fetch(`/api/v1/whiteboards/${encodeURIComponent(whiteboardId)}/preview`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: { 'Content-Type': image.type },
-    body: image,
-  })
+export async function uploadPreview(
+  whiteboardId: string,
+  image: Blob,
+  version: number,
+): Promise<void> {
+  const response = await fetch(
+    `/api/v1/whiteboards/${encodeURIComponent(whiteboardId)}/preview?version=${version}`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': image.type },
+      body: image,
+    },
+  )
   if (!response.ok) throw new ApiError(response.status)
   previewSaved(whiteboardId)
 }

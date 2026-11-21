@@ -426,8 +426,14 @@ def _is_preview(data: bytes, content_type: str) -> bool:
     return b"<svg" in head and head.startswith((b"<svg", b"<?xml", b"<!--", b"<!doctype svg"))
 
 
-@router.put("/whiteboards/{whiteboard_id}/preview", status_code=status.HTTP_204_NO_CONTENT)
-async def put_whiteboard_preview(request: Request, found: Editable, session: SessionDep) -> None:
+@router.put(
+    "/whiteboards/{whiteboard_id}/preview",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(409),
+)
+async def put_whiteboard_preview(
+    request: Request, found: Editable, session: SessionDep, version: int | None = None
+) -> None:
     """Store the preview drawn by the client: the body is a PNG or an SVG, at most 512 KiB."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type not in service.PREVIEW_TYPES:
@@ -446,7 +452,9 @@ async def put_whiteboard_preview(request: Request, found: Editable, session: Ses
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The body is not a valid image of that type"
         )
-    await service.set_preview(session, found, data=bytes(data), content_type=content_type)
+    await service.set_preview(
+        session, found, data=bytes(data), content_type=content_type, version=version
+    )
     await session.commit()
 
 
@@ -456,7 +464,7 @@ async def put_whiteboard_preview(request: Request, found: Editable, session: Ses
     responses={200: {"content": {"image/png": {}, "image/svg+xml": {}}}},
 )
 async def get_whiteboard_preview(
-    request: Request, found: Readable, session: SessionDep
+    request: Request, found: Readable, session: SessionDep, outline: bool = False
 ) -> Response:
     """The preview image of the whiteboard, for whoever can open it.
 
@@ -465,7 +473,7 @@ async def get_whiteboard_preview(
     every use (``If-None-Match`` answers 304 when it did not change), so access
     is checked every time and nobody else is served it.
     """
-    preview = await service.get_preview(session, found.whiteboard.id)
+    preview = await service.get_preview(session, found, outline=outline)
     if preview is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This whiteboard has no preview")
     data, content_type = preview

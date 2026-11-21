@@ -50,7 +50,7 @@ export function WhiteboardOverlay() {
   if (!open) return null
   const close = () => {
     openBoard(null)
-    // The preview drawn on the way out shows in the block.
+    // Refresh the preview shown in the block.
     void queryClient.invalidateQueries({ queryKey: whiteboardKeys.board(open.whiteboardId) })
     focusBlock(open.blockId)
   }
@@ -127,7 +127,8 @@ function Board({ board, onClose }: { board: Whiteboard; onClose: () => void }) {
   )
   const onPreviewSaved = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: whiteboardKeys.board(board.id) })
-  }, [queryClient, board.id])
+    void queryClient.invalidateQueries({ queryKey: whiteboardKeys.list(board.project_id) })
+  }, [queryClient, board.id, board.project_id])
   const onDownload = useCallback(
     async (kind: 'png' | 'svg') => {
       const image = await controlsRef.current?.exportImage(kind).catch(() => null)
@@ -173,6 +174,7 @@ function Board({ board, onClose }: { board: Whiteboard; onClose: () => void }) {
         >
           <WhiteboardCanvas
             whiteboardId={board.id}
+            hasPreview={board.has_preview}
             snapshot={trashed}
             autoFocus
             user={{ id: me.user.id, name: me.user.name }}

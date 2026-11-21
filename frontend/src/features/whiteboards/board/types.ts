@@ -13,6 +13,8 @@ export interface BoardControls {
 
 export interface WhiteboardCanvasProps {
   whiteboardId: string
+  /** Whether the board already has a stored preview when the editor opens it. */
+  hasPreview: boolean
   user: { id: string; name: string }
   /** Whether this person may change the board at all (editors and above). */
   canEdit: boolean

@@ -6,6 +6,7 @@ import random
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from pycrdt import Doc, Map
@@ -778,6 +779,77 @@ async def test_images_are_attachments_bound_to_the_whiteboard(
 
 
 # --- Preview ----------------------------------------------------------------
+
+
+async def test_pending_outline_uses_board_permissions_and_omits_text(world: World) -> None:
+    board = await create(world.admin, world.general, level_rank=20)
+    url = f"/whiteboards/{board['id']}/preview"
+    assert (await world.admin.client.get(url, params={"outline": True})).status_code == 404
+    value = "<script>hello & goodbye</script>"
+    scene = await put_scene(
+        world.admin,
+        board,
+        [rectangle("shape", strokeColor="url(https://example.org/paint)"), label("text", value)],
+    )
+    assert scene.status_code == 200, scene.text
+    outline = await world.admin.client.get(url, params={"outline": True})
+    assert outline.status_code == 200
+    assert b"<rect" in outline.content
+    assert b"goodbye" not in outline.content
+    assert (await world.editor.client.get(url, params={"outline": True})).status_code == 404
+    assert (await world.admin.client.get(url)).status_code == 404
+
+    await tasks.render_preview.func(whiteboard_id=board["id"])
+    rendered = await world.admin.client.get(url)
+    root = ElementTree.fromstring(rendered.content)
+    assert value in list(root.itertext())
+    assert b"example.org" not in rendered.content
+    assert (await world.editor.client.get(url)).status_code == 404
+
+
+async def test_the_sweeper_backfills_missing_previews(world: World, db: AsyncSession) -> None:
+    board = await create(world.editor, world.general, level_rank=0)
+    assert (await put_scene(world.editor, board, [rectangle("shape")])).status_code == 200
+    await db.execute(
+        text("DELETE FROM procrastinate_jobs WHERE task_name = 'whiteboards.render_preview'")
+    )
+    await db.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == uuid.UUID(board["id"]))
+        .values(updated_at=datetime.now(UTC) - timedelta(minutes=10))
+    )
+    await db.commit()
+
+    await tasks.sweep_previews.func()
+
+    queued = await db.scalar(
+        text("SELECT args FROM procrastinate_jobs WHERE task_name = 'whiteboards.render_preview'")
+    )
+    assert queued == {"whiteboard_id": board["id"]}
+
+
+async def test_stale_client_previews_are_rejected_and_empty_scenes_clear_previews(
+    world: World,
+) -> None:
+    board = await create(world.editor, world.general, level_rank=0)
+    url = f"/whiteboards/{board['id']}/preview"
+    headers = {"Content-Type": "image/png"}
+    scene = await put_scene(world.editor, board, [rectangle("shape")])
+    version = scene.json()["version"]
+    saved = await world.editor.client.put(
+        url, params={"version": version}, content=PNG, headers=headers
+    )
+    assert saved.status_code == 204
+    await tasks.render_preview.func(whiteboard_id=board["id"])
+    assert (await world.viewer.client.get(url)).content == PNG
+
+    assert (await put_scene(world.editor, board, [])).status_code == 200
+    stale = await world.editor.client.put(
+        url, params={"version": version}, content=PNG, headers=headers
+    )
+    assert stale.status_code == 409
+    await tasks.render_preview.func(whiteboard_id=board["id"])
+    assert (await world.viewer.client.get(url, params={"outline": True})).status_code == 404
 
 
 async def test_the_preview_is_stored_by_editors_and_served_to_readers(
