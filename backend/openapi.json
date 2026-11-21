@@ -10742,6 +10742,32 @@
         "title": "DatabaseViewOut",
         "type": "object"
       },
+      "DatabaseViewPropertyMove": {
+        "properties": {
+          "before_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null places the property last.",
+            "title": "Before Id"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before_id",
+          "property_id"
+        ],
+        "title": "DatabaseViewPropertyMove",
+        "type": "object"
+      },
       "DatabaseViewUpdate": {
         "properties": {
           "config": {
@@ -10779,6 +10805,17 @@
                 "type": "null"
               }
             ]
+          },
+          "move_visible_property": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseViewPropertyMove"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Move a visible property within the saved view."
           },
           "name": {
             "anyOf": [
@@ -43433,7 +43470,7 @@
         ]
       },
       "patch": {
-        "description": "Rename, change the layout, or replace some keys of the configuration.",
+        "description": "Rename, change the layout, or update the configuration of a view.",
         "operationId": "update_database_view",
         "parameters": [
           {

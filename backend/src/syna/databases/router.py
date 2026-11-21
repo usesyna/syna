@@ -447,7 +447,7 @@ async def duplicate_database_view(
 async def update_database_view(
     view_id: uuid.UUID, payload: DatabaseViewUpdate, principal: PrincipalDep, session: SessionDep
 ) -> DatabaseViewOut:
-    """Rename, change the layout, or replace some keys of the configuration."""
+    """Rename, change the layout, or update the configuration of a view."""
     view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     view = await views.update_view(session, found, view, payload.model_dump(exclude_unset=True))
     await session.refresh(view)

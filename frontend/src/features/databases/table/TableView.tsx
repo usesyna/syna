@@ -64,7 +64,7 @@ import type { CalculationResult } from '../model/calculations'
 import { columnWrapLimit, isEditable } from '../model/types'
 import type { GroupKey, Property, PropertyType, Row, WrapLimit } from '../model/types'
 import { cellValue } from '../model/values'
-import { moveVisible, orderGroups } from '../model/viewState'
+import { orderGroups } from '../model/viewState'
 import { AddProperty } from '../properties/AddProperty'
 import type { PropertySetup } from '../properties/AddProperty'
 import { ConvertDialog } from '../properties/ConvertDialog'
@@ -1224,8 +1224,13 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     if (!dragColumn || before === undefined) return
     event.stopPropagation()
     event.preventDefault()
-    controls.saveConfig({ visible_properties: moveVisible(order, dragColumn, before) })
-    announce(t('announce.columnMoved'))
+    void actions
+      .updateView(controls.view.id, {
+        move_visible_property: { property_id: dragColumn, before_id: before },
+      })
+      .then((view) => {
+        if (view) announce(t('announce.columnMoved'))
+      })
     endColumnDrag()
   }
 

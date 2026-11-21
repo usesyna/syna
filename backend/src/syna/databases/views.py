@@ -132,6 +132,28 @@ def _save_config(
         view.config = active
 
 
+def _move_visible_property(
+    config: dict[str, Any], detached_ids: set[str], schema: Schema, move: Mapping[str, Any]
+) -> None:
+    active_ids = {prop.id for prop in schema.active if prop.type is not T.TITLE}
+    order = config.get("visible_properties")
+    if order is None:
+        # The default view includes every property, including deleted ones on restore.
+        order = [prop.id for prop in schema.all if prop.type is not T.TITLE]
+        detached_ids.update(set(order) - active_ids)
+    visible_ids = active_ids.intersection(order)
+    property_id, before_id = move["property_id"], move["before_id"]
+    if property_id not in visible_ids:
+        raise invalid("Only a visible property other than the title can be moved")
+    if before_id is not None and (before_id == property_id or before_id not in visible_ids):
+        raise invalid("The destination must be another visible property other than the title")
+
+    reordered = [prop for prop in order if prop != property_id]
+    index = reordered.index(before_id) if before_id is not None else len(reordered)
+    reordered.insert(index, property_id)
+    config["visible_properties"] = reordered
+
+
 async def sync_property_references(
     session: AsyncSession,
     database_id: uuid.UUID,
@@ -395,7 +417,7 @@ async def update_view(
     view: DatabaseView,
     changes: Mapping[str, Any],
 ) -> DatabaseView:
-    """Rename, change the layout, or replace some keys of the configuration."""
+    """Rename, change the layout, or update the configuration of a view."""
     permissions.ensure_role(found.access, Role.EDITOR)
     patch = changes.get("config")
     database = await load_database(session, found.id, for_share=True)
@@ -416,7 +438,8 @@ async def update_view(
     if changes.get("layout") is not None:
         view.layout = DatabaseViewLayout(changes["layout"])
     repair = changes.get("repair_missing_properties", False)
-    if repair or patch is not None:
+    move = changes.get("move_visible_property")
+    if repair or patch is not None or move is not None:
         schema = Schema(database.properties)
         config, detached_ids = _restorable_config(view)
         if repair:
@@ -427,6 +450,8 @@ async def update_view(
             if "group_by" in patch and config.get("group_by") in detached_ids:
                 config.update(group_order=[], hidden_groups=[])
             config = clean_config(patch, schema, config)
+        if move is not None:
+            _move_visible_property(config, detached_ids, schema, move)
         _save_config(view, config, detached_ids, bump=patch is None or "filter" not in patch)
     await session.flush()
     await _record(session, found, "database_view.update", view, audit=repair)

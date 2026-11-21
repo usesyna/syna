@@ -370,7 +370,12 @@ export function useDatabaseActions(database: Database) {
       const savesFilter = body.config?.filter !== undefined
       if (savesFilter && isFilterSavePending(viewId)) return null
       const before = current()?.views.find((view) => view.id === viewId)
-      if (before && !savesFilter && !body.repair_missing_properties) {
+      if (
+        before &&
+        !savesFilter &&
+        !body.repair_missing_properties &&
+        !body.move_visible_property
+      ) {
         setView({
           ...before,
           name: body.name ?? before.name,

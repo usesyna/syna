@@ -221,10 +221,10 @@ test('create a database and give it properties of several types', async () => {
   await expect(page.getByRole('columnheader', { name: 'Shipped' })).toBeVisible()
 })
 
-test('drag a column by its header grip and save the order only in that view', async ({
+test('drag a column by its header grip and keep deleted columns in that view on restore', async ({
   browser,
 }) => {
-  const database = await json<{ id: string }>(
+  const database = await json<{ id: string; properties: { id: string; name: string }[] }>(
     adaContext.request,
     'post',
     `/api/v1/projects/${projectId}/databases`,
@@ -232,19 +232,29 @@ test('drag a column by its header grip and save the order only in that view', as
       title: 'Column order',
       properties: [
         { name: 'Priority', type: 'text' },
+        { name: 'Notes', type: 'text' },
         { name: 'Estimate', type: 'number' },
       ],
     },
   )
+  const propertyId = (name: string) => database.properties.find((prop) => prop.name === name)!.id
   const view = await json<{ id: string }>(
     adaContext.request,
     'post',
     `/api/v1/databases/${database.id}/views`,
-    { name: 'Planning', layout: 'table' },
+    {
+      name: 'Planning',
+      layout: 'table',
+      config: { visible_properties: ['Priority', 'Notes', 'Estimate'].map(propertyId) },
+    },
   )
   const url = `${projectPath}/pages/${database.id}?v=${view.id}`
   await page.goto(url)
   const headers = grid(page).locator('[role=columnheader][aria-colindex]')
+  await expect(headers).toHaveText(['Name', 'Priority', 'Notes', 'Estimate'])
+  const notesUrl = `/api/v1/databases/${database.id}/properties/${propertyId('Notes')}`
+  expect((await adaContext.request.delete(notesUrl)).ok()).toBe(true)
+  await page.reload()
   await expect(headers).toHaveText(['Name', 'Priority', 'Estimate'])
   await expect(headers.first().locator('[data-column-drag-handle]')).toHaveCount(0)
 
@@ -286,8 +296,11 @@ test('drag a column by its header grip and save the order only in that view', as
   await expect(headers).toHaveText(['Name', 'Estimate', 'Priority'])
   await page.reload()
   await expect(headers).toHaveText(['Name', 'Estimate', 'Priority'])
+  await json(adaContext.request, 'post', `${notesUrl}/restore`)
+  await page.reload()
+  await expect(headers).toHaveText(['Name', 'Estimate', 'Priority', 'Notes'])
   await page.getByRole('tab', { name: 'Table', exact: true }).click()
-  await expect(headers).toHaveText(['Name', 'Priority', 'Estimate'])
+  await expect(headers).toHaveText(['Name', 'Priority', 'Notes', 'Estimate'])
 
   const reader = await signedIn(browser, alan)
   const readerPage = await reader.newPage()

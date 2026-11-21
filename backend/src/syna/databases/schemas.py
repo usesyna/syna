@@ -413,6 +413,10 @@ class DatabaseViewCreate(BaseModel):
     config: dict[str, Any] = {}
 
 
+class DatabaseViewPropertyMove(DatabasePropertyMove):
+    property_id: str
+
+
 class DatabaseViewUpdate(BaseModel):
     name: Name | None = None
     layout: DatabaseViewLayout | None = None
@@ -434,6 +438,9 @@ class DatabaseViewUpdate(BaseModel):
     )
     repair_missing_properties: bool = Field(
         default=False, description="Remove references to missing properties from the saved view."
+    )
+    move_visible_property: DatabaseViewPropertyMove | None = Field(
+        default=None, description="Move a visible property within the saved view."
     )
 
 

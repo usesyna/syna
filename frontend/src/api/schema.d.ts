@@ -3005,7 +3005,7 @@ export interface paths {
     head?: never
     /**
      * Update Database View
-     * @description Rename, change the layout, or replace some keys of the configuration.
+     * @description Rename, change the layout, or update the configuration of a view.
      */
     patch: operations['update_database_view']
     trace?: never
@@ -12122,6 +12122,16 @@ export interface components {
        */
       updated_at: string
     }
+    /** DatabaseViewPropertyMove */
+    DatabaseViewPropertyMove: {
+      /**
+       * Before Id
+       * @description Null places the property last.
+       */
+      before_id: string | null
+      /** Property Id */
+      property_id: string
+    }
     /** DatabaseViewUpdate */
     DatabaseViewUpdate: {
       /**
@@ -12137,6 +12147,8 @@ export interface components {
        */
       filter_revision?: number | null
       layout?: components['schemas']['DatabaseViewLayout'] | null
+      /** @description Move a visible property within the saved view. */
+      move_visible_property?: components['schemas']['DatabaseViewPropertyMove'] | null
       /** Name */
       name?: string | null
       /**

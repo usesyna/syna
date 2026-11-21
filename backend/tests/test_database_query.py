@@ -664,6 +664,39 @@ async def test_delete_and_restore_properties_updates_every_saved_view(
     assert [row["title"] for row in after["rows"]] == [row["title"] for row in before["rows"]]
 
 
+@pytest.mark.parametrize("explicit_order", [True, False])
+async def test_moving_a_visible_property_preserves_the_order_for_restore(
+    world: World, explicit_order: bool
+) -> None:
+    client = world.editor.client
+    database = await create_database(world.editor, world.general, level_rank=0)
+    first, deleted, last, extra = [
+        (await add_property(world.editor, database, name, "text"))["id"]
+        for name in ("First", "Deleted", "Last", "Extra")
+    ]
+    url = f"/databases/{database['id']}"
+    view_url = f"/database-views/{database['views'][0]['id']}"
+    if explicit_order:
+        saved = await client.patch(
+            view_url, json={"config": {"visible_properties": [first, deleted, last]}}
+        )
+        assert saved.status_code == 200, saved.text
+
+    property_url = f"{url}/properties/{deleted}"
+    assert (await client.delete(property_url)).status_code == 200
+    move = {"move_visible_property": {"property_id": last, "before_id": first}}
+    assert (await world.viewer.client.patch(view_url, json=move)).status_code == 403
+    moved = await client.patch(view_url, json=move)
+    assert moved.status_code == 200, moved.text
+    trailing = [] if explicit_order else [extra]
+    assert moved.json()["config"]["visible_properties"] == [last, first, *trailing]
+    assert moved.json()["has_missing_properties"] is False
+
+    assert (await client.post(f"{property_url}/restore")).status_code == 200
+    [restored] = (await client.get(f"{url}/views")).json()
+    assert restored["config"]["visible_properties"] == [last, first, deleted, *trailing]
+
+
 async def test_legacy_view_repair_keeps_other_options_and_detached_references(
     world: World, db: AsyncSession
 ) -> None:
