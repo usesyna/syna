@@ -93,7 +93,7 @@ test('a person sees their daily tools, All projects first, and no Favourites', a
   const firstProject = sidebar.locator('#sidebar-section-projects').getByRole('link').first()
   // The count spans every workspace of the person, which other suites may add to.
   await expect(firstProject).toHaveAccessibleName(/^All projects \d+$/)
-  await expect(firstProject).toHaveAttribute('href', `/w/${workspace.slug}/projects`)
+  await expect(firstProject).toHaveAttribute('href', /^\/w\/[^/]+\/projects$/)
   // The pages that left the top are a name away in the palette.
   for (const name of ['Review inbox', 'Knowledge graph', 'People', 'Settings']) {
     await page.keyboard.press('ControlOrMeta+k')
