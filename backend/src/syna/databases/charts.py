@@ -4,8 +4,10 @@ import asyncio
 import math
 import uuid
 from collections.abc import Sequence
-from datetime import timedelta
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 from itertools import batched, product
+from statistics import median
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -25,6 +27,7 @@ ROW_LIMIT = 20_000
 BUCKET_LIMIT = 5_000
 
 ChartType = Literal["bar", "stacked", "line", "area", "donut", "number"]
+Aggregation = Literal["count", "count_unique", "sum", "average", "median", "min", "max"]
 
 
 class ChartConfig(BaseModel):
@@ -34,8 +37,10 @@ class ChartConfig(BaseModel):
     axis: str | None = None
     split: str | None = None
     date_bucket: Literal["day", "week", "month"] = "month"
-    aggregation: Literal["count", "sum", "average", "min", "max"] = "count"
+    aggregation: Aggregation = "count"
     value: str | None = None
+    running_total: bool = False
+    comparison_date: str | None = None
     show_values: bool | None = None
     show_legend: bool = True
 
@@ -62,7 +67,31 @@ class ChartResult(BaseModel):
     value_name: str | None = None
     number_format: str | None = None
     precision: int | None = None
+    comparison_delta: int | float | None = None
     error: Literal["too_large", "invalid_property"] | None = None
+
+
+@dataclass(slots=True)
+class Calculation:
+    chart: ChartResult
+    total: int
+    members: set[uuid.UUID] = field(default_factory=set)
+
+
+def _calculation_error(config: ChartConfig, schema: Schema) -> str | None:
+    axis = schema.get(config.axis) if config.axis else None
+    if config.running_total and not (
+        config.type in ("line", "area")
+        and axis is not None
+        and axis.type is T.DATE
+        and config.aggregation in ("count", "sum")
+    ):
+        return "A running total needs a line or area chart with a date axis and a count or sum"
+    if config.comparison_date is not None:
+        prop = schema.get(config.comparison_date)
+        if config.type != "number" or prop is None or prop.type is not T.DATE:
+            return "A month comparison needs a number chart and a date property"
+    return None
 
 
 def clean_chart(raw: object, schema: Schema) -> dict:
@@ -76,6 +105,8 @@ def clean_chart(raw: object, schema: Schema) -> dict:
             raise invalid(f"The chart {key} must refer to a supported property")
     if config.aggregation != "count" and config.value is None:
         raise invalid("The chart aggregation needs a number, formula or rollup property")
+    if error := _calculation_error(config, schema):
+        raise invalid(error)
     return config.model_dump()
 
 
@@ -135,13 +166,26 @@ def _dimension_order(dimension: Dimension, prop: Property | None) -> tuple:
     return (0, order, (label or key).casefold(), key)
 
 
+def _aggregate(function: Aggregation, values: list[float | None]) -> int | float | None:
+    if function == "count":
+        return len(values)
+    present = [value for value in values if value is not None]
+    if function == "count_unique":
+        return len(set(present))
+    if not present:
+        return None
+    amount = median(present) if function == "median" else aggregate(function, present)
+    return amount if math.isfinite(amount) else None
+
+
 async def calculate(
     session: AsyncSession,
     compiled: "Plan",
     *,
     drill: ChartBucketKey | None = None,
     public: bool = False,
-) -> tuple[ChartResult, set[uuid.UUID]]:
+    track: bool = False,
+) -> Calculation:
     """Use the same matching rows and the same reader for grouping, values and drill-down."""
     schema, computer = compiled.schema, compiled.computer
     config = ChartConfig.model_validate(compiled.config.get("chart") or {})
@@ -154,9 +198,19 @@ async def calculate(
         axis_name=axis.name if axis else None,
         split_name=split.name if split else None,
         value_name=value.name if value else None,
-        number_format=value.config.get("format") if value and value.type is T.NUMBER else None,
-        precision=value.config.get("precision") if value and value.type is T.NUMBER else None,
     )
+    if value and value.type is T.NUMBER and config.aggregation != "count_unique":
+        result.number_format = value.config.get("format")
+        result.precision = value.config.get("precision")
+    records = (await session.execute(compiled.matching.limit(ROW_LIMIT + 1))).all()
+    run = Calculation(result, len(records))
+    rows = [row_from(record) for record in records] if track or run.total <= ROW_LIMIT else []
+    if track:
+        for row in rows:
+            computer.consume(row)
+    if run.total > ROW_LIMIT:
+        result.error = "too_large"
+        return run
     if (
         (config.type != "number" and config.axis and (axis is None or axis.type not in DIMENSIONS))
         or (
@@ -165,15 +219,11 @@ async def calculate(
             and (split is None or split.type not in DIMENSIONS)
         )
         or (config.aggregation != "count" and (value is None or value.type not in MEASURES))
+        or _calculation_error(config, schema)
     ):
         result.error = "invalid_property"
-        return result, set()
-    records = (await session.execute(compiled.matching.limit(ROW_LIMIT + 1))).all()
-    if len(records) > ROW_LIMIT:
-        result.error = "too_large"
-        return result, set()
+        return run
 
-    rows = [row_from(record) for record in records]
     computer.remember(rows)
     labels: dict[tuple[str | None, str | None], tuple[Dimension, Dimension]] = {}
     values: dict[tuple[str | None, str | None], list[float | None]] = {}
@@ -181,20 +231,36 @@ async def calculate(
     if axis is None and split is None and drill is None:
         labels[None, None] = (EMPTY, EMPTY)
         values[None, None] = []
+    compare_on = schema.get(config.comparison_date) if config.comparison_date else None
+    month = computer.now.date().replace(day=1)
+    previous_month = (month - timedelta(days=1)).replace(day=1)
+    months: dict[date, list[float | None]] = {month: [], previous_month: []}
     try:
         dimensions = [prop for prop in (axis, split) if prop is not None]
         for batch in batched(rows, 100):
             await computer.prepare(batch, schema, properties=dimensions)
             for row in batch:
                 categories = await _dimensions(computer, schema, row, axis, config.date_bucket)
+                if config.running_total and categories == [EMPTY]:
+                    continue
                 series = await _dimensions(computer, schema, row, split, config.date_bucket)
                 computer.charge(len(categories) * len(series))
                 number = await _number(computer, schema, row, value) if drill is None else None
+                if compare_on is not None and drill is None:
+                    day = await computer.value(row, schema, compare_on)
+                    if day is not None and (period := date(day.year, day.month, 1)) in months:
+                        months[period].append(number)
                 for x, group in product(dict.fromkeys(categories), dict.fromkeys(series)):
                     key = (x[0], group[0])
                     if drill is not None:
-                        if key == (drill.axis, drill.series):
-                            members.setdefault(key, set()).add(row.id)
+                        if key == (drill.axis, drill.series) or (
+                            config.running_total
+                            and x[0] is not None
+                            and drill.axis is not None
+                            and x[0] <= drill.axis
+                            and drill.series is None
+                        ):
+                            run.members.add(row.id)
                         continue
                     labels[key] = (x, group)
                     values.setdefault(key, []).append(number)
@@ -202,16 +268,19 @@ async def calculate(
                         members.setdefault(key, set()).add(row.id)
                     if len(labels) > BUCKET_LIMIT:
                         result.error = "too_large"
-                        return result, set()
+                        return run
             await asyncio.sleep(0)
     except FormulaError as error:
         if error.code != TOO_LARGE:
             raise
         result.error = "too_large"
-        return result, set()
+        run.members.clear()
+        return run
     if drill is not None:
-        return result, members.get((drill.axis, drill.series), set())
+        return run
 
+    cumulative: int | float | None = None
+    cumulative_members: set[uuid.UUID] = set()
     for key in sorted(
         labels,
         key=lambda key: (
@@ -220,15 +289,20 @@ async def calculate(
         ),
     ):
         x, group = labels[key]
-        numbers = values[key]
-        present = [number for number in numbers if number is not None]
-        amount = (
-            len(numbers)
-            if value is None
-            else (aggregate(config.aggregation, present) if present else None)
-        )
-        if amount is not None and not math.isfinite(amount):
-            amount = None
+        amount = _aggregate(config.aggregation, values[key])
+        member_ids = members.get(key, set())
+        if config.running_total:
+            if amount is not None:
+                cumulative = (cumulative or 0) + amount
+            amount = cumulative if cumulative is not None and math.isfinite(cumulative) else None
+            if public:
+                cumulative_members.update(member_ids)
+                member_ids = cumulative_members
+                if len(member_ids) > computer.budget:
+                    result.buckets.clear()
+                    result.error = "too_large"
+                    return run
+                computer.charge(len(member_ids))
         result.buckets.append(
             ChartBucket(
                 axis=key[0],
@@ -237,7 +311,16 @@ async def calculate(
                 series_label=group[1],
                 color=group[2] if split else x[2],
                 value=amount,
-                row_ids=sorted(members.get(key, ())) if public else None,
+                row_ids=sorted(member_ids) if public else None,
             )
         )
-    return result, set()
+    if compare_on is not None:
+        current = _aggregate(config.aggregation, months[month])
+        previous = _aggregate(config.aggregation, months[previous_month])
+        if (
+            current is not None
+            and previous is not None
+            and math.isfinite(delta := current - previous)
+        ):
+            result.comparison_delta = delta
+    return run

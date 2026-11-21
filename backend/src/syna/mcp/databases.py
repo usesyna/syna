@@ -1516,7 +1516,7 @@ def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
         ]
     if isinstance(out.get("chart"), Mapping):
         chart = dict(out["chart"])
-        for key in ("axis", "split", "value"):
+        for key in ("axis", "split", "value", "comparison_date"):
             if isinstance(chart.get(key), str):
                 chart[key] = _property_id(schema, chart[key])
         out["chart"] = chart

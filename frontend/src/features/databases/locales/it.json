@@ -59,14 +59,23 @@
     "measure": "Proprietà",
     "aggregations": {
       "count": "Conteggio delle righe",
+      "count_unique": "Valori unici",
       "sum": "Somma",
       "average": "Media",
+      "median": "Mediana",
       "min": "Minimo",
       "max": "Massimo"
     },
     "ofMeasure": "{{aggregation}} di {{property}}",
     "byProperty": "Per {{property}}",
     "splitBy": "Suddiviso per {{property}}",
+    "runningTotal": "Somma progressiva",
+    "runningTotalRequirements": "Usa un asse data con Conteggio delle righe o Somma.",
+    "compare": "Confronta",
+    "noComparison": "Nessuno",
+    "previousMonth": "Con il mese prima",
+    "comparisonDate": "Data del confronto",
+    "monthDelta": "{{value}} rispetto al mese precedente",
     "appearance": "Aspetto",
     "showValues": "Mostra valori",
     "showLegend": "Legenda",
@@ -86,7 +95,8 @@
     "retry": "Riprova",
     "errors": {
       "too_large": "Il grafico contiene troppi dati. Restringi il filtro della vista e riprova.",
-      "invalid_property": "Scegli una proprietà disponibile nelle impostazioni del grafico."
+      "invalid_property": "Scegli una proprietà disponibile nelle impostazioni del grafico.",
+      "negative_donut": "I grafici ad anello richiedono valori maggiori o uguali a zero."
     }
   },
   "view": {

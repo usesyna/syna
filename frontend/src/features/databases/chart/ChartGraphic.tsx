@@ -82,8 +82,8 @@ interface PlotProps {
 function Donut({ data, select, hover, showValues }: PlotProps) {
   const radius = 76
   const circle = 2 * Math.PI * radius
-  const scale = Math.max(...data.map(({ bucket }) => Math.abs(bucket.value ?? 0)))
-  const sizes = data.map(({ bucket }) => Math.abs(bucket.value ?? 0) / (scale || 1))
+  const scale = Math.max(...data.map(({ bucket }) => bucket.value ?? 0)) || 1
+  const sizes = data.map(({ bucket }) => (bucket.value ?? 0) / scale)
   const total = sizes.reduce((sum, value) => sum + value, 0)
   let offset = 0
   const segments = []
@@ -363,6 +363,10 @@ export function ChartGraphic({
   const type = config.type
   const isDonut = type === 'donut'
   const isNumber = type === 'number'
+  const error =
+    chart.error ??
+    (isDonut && chart.buckets.some((bucket) => (bucket.value ?? 0) < 0) ? 'negative_donut' : null)
+  const delta = chart.comparison_delta
   const showValues = showChartValues(config)
   const locale = i18n.resolvedLanguage ?? i18n.language
   const format = (value: number) =>
@@ -449,6 +453,7 @@ export function ChartGraphic({
         }),
     chart.axis_name ? t('chart.byProperty', { property: chart.axis_name }) : null,
     chart.split_name ? t('chart.splitBy', { property: chart.split_name }) : null,
+    config.running_total ? t('chart.runningTotal') : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -462,18 +467,25 @@ export function ChartGraphic({
         </div>
         {isDonut ? null : legend}
       </figcaption>
-      {chart.error ? (
+      {error ? (
         <p role="status" className="py-8 text-sm text-fg-muted">
-          {t(`chart.errors.${chart.error}`)}
+          {t(`chart.errors.${error}`)}
         </p>
       ) : !data.some((datum) => datum.bucket.value !== null) ? (
         <p role="status" className="py-8 text-sm text-fg-muted">
           {t('chart.empty')}
         </p>
       ) : isNumber ? (
-        <p className="font-display text-5xl font-semibold tracking-display text-fg tabular-nums">
-          {data[0]?.amount}
-        </p>
+        <div className="grid gap-2">
+          <p className="font-display text-5xl font-semibold tracking-display text-fg tabular-nums">
+            {data[0]?.amount}
+          </p>
+          {delta != null ? (
+            <p className="text-sm text-fg-muted tabular-nums">
+              {t('chart.monthDelta', { value: `${delta > 0 ? '+' : ''}${format(delta)}` })}
+            </p>
+          ) : null}
+        </div>
       ) : isDonut ? (
         <div className="flex flex-wrap items-center gap-4">
           <Donut data={data} select={onSelect} hover={setHot} showValues={showValues} />
@@ -494,7 +506,9 @@ export function ChartGraphic({
           locale={locale}
         />
       )}
-      {hot && data.some((datum) => datum.label === hot.label && datum.amount === hot.amount) ? (
+      {!error &&
+      hot &&
+      data.some((datum) => datum.label === hot.label && datum.amount === hot.amount) ? (
         <div
           aria-hidden
           className="pointer-events-none absolute end-0 top-12 z-10 grid max-w-full gap-1 rounded-md bg-inverse px-3 py-2 text-xs text-fg-inverse shadow-control"

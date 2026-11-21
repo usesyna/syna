@@ -59,14 +59,23 @@
     "measure": "Property",
     "aggregations": {
       "count": "Count rows",
+      "count_unique": "Unique values",
       "sum": "Sum",
       "average": "Average",
+      "median": "Median",
       "min": "Minimum",
       "max": "Maximum"
     },
     "ofMeasure": "{{aggregation}} of {{property}}",
     "byProperty": "By {{property}}",
     "splitBy": "Split by {{property}}",
+    "runningTotal": "Running total",
+    "runningTotalRequirements": "Use a date axis with Count rows or Sum.",
+    "compare": "Compare",
+    "noComparison": "None",
+    "previousMonth": "Previous month",
+    "comparisonDate": "Compare by date",
+    "monthDelta": "{{value}} vs. previous month",
     "appearance": "Appearance",
     "showValues": "Show values",
     "showLegend": "Legend",
@@ -86,7 +95,8 @@
     "retry": "Retry",
     "errors": {
       "too_large": "The chart has too much data. Narrow the view filter and try again.",
-      "invalid_property": "Choose an available property in the chart settings."
+      "invalid_property": "Choose an available property in the chart settings.",
+      "negative_donut": "Donut charts require values of zero or greater."
     }
   },
   "view": {

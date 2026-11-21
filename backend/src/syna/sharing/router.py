@@ -9,6 +9,8 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
@@ -265,22 +267,35 @@ def _cover(shown: dict | None) -> PublicCover | None:
     return PublicCover(**shown) if shown is not None else None
 
 
-async def _read(session: AsyncSession, token: str, page_id: str | None) -> PublicPage:
+async def _public_snapshot[T](session: AsyncSession, read: Callable[[], Awaitable[T]]) -> T:
+    """Read and settle a publication in one snapshot, retrying concurrent settlements."""
+    for attempt in range(1, 4):
+        try:
+            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+            result = await read()
+            await session.commit()
+        except DBAPIError as error:
+            if getattr(error.orig, "sqlstate", None) != "40001" or attempt == 3:
+                raise
+            await session.rollback()
+        else:
+            return result
+
+
+async def _read_snapshot(
+    session: AsyncSession, token: str, page_id: str | None
+) -> tuple[PublicPage, uuid.UUID] | None:
     opened = await service.open_link(session, token)
     if opened is None:
-        raise _gone()
+        return None
     publication = opened.publication
     wanted = publication.root.id if page_id is None else _uuid(page_id)
     page = next((page for page in publication.pages if page.id == wanted), None)
     if page is None:
-        # What opening the link withdrew (see ``service._settle``) is kept.
-        await session.commit()
-        raise _gone()
+        return None
     rendered = await service.render(session, opened, {page.id}, token, include_charts=True)
     look = await instance_settings.get_settings(session)
-    await service.record_view(session, opened.link)
-    await session.commit()
-    return PublicPage(
+    shown = PublicPage(
         id=page.id,
         title=page.title,
         kind=page.kind,
@@ -301,6 +316,18 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
             for shared in publication.pages
         ],
     )
+    return shown, opened.link.id
+
+
+async def _read(session: AsyncSession, token: str, page_id: str | None) -> PublicPage:
+    result = await _public_snapshot(session, lambda: _read_snapshot(session, token, page_id))
+    if result is None:
+        raise _gone()
+    shown, link_id = result
+    # Counting simultaneous reads must not force them to rerender their snapshots.
+    await service.record_view(session, link_id)
+    await session.commit()
+    return shown
 
 
 @router.get("/public/shares/{token}", dependencies=[Public], responses=responses(404, 429))
@@ -335,16 +362,19 @@ async def download_public_attachment(
     token: str, attachment_id: str, session: SessionDep
 ) -> StreamingResponse:
     """A file shown in a page of the link; no other file is reachable this way."""
-    opened = await service.open_link(session, token)
-    if opened is None:
+
+    async def read() -> Attachment | None:
+        opened = await service.open_link(session, token)
+        if opened is None:
+            return None
+        wanted = _uuid(attachment_id)
+        if not await service.served_attachment(session, opened, wanted):
+            return None
+        return await session.get(Attachment, wanted)
+
+    attachment = await _public_snapshot(session, read)
+    if attachment is None:
         raise _gone()
-    wanted = _uuid(attachment_id)
-    served = await service.served_attachment(session, opened, wanted)
-    # What the view withdrew (see ``service._settle``) is kept.
-    await session.commit()
-    if not served:
-        raise _gone()
-    attachment = await session.get_one(Attachment, wanted)
     try:
         chunks = await get_storage().open(attachment.storage_key)
     except BlobNotFound:

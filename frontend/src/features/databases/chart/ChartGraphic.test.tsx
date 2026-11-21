@@ -27,6 +27,7 @@ function chart(type: ChartConfig['type'], buckets: ChartBucket[]): ChartResult {
     value_name: null,
     number_format: null,
     precision: null,
+    comparison_delta: null,
     error: null,
   }
 }
@@ -37,17 +38,34 @@ describe('database charts', () => {
     async (type) => {
       await i18n.changeLanguage('en')
       const alpha = bucket('Standard', 4, { color: 'blue' })
-      const beta = bucket('Premium', -3, { color: 'yellow' })
+      const beta = bucket('Premium', type === 'donut' ? 3 : -3, { color: 'yellow' })
       const open = vi.fn()
       render(<ChartGraphic title="Plans" chart={chart(type, [alpha, beta])} onSelect={open} />)
 
-      const mark = screen.getByRole('button', { name: 'Premium · -3' })
+      const mark = screen.getByRole('button', { name: `Premium · ${beta.value}` })
       fireEvent.focus(mark)
       expect(screen.getByText('Open rows')).toBeInTheDocument()
       fireEvent.keyDown(mark, { key: 'Enter' })
       expect(open).toHaveBeenCalledExactlyOnceWith(beta)
     },
   )
+
+  it('rejects signed donut values and renders the same buckets in a bar chart', () => {
+    const buckets = [bucket('Income', 100), bucket('Refunds', -100)]
+    const open = vi.fn()
+    const { rerender } = render(
+      <ChartGraphic title="Revenue" chart={chart('donut', buckets)} onSelect={open} />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Donut charts require values of zero or greater.',
+    )
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+
+    rerender(<ChartGraphic title="Revenue" chart={chart('bar', buckets)} onSelect={open} />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Income · 100' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Refunds · -100' })).toBeInTheDocument()
+  })
 
   it('labels stacked series and opens the individual segment', () => {
     const paid = bucket('November', 12, { series: 'paid', series_label: 'Paid' })
@@ -76,10 +94,12 @@ describe('database charts', () => {
           axis_name: null,
           number_format: 'euro',
           precision: 2,
+          comparison_delta: 20.25,
         }}
       />,
     )
     expect(screen.getByText('€1,200.50')).toBeInTheDocument()
+    expect(screen.getByText('+€20.25 vs. previous month')).toBeInTheDocument()
     expect(screen.getByText('Sum of Amount')).toBeInTheDocument()
   })
 })

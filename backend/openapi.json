@@ -5471,8 +5471,10 @@
             "default": "count",
             "enum": [
               "count",
+              "count_unique",
               "sum",
               "average",
+              "median",
               "min",
               "max"
             ],
@@ -5490,6 +5492,17 @@
             ],
             "title": "Axis"
           },
+          "comparison_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Date"
+          },
           "date_bucket": {
             "default": "month",
             "enum": [
@@ -5499,6 +5512,11 @@
             ],
             "title": "Date Bucket",
             "type": "string"
+          },
+          "running_total": {
+            "default": false,
+            "title": "Running Total",
+            "type": "boolean"
           },
           "show_legend": {
             "default": true,
@@ -5559,6 +5577,8 @@
           "date_bucket",
           "aggregation",
           "value",
+          "running_total",
+          "comparison_date",
           "show_values",
           "show_legend"
         ],
@@ -5584,6 +5604,20 @@
             },
             "title": "Buckets",
             "type": "array"
+          },
+          "comparison_delta": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Delta"
           },
           "config": {
             "$ref": "#/components/schemas/ChartConfig"
@@ -5656,6 +5690,7 @@
           "value_name",
           "number_format",
           "precision",
+          "comparison_delta",
           "error"
         ],
         "title": "ChartResult",
@@ -9636,7 +9671,7 @@
             "type": "array"
           },
           "total": {
-            "description": "Matching rows the caller can read.",
+            "description": "Matching rows the caller can read. For an oversized chart-only query, the number of matches found before the chart row limit stopped the scan.",
             "title": "Total",
             "type": "integer"
           },

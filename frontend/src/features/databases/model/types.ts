@@ -119,6 +119,8 @@ export const DEFAULT_CHART: ChartConfig = {
   date_bucket: 'month',
   aggregation: 'count',
   value: null,
+  running_total: false,
+  comparison_date: null,
   show_values: null,
   show_legend: true,
 }

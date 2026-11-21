@@ -1,18 +1,33 @@
 """Chart aggregates, drill-down rows and publication all use the reader's scope."""
 
+import asyncio
 import json
+import re
+import uuid
+from datetime import datetime
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event
 
-from syna.databases import charts
+from syna.config import get_settings
+from syna.databases import charts, query
+from syna.db import engine
 from syna.pages import document
+from syna.sharing import content
 
 from .conftest import Actor, Api, World
-from .database_support import add_property, create_database, create_row, option_id, run_query
+from .database_support import (
+    add_property,
+    create_database,
+    create_row,
+    option_id,
+    run_query,
+    update_row,
+)
 from .mcp_support import connect, ok
 from .test_database_view_block import view_block
-from .test_sharing import allow, page, preview, publish, store
+from .test_sharing import allow, attachment_url, image, level, page, preview, publish, store, upload
 
 
 async def chart_view(actor: Actor, database: dict, *, name: str = "Chart", **config) -> dict:
@@ -202,11 +217,135 @@ async def test_an_oversized_chart_returns_no_partial_values(world: World, monkey
     tasks = await create_database(world.owner, world.general, level_rank=0)
     await create_row(world.owner, tasks, "First")
     await create_row(world.owner, tasks, "Second")
+    await create_row(world.owner, tasks, "Third")
     view = await chart_view(world.owner, tasks, chart={"type": "area"})
     monkeypatch.setattr(charts, "ROW_LIMIT", 1)
-    result = await run_query(world.viewer, tasks, view_id=view["id"], chart_only=True)
+    statements = []
+
+    def capture(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", capture)
+    try:
+        result = await run_query(world.viewer, tasks, view_id=view["id"], chart_only=True)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", capture)
     assert result["chart"]["error"] == "too_large"
     assert result["chart"]["buckets"] == []
+    assert result["total"] == 2
+    assert not any(re.search(r"\bcount\s*\(", statement, re.I) for statement in statements)
+
+
+@pytest.mark.parametrize("kind", ["line", "area"])
+async def test_running_totals_follow_date_order_and_drill_into_all_contributing_periods(
+    world: World, kind: str
+) -> None:
+    tasks = await create_database(world.owner, world.general, level_rank=0)
+    when = await add_property(world.owner, tasks, "When", "date")
+    amount = await add_property(world.owner, tasks, "Amount", "number")
+    expected = set()
+    for day, points, rank in (
+        ("2026-11-10", -3, 0),
+        ("2026-10-10", 5, 0),
+        ("2026-10-10", 90, 20),
+        (None, 25, 0),
+    ):
+        values = {amount["id"]: points}
+        if day:
+            values[when["id"]] = day
+        row = await create_row(world.owner, tasks, level_rank=rank, values=values)
+        if day and rank == 0:
+            expected.add(row["id"])
+    settings = {
+        "type": kind,
+        "axis": when["id"],
+        "value": amount["id"],
+        "aggregation": "sum",
+        "running_total": True,
+    }
+    view = await chart_view(world.owner, tasks, chart=settings)
+    assert view["config"]["chart"]["running_total"] is True
+    result = await run_query(world.viewer, tasks, view_id=view["id"], chart_only=True)
+    assert [(bucket["axis"], bucket["value"]) for bucket in result["chart"]["buckets"]] == [
+        ("2026-10-01", 5),
+        ("2026-11-01", 2),
+    ]
+    drill = await run_query(
+        world.viewer, tasks, view_id=view["id"], chart_bucket={"axis": "2026-11-01"}
+    )
+    assert {row["id"] for row in drill["rows"]} == expected
+
+    refused = await world.owner.client.patch(
+        f"/database-views/{view['id']}", json={"config": {"chart": {**settings, "axis": None}}}
+    )
+    assert refused.status_code == 422, refused.text
+
+
+async def test_number_comparison_and_aggregations_use_only_readable_filtered_rows(
+    world: World, monkeypatch
+) -> None:
+    class January(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 16, tzinfo=tz)
+
+    monkeypatch.setattr(query, "datetime", January)
+    tasks = await create_database(world.owner, world.general, level_rank=0)
+    when = await add_property(world.owner, tasks, "When", "date")
+    amount = await add_property(world.owner, tasks, "Amount", "number", format="euro")
+    for title, day, points, rank in (
+        ("Included", "2026-01-01", 2, 0),
+        ("Included", "2025-12-31", 2, 0),
+        ("Included", "2026-01-16", 9, 0),
+        ("Included", "2025-11-30", 11, 0),
+        ("Included", "2025-12-12", 200, 20),
+        ("Excluded", "2026-01-08", 100, 0),
+    ):
+        await create_row(
+            world.owner,
+            tasks,
+            title,
+            level_rank=rank,
+            values={when["id"]: day, amount["id"]: points},
+        )
+    await create_row(world.owner, tasks, "Included", values={amount["id"]: 2})
+    settings = {
+        "type": "number",
+        "value": amount["id"],
+        "aggregation": "sum",
+        "comparison_date": when["id"],
+    }
+    view = await chart_view(
+        world.owner,
+        tasks,
+        chart=settings,
+        filter={"property": "title", "operator": "starts_with", "value": "Included"},
+    )
+    assert view["config"]["chart"]["comparison_date"] == when["id"]
+    result = await run_query(world.viewer, tasks, view_id=view["id"], chart_only=True)
+    assert result["chart"]["buckets"][0]["value"] == 26
+    assert result["chart"]["comparison_delta"] == 9
+
+    # These aggregations have the same view filter and measure, and each has its own result.
+    for aggregation, amount_expected, delta_expected, number_format in [
+        ("median", 2, 3.5, "euro"),
+        ("count_unique", 3, 1, None),
+    ]:
+        updated = await world.owner.client.patch(
+            f"/database-views/{view['id']}",
+            json={"config": {"chart": {**settings, "aggregation": aggregation}}},
+        )
+        assert updated.status_code == 200, updated.text
+        result = await run_query(world.viewer, tasks, view_id=view["id"], chart_only=True)
+        assert result["chart"]["buckets"][0]["value"] == amount_expected
+        assert result["chart"]["comparison_delta"] == delta_expected
+        assert result["chart"]["number_format"] == number_format
+
+    refused = await world.owner.client.patch(
+        f"/database-views/{view['id']}",
+        json={"config": {"chart": {**settings, "comparison_date": amount["id"]}}},
+    )
+    assert refused.status_code == 422, refused.text
 
 
 @pytest.mark.parametrize(("interval", "key"), [("day", "2026-11-05"), ("month", "2026-11-01")])
@@ -277,6 +416,96 @@ async def test_public_chart_only_uses_confirmed_rows_and_omits_unpublished_chart
     direct = await anonymous.get(f"{url}/pages/{tasks['id']}")
     assert direct.status_code == 200, direct.text
     assert direct.json()["chart"]["chart"]["buckets"] == [bucket]
+
+
+def embedded_buckets(response) -> list[dict]:
+    assert response.status_code == 200, response.text
+    [chart] = [
+        node
+        for node in document.nodes(response.json()["content"])
+        if node["type"] == content.PUBLIC_CHART
+    ]
+    return chart["attrs"]["chart"]["buckets"]
+
+
+async def test_public_chart_uses_the_snapshot_that_validated_the_link(
+    world: World, anonymous: AsyncClient, monkeypatch
+) -> None:
+    await allow(world)
+    host = await page(world.owner, world.general, "Dashboard", level_rank=0)
+    tasks = await create_database(world.owner, world.general, level_rank=0, parent_id=host["id"])
+    amount = await add_property(world.owner, tasks, "Amount", "number")
+    row = await create_row(world.owner, tasks, values={amount["id"]: 7})
+    view = await chart_view(world.owner, tasks, chart={"aggregation": "sum", "value": amount["id"]})
+    await store(host["id"], view_block(tasks["id"], view["id"]))
+    link = await publish(world.owner, host["id"], include_subpages=True)
+    url = f"/public/shares/{link['link']['token']}"
+
+    checked = asyncio.Event()
+    resume = asyncio.Event()
+    publication = content.publication
+
+    async def pause_after_publication(*args, **kwargs):
+        served = await publication(*args, **kwargs)
+        if asyncio.current_task() is request:
+            assert served is not None
+            assert served.page_ids == {uuid.UUID(item["id"]) for item in (host, tasks, row)}
+            checked.set()
+            await resume.wait()
+        return served
+
+    monkeypatch.setattr(content, "publication", pause_after_publication)
+    request = asyncio.create_task(anonymous.get(url))
+    try:
+        await asyncio.wait_for(checked.wait(), 5)
+        # Raising the root also raises its rows. Their new values are outside this link.
+        await level(world.owner, host["id"], 20)
+        await update_row(world.owner, row, {amount["id"]: 700})
+    finally:
+        resume.set()
+        served = await request
+    [bucket] = embedded_buckets(served)
+    assert bucket["value"] == 7
+    assert bucket["row_ids"] == [row["id"]]
+    assert (await anonymous.get(url)).status_code == 404
+
+
+async def test_public_chart_file_filter_uses_the_publication_attachment_scope(
+    world: World, anonymous: AsyncClient, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
+    await allow(world)
+    host = await page(world.owner, world.general, "Dashboard", level_rank=0)
+    tasks = await create_database(world.owner, world.general, level_rank=0, parent_id=host["id"])
+    files = await add_property(world.owner, tasks, "Files", "files")
+    confirmed = await upload(world.owner, world.general, name="confirmed.png")
+    new_file = await upload(world.owner, world.general, name="pending.png")
+    row = await create_row(world.owner, tasks, values={files["id"]: [confirmed]})
+    pending = await create_row(world.owner, tasks, values={files["id"]: [new_file]})
+    await store(row["id"], image(attachment_url(confirmed)))
+    view = await chart_view(
+        world.owner, tasks, chart={}, filter={"property": files["id"], "operator": "is_not_empty"}
+    )
+    move = await world.owner.client.post(
+        f"/database-views/{view['id']}/move", json={"before_id": tasks["views"][0]["id"]}
+    )
+    assert move.status_code == 200, move.text
+    await store(host["id"], view_block(tasks["id"], view["id"]))
+    shown = await preview(world.owner, host["id"], include_subpages=True)
+    assert shown["attachment_ids"] == [confirmed]
+    link = await publish(world.owner, host["id"], include_subpages=True)
+    url = f"/public/shares/{link['link']['token']}"
+    await store(pending["id"], image(attachment_url(new_file)))
+
+    [bucket] = embedded_buckets(await anonymous.get(url))
+    assert (bucket["value"], bucket["row_ids"]) == (1, [row["id"]])
+    direct = await anonymous.get(f"{url}/pages/{tasks['id']}")
+    assert direct.status_code == 200, direct.text
+    assert direct.json()["chart"]["chart"]["buckets"] == [bucket]
+
+    await store(row["id"])
+    [bucket] = embedded_buckets(await anonymous.get(url))
+    assert (bucket["value"], bucket["row_ids"]) == (0, [])
 
 
 async def test_mcp_creates_chart_by_property_name_and_returns_its_aggregates(

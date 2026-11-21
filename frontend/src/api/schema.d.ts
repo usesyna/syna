@@ -9624,15 +9624,22 @@ export interface components {
        * @default count
        * @enum {string}
        */
-      aggregation: 'count' | 'sum' | 'average' | 'min' | 'max'
+      aggregation: 'count' | 'count_unique' | 'sum' | 'average' | 'median' | 'min' | 'max'
       /** Axis */
       axis: string | null
+      /** Comparison Date */
+      comparison_date: string | null
       /**
        * Date Bucket
        * @default month
        * @enum {string}
        */
       date_bucket: 'day' | 'week' | 'month'
+      /**
+       * Running Total
+       * @default false
+       */
+      running_total: boolean
       /**
        * Show Legend
        * @default true
@@ -9657,6 +9664,8 @@ export interface components {
       axis_name: string | null
       /** Buckets */
       buckets: components['schemas']['ChartBucket'][]
+      /** Comparison Delta */
+      comparison_delta: number | null
       config: components['schemas']['ChartConfig']
       /** Error */
       error: ('too_large' | 'invalid_property') | null
@@ -11353,7 +11362,7 @@ export interface components {
       rows: components['schemas']['DatabaseRowOut'][]
       /**
        * Total
-       * @description Matching rows the caller can read.
+       * @description Matching rows the caller can read. For an oversized chart-only query, the number of matches found before the chart row limit stopped the scan.
        */
       total: number
       /** Users */

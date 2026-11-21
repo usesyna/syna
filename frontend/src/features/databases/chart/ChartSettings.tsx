@@ -82,6 +82,11 @@ export function ChartSettings({
   const [saving, setSaving] = useState(false)
   const dimensions = database.properties.filter((prop) => CHART_DIMENSIONS.has(prop.type))
   const measures = database.properties.filter((prop) => CHART_MEASURES.has(prop.type))
+  const dates = dimensions.filter((prop) => prop.type === 'date')
+  const runningTotalAllowed = (settings: ChartConfig) =>
+    (settings.type === 'line' || settings.type === 'area') &&
+    dates.some((prop) => prop.id === settings.axis) &&
+    (settings.aggregation === 'count' || settings.aggregation === 'sum')
   const date = dimensions.some(
     (prop) =>
       prop.type === 'date' &&
@@ -96,6 +101,10 @@ export function ChartSettings({
     if (!measures.some((prop) => prop.id === next.value)) {
       next.value = null
       next.aggregation = 'count'
+    }
+    if (!runningTotalAllowed(next)) next.running_total = false
+    if (next.type !== 'number' || !dates.some((prop) => prop.id === next.comparison_date)) {
+      next.comparison_date = null
     }
     setSaving(true)
     try {
@@ -176,18 +185,21 @@ export function ChartSettings({
             value={config.aggregation}
             onChange={(event) => {
               const aggregation = event.target.value as ChartConfig['aggregation']
-              void save({ aggregation, value: config.value ?? measures[0]?.id ?? null })
+              const value = measures.find((prop) => prop.id === config.value) ?? measures[0]
+              void save({ aggregation, value: value?.id ?? null })
             }}
           >
-            {(['count', 'sum', 'average', 'min', 'max'] as const).map((aggregation) => (
-              <option
-                key={aggregation}
-                value={aggregation}
-                disabled={!measures.length && aggregation !== 'count'}
-              >
-                {t(`chart.aggregations.${aggregation}`)}
-              </option>
-            ))}
+            {(['count', 'count_unique', 'sum', 'average', 'median', 'min', 'max'] as const).map(
+              (aggregation) => (
+                <option
+                  key={aggregation}
+                  value={aggregation}
+                  disabled={!measures.length && aggregation !== 'count'}
+                >
+                  {t(`chart.aggregations.${aggregation}`)}
+                </option>
+              ),
+            )}
           </Select>
         </label>
         {config.aggregation !== 'count' ? (
@@ -198,6 +210,48 @@ export function ChartSettings({
               value={config.value}
               properties={measures}
               onChange={(value) => void save({ value })}
+            />
+          </label>
+        ) : null}
+        {config.type === 'line' || config.type === 'area' ? (
+          <div className="grid gap-1">
+            <label className="flex min-h-7 items-center justify-between gap-2 text-sm">
+              {t('chart.runningTotal')}
+              <Switch
+                checked={config.running_total}
+                disabled={!runningTotalAllowed(config)}
+                onCheckedChange={(running_total) => void save({ running_total })}
+              />
+            </label>
+            {!runningTotalAllowed(config) ? (
+              <p className="text-xs text-fg-muted">{t('chart.runningTotalRequirements')}</p>
+            ) : null}
+          </div>
+        ) : null}
+        {config.type === 'number' ? (
+          <label className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-sm">
+            <span>{t('chart.compare')}</span>
+            <Select
+              value={config.comparison_date ? 'month' : ''}
+              onChange={(event) =>
+                void save({ comparison_date: event.target.value ? (dates[0]?.id ?? null) : null })
+              }
+            >
+              <option value="">{t('chart.noComparison')}</option>
+              <option value="month" disabled={!dates.length}>
+                {t('chart.previousMonth')}
+              </option>
+            </Select>
+          </label>
+        ) : null}
+        {config.type === 'number' && config.comparison_date ? (
+          <label className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-sm">
+            <span>{t('chart.comparisonDate')}</span>
+            <PropertySelect
+              label={t('chart.comparisonDate')}
+              value={config.comparison_date}
+              properties={dates}
+              onChange={(comparison_date) => void save({ comparison_date })}
             />
           </label>
         ) : null}

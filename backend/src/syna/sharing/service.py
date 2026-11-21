@@ -384,7 +384,6 @@ async def _publication(session: AsyncSession, link: PublicLink) -> Publication |
 class Opened:
     link: PublicLink
     publication: Publication
-    ceiling: int
     workspace_name: str | None
 
 
@@ -410,15 +409,14 @@ async def open_link(session: AsyncSession, token: str) -> Opened | None:
     await _settle(session, link, pages=set(link.confirmed_page_ids) - served.page_ids)
     workspace = await session.get_one(Workspace, link.workspace_id)
     shown = workspace_settings.get_settings(workspace).public_links_show_workspace
-    ceiling = await session.scalar(select(Page.level_rank).where(Page.id == link.page_id))
-    return Opened(link, served, ceiling or 0, workspace.name if shown else None)
+    return Opened(link, served, workspace.name if shown else None)
 
 
-async def record_view(session: AsyncSession, link: PublicLink) -> None:
+async def record_view(session: AsyncSession, link_id: uuid.UUID) -> None:
     """Count a view. Nothing about the visitor is kept."""
     await session.execute(
         update(PublicLink)
-        .where(PublicLink.id == link.id)
+        .where(PublicLink.id == link_id)
         .values(view_count=PublicLink.view_count + 1, last_viewed_at=_now())
         .execution_options(synchronize_session=False)
     )
@@ -439,7 +437,6 @@ async def render(
         token=token,
         workspace_id=opened.link.workspace_id,
         project_id=opened.link.project_id,
-        ceiling=opened.ceiling,
         include_charts=include_charts,
     )
 
@@ -506,7 +503,6 @@ async def _eligible(
         token="",
         workspace_id=workspace_id,
         project_id=project_id,
-        ceiling=ceiling,
         include_charts=True,
     )
     return served, rendered

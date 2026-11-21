@@ -1100,7 +1100,7 @@ async def query(
     """
     compiled = await plan(session, principal, found, spec, now=now, track=used is not None)
     schema, computer, matching = compiled.schema, compiled.computer, compiled.matching
-    if used is not None:
+    if used is not None and not spec.chart_only:
         await used.count(session, matching)
     groups = None
     if compiled.group_prop is not None:
@@ -1122,13 +1122,19 @@ async def query(
     if compiled.layout == DatabaseViewLayout.CHART and (
         not spec.cursor or spec.chart_only or spec.chart_bucket
     ):
-        chart, members = await charts.calculate(session, compiled, drill=spec.chart_bucket)
+        run = await charts.calculate(
+            session, compiled, drill=spec.chart_bucket, track=spec.chart_only and used is not None
+        )
+        chart = run.chart
+        if spec.chart_only:
+            if used is not None:
+                used.take(computer)
+            total = len(run.members) if spec.chart_bucket is not None else run.total
+            return QueryResult([], {}, total, None, None, chart=chart)
         if spec.chart_bucket is not None:
-            matching = matching.where(Page.id.in_(members))
+            matching = matching.where(Page.id.in_(run.members))
             compiled.matching = matching
     total = await session.scalar(select(func.count()).select_from(matching.subquery()))
-    if spec.chart_only:
-        return QueryResult([], {}, total or 0, None, None, chart=chart)
 
     limit = max(1, min(spec.limit, MAX_LIMIT))
     keys = compiled.keys

@@ -334,7 +334,10 @@ class DatabaseGroup(BaseModel):
 class DatabaseQueryResult(BaseModel):
     rows: list[DatabaseRowOut]
     users: list[DatabaseUser]
-    total: int = Field(description="Matching rows the caller can read.")
+    total: int = Field(
+        description="Matching rows the caller can read. For an oversized chart-only query, "
+        "the number of matches found before the chart row limit stopped the scan."
+    )
     next_cursor: str | None
     groups: list[DatabaseGroup] | None
     chart: ChartResult | None = None

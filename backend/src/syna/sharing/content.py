@@ -154,6 +154,7 @@ class Publication:
     root: SharedPage
     # The root first, then the sub-pages in tree order.
     pages: list[SharedPage]
+    ceiling: int
     attachments: set[uuid.UUID] = field(default_factory=set)
     charts: dict[uuid.UUID, PublicChart] = field(default_factory=dict)
     # The attachments confirmed for a link; None for a preview, which shows all.
@@ -411,7 +412,10 @@ async def _public_charts(
     session: AsyncSession,
     publication: Publication,
     stored: dict[uuid.UUID, Json | None],
-    reader: Reader,
+    *,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    allowed: set[uuid.UUID],
 ) -> dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart]:
     refs = {
         ref
@@ -425,7 +429,8 @@ async def _public_charts(
         if page.kind == PageKind.DATABASE and page.id in stored
     }
     refs.update((page_id, None) for page_id in direct)
-    ids = {database_id for database_id, _ in refs} & publication.page_ids
+    shared = publication.page_ids
+    ids = {database_id for database_id, _ in refs} & shared
     if not ids:
         return {}
     databases = {
@@ -445,6 +450,7 @@ async def _public_charts(
     by_id = {view.id: view for view in views}
     cached: dict[uuid.UUID, PublicChart] = {}
     shown: dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart] = {}
+    reader = None
     for key in refs:
         database_id, view_id = key
         if database_id not in databases:
@@ -454,6 +460,23 @@ async def _public_charts(
             view = defaults.get(database_id)
         if view is None or view.layout != DatabaseViewLayout.CHART:
             continue
+        if reader is None:
+            other_pages = shared - stored.keys()
+            other_files = set()
+            if other_pages and publication.confirmed_attachments != frozenset():
+                other_files = await _allowed_attachments(
+                    session,
+                    publication,
+                    await snapshots(session, other_pages),
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                )
+            reader = Reader(
+                project_id=project_id,
+                level_rank=publication.ceiling,
+                published_pages=shared,
+                published_files=allowed | other_files,
+            )
         if view.id not in cached:
             compiled = await query.plan_for_reader(
                 session,
@@ -461,10 +484,10 @@ async def _public_charts(
                 databases[database_id],
                 query.QuerySpec(view_id=view.id, chart_only=True),
             )
-            result, _ = await charts.calculate(session, compiled, public=True)
+            result = (await charts.calculate(session, compiled, public=True)).chart
             # Property ids are for editing; the public renderer only needs their labels.
             result.config = result.config.model_copy(
-                update={"axis": None, "split": None, "value": None}
+                update={"axis": None, "split": None, "value": None, "comparison_date": None}
             )
             cached[view.id] = PublicChart(title=view.name, chart=result)
         shown[key] = cached[view.id]
@@ -561,6 +584,7 @@ async def publication(
     return Publication(
         root=shared[page_id],
         pages=ordered,
+        ceiling=ceiling,
         confirmed_attachments=(
             frozenset(confirmed_attachments) if confirmed_attachments is not None else None
         ),
@@ -628,6 +652,27 @@ async def user_names(session: AsyncSession, user_ids: set[uuid.UUID]) -> dict[uu
     return {row.id: row.name for row in rows}
 
 
+async def _allowed_attachments(
+    session: AsyncSession,
+    publication: Publication,
+    stored: dict[uuid.UUID, Json | None],
+    *,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+) -> set[uuid.UUID]:
+    referenced = {i for snapshot in stored.values() for i in attachment_ids(snapshot)}
+    referenced |= cover_images(publication.pages, stored.keys())
+    if publication.confirmed_attachments is not None:
+        referenced &= publication.confirmed_attachments
+    return await qualifying_attachments(
+        session,
+        referenced,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        ceiling=publication.ceiling,
+    )
+
+
 async def render(
     session: AsyncSession,
     publication: Publication,
@@ -636,7 +681,6 @@ async def render(
     token: str,
     workspace_id: uuid.UUID,
     project_id: uuid.UUID,
-    ceiling: int,
     include_charts: bool = False,
 ) -> dict[uuid.UUID, Json | None]:
     """The sanitised content of some pages of a publication.
@@ -644,13 +688,9 @@ async def render(
     Also fills ``publication.attachments`` with the attachments these pages may show.
     """
     stored = await snapshots(session, page_ids)
-    referenced = {i for snapshot in stored.values() for i in attachment_ids(snapshot)}
-    referenced |= cover_images(publication.pages, page_ids)
-    allowed = await qualifying_attachments(
-        session, referenced, workspace_id=workspace_id, project_id=project_id, ceiling=ceiling
+    allowed = await _allowed_attachments(
+        session, publication, stored, workspace_id=workspace_id, project_id=project_id
     )
-    if publication.confirmed_attachments is not None:
-        allowed &= publication.confirmed_attachments
     publication.attachments |= allowed
     names = await user_names(
         session, {i for snapshot in stored.values() for i in mentioned_users(snapshot)}
@@ -661,12 +701,9 @@ async def render(
             session,
             publication,
             stored,
-            Reader(
-                project_id=project_id,
-                level_rank=ceiling,
-                published_pages=shared,
-                published_files=allowed,
-            ),
+            workspace_id=workspace_id,
+            project_id=project_id,
+            allowed=allowed,
         )
         if include_charts
         else {}
