@@ -233,6 +233,7 @@ export function EmbeddedView({
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const baseActions = useDatabaseActions(database)
   const phone = !useMediaQuery('(min-width: 40rem)')
+  const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const [ui, setUi] = useBlockUi(blockId)
   const canEdit = roleCanEdit(database.role) && database.trashed_at === null
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
@@ -424,6 +425,7 @@ export function EmbeddedView({
 
   // Choosing a view saves it in the page for everyone who may change the page.
   const selectView = (id: string) => {
+    setChartSettingsView(null)
     setUi({ adhoc: '', search: '' })
     latest.current = ''
     if (canEditPage) {
@@ -436,6 +438,7 @@ export function EmbeddedView({
 
   const href = pagePaths.page(workspace.slug, project.slug, database.id)
   const title = database.title || tDb('untitled')
+  const chartSettingsOpen = canEdit && chartSettingsView === view.id
 
   return (
     <DatabaseContext.Provider value={context}>
@@ -468,7 +471,13 @@ export function EmbeddedView({
               </Link>
             </div>
             <ViewTabs view={view} onSelect={selectView} />
-            <Toolbar embedded />
+            <Toolbar
+              embedded
+              chartSettings={{
+                open: chartSettingsOpen,
+                onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
+              }}
+            />
             <AdhocBar />
             {ui.noted ? (
               <p className="flex items-center gap-2 pb-1 text-xs text-fg-subtle" role="status">
@@ -486,7 +495,15 @@ export function EmbeddedView({
               className={cn('relative min-w-0 overscroll-x-contain', scrollClasses(view.layout))}
               data-embed-scroller=""
             >
-              <LayoutBody scroller={scroller} layout={view.layout} />
+              <LayoutBody
+                scroller={scroller}
+                layout={view.layout}
+                chartSettings={{
+                  open: chartSettingsOpen,
+                  onClose: () => setChartSettingsView(null),
+                  embedded: true,
+                }}
+              />
             </div>
           </section>
           {ui.rowId ? (
@@ -537,6 +554,8 @@ function scrollClasses(layout: Layout): string {
     case 'table':
     case 'list':
       return 'max-h-[30rem] overflow-auto'
+    case 'chart':
+      return 'overflow-visible'
     case 'board':
     case 'timeline':
       return 'overflow-x-auto overflow-y-hidden'

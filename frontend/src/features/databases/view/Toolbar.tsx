@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   Settings2,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react'
@@ -48,7 +49,13 @@ const toolClasses =
  * `embedded` is a view shown in a document: the view is not the page's own, so there is
  * no search, and New stays quiet beside the page's text.
  */
-export function Toolbar({ embedded = false }: { embedded?: boolean } = {}) {
+export function Toolbar({
+  embedded = false,
+  chartSettings,
+}: {
+  embedded?: boolean
+  chartSettings?: { open: boolean; onToggle: () => void }
+} = {}) {
   const { t } = useTranslation('databases')
   const { canEdit } = useDatabaseContext()
   const controls = useViewControls()
@@ -78,28 +85,45 @@ export function Toolbar({ embedded = false }: { embedded?: boolean } = {}) {
           <FilterBuilder filter={config.filter} onChange={controls.setFilter} />
         </PopoverContent>
       </Popover>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button size="sm" variant="ghost" className={toolClasses} data-active={sorts > 0}>
-            <ArrowUpDown aria-hidden className="size-3.5" />
-            <span className="hidden sm:inline">{t('toolbar.sort')}</span>
-            {sorts ? <span className="tabular-nums">{sorts}</span> : null}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-[min(28rem,calc(100vw-1rem))]">
-          <SortBuilder sorts={config.sorts} onChange={controls.setSorts} />
-        </PopoverContent>
-      </Popover>
+      {view.layout === 'chart' ? null : (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button size="sm" variant="ghost" className={toolClasses} data-active={sorts > 0}>
+              <ArrowUpDown aria-hidden className="size-3.5" />
+              <span className="hidden sm:inline">{t('toolbar.sort')}</span>
+              {sorts ? <span className="tabular-nums">{sorts}</span> : null}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-[min(28rem,calc(100vw-1rem))]">
+            <SortBuilder sorts={config.sorts} onChange={controls.setSorts} />
+          </PopoverContent>
+        </Popover>
+      )}
       {view.layout === 'table' ||
       view.layout === 'board' ||
       view.layout === 'list' ||
       view.layout === 'gallery' ? (
         <GroupMenu />
       ) : null}
-      <PropertiesMenu />
+      {view.layout === 'chart' ? (
+        canEdit && chartSettings ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className={toolClasses}
+            aria-expanded={chartSettings.open}
+            onClick={chartSettings.onToggle}
+          >
+            <SlidersHorizontal aria-hidden className="size-3.5" />
+            {t('layouts.chart')}
+          </Button>
+        ) : null
+      ) : (
+        <PropertiesMenu />
+      )}
       <SettingsMenu />
       <span className="flex-1" />
-      {canEdit ? (
+      {canEdit && view.layout !== 'chart' ? (
         <div className="flex items-center">
           <Button
             size="sm"

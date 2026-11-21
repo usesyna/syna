@@ -284,3 +284,56 @@ test('the page lists what it shows, and sharing it says what is left out', async
   await dialog.getByRole('button', { name: 'Close' }).click()
   expect(problems).toEqual([])
 })
+
+test('builds a chart in an embedded database and opens only readable rows', async ({ browser }) => {
+  const dashboard = await createPage('Chart dashboard')
+  await page.goto(`${projectPath}/pages/${dashboard}`)
+  await expect(editor(page)).toBeVisible()
+  await slash(page, 'database', /Database – inline/)
+  const block = editor(page).locator('[data-content-type=databaseView]')
+  await expect(block.getByRole('tab', { name: 'Table' })).toBeVisible()
+  const databaseId = (await block.getAttribute('data-database-id'))!
+  const property = await adaContext.request.post(`/api/v1/databases/${databaseId}/properties`, {
+    data: { name: 'Amount', type: 'number', config: {} },
+  })
+  expect(property.ok()).toBe(true)
+  const { id: amount } = await property.json()
+  for (const row of [
+    { title: 'Visible invoice', level_rank: INTERNAL, values: { [amount]: 12 } },
+    { title: 'Private invoice', level_rank: CONFIDENTIAL, values: { [amount]: 90 } },
+  ]) {
+    const added = await adaContext.request.post(`/api/v1/databases/${databaseId}/rows`, {
+      data: row,
+    })
+    expect(added.ok()).toBe(true)
+  }
+  await page.reload()
+  await block.getByRole('button', { name: 'Add a view' }).click()
+  await page.getByRole('button', { name: 'Chart', exact: true }).click()
+  await expect(block.getByRole('tab', { name: 'Chart' })).toBeVisible()
+  await block
+    .getByRole('toolbar', { name: 'View options' })
+    .getByRole('button', { name: 'Chart' })
+    .click()
+  const settings = block.getByRole('complementary', { name: 'Chart' })
+  await settings.getByLabel('Value', { exact: true }).selectOption('sum')
+  await expect(block.getByRole('button', { name: 'All rows · 102' })).toBeVisible()
+  await settings.getByRole('button', { name: 'Close chart settings' }).click()
+
+  const readerContext = await signedIn(browser, dorothy)
+  try {
+    const reader = await readerContext.newPage()
+    await reader.goto(`${projectPath}/pages/${dashboard}`)
+    const embedded = editor(reader).locator('[data-content-type=databaseView]')
+    const bar = embedded.getByRole('button', { name: 'All rows · 12' })
+    await expect(bar).toBeVisible()
+    await bar.focus()
+    await bar.press('Enter')
+    const drill = reader.getByRole('dialog', { name: 'Open rows' })
+    await expect(drill.getByRole('button', { name: 'Visible invoice' })).toBeVisible()
+    await expect(drill.getByText('Private invoice')).toHaveCount(0)
+  } finally {
+    await readerContext.close()
+  }
+  expect(problems).toEqual([])
+})

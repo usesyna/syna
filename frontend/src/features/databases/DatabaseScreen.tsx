@@ -114,6 +114,7 @@ function DatabaseView({
   const column = page.full_width ? 'max-w-full' : 'max-w-6xl'
   const [params, setParams] = useSearchParams()
   const phone = !useMediaQuery('(min-width: 40rem)')
+  const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const trashed = database.trashed_at !== null
   const canEdit = roleCanEdit(database.role) && !trashed
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
@@ -304,12 +305,16 @@ function DatabaseView({
     }
   }, [params, views, updateParams])
 
-  const selectView = (id: string) =>
+  const selectView = (id: string) => {
+    setChartSettingsView(null)
     updateParams((next) => {
       next.set('v', id)
       next.delete('a')
       next.delete('q')
     }, false)
+  }
+  const chartSettingsOpen = canEdit && chartSettingsView === view.id
+  const closeChartSettings = () => setChartSettingsView(null)
 
   return (
     <DatabaseContext.Provider value={context}>
@@ -410,13 +415,22 @@ function DatabaseView({
               />
               <div className="px-4 sm:px-12">
                 <ViewTabs view={view} onSelect={selectView} />
-                <Toolbar />
+                <Toolbar
+                  chartSettings={{
+                    open: chartSettingsOpen,
+                    onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
+                  }}
+                />
                 <AdhocBar />
                 <IndexingNote databaseId={database.id} />
               </div>
             </div>
             <div className={cn('mx-auto pb-24 sm:px-12', column)}>
-              <LayoutBody scroller={scroller} layout={view.layout} />
+              <LayoutBody
+                scroller={scroller}
+                layout={view.layout}
+                chartSettings={{ open: chartSettingsOpen, onClose: closeChartSettings }}
+              />
               <div className="sticky left-0 px-4 sm:px-0">
                 <PageSections workspace={workspace} page={page} />
               </div>

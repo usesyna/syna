@@ -31,7 +31,63 @@
     "list": "List",
     "gallery": "Gallery",
     "calendar": "Calendar",
-    "timeline": "Timeline"
+    "timeline": "Timeline",
+    "chart": "Chart"
+  },
+  "chart": {
+    "type": "Type",
+    "types": {
+      "bar": "Bar",
+      "stacked": "Stacked",
+      "line": "Line",
+      "area": "Area",
+      "donut": "Donut",
+      "number": "Number"
+    },
+    "data": "Data",
+    "axis": "X axis",
+    "slices": "Slices",
+    "split": "Split by",
+    "noSplit": "No split",
+    "dateBucket": "Group dates",
+    "intervals": {
+      "day": "By day",
+      "week": "By week",
+      "month": "By month"
+    },
+    "value": "Value",
+    "measure": "Property",
+    "aggregations": {
+      "count": "Count rows",
+      "sum": "Sum",
+      "average": "Average",
+      "min": "Minimum",
+      "max": "Maximum"
+    },
+    "ofMeasure": "{{aggregation}} of {{property}}",
+    "byProperty": "By {{property}}",
+    "splitBy": "Split by {{property}}",
+    "appearance": "Appearance",
+    "showValues": "Show values",
+    "showLegend": "Legend",
+    "legend": "Chart legend",
+    "access": "Totals include only the rows you can open.",
+    "close": "Close chart settings",
+    "allRows": "All rows",
+    "unavailableProperty": "Unavailable property",
+    "loading": "Loading chart",
+    "loadError": "The chart could not be loaded.",
+    "empty": "No values to chart.",
+    "noValue": "No value",
+    "zeroSlices": "All slice values are zero.",
+    "openRows": "Open rows",
+    "noRows": "No readable rows match.",
+    "moreRows": "Show more rows",
+    "retry": "Retry",
+    "errors": {
+      "too_large": "The chart has too much data. Narrow the view filter and try again.",
+      "invalid_property": "Choose an available property in the chart settings."
+    }
   },
   "view": {
     "tabs": "Views",

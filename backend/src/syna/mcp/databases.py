@@ -609,7 +609,8 @@ class GroupKey(Arguments):
 class QueryDatabase(Arguments):
     database_id: Id
     view_id: Id | None = Field(
-        default=None, description="Run this saved view: its filter, sorts and grouping."
+        default=None,
+        description="Run this saved view: its filter, sorts, grouping and chart, if any.",
     )
     filter: dict[str, Any] | None = Field(
         default=None, description=FILTER_HELP + " Added to the view's filter (see filter_mode)."
@@ -645,7 +646,8 @@ class QueryDatabase(Arguments):
         "with your own filter, sorts, title search and grouping. Values are keyed by property "
         "id with the property's name, options and people by name; long values are shortened "
         "(read the row whole with get_row). total counts the matching rows you can read; "
-        "pass next_cursor back as cursor for more."
+        "pass next_cursor back as cursor for more. The first result for a chart view includes "
+        "its aggregates."
     ),
 )
 async def query_database(call: Call, args: QueryDatabase) -> Outcome:
@@ -692,6 +694,16 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
         )
     if result.next_cursor:
         lines.append(f"More rows: call query_database again with cursor={result.next_cursor}")
+    if result.chart:
+        if result.chart.error:
+            lines.append(f"Chart unavailable ({result.chart.error}).")
+        elif result.chart.buckets:
+            lines.extend(
+                f"Chart: {bucket.axis_label or bucket.axis or 'All rows'}"
+                f"{' / ' + (bucket.series_label or bucket.series) if bucket.series else ''}"
+                f" = {bucket.value if bucket.value is not None else 'no value'}"
+                for bucket in result.chart.buckets[:MAX_ROWS]
+            )
     header = f"{result.total} matching rows you can read; {len(found_rows)} here:"
     return Outcome(
         {
@@ -701,6 +713,7 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
             "next_cursor": result.next_cursor,
             "groups": groups,
             "more_groups": more_groups,
+            **({"chart": result.chart.model_dump(mode="json")} if result.chart else {}),
         },
         _lines(header, lines, "No row you can read matches."),
     )
@@ -1450,7 +1463,10 @@ VIEW_CONFIG_HELP = (
     "date_property: the date of calendars and timelines; cover: what a gallery card shows "
     '("body" or a files property); card_size: small, medium or large; wrap_cells: true or '
     "false; property_widths: {property: pixels}; calculations: {property: function} as in "
-    "calculate_database (replaces them all). Properties by id or name."
+    "calculate_database (replaces them all); chart: settings for the chart layout. "
+    "Chart keys are type (bar, stacked, line, area, donut, number), axis, split (stacked), "
+    "date_bucket (day, week, month), aggregation (count, sum, average, min, max), value "
+    "(required except for count), show_values and show_legend. Properties by id or name."
 )
 
 
@@ -1472,6 +1488,12 @@ def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
             else sort
             for sort in out["sorts"]
         ]
+    if isinstance(out.get("chart"), Mapping):
+        chart = dict(out["chart"])
+        for key in ("axis", "split", "value"):
+            if isinstance(chart.get(key), str):
+                chart[key] = _property_id(schema, chart[key])
+        out["chart"] = chart
     if out.get("filter"):
         out["filter"] = _filter(out["filter"], schema)
     return out
@@ -1514,7 +1536,7 @@ class CreateView(Arguments):
     writes=True,
     description=(
         "Save a new view of a database you can edit, after the others: a table, board, "
-        "list, calendar, gallery or timeline with its own filter, sorts, grouping, visible "
+        "list, calendar, gallery, timeline or chart with its own filter, sorts, grouping, visible "
         "properties and calculations. Everyone who opens the database sees it."
     ),
 )

@@ -88,6 +88,7 @@ class DatabaseViewLayout(enum.StrEnum):
     CALENDAR = "calendar"
     GALLERY = "gallery"
     TIMELINE = "timeline"
+    CHART = "chart"
 
 
 class DatabaseView(UpdatedAtMixin, Base):

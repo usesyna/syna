@@ -15,6 +15,7 @@ an update replaces only the keys it names:
 * ``date_property``: the date shown by calendars and timelines.
 * ``cover``: what a gallery card shows: ``"body"``, a files property, or null.
 * ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
+* ``chart``: the chart type, axis, split, aggregation and appearance.
 * ``calculations``: ``{property id: function}``, shown under the columns (see
   ``syna.databases.calculations``); an update replaces the whole map, and
   ``"none"`` leaves a property out.
@@ -33,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions
 from syna.databases import calculations, query
 from syna.databases.access import DatabaseAccess, conflict, not_found
+from syna.databases.charts import clean_chart
 from syna.databases.models import DatabaseView, DatabaseViewLayout
 from syna.databases.properties import PropertyType, Schema, invalid
 from syna.workspaces.models import Role
@@ -52,6 +54,7 @@ _DEFAULTS: dict[str, Any] = {
     "card_size": "medium",
     "wrap_cells": False,
     "calculations": {},
+    "chart": None,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
 
@@ -117,6 +120,8 @@ def clean_config(
         elif key == "cover":
             if value != "body":
                 value = _property(schema, value, frozenset({T.FILES}), "cover")
+        elif key == "chart":
+            value = clean_chart(value, schema) if value is not None else None
         elif key == "calculations":
             value = calculations.clean_calculations(value, schema)
         elif key == "card_size":

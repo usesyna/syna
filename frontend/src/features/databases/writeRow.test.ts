@@ -45,6 +45,7 @@ function cached(client: QueryClient) {
         total: 2,
         next_cursor: null,
         groups: null,
+        chart: null,
       },
     ],
   })

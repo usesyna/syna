@@ -31,7 +31,63 @@
     "list": "Elenco",
     "gallery": "Galleria",
     "calendar": "Calendario",
-    "timeline": "Cronologia"
+    "timeline": "Cronologia",
+    "chart": "Grafico"
+  },
+  "chart": {
+    "type": "Tipo",
+    "types": {
+      "bar": "Barre",
+      "stacked": "Impilate",
+      "line": "Linea",
+      "area": "Area",
+      "donut": "Anello",
+      "number": "Numero"
+    },
+    "data": "Dati",
+    "axis": "Asse X",
+    "slices": "Fette",
+    "split": "Suddividi",
+    "noSplit": "Nessuna suddivisione",
+    "dateBucket": "Raggruppa date",
+    "intervals": {
+      "day": "Per giorno",
+      "week": "Per settimana",
+      "month": "Per mese"
+    },
+    "value": "Valore",
+    "measure": "Proprietà",
+    "aggregations": {
+      "count": "Conteggio delle righe",
+      "sum": "Somma",
+      "average": "Media",
+      "min": "Minimo",
+      "max": "Massimo"
+    },
+    "ofMeasure": "{{aggregation}} di {{property}}",
+    "byProperty": "Per {{property}}",
+    "splitBy": "Suddiviso per {{property}}",
+    "appearance": "Aspetto",
+    "showValues": "Mostra valori",
+    "showLegend": "Legenda",
+    "legend": "Legenda del grafico",
+    "access": "I totali contano solo le righe che puoi aprire.",
+    "close": "Chiudi le impostazioni del grafico",
+    "allRows": "Tutte le righe",
+    "unavailableProperty": "Proprietà non disponibile",
+    "loading": "Caricamento del grafico",
+    "loadError": "Impossibile caricare il grafico.",
+    "empty": "Non ci sono valori da rappresentare.",
+    "noValue": "Nessun valore",
+    "zeroSlices": "Tutti i valori delle fette sono zero.",
+    "openRows": "Apri righe",
+    "noRows": "Nessuna riga accessibile corrisponde.",
+    "moreRows": "Mostra altre righe",
+    "retry": "Riprova",
+    "errors": {
+      "too_large": "Il grafico contiene troppi dati. Restringi il filtro della vista e riprova.",
+      "invalid_property": "Scegli una proprietà disponibile nelle impostazioni del grafico."
+    }
   },
   "view": {
     "tabs": "Viste",

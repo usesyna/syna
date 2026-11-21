@@ -7,6 +7,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from syna.instance.settings import FontPair, Palette
 from syna.pages.models import PageKind
 from syna.pages.schemas import CoverToken
+from syna.sharing.content import PublicChart
 from syna.sharing.models import SuspendReason
 
 LinkStatus = Literal["active", "suspended", "expired", "unavailable"]
@@ -97,9 +98,7 @@ class PublicLinkPreview(BaseModel):
         description="Whiteboards embedded in those pages: they are never public and are left "
         "out. Whiteboards nested under the pages are never part of a link either."
     )
-    embedded_databases: int = Field(
-        description="Databases shown inside those pages: they are never public and are left out."
-    )
+    embedded_databases: int = Field(description="Embedded database views left out of those pages.")
     workspace_name_shown: bool
     page_ids: list[uuid.UUID] = Field(
         description="The pages confirming publishes, the shared page first: send them back "
@@ -236,6 +235,7 @@ class PublicPage(BaseModel):
         "show a neutral placeholder. Links and media addresses are http, https or mailto; "
         "a link mark carries only `href`."
     )
+    chart: PublicChart | None = None
     cover: PublicCover | None = Field(
         description="The cover of the page; null when it has none, or when its image is a file "
         "the link does not serve."

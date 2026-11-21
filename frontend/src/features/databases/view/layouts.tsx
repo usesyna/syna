@@ -1,9 +1,17 @@
-import { CalendarDays, ChartGantt, Kanban, LayoutGrid, List, Table2 } from 'lucide-react'
+import { BarChart3, CalendarDays, ChartGantt, Kanban, LayoutGrid, List, Table2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Database, Layout, Property, ViewConfig } from '../model/types'
-import { DATE_TYPES, GROUPABLE_TYPES } from '../model/types'
+import { CHART_DIMENSIONS, DATE_TYPES, DEFAULT_CHART, GROUPABLE_TYPES } from '../model/types'
 
-export const LAYOUTS: Layout[] = ['table', 'board', 'list', 'gallery', 'calendar', 'timeline']
+export const LAYOUTS: Layout[] = [
+  'table',
+  'board',
+  'list',
+  'gallery',
+  'calendar',
+  'timeline',
+  'chart',
+]
 
 export const LAYOUT_ICONS: Record<Layout, LucideIcon> = {
   table: Table2,
@@ -12,6 +20,7 @@ export const LAYOUT_ICONS: Record<Layout, LucideIcon> = {
   gallery: LayoutGrid,
   calendar: CalendarDays,
   timeline: ChartGantt,
+  chart: BarChart3,
 }
 
 /** The property a board groups by when nothing is chosen: a status, else a select, else a person. */
@@ -42,6 +51,10 @@ function cardProperties(properties: Property[], except: string | null): string[]
 
 /** Sensible settings for a new view of a layout. */
 export function initialConfig(layout: Layout, database: Database): Partial<ViewConfig> {
+  if (layout === 'chart') {
+    const axis = database.properties.find((prop) => CHART_DIMENSIONS.has(prop.type))
+    return { chart: { ...DEFAULT_CHART, axis: axis?.id ?? null } }
+  }
   if (layout === 'board') {
     const prop = boardProperty(database.properties)
     return prop

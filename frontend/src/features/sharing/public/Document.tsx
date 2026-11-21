@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
+import type { Schemas } from '@/api/client'
+import { PublicChartBlock } from './PublicChartBlock'
 
 /** A node of the ProseMirror JSON of a page, as the public reader receives it. */
 export interface DocNode {
@@ -288,6 +290,15 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
       }
       break
     }
+    case 'publicDatabaseChart':
+      element = attrs?.chart ? (
+        <PublicChartBlock
+          data={attrs as unknown as Schemas['PublicChart']}
+          pageHref={context.pageHref}
+          pageTitle={context.pageTitle}
+        />
+      ) : null
+      break
     case 'childPages': {
       // Only the sub-pages the link serves; with none, nothing at all.
       if (context.subpages.length === 0) return null

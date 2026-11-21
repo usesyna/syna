@@ -5337,6 +5337,330 @@
         "title": "ChannelCreate",
         "type": "object"
       },
+      "ChartBucket": {
+        "properties": {
+          "axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Axis"
+          },
+          "axis_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Axis Label"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "row_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Ids"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "series_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Label"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "axis",
+          "series",
+          "axis_label",
+          "series_label",
+          "color",
+          "value",
+          "row_ids"
+        ],
+        "title": "ChartBucket",
+        "type": "object"
+      },
+      "ChartBucketKey": {
+        "properties": {
+          "axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Axis"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          }
+        },
+        "title": "ChartBucketKey",
+        "type": "object"
+      },
+      "ChartConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregation": {
+            "default": "count",
+            "enum": [
+              "count",
+              "sum",
+              "average",
+              "min",
+              "max"
+            ],
+            "title": "Aggregation",
+            "type": "string"
+          },
+          "axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Axis"
+          },
+          "date_bucket": {
+            "default": "month",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Date Bucket",
+            "type": "string"
+          },
+          "show_legend": {
+            "default": true,
+            "title": "Show Legend",
+            "type": "boolean"
+          },
+          "show_values": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Values"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          },
+          "type": {
+            "default": "bar",
+            "enum": [
+              "bar",
+              "stacked",
+              "line",
+              "area",
+              "donut",
+              "number"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "type",
+          "axis",
+          "split",
+          "date_bucket",
+          "aggregation",
+          "value",
+          "show_values",
+          "show_legend"
+        ],
+        "title": "ChartConfig",
+        "type": "object"
+      },
+      "ChartResult": {
+        "properties": {
+          "axis_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Axis Name"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/ChartBucket"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ChartConfig"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "too_large",
+                  "invalid_property"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "number_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number Format"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "split_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split Name"
+          },
+          "value_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Name"
+          }
+        },
+        "required": [
+          "config",
+          "buckets",
+          "axis_name",
+          "split_name",
+          "value_name",
+          "number_format",
+          "precision",
+          "error"
+        ],
+        "title": "ChartResult",
+        "type": "object"
+      },
       "CommandIn": {
         "properties": {
           "argument_hint": {
@@ -9099,6 +9423,22 @@
       },
       "DatabaseQuery": {
         "properties": {
+          "chart_bucket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartBucketKey"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return the readable rows behind this chart bucket."
+          },
+          "chart_only": {
+            "description": "Return the chart without row details.",
+            "title": "Chart Only",
+            "type": "boolean"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -9207,6 +9547,16 @@
       },
       "DatabaseQueryResult": {
         "properties": {
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "groups": {
             "anyOf": [
               {
@@ -9257,7 +9607,8 @@
           "users",
           "total",
           "next_cursor",
-          "groups"
+          "groups",
+          "chart"
         ],
         "title": "DatabaseQueryResult",
         "type": "object"
@@ -10029,7 +10380,8 @@
           "list",
           "calendar",
           "gallery",
-          "timeline"
+          "timeline",
+          "chart"
         ],
         "title": "DatabaseViewLayout",
         "type": "string"
@@ -20361,6 +20713,23 @@
         "title": "PublicAppearance",
         "type": "object"
       },
+      "PublicChart": {
+        "properties": {
+          "chart": {
+            "$ref": "#/components/schemas/ChartResult"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "chart"
+        ],
+        "title": "PublicChart",
+        "type": "object"
+      },
       "PublicCover": {
         "description": "The cover of a page read through a public link.",
         "properties": {
@@ -20702,7 +21071,7 @@
             "type": "integer"
           },
           "embedded_databases": {
-            "description": "Databases shown inside those pages: they are never public and are left out.",
+            "description": "Embedded database views left out of those pages.",
             "title": "Embedded Databases",
             "type": "integer"
           },
@@ -20978,6 +21347,16 @@
           "appearance": {
             "$ref": "#/components/schemas/PublicAppearance"
           },
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicChart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "content": {
             "anyOf": [
               {
@@ -21051,6 +21430,7 @@
           "full_width",
           "show_subpages",
           "content",
+          "chart",
           "cover",
           "workspace_name",
           "appearance",

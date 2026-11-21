@@ -322,7 +322,7 @@ function Exposure({
   const children = usePageChildren(
     preview?.project_id ?? '',
     pageId,
-    Boolean(preview?.include_subpages && preview.embedded_databases),
+    Boolean(preview?.include_subpages),
   )
   const published = new Set(preview?.page_ids ?? [])
   const inlineDatabases = preview?.include_subpages
@@ -333,7 +333,6 @@ function Exposure({
   if (error) return <FormAlert>{errorMessage(error)}</FormAlert>
   const level = levels.data?.find((item) => item.rank === preview?.level_rank)
   const hidden: { icon: ReactNode; text: string }[] = []
-  // Embedded whiteboards and databases are not on the public page at all.
   const leftOut: { icon: ReactNode; text: string }[] = []
   if (preview?.embedded_whiteboards) {
     leftOut.push({

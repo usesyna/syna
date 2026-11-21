@@ -58,11 +58,11 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import User
-from syna.databases import formula
+from syna.databases import charts, formula
 from syna.databases.access import DatabaseAccess, Reader, not_found
 from syna.databases.compute import Computer, RowData, Used, _uuids, row_from, rows_select
 from syna.databases.formula import FormulaError
-from syna.databases.models import DatabaseRow, DatabaseView
+from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import (
     COMPUTED,
     Property,
@@ -322,7 +322,7 @@ def _resolve_day(value: str, today: date) -> date:
 class _Context:
     schema: Schema
     reader: Reader
-    user_id: uuid.UUID
+    user_id: uuid.UUID | None
     today: date
     computed: dict[str, set[uuid.UUID]] = field(default_factory=dict)
     readable_targets: set[str] = field(default_factory=set)
@@ -365,14 +365,14 @@ def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[
         condition = and_(
             cast(Attachment.id, Text) == items.c.value,
             Attachment.trashed_at.is_(None),
-            ctx.reader.can_read(Attachment.project_id, Attachment.level_rank),
+            ctx.reader.file_visible(Attachment.id, Attachment.project_id, Attachment.level_rank),
         )
     else:
         target = Page.__table__.alias("target")
         condition = and_(
             cast(target.c.id, Text) == items.c.value,
             target.c.trashed_at.is_(None),
-            ctx.reader.can_read(target.c.project_id, target.c.level_rank),
+            ctx.reader.page_visible(target.c.id, target.c.project_id, target.c.level_rank),
         )
     return exists(select(1).select_from(items).join(target, condition))
 
@@ -480,6 +480,8 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
     if kind in (T.CREATED_BY, T.LAST_EDITED_BY):
         column = Page.created_by_id if kind is T.CREATED_BY else Page.updated_by_id
         target = ctx.user_id if value == "me" else uuid.UUID(value)
+        if target is None:
+            return false() if operator == "equals" else true()
         if operator == "equals":
             return _bool(column == target)
         return or_(column.is_(None), column != target)
@@ -877,6 +879,8 @@ class QuerySpec:
     search: str | None = None
     cursor: str | None = None
     limit: int = 50
+    chart_only: bool = False
+    chart_bucket: charts.ChartBucketKey | None = None
 
 
 @dataclass
@@ -888,6 +892,7 @@ class QueryResult:
     groups: list[dict[str, Any]] | None
     # The attachments the cells and groups name, the related rows' ones included.
     files: frozenset[uuid.UUID] = frozenset()
+    chart: charts.ChartResult | None = None
 
 
 def row_json(row: RowData, cells: dict[str, Any]) -> dict[str, Any]:
@@ -920,6 +925,7 @@ class Plan:
     matching: Select
     keys: list[_Key]
     group_prop: Property | None
+    layout: DatabaseViewLayout | None
 
     def ordered(self) -> Select:
         columns = (key.expression.label(f"k{i}") for i, key in enumerate(self.keys))
@@ -943,18 +949,36 @@ async def plan(
     """Compile a view, or an ad-hoc filter and sorts, for the rows the caller can read. With
     ``track``, the computer also reads what the conditions on references look for in SQL
     (:func:`_reference_targets`), for a caller that passes on what a result was made from."""
-    schema = Schema(found.database.properties)
+    return await plan_for_reader(
+        session, Reader(principal), found.database, spec, now=now, track=track
+    )
+
+
+async def plan_for_reader(
+    session: AsyncSession,
+    reader: Reader,
+    database: Database,
+    spec: QuerySpec,
+    *,
+    now: datetime | None = None,
+    track: bool = False,
+) -> Plan:
+    schema = Schema(database.properties)
     config: dict[str, Any] = {}
+    layout = None
     if spec.view_id is not None:
         view = await session.get(DatabaseView, spec.view_id)
-        if view is None or view.database_id != found.id:
+        if view is None or view.database_id != database.id:
             raise not_found("View")
+        layout = view.layout
         config = dict(view.config)
     filters = [config["filter"]] if config.get("filter") and spec.filter_mode != "replace" else []
     if spec.filter:
         filters.append(clean_filter(spec.filter, schema))
     tree = {"and": filters} if filters else None
     sorts = clean_sorts(spec.sorts, schema) if spec.sorts is not None else config.get("sorts", [])
+    if spec.chart_only:
+        sorts = []
     group_by = spec.group_by if spec.group_by is not None else config.get("group_by")
     group_prop = schema.get(group_by) if group_by else None
     if (
@@ -966,19 +990,20 @@ async def plan(
     if group_prop is not None and group_prop.type not in GROUPABLE:
         group_prop = None
 
-    reader = Reader(principal)
     moment = now or datetime.now(UTC)
     computer = Computer(session, reader, now=moment)
-    computer.use_schema(found.id, schema)
+    computer.use_schema(database.id, schema)
     base = rows_select().where(
-        Page.parent_id == found.id,
+        Page.parent_id == database.id,
         Page.trashed_at.is_(None),
-        reader.can_read(Page.project_id, Page.level_rank),
+        reader.page_visible(Page.id, Page.project_id, Page.level_rank),
     )
     if spec.search:
         base = base.where(Page.title.ilike(_like(spec.search[:200], "%x%"), escape="\\"))
 
-    ctx = _Context(schema, reader, principal.user_id, moment.date())
+    ctx = _Context(
+        schema, reader, reader.principal.user_id if reader.principal else None, moment.date()
+    )
     leaves = _leaves(tree)
     relation_targets = []
     for leaf in leaves:
@@ -1007,7 +1032,7 @@ async def plan(
         await _reference_targets(session, computer, base, schema, leaves)
     matching = base.where(compile_filter(tree, ctx))
     keys = _expanded(_sort_keys(sorts, schema, orders))
-    return Plan(schema, config, computer, matching, keys, group_prop)
+    return Plan(schema, config, computer, matching, keys, group_prop, layout)
 
 
 async def _reference_targets(
@@ -1064,14 +1089,31 @@ async def query(
         await used.count(session, matching)
     groups = None
     if compiled.group_prop is not None:
-        groups = await groups_of(session, computer, matching, compiled.group_prop, compiled.config)
+        if not spec.chart_only and spec.chart_bucket is None:
+            groups = await groups_of(
+                session, computer, matching, compiled.group_prop, compiled.config
+            )
         if spec.group is not None:
             key = spec.group.get("key")
             matching = matching.where(
                 _group_condition(compiled.group_prop, None if key is None else str(key))
             )
             compiled.matching = matching
+    chart = None
+    if (
+        spec.chart_only or spec.chart_bucket is not None
+    ) and compiled.layout != DatabaseViewLayout.CHART:
+        raise invalid("Select a chart view to query its chart")
+    if compiled.layout == DatabaseViewLayout.CHART and (
+        not spec.cursor or spec.chart_only or spec.chart_bucket
+    ):
+        chart, members = await charts.calculate(session, compiled, drill=spec.chart_bucket)
+        if spec.chart_bucket is not None:
+            matching = matching.where(Page.id.in_(members))
+            compiled.matching = matching
     total = await session.scalar(select(func.count()).select_from(matching.subquery()))
+    if spec.chart_only:
+        return QueryResult([], {}, total or 0, None, None, chart=chart)
 
     limit = max(1, min(spec.limit, MAX_LIMIT))
     keys = compiled.keys
@@ -1098,4 +1140,5 @@ async def query(
         next_cursor=next_cursor,
         groups=groups,
         files=computer.files_read(),
+        chart=chart if spec.chart_bucket is None or (chart and chart.error) else None,
     )

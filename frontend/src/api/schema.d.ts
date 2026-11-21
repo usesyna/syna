@@ -9593,6 +9593,82 @@ export interface components {
       /** Topic */
       topic?: string
     }
+    /** ChartBucket */
+    ChartBucket: {
+      /** Axis */
+      axis: string | null
+      /** Axis Label */
+      axis_label: string | null
+      /** Color */
+      color: string | null
+      /** Row Ids */
+      row_ids: string[] | null
+      /** Series */
+      series: string | null
+      /** Series Label */
+      series_label: string | null
+      /** Value */
+      value: number | null
+    }
+    /** ChartBucketKey */
+    ChartBucketKey: {
+      /** Axis */
+      axis?: string | null
+      /** Series */
+      series?: string | null
+    }
+    /** ChartConfig */
+    ChartConfig: {
+      /**
+       * Aggregation
+       * @default count
+       * @enum {string}
+       */
+      aggregation: 'count' | 'sum' | 'average' | 'min' | 'max'
+      /** Axis */
+      axis: string | null
+      /**
+       * Date Bucket
+       * @default month
+       * @enum {string}
+       */
+      date_bucket: 'day' | 'week' | 'month'
+      /**
+       * Show Legend
+       * @default true
+       */
+      show_legend: boolean
+      /** Show Values */
+      show_values: boolean | null
+      /** Split */
+      split: string | null
+      /**
+       * Type
+       * @default bar
+       * @enum {string}
+       */
+      type: 'bar' | 'stacked' | 'line' | 'area' | 'donut' | 'number'
+      /** Value */
+      value: string | null
+    }
+    /** ChartResult */
+    ChartResult: {
+      /** Axis Name */
+      axis_name: string | null
+      /** Buckets */
+      buckets: components['schemas']['ChartBucket'][]
+      config: components['schemas']['ChartConfig']
+      /** Error */
+      error: ('too_large' | 'invalid_property') | null
+      /** Number Format */
+      number_format: string | null
+      /** Precision */
+      precision: number | null
+      /** Split Name */
+      split_name: string | null
+      /** Value Name */
+      value_name: string | null
+    }
     /** CommandIn */
     CommandIn: {
       /**
@@ -11197,6 +11273,13 @@ export interface components {
     }
     /** DatabaseQuery */
     DatabaseQuery: {
+      /** @description Return the readable rows behind this chart bucket. */
+      chart_bucket?: components['schemas']['ChartBucketKey'] | null
+      /**
+       * Chart Only
+       * @description Return the chart without row details.
+       */
+      chart_only?: boolean
       /** Cursor */
       cursor?: string | null
       /**
@@ -11236,6 +11319,7 @@ export interface components {
     }
     /** DatabaseQueryResult */
     DatabaseQueryResult: {
+      chart: components['schemas']['ChartResult'] | null
       /** Groups */
       groups: components['schemas']['DatabaseGroup'][] | null
       /** Next Cursor */
@@ -11565,7 +11649,7 @@ export interface components {
      * DatabaseViewLayout
      * @enum {string}
      */
-    DatabaseViewLayout: 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline'
+    DatabaseViewLayout: 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart'
     /** DatabaseViewMove */
     DatabaseViewMove: {
       /** Before Id */
@@ -15941,6 +16025,12 @@ export interface components {
        */
       palette: 'pine' | 'indigo' | 'slate' | 'plum' | 'ochre' | 'brick'
     }
+    /** PublicChart */
+    PublicChart: {
+      chart: components['schemas']['ChartResult']
+      /** Title */
+      title: string
+    }
     /**
      * PublicCover
      * @description The cover of a page read through a public link.
@@ -16089,7 +16179,7 @@ export interface components {
       citations: number
       /**
        * Embedded Databases
-       * @description Databases shown inside those pages: they are never public and are left out.
+       * @description Embedded database views left out of those pages.
        */
       embedded_databases: number
       /**
@@ -16232,6 +16322,7 @@ export interface components {
      */
     PublicPage: {
       appearance: components['schemas']['PublicAppearance']
+      chart: components['schemas']['PublicChart'] | null
       /**
        * Content
        * @description ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.

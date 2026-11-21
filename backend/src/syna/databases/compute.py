@@ -312,7 +312,9 @@ class Computer:
         missing = list({row_id for row_id in ids if row_id not in self.rows})
         if not missing:
             return
-        readable = self.reader.can_read(Page.project_id, Page.level_rank).label("readable")
+        readable = self.reader.page_visible(Page.id, Page.project_id, Page.level_rank).label(
+            "readable"
+        )
         records = await self.session.execute(
             rows_select()
             .add_columns(readable)
@@ -324,6 +326,8 @@ class Computer:
             self.rows.setdefault(row_id, None)
 
     async def load_users(self, ids: Iterable[uuid.UUID]) -> None:
+        if self.reader.published_pages is not None:
+            return
         missing = list({user_id for user_id in ids if user_id not in self.users})
         if missing:
             rows = await self.session.execute(
@@ -347,7 +351,9 @@ class Computer:
             ).where(
                 Attachment.id.in_(missing),
                 Attachment.trashed_at.is_(None),
-                self.reader.can_read(Attachment.project_id, Attachment.level_rank),
+                self.reader.file_visible(
+                    Attachment.id, Attachment.project_id, Attachment.level_rank
+                ),
             )
         )
         for row in rows:
@@ -361,14 +367,22 @@ class Computer:
         for file_id in missing:
             self.files.setdefault(file_id, None)
 
-    async def prepare(self, rows: Sequence[RowData], schema: Schema) -> None:
+    async def prepare(
+        self,
+        rows: Sequence[RowData],
+        schema: Schema,
+        *,
+        properties: Sequence[Property] | None = None,
+    ) -> None:
         """Load in a few queries what the cells of these rows refer to."""
         users: set[uuid.UUID] = set()
         files: set[uuid.UUID] = set()
         related: set[uuid.UUID] = set()
+        props = schema.active if properties is None else properties
         for row in rows:
-            users.update(user for user in (row.created_by_id, row.updated_by_id) if user)
-            for prop in schema.active:
+            if properties is None:
+                users.update(user for user in (row.created_by_id, row.updated_by_id) if user)
+            for prop in props:
                 value = row.values.get(prop.id)
                 if prop.type is T.PERSON:
                     users.update(_uuids(value))

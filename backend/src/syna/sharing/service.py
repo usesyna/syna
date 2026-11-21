@@ -70,6 +70,7 @@ from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
 from syna.files.models import MemoryFile
 from syna.memory.models import MemoryItem
+from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.service import PageAccess
@@ -424,7 +425,12 @@ async def record_view(session: AsyncSession, link: PublicLink) -> None:
 
 
 async def render(
-    session: AsyncSession, opened: Opened, page_ids: set[uuid.UUID], token: str
+    session: AsyncSession,
+    opened: Opened,
+    page_ids: set[uuid.UUID],
+    token: str,
+    *,
+    include_charts: bool = False,
 ) -> dict[uuid.UUID, Any]:
     return await content.render(
         session,
@@ -434,6 +440,7 @@ async def render(
         workspace_id=opened.link.workspace_id,
         project_id=opened.link.project_id,
         ceiling=opened.ceiling,
+        include_charts=include_charts,
     )
 
 
@@ -500,6 +507,7 @@ async def _eligible(
         workspace_id=workspace_id,
         project_id=project_id,
         ceiling=ceiling,
+        include_charts=True,
     )
     return served, rendered
 
@@ -545,7 +553,12 @@ async def preview(
         people=counts[content.PERSON_PLACEHOLDER],
         living_blocks=sum(map(content.living_blocks, snapshots)),
         embedded_whiteboards=sum(map(content.embedded_whiteboards, snapshots)),
-        embedded_databases=sum(map(content.embedded_databases, snapshots)),
+        embedded_databases=sum(map(content.embedded_databases, snapshots))
+        - sum(
+            node.get("type") == content.PUBLIC_CHART
+            for body in rendered.values()
+            for node in document.nodes(body)
+        ),
         workspace_name_shown=workspace_settings.get_settings(workspace).public_links_show_workspace,
         page_ids=[shared.id for shared in served.pages],
         attachment_ids=sorted(served.attachments),

@@ -17,6 +17,7 @@ import { applyFontPair } from '@/lib/fontPair'
 import { applyPalette } from '@/lib/palette'
 import { listsSubpages, PublicDocument } from './Document'
 import type { DocNode } from './Document'
+import { PublicChartBlock } from './PublicChartBlock'
 import './public.css'
 
 type PublicPageData = Schemas['PublicPage']
@@ -192,6 +193,13 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
           {title}
         </h1>
         <div className="mt-8">
+          {data.chart ? (
+            <PublicChartBlock
+              data={data.chart}
+              pageHref={href}
+              pageTitle={(id) => known.get(id)?.title ?? null}
+            />
+          ) : null}
           {data.content ? (
             <PublicDocument
               doc={data.content as unknown as DocNode}

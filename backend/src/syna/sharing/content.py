@@ -22,8 +22,9 @@ what is served.
   dropped with its content, an unknown mark is dropped from its text. A living
   block is left out with everything it holds: it is derived from memory that
   the page's signed-in readers can open, never for anonymous readers. An
-  embedded whiteboard or database is left out with its block: no id, title,
-  preview or rows. The list of child pages goes through as an empty block: the reader
+  embedded whiteboard or database is left out with its block. A saved chart
+  of a database in the publication can use the rows the same link serves.
+  The list of child pages goes through as an empty block: the reader
   shows in its place the sub-pages the link serves (the pages of the publication), never
   a title from the document. A callout keeps its text and its tone (note, decision or
   warning), no other attribute. Columns keep their layout and are made safe like the rest:
@@ -47,11 +48,15 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna.auth.models import User
+from syna.databases import charts, query
+from syna.databases.access import Reader
+from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.pages import document
 from syna.pages.display import inherited_value
 from syna.pages.markdown import CALLOUT, CALLOUT_TONES
@@ -71,6 +76,7 @@ _ATTACHMENT_URL = re.compile(r"/api/v1/attachments/([0-9a-fA-F-]{36})/content")
 
 # The block an automation rule keeps up to date (see "Living blocks" in syna.pages.document).
 LIVING_BLOCK = "livingBlock"
+PUBLIC_CHART = "publicDatabaseChart"
 
 # What the public reader may receive: the nodes and marks of the editor.
 NODE_TYPES = frozenset(
@@ -136,6 +142,11 @@ class SharedPage:
     cover_offset: int
 
 
+class PublicChart(BaseModel):
+    title: str
+    chart: charts.ChartResult
+
+
 @dataclass(slots=True)
 class Publication:
     """What a link makes public, as of now."""
@@ -144,6 +155,7 @@ class Publication:
     # The root first, then the sub-pages in tree order.
     pages: list[SharedPage]
     attachments: set[uuid.UUID] = field(default_factory=set)
+    charts: dict[uuid.UUID, PublicChart] = field(default_factory=dict)
     # The attachments confirmed for a link; None for a preview, which shows all.
     confirmed_attachments: frozenset[uuid.UUID] | None = None
 
@@ -208,6 +220,7 @@ class _Context:
     attachments: set[uuid.UUID]
     names: dict[uuid.UUID, str]
     text: str
+    charts: dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart]
 
 
 def sanitize(
@@ -217,11 +230,14 @@ def sanitize(
     pages: set[uuid.UUID],
     attachments: set[uuid.UUID],
     names: dict[uuid.UUID, str],
+    charts: dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart] | None = None,
 ) -> Json | None:
     """The snapshot of a page as the public may read it (see the module docstring)."""
     if not isinstance(snapshot, dict):
         return None
-    context = _Context(token, pages, attachments, names, _written_text(snapshot).casefold())
+    context = _Context(
+        token, pages, attachments, names, _written_text(snapshot).casefold(), charts or {}
+    )
     return _node(snapshot, context)
 
 
@@ -306,7 +322,11 @@ def _node(node: Json, context: _Context) -> Json | None:
         if name and name.casefold() in context.text:
             return {"type": "text", "text": name}
         return {"type": PERSON_PLACEHOLDER}
-    if node_type not in NODE_TYPES or _holds_left_out_block(node):
+    if node_type == document.DATABASE_VIEW_BLOCK:
+        key = _chart_ref(node)
+        chart = context.charts.get(key) if key is not None else None
+        return {"type": PUBLIC_CHART, "attrs": chart.model_dump(mode="json")} if chart else None
+    if node_type not in NODE_TYPES or _holds_left_out_block(node, context.charts):
         return None
     result: Json = {"type": node_type}
     if node_type == "text":
@@ -364,13 +384,94 @@ _LEFT_OUT_BLOCKS = frozenset(
 )
 
 
-def _holds_left_out_block(node: Json) -> bool:
+def _holds_left_out_block(
+    node: Json, shown: Collection[tuple[uuid.UUID, uuid.UUID | None]] = ()
+) -> bool:
     """A block whose content is a living block (its nested blocks are the derived content)
     or an embedded whiteboard or database: the whole block is left out."""
     content = node.get("content")
     return isinstance(content, list) and any(
-        isinstance(child, dict) and child.get("type") in _LEFT_OUT_BLOCKS for child in content
+        isinstance(child, dict)
+        and child.get("type") in _LEFT_OUT_BLOCKS
+        and _chart_ref(child) not in shown
+        for child in content
     )
+
+
+def _chart_ref(node: Json) -> tuple[uuid.UUID, uuid.UUID | None] | None:
+    attrs = node.get("attrs")
+    if node.get("type") != document.DATABASE_VIEW_BLOCK or not isinstance(attrs, dict):
+        return None
+    database_id = _uuid(attrs.get(document.DATABASE_ATTRIBUTE))
+    view_id = _uuid(attrs.get(document.VIEW_ATTRIBUTE))
+    return (database_id, view_id) if database_id is not None else None
+
+
+async def _public_charts(
+    session: AsyncSession,
+    publication: Publication,
+    stored: dict[uuid.UUID, Json | None],
+    reader: Reader,
+) -> dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart]:
+    refs = {
+        ref
+        for snapshot in stored.values()
+        for node in document.nodes(snapshot)
+        if (ref := _chart_ref(node)) is not None
+    }
+    direct = {
+        page.id
+        for page in publication.pages
+        if page.kind == PageKind.DATABASE and page.id in stored
+    }
+    refs.update((page_id, None) for page_id in direct)
+    ids = {database_id for database_id, _ in refs} & publication.page_ids
+    if not ids:
+        return {}
+    databases = {
+        database.id: database
+        for database in await session.scalars(select(Database).where(Database.id.in_(ids)))
+    }
+    views = (
+        await session.scalars(
+            select(DatabaseView)
+            .where(DatabaseView.database_id.in_(ids))
+            .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
+        )
+    ).all()
+    defaults: dict[uuid.UUID, DatabaseView] = {}
+    for view in views:
+        defaults.setdefault(view.database_id, view)
+    by_id = {view.id: view for view in views}
+    cached: dict[uuid.UUID, PublicChart] = {}
+    shown: dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart] = {}
+    for key in refs:
+        database_id, view_id = key
+        if database_id not in databases:
+            continue
+        view = by_id.get(view_id) if view_id else None
+        if view is None or view.database_id != database_id:
+            view = defaults.get(database_id)
+        if view is None or view.layout != DatabaseViewLayout.CHART:
+            continue
+        if view.id not in cached:
+            compiled = await query.plan_for_reader(
+                session,
+                reader,
+                databases[database_id],
+                query.QuerySpec(view_id=view.id, chart_only=True),
+            )
+            result, _ = await charts.calculate(session, compiled, public=True)
+            # Property ids are for editing; the public renderer only needs their labels.
+            result.config = result.config.model_copy(
+                update={"axis": None, "split": None, "value": None}
+            )
+            cached[view.id] = PublicChart(title=view.name, chart=result)
+        shown[key] = cached[view.id]
+    publication.charts.update(
+        {page_id: shown[page_id, None] for page_id in direct if (page_id, None) in shown}
+    )
+    return shown
 
 
 def placeholders(content: Json | None) -> dict[str, int]:
@@ -536,6 +637,7 @@ async def render(
     workspace_id: uuid.UUID,
     project_id: uuid.UUID,
     ceiling: int,
+    include_charts: bool = False,
 ) -> dict[uuid.UUID, Json | None]:
     """The sanitised content of some pages of a publication.
 
@@ -554,7 +656,29 @@ async def render(
         session, {i for snapshot in stored.values() for i in mentioned_users(snapshot)}
     )
     shared = publication.page_ids
+    published_charts = (
+        await _public_charts(
+            session,
+            publication,
+            stored,
+            Reader(
+                project_id=project_id,
+                level_rank=ceiling,
+                published_pages=shared,
+                published_files=allowed,
+            ),
+        )
+        if include_charts
+        else {}
+    )
     return {
-        page_id: sanitize(snapshot, token=token, pages=shared, attachments=allowed, names=names)
+        page_id: sanitize(
+            snapshot,
+            token=token,
+            pages=shared,
+            attachments=allowed,
+            names=names,
+            charts=published_charts,
+        )
         for page_id, snapshot in stored.items()
     }

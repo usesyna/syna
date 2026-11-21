@@ -15,6 +15,7 @@ export const databaseKeys = {
   row: (rowId: string) => ['databases', 'row', rowId] as const,
   list: (workspaceId: string) => ['databases', 'list', workspaceId] as const,
   calculations: (databaseId: string) => ['databases', databaseId, 'calculations'] as const,
+  charts: (databaseId: string) => ['databases', databaseId, 'charts'] as const,
   picker: (databaseId: string, search: string) =>
     ['databases', databaseId, 'picker', search] as const,
 }
@@ -110,6 +111,31 @@ export function useCalculations(
     // The numbers of the previous choice stay on screen until the new ones arrive.
     placeholderData: (previous, query) =>
       previous && query?.queryKey[1] === databaseId ? previous : undefined,
+  })
+}
+
+export function useChart(databaseId: string, spec: QuerySpec, config: unknown) {
+  return useQuery({
+    queryKey: [...databaseKeys.charts(databaseId), spec, config] as const,
+    queryFn: () => queryRows(databaseId, { ...queryBody(spec, undefined), chart_only: true }),
+  })
+}
+
+export function useChartRows(
+  databaseId: string,
+  spec: QuerySpec,
+  bucket: Schemas['ChartBucketKey'],
+) {
+  return useInfiniteQuery({
+    queryKey: [...databaseKeys.charts(databaseId), spec, bucket, 'rows'] as const,
+    queryFn: ({ pageParam }) =>
+      queryRows(databaseId, {
+        ...queryBody(spec, undefined),
+        chart_bucket: bucket,
+        cursor: pageParam,
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
   })
 }
 
@@ -317,6 +343,7 @@ export function refreshCalculations(queryClient: QueryClient, databaseId: string
     setTimeout(() => {
       calculationTimers.delete(databaseId)
       void queryClient.invalidateQueries({ queryKey: databaseKeys.calculations(databaseId) })
+      void queryClient.invalidateQueries({ queryKey: databaseKeys.charts(databaseId) })
     }, 400),
   )
 }

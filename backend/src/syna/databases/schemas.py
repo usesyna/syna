@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from syna.databases.charts import ChartBucketKey, ChartResult
 from syna.databases.models import DatabaseViewLayout
 from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
 from syna.pages.schemas import PageBreadcrumb
@@ -303,6 +304,10 @@ class DatabaseQuery(BaseModel):
     search: str | None = Field(default=None, max_length=200, description="Matches titles.")
     cursor: str | None = None
     limit: int = Field(default=50, ge=1, le=200)
+    chart_only: bool = Field(default=False, description="Return the chart without row details.")
+    chart_bucket: ChartBucketKey | None = Field(
+        default=None, description="Return the readable rows behind this chart bucket."
+    )
 
 
 class DatabaseGroup(BaseModel):
@@ -317,6 +322,7 @@ class DatabaseQueryResult(BaseModel):
     total: int = Field(description="Matching rows the caller can read.")
     next_cursor: str | None
     groups: list[DatabaseGroup] | None
+    chart: ChartResult | None = None
 
 
 class DatabaseCalculationQuery(BaseModel):

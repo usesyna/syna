@@ -276,7 +276,7 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
         # What opening the link withdrew (see ``service._settle``) is kept.
         await session.commit()
         raise _gone()
-    rendered = await service.render(session, opened, {page.id}, token)
+    rendered = await service.render(session, opened, {page.id}, token, include_charts=True)
     look = await instance_settings.get_settings(session)
     await service.record_view(session, opened.link)
     await session.commit()
@@ -287,6 +287,7 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
         full_width=page.full_width,
         show_subpages=page.show_subpages,
         content=rendered.get(page.id),
+        chart=publication.charts.get(page.id),
         cover=_cover(content.public_cover(page, token, publication.attachments)),
         workspace_name=opened.workspace_name,
         appearance=PublicAppearance(palette=look.palette, font_pair=look.font_pair),

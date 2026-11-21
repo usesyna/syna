@@ -6,7 +6,7 @@ it, so opening them follows the page rules (project, level, trash).
 """
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from fastapi import status
@@ -31,7 +31,8 @@ class Reader:
     Either a principal (its access scope decides), or, for derived text such as
     the plain-text rendering of a row for indexing, the audience of one row:
     only content in its project and at most at its level, so that nothing
-    derived from a row reaches people who could not read its inputs.
+    derived from a row reaches people who could not read its inputs. For a
+    publication, the link also restricts reads to its confirmed pages and files.
     """
 
     def __init__(
@@ -40,10 +41,14 @@ class Reader:
         *,
         project_id: uuid.UUID | None = None,
         level_rank: int | None = None,
+        published_pages: Collection[uuid.UUID] | None = None,
+        published_files: Collection[uuid.UUID] = (),
     ) -> None:
         self.principal = principal
         self.project_id = project_id
         self.level_rank = level_rank
+        self.published_pages = published_pages
+        self.published_files = published_files
         self.scope = permissions.access_scope_cte(principal) if principal is not None else None
 
     def can_read(
@@ -56,6 +61,28 @@ class Reader:
             return and_(project_id == self.project_id, level_rank <= self.level_rank)
         visible = permissions.content_visible(self.principal, self.scope, project_id, level_rank)
         return exists(select(1).select_from(self.scope).where(visible))
+
+    def page_visible(
+        self,
+        page_id: ColumnElement[uuid.UUID],
+        project_id: ColumnElement[uuid.UUID],
+        level_rank: ColumnElement[int],
+    ) -> ColumnElement[bool]:
+        visible = self.can_read(project_id, level_rank)
+        if self.published_pages is not None:
+            visible = and_(visible, page_id.in_(self.published_pages))
+        return visible
+
+    def file_visible(
+        self,
+        file_id: ColumnElement[uuid.UUID],
+        project_id: ColumnElement[uuid.UUID],
+        level_rank: ColumnElement[int],
+    ) -> ColumnElement[bool]:
+        visible = self.can_read(project_id, level_rank)
+        if self.published_pages is not None:
+            visible = and_(visible, file_id.in_(self.published_files))
+        return visible
 
 
 @dataclass(frozen=True, slots=True)

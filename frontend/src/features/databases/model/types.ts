@@ -9,6 +9,10 @@ export type Row = Schemas['DatabaseRowOut']
 export type RowDetail = Schemas['DatabaseRowDetail']
 export type Template = Schemas['DatabaseTemplateOut']
 export type QueryResult = Schemas['DatabaseQueryResult']
+export type ChartConfig = Required<Schemas['ChartConfig']>
+export type ChartResult = Schemas['ChartResult']
+export type ChartBucket = Schemas['ChartBucket']
+export type ChartBucketKey = Schemas['ChartBucketKey']
 export type QueryGroup = Schemas['DatabaseGroup']
 export type ImportOutcome = Schemas['DatabaseImportOutcome']
 export type Conversion = Schemas['DatabasePropertyConversion']
@@ -107,6 +111,30 @@ export type FilterNode = FilterLeaf | FilterGroup
 
 export type GroupKey = string | null
 
+export const DEFAULT_CHART: ChartConfig = {
+  type: 'bar',
+  axis: null,
+  split: null,
+  date_bucket: 'month',
+  aggregation: 'count',
+  value: null,
+  show_values: null,
+  show_legend: true,
+}
+
+export function showChartValues(config: ChartConfig): boolean {
+  return config.show_values ?? (config.type === 'bar' || config.type === 'stacked')
+}
+
+export const CHART_DIMENSIONS = new Set<PropertyType>([
+  'select',
+  'status',
+  'person',
+  'date',
+  'relation',
+])
+export const CHART_MEASURES = new Set<PropertyType>(['number', 'formula', 'rollup'])
+
 export interface ViewConfig {
   visible_properties: string[] | null
   property_widths: Record<string, number>
@@ -122,6 +150,7 @@ export interface ViewConfig {
   wrap_cells: boolean
   /** `{property id: function}`: the calculations under the columns, in the table and the board. */
   calculations: Record<string, string>
+  chart?: ChartConfig | null
 }
 
 export const DEFAULT_CONFIG: ViewConfig = {

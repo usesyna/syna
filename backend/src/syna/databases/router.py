@@ -466,6 +466,8 @@ async def _run_query(
             search=payload.search,
             cursor=payload.cursor,
             limit=payload.limit,
+            chart_only=payload.chart_only,
+            chart_bucket=payload.chart_bucket,
         ),
     )
     return DatabaseQueryResult(
@@ -474,6 +476,7 @@ async def _run_query(
         total=result.total,
         next_cursor=result.next_cursor,
         groups=result.groups,
+        chart=result.chart,
     )
 
 

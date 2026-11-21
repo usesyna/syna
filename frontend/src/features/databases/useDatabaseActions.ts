@@ -325,6 +325,9 @@ export function useDatabaseActions(database: Database) {
           }),
         )
         setView(view)
+        if (view.layout === 'chart') {
+          void queryClient.invalidateQueries({ queryKey: databaseKeys.charts(id) })
+        }
         return view
       } catch (error) {
         failed(t('errors.saveView'))(error)
