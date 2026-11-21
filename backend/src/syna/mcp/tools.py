@@ -490,6 +490,7 @@ async def _room_write(
     editor_id: uuid.UUID,
     base_version: int | None = None,
     metadata: Callable[[], Json] = dict,
+    agent_revision: pages.AgentRevision | None = None,
 ) -> tuple[int, bool]:
     """Change a page or a board through its room; returns the version and whether it changed.
 
@@ -536,6 +537,7 @@ async def _room_write(
         editor_id=editor_id,
         authorize=lambda: still_authorized(call, writes=True),
         record=record,
+        agent_revision=agent_revision,
     )
     return version, bool(recorded)
 
@@ -1809,10 +1811,14 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
     # A page nobody could open yet: its content is stored with it, in one transaction.
     state, text, snapshot = _new_state(content.from_markdown(args.markdown))
     version = await pages.store_content(
-        call.session, page.id, state=state, text=text, snapshot=snapshot, editor_id=access.user_id
+        call.session,
+        page.id,
+        state=state,
+        text=text,
+        snapshot=snapshot,
+        editor_id=access.user_id,
+        agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
     )
-    found = await pages.get_page(call.session, call.principal, page.id, Role.EDITOR)
-    await pages.save_version(call.session, found, _agent_label(call), revision_agent(call))
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     return Outcome(
@@ -1892,6 +1898,7 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             editor_id=found.access.user_id,
             base_version=args.base_version,
             metadata=lambda: {"mode": args.mode},
+            agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
         )
     except VersionConflict as conflict:
         raise ToolError(
@@ -1906,7 +1913,6 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         raise ToolError("page.not_found", "Page not found") from None
     if args.title is not None:
         await pages.update_page(call.session, found, {"title": args.title})
-    await pages.save_version(call.session, found, _agent_label(call), revision_agent(call))
     page = found.page
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     verb = "Appended to" if args.mode == "append" else "Replaced the content of"

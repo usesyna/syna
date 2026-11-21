@@ -1433,6 +1433,12 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
 # --- Stored content and revisions -------------------------------------------
 
 
+@dataclass(frozen=True)
+class AgentRevision:
+    agent: PageRevisionAgent
+    label: str | None
+
+
 async def _add_revision(
     session: AsyncSession,
     *,
@@ -1490,12 +1496,14 @@ async def store_content(
     editor_id: uuid.UUID | None,
     content_author_known: bool = True,
     restored_from_id: uuid.UUID | None = None,
+    agent_revision: AgentRevision | None = None,
 ) -> int | None:
     """Store the document of a page with what was derived from it; returns the new version.
 
     The state being replaced is kept as an automatic revision when the last
     revision is older than `AUTO_REVISION_INTERVAL`, and always before a
-    restore, so that no restore loses work. Returns None when the page is gone.
+    restore, so that no restore loses work. A restore or an agent write also
+    keeps the new version in this transaction. Returns None when the page is gone.
     """
     page = (
         await session.execute(
@@ -1558,18 +1566,20 @@ async def store_content(
         )
         .execution_options(synchronize_session=False)
     )
-    if restored_from_id is not None:
+    if restored_from_id is not None or agent_revision is not None:
         await _add_revision(
             session,
             workspace_id=page.workspace_id,
             page_id=page_id,
-            kind=PageRevisionKind.RESTORE,
+            kind=PageRevisionKind.RESTORE if restored_from_id else PageRevisionKind.MANUAL,
             title=page.title,
             state=state,
             page_version=version,
             level_rank=page.level_rank,
             user_id=editor_id,
             content_author_id=content_author_id,
+            label=agent_revision.label if agent_revision else None,
+            agent=agent_revision.agent if agent_revision else None,
             restored_from_id=restored_from_id,
         )
     await events.emit(
@@ -1619,12 +1629,8 @@ async def save_version(
     session: AsyncSession,
     found: PageAccess,
     label: str | None,
-    agent: PageRevisionAgent | None = None,
 ) -> PageRevision:
-    """Keep the stored content of a page as a revision, on request.
-
-    The author stays the person; ``agent`` says an agent wrote it for them.
-    """
+    """Keep the stored content of a page as a revision, on request."""
     found = await lock_for_content(session, found)
     page = found.page
     state, version, content_author_id = (
@@ -1644,7 +1650,6 @@ async def save_version(
         user_id=found.access.user_id,
         content_author_id=content_author_id,
         label=label,
-        agent=agent,
     )
 
 

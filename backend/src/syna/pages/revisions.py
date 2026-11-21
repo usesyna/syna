@@ -1,11 +1,11 @@
 """Block comparison and selective restoration of document versions."""
 
+from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 
-from pycrdt import Doc, XmlElement, XmlFragment
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 
 from syna.errors import ApiError
 from syna.pages import document
@@ -32,12 +32,18 @@ class Block:
         return self.path, self.headings
 
 
-def _layout(doc: Doc) -> tuple[dict[str, Block], dict[Path, XmlElement | XmlFragment]]:
+@dataclass
+class BlockParent:
+    node: XmlElement | XmlFragment
+    headings: tuple[str, ...]
+
+
+def _layout(doc: Doc) -> tuple[dict[str, Block], dict[Path, BlockParent]]:
     blocks: dict[str, Block] = {}
-    parents: dict[Path, XmlElement | XmlFragment] = {}
+    parents: dict[Path, BlockParent] = {}
 
     def visit(parent: XmlElement | XmlFragment, path: Path, inherited: tuple[str, ...]) -> None:
-        parents[path] = parent
+        parents[path] = BlockParent(parent, inherited)
         positions: dict[str, int] = defaultdict(int)
         headings: list[tuple[str, int]] = []
         for index, child in enumerate(parent.children):
@@ -57,8 +63,7 @@ def _layout(doc: Doc) -> tuple[dict[str, Block], dict[Path, XmlElement | XmlFrag
                 continue
             if isinstance(key, str):
                 if (level := _heading(body)) is not None:
-                    while headings and headings[-1][1] >= level:
-                        headings.pop()
+                    _trim_headings(headings, level)
                     section = (*inherited, *(heading for heading, _ in headings))
                     headings.append((key, level))
                 blocks.setdefault(key, Block(child, body, path, index, key, section))
@@ -125,6 +130,31 @@ def _heading(body: XmlElement) -> int | None:
         return 1
 
 
+def _trim_headings(headings: list[tuple[str, int]], level: int) -> None:
+    while headings and headings[-1][1] >= level:
+        headings.pop()
+
+
+def _stable_siblings(old: list[str], new: list[str]) -> Iterator[str]:
+    """Find a longest increasing subsequence of the old positions in the new order."""
+    positions = {key: index for index, key in enumerate(old)}
+    tails: list[int] = []
+    previous = [-1] * len(old)
+    for key in new:
+        position = positions[key]
+        length = bisect_left(tails, position)
+        if length:
+            previous[position] = tails[length - 1]
+        if length == len(tails):
+            tails.append(position)
+        else:
+            tails[length] = position
+    position = tails[-1]
+    while position != -1:
+        yield old[position]
+        position = previous[position]
+
+
 def _moved(before: dict[str, Block], after: dict[str, Block]) -> set[str]:
     shared = {
         key
@@ -142,11 +172,7 @@ def _moved(before: dict[str, Block], after: dict[str, Block]) -> set[str]:
                 groups.setdefault(block.location, ([], []))[side].append(key)
     for old, new in groups.values():
         if old != new:
-            for op, start, end, _, _ in SequenceMatcher(
-                None, old, new, autojunk=False
-            ).get_opcodes():
-                if op != "equal":
-                    moved.update(old[start:end])
+            moved.update(set(old).difference(_stable_siblings(old, new)))
     return moved
 
 
@@ -254,45 +280,73 @@ def _section(blocks: dict[str, Block], heading: Block) -> Iterator[Block]:
 def _insert_at(
     source: Block,
     source_parent: XmlElement | XmlFragment,
-    parent: XmlElement | XmlFragment,
+    siblings: list[XmlElement | XmlText],
     old: dict[str, Block],
     updated: dict[str, Block],
+    moved: set[str],
 ) -> int:
     current = {
         child.attributes.get("id"): index
-        for index, child in enumerate(parent.children)
+        for index, child in enumerate(siblings)
         if isinstance(child, XmlElement) and child.attributes.get("id")
     }
-    siblings = list(source_parent.children)
+    original = list(source_parent.children)
     is_heading = _heading(source.body) is not None
 
-    def anchor(candidates: list) -> int | None:
+    def anchor(candidates: list[XmlElement | XmlText]) -> int | None:
         for child in candidates:
             if (
                 isinstance(child, XmlElement)
                 and (key := child.attributes.get("id")) in current
                 and key in old
                 and key in updated
+                and key not in moved
                 and old[key].location == updated[key].location
                 and (is_heading or old[key].location == source.location)
             ):
                 return current[key]
         return None
 
-    previous = anchor(siblings[: source.index][::-1])
+    previous = anchor(original[: source.index][::-1])
     if previous is not None:
         return previous + 1
-    following = anchor(siblings[source.index + 1 :])
+    following = anchor(original[source.index + 1 :])
     if following is not None:
         return following
     if is_heading:
-        return min(source.index, len(parent.children))
+        return min(source.index, len(siblings))
     # With no surviving sibling in the section, start at its heading (or the
     # beginning of its parent if the heading is outside this block group).
     for heading in reversed(source.headings):
         if heading in current:
             return current[heading] + 1
     return 0
+
+
+def _destination_headings(
+    parent: BlockParent,
+    preceding: list[XmlElement | XmlText],
+    source: Block,
+    blocks: dict[str, Block],
+) -> tuple[str, ...]:
+    headings: list[tuple[str, int]] = []
+    for child in preceding:
+        if isinstance(child, XmlElement) and child.tag == "blockContainer":
+            block = blocks.get(child.attributes.get("id"))
+            if block is not None and (level := _heading(block.body)) is not None:
+                _trim_headings(headings, level)
+                headings.append((block.id, level))
+    if (level := _heading(source.body)) is not None:
+        _trim_headings(headings, level)
+    return (*parent.headings, *(key for key, _ in headings))
+
+
+def _position_unavailable() -> ApiError:
+    return ApiError(
+        409,
+        "page.revision_block_position",
+        "The original position of this block is no longer available.",
+    )
 
 
 def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
@@ -304,7 +358,7 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
 
     selection = _section(old, source) if section else [source]
     current, parents = _layout(doc)
-    moved = set() if section else _moved(old, current)
+    moved = _moved(old, current)
     changed = False
     with doc.transaction():
         for block in selection:
@@ -319,7 +373,7 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
                 raise ApiError(
                     409, "page.revision_block_unavailable", "This block cannot be restored."
                 )
-            if target is not None and block.id not in moved:
+            if target is not None and (section or block.id not in moved):
                 if _body(target) == body:
                     continue
                 body_index = next(
@@ -327,17 +381,24 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
                     for i, child in enumerate(target.container.children)
                     if isinstance(child, XmlElement)
                 )
+                heading_changed = _heading(target.body) != _heading(block.body)
                 del target.container.children[body_index]
                 target.body = document.insert_node(target.container, body_index, body)
+                if section and heading_changed:
+                    current, parents = _layout(doc)
             else:
                 parent = parents.get(block.path)
                 if parent is None and block.path == (("blockGroup", 0),):
-                    root = parents[()]
-                    parent = root.children.append(XmlElement("blockGroup"))
+                    group = parents[()].node.children.append(XmlElement("blockGroup"))
+                    parent = BlockParent(group, ())
                 if parent is None and len(block.path) >= 2 and block.path[-1] == ("blockGroup", 0):
                     owner = current.get(str(block.path[-2][1]))
                     if owner and not owner.living and owner.path == block.path[:-2]:
-                        parent = owner.container.children.append(XmlElement("blockGroup"))
+                        group = owner.container.children.append(XmlElement("blockGroup"))
+                        headings = owner.headings
+                        if _heading(owner.body) is not None:
+                            headings = (*headings, owner.id)
+                        parent = BlockParent(group, headings)
                 heading_available = all(
                     (heading := current.get(key)) is not None
                     and heading.location == old[key].location
@@ -353,11 +414,26 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
                         == (*target.path, ("blockContainer", block.id))
                     )
                 ):
-                    raise ApiError(
-                        409,
-                        "page.revision_block_position",
-                        "The original position of this block is no longer available.",
-                    )
+                    raise _position_unavailable()
+                same_parent = target is not None and target.path == block.path
+                siblings = list(parent.node.children)
+                if same_parent:
+                    assert target is not None
+                    del siblings[target.index]
+                index = _insert_at(
+                    block, old_parents[block.path].node, siblings, old, current, moved
+                )
+                if (
+                    _destination_headings(parent, siblings[:index], block, current)
+                    != block.headings
+                ):
+                    raise _position_unavailable()
+                if (
+                    target is not None
+                    and target.location == block.location
+                    and index == target.index
+                ):
+                    continue
                 parents[block.path] = parent
                 if target is None:
                     value = {
@@ -373,13 +449,14 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
                     if _body(target) != body:
                         value["content"][body_index] = body
                     target_parent = parents[target.path]
-                    del target_parent.children[target.index]
-                index = _insert_at(block, old_parents[block.path], parent, old, current)
-                container = document.insert_node(parent, index, value)
+                    del target_parent.node.children[target.index]
+                container = document.insert_node(parent.node, index, value)
                 child = container.children[0]
                 assert isinstance(child, XmlElement)
                 current[block.id] = Block(
                     container, child, block.path, index, block.id, block.headings
                 )
+                if section and _heading(child) is not None:
+                    current, parents = _layout(doc)
             changed = True
     return changed

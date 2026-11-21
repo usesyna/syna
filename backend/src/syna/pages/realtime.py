@@ -33,7 +33,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, NoReturn
 
@@ -253,8 +253,9 @@ class Room:
         self.last_editor_id: uuid.UUID | None = None
         self.content_editors: set[uuid.UUID | None] = set()
         self.lock = asyncio.Lock()
-        self.restore_finished = asyncio.Event()
-        self.restore_finished.set()
+        self.client_updates_allowed = asyncio.Event()
+        self.client_updates_allowed.set()
+        self.agent_revision: service.AgentRevision | None = None
         self._applying_stored = False
         self._origin: Connection | None = None
         self._changed_at = 0.0
@@ -398,6 +399,7 @@ class Room:
             self._changed()
 
     def note_editor(self, editor_id: uuid.UUID | None) -> None:
+        self.agent_revision = None
         if editor_id is not None:
             self.last_editor_id = editor_id
         if self.kind in DOCUMENT_KINDS:
@@ -532,8 +534,7 @@ class Room:
             await session.execute(
                 select(Page.state, Page.version)
                 .where(Page.id == self.page_id)
-                # Not a key update: a revision inserted meanwhile (another transaction of the
-                # same call) needs a key share lock on the page, and must not wait for the room.
+                # A manual checkpoint can take a key share lock while the room stores content.
                 .with_for_update(key_share=True)
             )
         ).one_or_none()
@@ -565,6 +566,7 @@ class Room:
             self.doc.apply_update(state)
         finally:
             self._applying_stored = False
+        self.agent_revision = None
         self.version = version
         self.size = size
 
@@ -628,6 +630,7 @@ class Room:
                 document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
             )
             editors, self.content_editors = self.content_editors, set()
+            agent_revision, self.agent_revision = self.agent_revision, None
             self.dirty = False
             try:
                 version = await service.store_content(
@@ -638,14 +641,26 @@ class Room:
                     snapshot=snapshot,
                     editor_id=self.last_editor_id,
                     content_author_known=len(editors) == 1 and None not in editors,
+                    agent_revision=agent_revision,
                 )
                 if version is not None and record is not None:
                     await record(session, version)
                 await session.commit()
             except BaseException:
                 self.content_editors.update(editors)
+                if not self.dirty:
+                    self.agent_revision = agent_revision
                 raise
         return version
+
+    @contextlib.contextmanager
+    def pause_client_updates(self) -> Iterator[None]:
+        """Keep incoming edits out of the content version about to be stored."""
+        self.client_updates_allowed.clear()
+        try:
+            yield
+        finally:
+            self.client_updates_allowed.set()
 
     async def settle(self) -> None:
         """Store what is pending now instead of waiting for the debounce."""
@@ -754,6 +769,7 @@ class RoomManager:
         ] = contextlib.nullcontext,
         authorize: Callable[[], Awaitable[None]] | None = None,
         record: Record | None = None,
+        agent_revision: service.AgentRevision | None = None,
     ) -> int:
         """Change the document of a page from the server while people may be editing it.
 
@@ -780,25 +796,30 @@ class RoomManager:
         agent's write). It does not run when ``change`` changed nothing. When that
         transaction fails, the change stays in the room and ``record`` with it: whatever
         stores the room next writes it, once.
+
+        With ``agent_revision``, client edits wait while the write and its checkpoint
+        are stored together.
         """
         async with self.open(page_id) as room, room.lock:
-            # Until nothing is pending: an edit can arrive while the previous ones are stored.
-            while room.dirty:
-                await room.store()
-            # The row stays locked from the check of the version until the change is
-            # stored: a write of another process waits, then finds the new version.
-            async with SessionLocal() as session:
-                await room.merge_stored(session)
-                if base_version is not None and room.version != base_version:
-                    raise VersionConflict(room.version)
-                if authorize is not None:
-                    await authorize()
-                if not room.apply_measured(change):
-                    return room.version
-                room.note_editor(editor_id)
-                room.dirty = True
-                with store_context():
-                    version = await room.store(session=session, record=record)
+            with room.pause_client_updates() if agent_revision else contextlib.nullcontext():
+                # Until nothing is pending: an edit can arrive while the previous ones are stored.
+                while room.dirty:
+                    await room.store()
+                # The row stays locked from the check of the version until the change is
+                # stored: a write of another process waits, then finds the new version.
+                async with SessionLocal() as session:
+                    await room.merge_stored(session)
+                    if base_version is not None and room.version != base_version:
+                        raise VersionConflict(room.version)
+                    if authorize is not None:
+                        await authorize()
+                    if not room.apply_measured(change):
+                        return room.version
+                    room.note_editor(editor_id)
+                    room.agent_revision = agent_revision
+                    room.dirty = True
+                    with store_context():
+                        version = await room.store(session=session, record=record)
         await announce_stored(page_id)
         return version
 
@@ -829,8 +850,7 @@ class RoomManager:
         async with self.open(page_id) as room, SessionLocal() as session:
             found = await service.lock_for_content(session, found)
             async with room.lock:
-                room.restore_finished.clear()
-                try:
+                with room.pause_client_updates():
                     while room.dirty:
                         await room.store()
                     await room.merge_stored(session)
@@ -871,8 +891,6 @@ class RoomManager:
                     await session.commit()
                     room.last_editor_id = found.access.user_id
                     room.apply_stored(state, version, len(state))
-                finally:
-                    room.restore_finished.set()
         return version
 
     async def pull(self, page_id: uuid.UUID) -> None:
@@ -1057,9 +1075,9 @@ async def _receive(connection: Connection, room: Room) -> None:
         if not connection.allow_message():
             connection.close(CLOSE_RATE_LIMITED, "Too many messages")
             return
-        while not (connection.checked.is_set() and room.restore_finished.is_set()):
+        while not (connection.checked.is_set() and room.client_updates_allowed.is_set()):
             await connection.checked.wait()
-            await room.restore_finished.wait()
+            await room.client_updates_allowed.wait()
         try:
             room.receive(connection, data)
         except UpdateRejected as rejected:

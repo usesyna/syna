@@ -41,11 +41,14 @@ from syna.cross_site import origin_allowed
 from syna.db import engine
 from syna.events import Event
 from syna.main import app
+from syna.mcp import tools as mcp_tools
 from syna.pages import document, realtime
 from syna.pages.models import Page
 from syna.pages.realtime import rooms
 
 from .conftest import PASSWORD, Actor, Api, World
+from .mcp_support import connect as connect_mcp
+from .mcp_support import ok
 from .test_pages import create, revision_block, store_revision_blocks, write
 
 QUERY_AWARENESS = 3
@@ -1147,6 +1150,58 @@ async def test_comparison_uses_checkpoint_for_a_batch_with_multiple_editors(
     finally:
         await alice.leave()
         await bob.leave()
+
+
+async def test_mcp_revision_excludes_a_later_browser_edit_by_the_same_person(
+    api: Api, world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    page_id = uuid.UUID(page["id"])
+    url = f"/pages/{page_id}"
+    browser = world.editor.client
+    await write(world.editor, page, "Draft")
+    collaborator = await Collaborator.join(server, world.editor, page)
+    _, token = await api.token(world.editor)
+    room_write = mcp_tools._room_write
+    checkpoints = []
+
+    async def edit_after_commit(*args, **kwargs):
+        result = await room_write(*args, **kwargs)
+        checkpoint = await browser.post(f"{url}/revisions", json={"label": "After agent edit"})
+        assert checkpoint.status_code == 201, checkpoint.text
+        checkpoints.append(checkpoint.json())
+        await collaborator.type("Browser edit")
+        await rooms.flush(page_id)
+        return result
+
+    monkeypatch.setattr(mcp_tools, "_room_write", edit_after_commit)
+    try:
+        await eventually(lambda: collaborator.text == "Draft")
+        async with asyncio.timeout(20), connect_mcp(token["token"]) as client:
+            await ok(client, "update_page", id=page["id"], markdown="Agent edit", mode="append")
+
+        [after_agent] = checkpoints
+        after_browser = await browser.post(f"{url}/revisions", json={"label": "After browser edit"})
+        assert after_browser.status_code == 201, after_browser.text
+        comparison = await browser.get(
+            f"{url}/revision-comparison",
+            params={
+                "from_revision_id": after_agent["id"],
+                "to_revision_id": after_browser.json()["id"],
+            },
+        )
+        assert comparison.status_code == 200, comparison.text
+        [addition] = [row for row in comparison.json()["rows"] if row["kind"] != "same"]
+        assert addition["after"]["text"] == "Browser edit"
+        assert addition["author"]["name"] == "Editor"
+        assert addition["author"]["agent"] is None
+
+        listed = (await browser.get(f"{url}/revisions")).json()
+        [agent] = [revision for revision in listed if revision["agent"] == "mcp"]
+        detail = await browser.get(f"{url}/revisions/{agent['id']}")
+        assert detail.json()["text"] == "Draft\nAgent edit"
+    finally:
+        await collaborator.leave()
 
 
 async def test_http_writes_reach_connected_clients_and_conflict_with_their_edits(

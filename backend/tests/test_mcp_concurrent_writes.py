@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
+from syna.mcp import tools as pages_tools
 from syna.messaging import messages
 from syna.messaging.models import Message
 from syna.pages import service as pages_service
@@ -29,9 +30,7 @@ from .test_mcp_conversations import revoke
 async def test_two_writes_of_one_token_to_one_page_both_finish(
     api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first write stored its change and keeps a version of the page in its own
-    transaction, which still holds the token; the second holds the room meanwhile and
-    waits for that token. Keeping the version must not wait for the room's row lock."""
+    """A second call can wait for the token while the first finishes its committed write."""
     _, owner = await api.token(world.owner)
     async with connect(owner["token"]) as client:
         page = (
@@ -46,13 +45,14 @@ async def test_two_writes_of_one_token_to_one_page_both_finish(
         ).data["page"]
     page_id = uuid.UUID(page["id"])
     _, created = await api.token(world.editor)
-    save_version = pages_service.save_version
+    room_write = pages_tools._room_write
     second: list[asyncio.Task] = []
 
     async with connect(created["token"]) as client:
         await client.list_tools()
 
         async def another_write_meanwhile(*args, **kwargs):
+            result = await room_write(*args, **kwargs)
             if not second:
                 second.append(
                     asyncio.create_task(
@@ -64,9 +64,9 @@ async def test_two_writes_of_one_token_to_one_page_both_finish(
                 room = rooms._rooms.get(page_id)
                 assert room is not None
                 assert room.lock.locked()
-            return await save_version(*args, **kwargs)
+            return result
 
-        monkeypatch.setattr(pages_service, "save_version", another_write_meanwhile)
+        monkeypatch.setattr(pages_tools, "_room_write", another_write_meanwhile)
         async with asyncio.timeout(20):
             first = await call(client, "update_page", id=page["id"], markdown="One", mode="append")
             late = await second[0]
