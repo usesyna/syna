@@ -159,9 +159,17 @@ async def test_read_tools_stay_within_the_token(
         _no_leak(found, visible)
 
         # Recent changes.
-        changes = await ok(client, "recent_changes", since=EPOCH, limit=200)
+        changes = await ok(client, "recent_changes", since=EPOCH, limit=200, compact=False)
         assert _found(changes, "changes") == visible
         _no_leak(changes, visible)
+        compact = await ok(client, "recent_changes", since=EPOCH, limit=200)
+        title_column = compact.data["columns"].index("title")
+        assert {_codes(row[title_column]).pop() for row in compact.data["changes"]} == visible
+        for field in ("workspace", "project"):
+            assert {tuple(place) for place in compact.data["places"][f"{field}s"]} == {
+                (entry[field]["id"], entry[field]["name"]) for entry in changes.data["changes"]
+            }
+        _no_leak(compact, visible)
 
         # One memory item, and what is related to it.
         absent = str(uuid.uuid4())

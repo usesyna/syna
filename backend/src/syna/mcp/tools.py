@@ -14,6 +14,7 @@ only with a token created with the conversations option.
 """
 
 import dataclasses
+import json
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
@@ -51,6 +52,7 @@ from syna.search.text import SnippetPart
 from syna.storage.models import Attachment
 from syna.whiteboards import cards as board_cards
 from syna.whiteboards import service as whiteboards
+from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
@@ -1284,11 +1286,93 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
     )
 
 
+_COMPACT_CHANGES_LIMIT = 100
+_COMPACT_CHANGES_DATA_BUDGET = 13_500
+
+
 class RecentChanges(Arguments):
     since: AwareDatetime = Field(description="Changes at or after this time (ISO 8601).")
     workspace_id: Id | None = Field(default=None, description="Only this workspace.")
     project_id: Id | None = Field(default=None, description="Only this project.")
     limit: int = Field(default=50, ge=1, le=200)
+    compact: bool | None = Field(
+        default=None,
+        description=(
+            "Return compact rows within a response size budget. The default is true for "
+            "limits of 100 or more."
+        ),
+    )
+    kinds: list[Literal["doc", "database", "row", "whiteboard", "source", "fact"]] | None = Field(
+        default=None,
+        description=(
+            "Only these kinds: doc (a regular page), database, row, whiteboard, "
+            "source (imported items and notes), fact. Omit to include every kind."
+        ),
+    )
+
+
+def _compact_changes(
+    entries: list[Page | MemoryItem | Whiteboard], names: Names, since: datetime, more: bool
+) -> Outcome:
+    workspace_indices: dict[uuid.UUID, int] = {}
+    project_indices: dict[uuid.UUID, int] = {}
+    changes: list[list[Any]] = []
+    places: dict[str, list[tuple[uuid.UUID, str]]] = {"workspaces": [], "projects": []}
+    # Leave room for the column names, text and MCP envelope outside this budget.
+    size = 0
+    for entry in entries:
+        workspace_id, project_id = entry.workspace_id, entry.project_id
+        workspace_index = workspace_indices.get(workspace_id, len(workspace_indices))
+        project_index = project_indices.get(project_id, len(project_indices))
+        title = entry.title
+        # Memory titles can be arbitrarily long. Always leave room for at least one row.
+        if title and len(title) > 255:
+            title = title[:254] + "…"
+        row = [
+            entry.id,
+            "whiteboard" if isinstance(entry, Whiteboard) else entry.kind,
+            title,
+            entry.updated_at,
+            "created" if entry.created_at >= since else "updated",
+            workspace_index,
+            project_index,
+        ]
+        new_workspace = workspace_id not in workspace_indices
+        new_project = project_id not in project_indices
+        workspace = (workspace_id, names.workspaces[workspace_id])
+        project = (project_id, names.projects[project_id])
+        values = [row]
+        if new_workspace:
+            values.append(list(workspace))
+        if new_project:
+            values.append(list(project))
+        size += len(json.dumps(values, default=str))
+        if size > _COMPACT_CHANGES_DATA_BUDGET:
+            more = True
+            break
+        if new_workspace:
+            workspace_indices[workspace_id] = workspace_index
+            places["workspaces"].append(workspace)
+        if new_project:
+            project_indices[project_id] = project_index
+            places["projects"].append(project)
+        changes.append(row)
+    data = {
+        "columns": ["id", "kind", "title", "updated_at", "change", "workspace", "project"],
+        "places": places,
+        "changes": changes,
+        "more": more,
+    }
+    text = "Nothing changed that you can read."
+    if changes:
+        text = (
+            f"{len(changes)} changes since {since.isoformat()}. Read each row using columns. "
+            "The workspace and project columns are zero-based indices into the corresponding "
+            "lists of [id, name] pairs in places."
+        )
+        if more:
+            text += " More changes match. Narrow the scope or use a later 'since'."
+    return Outcome(data, text)
 
 
 @tool(
@@ -1297,7 +1381,8 @@ class RecentChanges(Arguments):
     target="project",
     description=(
         "What was created or updated since a time, newest first: memory items and pages you "
-        "can read, in a project, a workspace or everywhere. Call it with the time of your "
+        "can read, including whiteboards, in a project, a workspace or everywhere. "
+        "Filter by kinds or use compact mode for an overview. Call it with the time of your "
         "previous call to keep up to date."
     ),
 )
@@ -1306,41 +1391,75 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
     if args.workspace_id is not None:
         await permissions.require_workspace_access(call.session, call.principal, args.workspace_id)
-    items = list(
-        await call.session.scalars(
-            memory_access.readable_items(
-                call.principal, workspace_id=args.workspace_id, project_id=args.project_id
-            )
-            .where(MemoryItem.updated_at >= args.since, MemoryItem.kind != MemoryKind.PAGE)
-            .order_by(MemoryItem.updated_at.desc(), MemoryItem.id)
-            .limit(args.limit + 1)
-        )
-    )
-    stmt = pages.visible_pages(call.principal, project_id=args.project_id).where(
-        Page.updated_at >= args.since, Page.trashed_at.is_(None)
-    )
-    if args.workspace_id is not None:
-        stmt = stmt.where(Page.workspace_id == args.workspace_id)
-    changed_pages = [
-        row.Page
-        for row in await call.session.execute(
-            stmt.order_by(Page.updated_at.desc(), Page.id).limit(args.limit + 1)
-        )
+    entries: list[Page | MemoryItem | Whiteboard] = []
+    memory_kinds = [
+        kind
+        for kind in (MemoryKind.SOURCE, MemoryKind.FACT)
+        if args.kinds is None or kind in args.kinds
     ]
-    entries: list[tuple[datetime, MemoryItem | Page]] = sorted(
-        [(i.updated_at, i) for i in items] + [(p.updated_at, p) for p in changed_pages],
-        key=lambda entry: entry[0],
-        reverse=True,
-    )
+    page_kinds = [kind for kind in PageKind if args.kinds is None or kind in args.kinds]
+    if memory_kinds:
+        stmt = memory_access.readable_items(
+            call.principal, workspace_id=args.workspace_id, project_id=args.project_id
+        ).where(MemoryItem.updated_at >= args.since, MemoryItem.kind.in_(memory_kinds))
+        entries.extend(
+            await call.session.scalars(
+                stmt.order_by(MemoryItem.updated_at.desc(), MemoryItem.id).limit(args.limit + 1)
+            )
+        )
+    if page_kinds:
+        stmt = pages.visible_pages(call.principal, project_id=args.project_id).where(
+            Page.updated_at >= args.since, Page.trashed_at.is_(None), Page.kind.in_(page_kinds)
+        )
+        if args.workspace_id is not None:
+            stmt = stmt.where(Page.workspace_id == args.workspace_id)
+        entries.extend(
+            await call.session.scalars(
+                stmt.order_by(Page.updated_at.desc(), Page.id).limit(args.limit + 1)
+            )
+        )
+    if args.kinds is None or "whiteboard" in args.kinds:
+        stmt = whiteboards.visible_whiteboards(call.principal, project_id=args.project_id).where(
+            Whiteboard.updated_at >= args.since, Whiteboard.trashed_at.is_(None)
+        )
+        if args.workspace_id is not None:
+            stmt = stmt.where(Whiteboard.workspace_id == args.workspace_id)
+        entries.extend(
+            await call.session.scalars(
+                stmt.order_by(Whiteboard.updated_at.desc(), Whiteboard.id).limit(args.limit + 1)
+            )
+        )
+    entries.sort(key=lambda entry: entry.updated_at, reverse=True)
     more = len(entries) > args.limit
     entries = entries[: args.limit]
     names = await Names.load(
-        call.session, {e.workspace_id for _, e in entries}, {e.project_id for _, e in entries}
+        call.session, {e.workspace_id for e in entries}, {e.project_id for e in entries}
     )
+    if isinstance(call.actor, McpActor) and (
+        args.compact is True or (args.compact is None and args.limit >= _COMPACT_CHANGES_LIMIT)
+    ):
+        return _compact_changes(entries, names, args.since, more)
     changes, lines = [], []
-    for at, entry in entries:
+    for entry in entries:
+        at = entry.updated_at
         change = "created" if entry.created_at >= args.since else "updated"
-        if isinstance(entry, Page):
+        if isinstance(entry, Whiteboard):
+            uri = content.whiteboard_uri(entry.id)
+            changes.append(
+                {
+                    "type": "whiteboard",
+                    "id": entry.id,
+                    "kind": "whiteboard",
+                    "title": entry.title,
+                    "change": change,
+                    "at": at,
+                    "uri": uri,
+                    **names.where(entry.workspace_id, entry.project_id),
+                    "level": names.level(entry.workspace_id, entry.level_rank),
+                }
+            )
+            lines.append(f"- {at.isoformat()} {change}: {entry.title or '(untitled)'} {uri}")
+        elif isinstance(entry, Page):
             changes.append(
                 {"type": "page", "change": change, "at": at, **_page_summary(entry, names)}
             )
