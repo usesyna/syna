@@ -28,7 +28,7 @@ async def sweep_previews(session: AsyncSession) -> int:
             Whiteboard.preview_type.is_(None),
             Whiteboard.trashed_at.is_(None),
             Whiteboard.updated_at < func.now() - timedelta(minutes=5),
-            func.jsonb_array_length(Whiteboard.content_json["elements"]) > 0,
+            Whiteboard.has_preview_content,
         )
         .order_by(Whiteboard.updated_at, Whiteboard.id)
         .limit(100)

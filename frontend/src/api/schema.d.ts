@@ -6528,6 +6528,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/whiteboards/{whiteboard_id}/images/{attachment_id}/copy': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Copy Whiteboard Image
+     * @description Copy an attachment that the readers of the whiteboard can open.
+     */
+    post: operations['copy_whiteboard_image']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/whiteboards/{whiteboard_id}/level': {
     parameters: {
       query?: never
@@ -20199,6 +20219,11 @@ export interface components {
        */
       position: number
       /**
+       * Preview Pending
+       * @description The board has content waiting for a preview.
+       */
+      preview_pending: boolean
+      /**
        * Project Id
        * Format: uuid
        */
@@ -20315,6 +20340,11 @@ export interface components {
        * @description Order among the children of the parent page (sub-pages and whiteboards); meaningless at the top level.
        */
       position: number
+      /**
+       * Preview Pending
+       * @description The board has content waiting for a preview.
+       */
+      preview_pending: boolean
       /**
        * Project Id
        * Format: uuid
@@ -41925,6 +41955,56 @@ export interface operations {
         'multipart/form-data': components['schemas']['Body_upload_whiteboard_image']
       }
     }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WhiteboardImage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  copy_whiteboard_image: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        attachment_id: string
+        whiteboard_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
     responses: {
       /** @description Successful Response */
       201: {

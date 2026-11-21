@@ -15,11 +15,13 @@ from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from ipaddress import IPv6Address
 from string import ascii_letters, digits
 from typing import Any
 from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -426,9 +428,14 @@ def _citation_url(url: str) -> tuple[str, ...] | None:
     try:
         parts = urlsplit(url.strip())
         host, port = parts.hostname, parts.port
-    except ValueError:
-        return None
-    if not host or parts.scheme not in {"http", "https"}:
+        if not host or parts.scheme not in {"http", "https"}:
+            return None
+        host = (
+            IPv6Address(host).compressed
+            if ":" in host
+            else httpx.URL(scheme=parts.scheme, host=host).raw_host.decode("ascii")
+        )
+    except (ValueError, httpx.InvalidURL):
         return None
     default_port = 443 if parts.scheme == "https" else 80
     return (

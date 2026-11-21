@@ -4,6 +4,7 @@ import asyncio
 import json
 import random
 import uuid
+from base64 import b64decode
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from xml.etree import ElementTree
@@ -35,9 +36,10 @@ def blobs(root: Path) -> list[Path]:
     return [path for path in root.rglob("*") if path.is_file()] if root.exists() else []
 
 
-async def upload_image(actor: Actor, board: dict) -> dict:
+async def upload_image(actor: Actor, board: dict, data: bytes | None = None) -> dict:
     response = await actor.client.post(
-        f"/whiteboards/{board['id']}/images", files={"file": ("logo.png", PNG, "image/png")}
+        f"/whiteboards/{board['id']}/images",
+        files={"file": ("logo.png", PNG if data is None else data, "image/png")},
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -612,7 +614,7 @@ def odd_value(rng: random.Random, depth: int = 0) -> object:
     return [odd_value(rng, depth + 1) for _ in range(rng.randrange(4))]
 
 
-def odd_document(rng: random.Random) -> Doc:
+def odd_document(rng: random.Random, file: dict | None = None) -> Doc:
     doc = Doc()
     with doc.transaction():
         elements = doc.get(document.ELEMENTS, type=Map)
@@ -633,7 +635,7 @@ def odd_document(rng: random.Random) -> Doc:
         elements["survivor"] = Map(
             {"el": label("survivor", "Still searchable", fileId="f"), "pos": "a0"}
         )
-        files["f"] = {"attachmentId": str(uuid.uuid4()), "mimeType": "image/png"}
+        files["f"] = file or {"attachmentId": str(uuid.uuid4()), "mimeType": "image/png"}
     return doc
 
 
@@ -657,9 +659,10 @@ async def test_a_scene_with_odd_values_is_stored_read_mirrored_and_previewed(
     board = await create(world.editor, world.general, "Odd", level_rank=0)
     board_id = uuid.UUID(board["id"])
     rng = random.Random(1117)
+    file = (await upload_image(world.editor, board))["file"]
 
     for _ in range(5):
-        odd = odd_document(rng)
+        odd = odd_document(rng, file)
         async with rooms.open(board_id) as room, room.lock:
             # As if a client had sent it: the update reaches the live document.
             room.doc.apply_update(odd.get_update())
@@ -784,6 +787,101 @@ async def test_images_are_attachments_bound_to_the_whiteboard(
 # --- Preview ----------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "ownership", ["foreign_restricted", "foreign_readable", "owned_misaligned"]
+)
+async def test_invalid_image_refs_are_rejected_on_scene_write_and_preview(
+    world: World, db: AsyncSession, ownership: str
+) -> None:
+    board = await create(world.admin, world.general, level_rank=0)
+    source = (
+        board
+        if ownership == "owned_misaligned"
+        else await create(
+            world.admin, world.general, level_rank=20 if ownership == "foreign_restricted" else 0
+        )
+    )
+    file = (await upload_image(world.admin, source))["file"]
+    if ownership == "owned_misaligned":
+        await db.execute(
+            update(Attachment)
+            .where(Attachment.id == uuid.UUID(file["attachmentId"]))
+            .values(level_rank=20)
+        )
+        await db.commit()
+    snapshot = {
+        "elements": [{"id": "image", "type": "image", "fileId": "file"}],
+        "files": {"file": file},
+    }
+    rejected = await put_scene(world.admin, board, snapshot["elements"], snapshot["files"])
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["code"] == "whiteboard.invalid_image"
+
+    # A stored scene and cached preview from before the ownership check.
+    await db.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == uuid.UUID(board["id"]))
+        .values(content_json=snapshot, version=1, preview=PNG, preview_type="image/png")
+    )
+    await db.commit()
+    url = f"/whiteboards/{board['id']}/preview"
+    stored = await world.admin.client.put(
+        url,
+        params={"version": 1, "scene_hash": document.scene_hash(snapshot)},
+        content=PNG,
+        headers={"Content-Type": "image/png"},
+    )
+    assert stored.status_code == 422, stored.text
+    assert (await world.viewer.client.get(url)).status_code == 404
+
+
+async def test_image_copy_is_owned_by_the_destination_and_preserves_scope(world: World) -> None:
+    board = await create(world.admin, world.general, level_rank=10)
+    readable = await create(world.admin, world.general, level_rank=0)
+    restricted = await create(world.admin, world.general, level_rank=20)
+    permitted = (await upload_image(world.admin, readable))["attachment_id"]
+    denied = (await upload_image(world.admin, restricted))["attachment_id"]
+    url = f"/whiteboards/{board['id']}/images"
+
+    rejected = await world.admin.client.post(f"{url}/{denied}/copy")
+    assert rejected.status_code == 403, rejected.text
+    assert rejected.json()["code"] == "whiteboard.image_scope"
+    stored = await world.admin.client.post(f"{url}/{permitted}/copy")
+    assert stored.status_code == 201, stored.text
+    copy = stored.json()
+    assert copy["attachment_id"] != permitted
+    attachment = await world.editor.client.get(f"/attachments/{copy['attachment_id']}")
+    assert attachment.json()["level_rank"] == 10
+    image = {"id": "image", "type": "image", "fileId": "file"}
+    assert (await put_scene(world.admin, board, [image], {"file": copy["file"]})).status_code == 200
+
+
+async def test_worker_embeds_board_owned_images_and_outline_omits_pixels(world: World) -> None:
+    png = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+    )
+    board = await create(world.editor, world.general, level_rank=0)
+    file = (await upload_image(world.editor, board, png))["file"]
+    image = {"id": "image", "type": "image", "fileId": "file", "width": 60, "height": 60}
+    assert (await put_scene(world.editor, board, [image], {"file": file})).status_code == 200
+    url = f"/whiteboards/{board['id']}/preview"
+    outline = await world.viewer.client.get(url, params={"outline": True})
+    assert outline.status_code == 200
+    assert b"<rect" in outline.content
+    assert b"data:image" not in outline.content
+
+    await tasks.render_preview.func(whiteboard_id=board["id"])
+
+    response = await world.viewer.client.get(url)
+    root = ElementTree.fromstring(response.content)
+    [embedded] = root.findall(".//{*}image")
+    [use] = root.findall(".//{*}use")
+    assert use.attrib["href"] == f"#{embedded.attrib['id']}"
+    mime, encoded = embedded.attrib["href"].split(",", 1)
+    assert mime == "data:image/png;base64"
+    assert b64decode(encoded) == png
+
+
 async def test_pending_outline_uses_board_permissions_and_omits_text(world: World) -> None:
     board = await create(world.admin, world.general, level_rank=20)
     url = f"/whiteboards/{board['id']}/preview"
@@ -822,6 +920,10 @@ async def test_the_sweeper_backfills_missing_previews(world: World, db: AsyncSes
         .values(updated_at=datetime.now(UTC) - timedelta(minutes=10))
     )
     await db.commit()
+    status = await world.viewer.client.get(f"/projects/{world.general}/whiteboards")
+    [old] = status.json()
+    assert old["preview_pending"]
+    assert not old["has_preview"]
 
     await tasks.sweep_previews.func()
 
@@ -829,6 +931,10 @@ async def test_the_sweeper_backfills_missing_previews(world: World, db: AsyncSes
         text("SELECT args FROM procrastinate_jobs WHERE task_name = 'whiteboards.render_preview'")
     )
     assert queued == {"whiteboard_id": board["id"]}
+    await tasks.render_preview.func(whiteboard_id=board["id"])
+    ready = (await world.viewer.client.get(f"/whiteboards/{board['id']}")).json()
+    assert ready["has_preview"]
+    assert not ready["preview_pending"]
 
 
 async def test_stale_client_previews_are_rejected_and_empty_scenes_clear_previews(
@@ -845,6 +951,9 @@ async def test_stale_client_previews_are_rejected_and_empty_scenes_clear_preview
     assert (await world.viewer.client.get(url)).content == PNG
 
     assert (await put_scene(world.editor, board, [])).status_code == 200
+    empty = (await world.viewer.client.get(f"/whiteboards/{board['id']}")).json()
+    assert empty["version"] > 0
+    assert not empty["preview_pending"]
     stale = await world.editor.client.put(url, params=params, content=PNG, headers=headers)
     assert stale.status_code == 409
     await tasks.render_preview.func(whiteboard_id=board["id"])

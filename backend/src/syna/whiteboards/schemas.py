@@ -27,6 +27,7 @@ class WhiteboardOut(BaseModel):
     level_rank: int
     version: int = Field(description="Version of the stored content.")
     has_preview: bool
+    preview_pending: bool = Field(description="The board has content waiting for a preview.")
     created_by_id: uuid.UUID | None
     updated_by_id: uuid.UUID | None
     created_at: datetime

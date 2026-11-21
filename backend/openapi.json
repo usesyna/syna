@@ -29470,6 +29470,11 @@
             "title": "Position",
             "type": "integer"
           },
+          "preview_pending": {
+            "description": "The board has content waiting for a preview.",
+            "title": "Preview Pending",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -29534,6 +29539,7 @@
           "level_rank",
           "version",
           "has_preview",
+          "preview_pending",
           "created_by_id",
           "updated_by_id",
           "created_at",
@@ -29675,6 +29681,11 @@
             "title": "Position",
             "type": "integer"
           },
+          "preview_pending": {
+            "description": "The board has content waiting for a preview.",
+            "title": "Preview Pending",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -29739,6 +29750,7 @@
           "level_rank",
           "version",
           "has_preview",
+          "preview_pending",
           "created_by_id",
           "updated_by_id",
           "created_at",
@@ -62966,6 +62978,88 @@
           }
         ],
         "summary": "Upload Whiteboard Image",
+        "tags": [
+          "whiteboards"
+        ]
+      }
+    },
+    "/api/v1/whiteboards/{whiteboard_id}/images/{attachment_id}/copy": {
+      "post": {
+        "description": "Copy an attachment that the readers of the whiteboard can open.",
+        "operationId": "copy_whiteboard_image",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "whiteboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Whiteboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardImage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Copy Whiteboard Image",
         "tags": [
           "whiteboards"
         ]

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.principal import principal_from_session_token
 from syna.config import get_settings
 from syna.db import SessionLocal
+from syna.errors import ApiError
 from syna.pages import realtime
 from syna.pages.models import PageKind
 from syna.pages.realtime import CLOSE_FORBIDDEN, CLOSE_UNAUTHENTICATED, Denied, PageGone, Room
@@ -35,6 +36,26 @@ class SceneTooLarge(Exception):
 class WhiteboardRoom(Room):
     def __init__(self, whiteboard_id: uuid.UUID, state: bytes | None, version: int) -> None:
         super().__init__(whiteboard_id, PageKind.WHITEBOARD, state, version)
+
+    async def apply_client_update(self, connection: realtime.Connection, update: bytes) -> None:
+        async with self.lock:
+            await super().apply_client_update(connection, update)
+
+    async def validate_client_update(self, update: bytes) -> None:
+        draft = document.load(self.doc.get_update())
+        draft.apply_update(update)
+        files = document.file_references(draft)
+        if not files:
+            return
+        before = document.file_references(self.doc)
+        references = document.scene(draft)["files"]
+        references.update({key: ref for key, ref in files.items() if ref != before.get(key)})
+        if references:
+            async with SessionLocal() as session:
+                try:
+                    await service.validate_image_references(session, self.page_id, references)
+                except ApiError as exc:
+                    raise realtime.UpdateRejected(exc.detail, CLOSE_FORBIDDEN) from None
 
     async def _stored(self, session: AsyncSession) -> Any:
         return (
@@ -110,6 +131,7 @@ class WhiteboardRoomManager(realtime.RoomManager):
                     await room.merge_stored(session)
                     if room.version != base_version:
                         raise realtime.VersionConflict(room.version)
+                    await service.validate_image_references(session, whiteboard_id, files)
                     room.apply_measured(lambda doc: document.replace_scene(doc, elements, files))
                     room.last_editor_id = editor_id
                     room.dirty = True

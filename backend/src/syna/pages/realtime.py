@@ -290,14 +290,14 @@ class Room:
             if not any(client_id in other.awareness_clients for other in self.connections):
                 self.awareness.meta.pop(client_id, None)
 
-    def receive(self, connection: Connection, message: bytes) -> None:
+    async def receive(self, connection: Connection, message: bytes) -> None:
         """Handle one protocol message. Raises on a malformed one."""
         kind = message[0]
         if kind == YMessageType.SYNC:
             if message[1] == YSyncMessageType.SYNC_STEP1:
                 connection.send(handle_sync_message(message[1:], self.doc))
             elif connection.can_write:
-                self._apply(connection, read_message(message[2:]))
+                await self.apply_client_update(connection, read_message(message[2:]))
             # Updates from a viewer are dropped: the document they see stays the shared one.
         elif kind == YMessageType.AWARENESS:
             update = self._awareness_update(connection, read_message(message[1:]))
@@ -358,15 +358,21 @@ class Room:
             encoder.write_var_string(state)
         return encoder.to_bytes()
 
-    def _apply(self, connection: Connection, update: bytes) -> None:
+    async def apply_client_update(self, connection: Connection, update: bytes) -> None:
         if update == _EMPTY_UPDATE:
             return
         self._check_size(update)
+        await self.validate_client_update(update)
+        if not connection.can_write or connection.close_code is not None:
+            return
         self._origin = connection
         try:
             self.doc.apply_update(update)
         finally:
             self._origin = None
+
+    async def validate_client_update(self, update: bytes) -> None:
+        """Check domain-specific rules before applying and broadcasting a client update."""
 
     def _check_size(self, update: bytes) -> None:
         """Refuse an update that is too large, or that would make the document too large.
@@ -1103,7 +1109,7 @@ async def _receive(connection: Connection, room: Room) -> None:
             await connection.checked.wait()
             await room.client_updates_allowed.wait()
         try:
-            room.receive(connection, data)
+            await room.receive(connection, data)
         except UpdateRejected as rejected:
             connection.close(rejected.code, rejected.reason)
             return

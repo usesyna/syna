@@ -3,7 +3,6 @@ import '@excalidraw/excalidraw/index.css'
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type {
   AppState,
-  BinaryFileData,
   ExcalidrawImperativeAPI,
   ExcalidrawProps,
   UIOptions,
@@ -25,11 +24,11 @@ import type { RealtimeSession } from '@/features/pages/editor/realtimeSession'
 import { watchSync } from '@/features/pages/page/watchSync'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useTheme } from '@/lib/theme'
-import { fetchScene, uploadImage, uploadPreview } from '../api'
+import { copyImage, fetchScene, uploadImage, uploadPreview } from '../api'
 import { attachmentUrl } from './binding'
 import type { FileReference } from './binding'
 import { bindBoard, dataUrlOf } from './bindBoard'
-import type { BoardBinding } from './bindBoard'
+import type { BoardBinding, BoardImageFile } from './bindBoard'
 import { canvasBackground } from './canvasColor'
 import { CardsContext } from '../cards/CardView'
 import type { CardKind } from '../cards/links'
@@ -174,7 +173,14 @@ function SnapshotCanvas({
         for (const [id, reference] of Object.entries(scene.files)) {
           void dataUrlOf(attachmentUrl(reference)).then((dataURL) => {
             if (cancelled) return
-            excalidraw.addFiles([{ ...reference, id, dataURL } as unknown as BinaryFileData])
+            const file: BoardImageFile = {
+              id: id as BoardImageFile['id'],
+              dataURL,
+              mimeType: reference.mimeType as BoardImageFile['mimeType'],
+              created: reference.created,
+              sourceAttachmentId: reference.attachmentId,
+            }
+            excalidraw.addFiles([file])
           })
         }
         onStatus({ kind: 'saved' })
@@ -262,10 +268,11 @@ function BoundCanvas({
     )
   }, [onUploadProgress])
   const upload = useCallback(
-    async (file: BinaryFileData) => {
+    async (file: BoardImageFile) => {
       uploads.current.set(file.id, 0)
       reportUploads()
       try {
+        if (file.sourceAttachmentId) return await copyImage(whiteboardId, file.sourceAttachmentId)
         const blob = await (await fetch(file.dataURL)).blob()
         const extension = file.mimeType.split('/')[1]?.replace('svg+xml', 'svg') ?? 'png'
         return await uploadImage(whiteboardId, blob, `${file.id}.${extension}`, (fraction) => {

@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import { bindBoard } from './bindBoard'
+import type { BoardImageFile } from './bindBoard'
 import { ELEMENTS, FILES, readElements } from './binding'
 import type { BoardElement } from './binding'
 
@@ -102,6 +103,7 @@ it.each([
     const displayedFile = files[shown!.fileId!]!
     expect(displayedFile.dataURL).toBe(`data:${mimeType};base64,${expectedBytes}`)
     expect(board.referenceOf(displayedFile)).toEqual(winningRef)
+    expect((displayedFile as BoardImageFile).sourceAttachmentId).toBe(winningRef.attachmentId)
     expect(onLocalChange).toHaveBeenCalledTimes(1)
     expect(addFiles).toHaveBeenCalledTimes(matches ? 0 : 1)
     expect(files[file.id]).toBe(file)
@@ -118,5 +120,47 @@ it.each([
     board.destroy()
     doc.destroy()
     remote.destroy()
+  }
+})
+
+it('holds a pasted image out of the shared scene when its source cannot be copied', async () => {
+  const doc = new Y.Doc()
+  const awareness = new Awareness(doc)
+  const file = {
+    id: 'pasted',
+    dataURL: 'data:image/png;base64,AA==',
+    mimeType: 'image/png',
+    created: 0,
+    sourceAttachmentId: 'source',
+  } as BoardImageFile
+  const excalidraw = {
+    getAppState: () => ({ isLoading: false }),
+    getSceneElementsIncludingDeleted: () => [
+      { id: 'image', type: 'image', fileId: file.id, version: 1, versionNonce: 1 },
+    ],
+    getFiles: () => ({ [file.id]: file }),
+    updateScene: vi.fn(),
+  } as unknown as ExcalidrawImperativeAPI
+  const upload = vi.fn().mockRejectedValue(new Error('The image is outside the board’s scope.'))
+  const board = bindBoard({
+    doc,
+    awareness,
+    excalidraw,
+    userId: 'editor',
+    canWrite: () => true,
+    upload,
+    onPeople: vi.fn(),
+    onReady: vi.fn(),
+    onLocalChange: vi.fn(),
+  })
+  try {
+    board.onChange([], { selectedElementIds: {} } as ReturnType<typeof excalidraw.getAppState>)
+    board.flush()
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledExactlyOnceWith(file))
+    expect(readElements(doc)).toEqual([])
+    expect(doc.getMap(FILES).size).toBe(0)
+  } finally {
+    board.destroy()
+    doc.destroy()
   }
 })

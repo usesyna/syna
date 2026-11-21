@@ -19,7 +19,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, column_property, mapped_column
 
 from syna.db import Base, ChangeSequence, string_enum
 from syna.pages.models import ReferenceTarget
@@ -90,9 +90,13 @@ class Whiteboard(ChangeSequence, Base):
     # Incremented every time the content is stored; the scene replacement checks it.
     version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
 
-    # A small PNG or SVG drawn by the client of an editor.
+    # A small PNG or SVG drawn by an editor's client or the worker.
     preview: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     preview_type: Mapped[str | None] = mapped_column(String(32))
+    has_preview_content = column_property(
+        func.coalesce(func.jsonb_array_length(content_json["elements"]) > 0, False),
+        expire_on_flush=False,
+    )
 
     mirror_state: Mapped[MirrorState] = mapped_column(
         string_enum(MirrorState, "mirror_state"), server_default=MirrorState.DONE.value

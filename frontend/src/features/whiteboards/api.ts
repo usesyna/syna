@@ -41,15 +41,7 @@ export function useWhiteboards(projectId: string, enabled = true, watchPreviews 
     enabled,
     staleTime: 30_000,
     refetchInterval: watchPreviews
-      ? (query) =>
-          query.state.data?.some(
-            (board) =>
-              !board.has_preview &&
-              board.version > 0 &&
-              Date.now() - Date.parse(board.updated_at) < 30_000,
-          )
-            ? 3_000
-            : false
+      ? (query) => (query.state.data?.some((board) => board.preview_pending) ? 3_000 : false)
       : false,
   })
 }
@@ -382,6 +374,19 @@ export function uploadImage(
     request.onerror = () => reject(new ApiError(0))
     request.send(body)
   })
+}
+
+/** Copies an existing image into this board after checking the source's access scope. */
+export async function copyImage(
+  whiteboardId: string,
+  attachmentId: string,
+): Promise<FileReference> {
+  const image = await unwrap(
+    api.POST('/api/v1/whiteboards/{whiteboard_id}/images/{attachment_id}/copy', {
+      params: { path: { whiteboard_id: whiteboardId, attachment_id: attachmentId } },
+    }),
+  )
+  return { ...image.file, created: image.file.created ?? 0 }
 }
 
 /** Stores the preview drawn here, a PNG or an SVG of at most 512 KiB. */

@@ -42,13 +42,16 @@ export interface BoardBindingOptions {
   /** Whether this person's changes are written (editors, while the session lasts). */
   canWrite: () => boolean
   /** Stores an image added here; resolves to the reference to share. */
-  upload: (file: BinaryFileData) => Promise<FileReference>
+  upload: (file: BoardImageFile) => Promise<FileReference>
   onPeople: (people: BoardPerson[]) => void
   /** Local edits have been written or the canvas has verified a shared image for previews. */
   onLocalChange: () => void
   /** The scene of the document is on the canvas. */
   onReady: () => void
 }
+
+/** Excalidraw keeps file metadata when it serializes a clipboard selection. */
+export type BoardImageFile = BinaryFileData & { sourceAttachmentId?: string }
 
 export interface BoardBinding {
   onChange: (elements: readonly OrderedExcalidrawElement[], appState: AppState) => void
@@ -168,7 +171,7 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
     const files = excalidraw.getFiles()
     const busy = new Set([...uploading, ...failed, ...sharedIds.keys()])
     for (const fileId of filesToUpload(elements, files, filesMap, busy)) {
-      const file = files[fileId]
+      const file: BoardImageFile | undefined = files[fileId]
       if (!file) continue
       uploading.add(fileId)
       options
@@ -178,8 +181,16 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
           if (filesMap.has(fileId)) {
             loadImages()
           } else {
-            loaded.set(fileId, { file, reference })
+            const copying = Boolean(file.sourceAttachmentId)
+            if (!copying) {
+              file.sourceAttachmentId = reference.attachmentId
+              loaded.set(fileId, { file, reference })
+            }
             doc.transact(() => filesMap.set(fileId, reference), LOCAL)
+            if (copying) {
+              loadImages()
+              flush()
+            }
             options.onLocalChange()
           }
         })
@@ -191,7 +202,14 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
   const flush = throttle(() => {
     if (destroyed || !options.canWrite()) return
     const elements = scene()
-    const changes = localChanges(elements.map(toSharedElement), synced)
+    const files = excalidraw.getFiles() as Record<string, BoardImageFile>
+    const shared = elements.map(toSharedElement).filter(({ type, fileId }) => {
+      // A clipboard image becomes part of the shared scene once the copy is authorized.
+      return (
+        type !== 'image' || !fileId || filesMap.has(fileId) || !files[fileId]?.sourceAttachmentId
+      )
+    })
+    const changes = localChanges(shared, synced)
     if (changes.length > 0) {
       writeChanges(doc, changes, synced, LOCAL)
       options.onLocalChange()
@@ -226,7 +244,7 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
               ? `${fileId}:${crypto.getRandomValues(new Uint32Array(4)).join('-')}`
               : currentId
           ) as BinaryFileData['id']
-          const file = files[id] ?? {
+          const file: BoardImageFile = files[id] ?? {
             id,
             dataURL,
             mimeType: reference.mimeType as BinaryFileData['mimeType'],
@@ -235,6 +253,7 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
           if (!files[id]) excalidraw.addFiles([file])
           // Excalidraw may normalize imported SVGs while adding them.
           if (excalidraw.getFiles()[id]?.dataURL !== file.dataURL) return
+          file.sourceAttachmentId = reference.attachmentId
           if (id !== fileId) sharedIds.set(id, fileId)
           loaded.set(fileId, { file, reference })
           showScene(scene())

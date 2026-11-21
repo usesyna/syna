@@ -7,6 +7,8 @@ whiteboards joins the access scope of the caller through
 """
 
 import uuid
+from base64 import b64encode
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,6 +30,7 @@ from syna.pages.schemas import PageBreadcrumb
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
+from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment
 from syna.whiteboards import document, preview
 from syna.whiteboards.models import (
@@ -153,6 +156,7 @@ def whiteboard_out(found: WhiteboardAccess) -> WhiteboardOut:
         level_rank=board.level_rank,
         version=board.version,
         has_preview=board.preview_type is not None,
+        preview_pending=board.preview_type is None and board.has_preview_content,
         created_by_id=board.created_by_id,
         updated_by_id=board.updated_by_id,
         created_at=board.created_at,
@@ -813,6 +817,7 @@ async def store_content(
     ).one_or_none()
     if board is None:
         return None
+    await validate_image_references(session, whiteboard_id, snapshot.get("files", {}))
     version = board.version + 1
     text_changed = text != board.content_text
     values: dict[str, Any] = {
@@ -910,6 +915,95 @@ async def add_image(session: AsyncSession, found: WhiteboardAccess, attachment: 
     await session.flush()
 
 
+async def _matching_images(
+    session: AsyncSession, whiteboard_id: uuid.UUID, attachment_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, Attachment]:
+    """Only live attachments owned by the board and readable at exactly its scope."""
+    rows = await session.scalars(
+        select(Attachment)
+        .join(WhiteboardImage, WhiteboardImage.attachment_id == Attachment.id)
+        .join(Whiteboard, Whiteboard.id == WhiteboardImage.whiteboard_id)
+        .where(
+            Whiteboard.id == whiteboard_id,
+            Attachment.id.in_(attachment_ids),
+            Attachment.workspace_id == Whiteboard.workspace_id,
+            Attachment.project_id == Whiteboard.project_id,
+            Attachment.level_rank == Whiteboard.level_rank,
+            Attachment.trashed_at.is_(None),
+            Attachment.content_type.in_(preview.IMAGE_TYPES),
+        )
+    )
+    return {row.id: row for row in rows}
+
+
+def _image_reference_error() -> ApiError:
+    return ApiError(422, "whiteboard.invalid_image", "The image must belong to this whiteboard.")
+
+
+async def referenced_images(
+    session: AsyncSession, whiteboard_id: uuid.UUID, files: dict[str, Any]
+) -> dict[str, Attachment]:
+    if not files:
+        return {}
+    try:
+        ids = {key: uuid.UUID(ref["attachmentId"]) for key, ref in files.items()}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise _image_reference_error() from None
+    images = await _matching_images(session, whiteboard_id, set(ids.values()))
+    if len(images) != len(set(ids.values())) or any(
+        files[key].get("mimeType") != images[image_id].content_type for key, image_id in ids.items()
+    ):
+        raise _image_reference_error()
+    return {key: images[image_id] for key, image_id in ids.items()}
+
+
+async def validate_image_references(
+    session: AsyncSession, whiteboard_id: uuid.UUID, files: dict[str, Any]
+) -> None:
+    await referenced_images(session, whiteboard_id, files)
+
+
+class _ImageUpload:
+    def __init__(self, chunks: AsyncIterator[bytes]) -> None:
+        self.chunks = chunks
+
+    async def read(self, size: int = -1) -> bytes:
+        return await anext(self.chunks, b"")
+
+
+async def copy_image(
+    session: AsyncSession, found: WhiteboardAccess, source_id: uuid.UUID
+) -> Attachment:
+    found = await _fresh(session, found)
+    board = found.whiteboard
+    source, _ = await storage.get_visible(session, found.principal, source_id, lock=True)
+    # A shared project and a source at or below the board's level cover all board readers.
+    if (
+        source.project_id != board.project_id
+        or source.level_rank is None
+        or source.level_rank > board.level_rank
+    ):
+        raise ApiError(
+            403, "whiteboard.image_scope", "The image is outside the board's access scope."
+        )
+    if source.content_type not in preview.IMAGE_TYPES:
+        raise ApiError(415, "whiteboard.image_type", "The attachment is not a supported image.")
+    try:
+        chunks = await get_storage().open(source.storage_key)
+    except BlobNotFound as exc:
+        raise ApiError(404, "attachment.content_missing", "The image file is missing.") from exc
+    attachment = await storage.create_attachment(
+        session,
+        found.access,
+        _ImageUpload(chunks),
+        file_name=source.file_name,
+        content_type=source.content_type,
+        level_rank=board.level_rank,
+    )
+    await add_image(session, found, attachment)
+    return attachment
+
+
 # --- Preview ----------------------------------------------------------------
 
 
@@ -940,6 +1034,15 @@ async def set_preview(
     row = (await session.execute(select(Whiteboard.content_json).where(*current))).one_or_none()
     if row is None or document.scene_hash(row.content_json) != scene_hash:
         raise ApiError(409, "whiteboard.preview_conflict", "The whiteboard has changed.")
+    snapshot = row.content_json or {}
+    files = snapshot.get("files", {})
+    if any(
+        element.get("type") == "image"
+        and (not isinstance(file_id := element.get("fileId"), str) or file_id not in files)
+        for element in snapshot.get("elements", [])
+    ):
+        raise _image_reference_error()
+    await validate_image_references(session, found.whiteboard.id, files)
     await session.execute(
         update(Whiteboard)
         .where(*current)
@@ -958,7 +1061,30 @@ async def refresh_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> No
     row = (
         await session.execute(select(Whiteboard.version, Whiteboard.content_json).where(*pending))
     ).one_or_none()
-    if row is None or (data := preview.render(row.content_json)) is None:
+    if row is None:
+        return
+    try:
+        attachments = await referenced_images(
+            session, whiteboard_id, (row.content_json or {}).get("files", {})
+        )
+    except ApiError:
+        return
+    unique = {image.id: image for image in attachments.values()}
+    # Bound embedded bytes to the instance's image upload budget.
+    if sum(image.size_bytes for image in unique.values()) > storage.upload_limit_bytes():
+        return
+    urls: dict[uuid.UUID, str] = {}
+    try:
+        for attachment in unique.values():
+            chunks = await get_storage().open(attachment.storage_key)
+            encoded = b64encode(b"".join([chunk async for chunk in chunks])).decode("ascii")
+            urls[attachment.id] = f"data:{attachment.content_type};base64,{encoded}"
+    except BlobNotFound:
+        return
+    data = preview.render(
+        row.content_json, images={key: urls[image.id] for key, image in attachments.items()}
+    )
+    if data is None:
         return
     await session.execute(
         update(Whiteboard)
@@ -971,12 +1097,9 @@ async def get_preview(
     session: AsyncSession, found: WhiteboardAccess, *, outline: bool = False
 ) -> tuple[bytes, str] | None:
     scope = permissions.access_scope_cte(found.principal)
-    columns = [Whiteboard.preview, Whiteboard.preview_type]
-    if outline:
-        columns.append(Whiteboard.content_json)
     row = (
         await session.execute(
-            select(*columns)
+            select(Whiteboard.preview, Whiteboard.preview_type, Whiteboard.content_json)
             .join(
                 scope,
                 permissions.content_visible(
@@ -988,7 +1111,14 @@ async def get_preview(
     ).one_or_none()
     if row is not None:
         if row.preview is not None and row.preview_type is not None:
-            return row.preview, row.preview_type
+            try:
+                await validate_image_references(
+                    session, found.whiteboard.id, (row.content_json or {}).get("files", {})
+                )
+            except ApiError:
+                pass
+            else:
+                return row.preview, row.preview_type
         if outline and (data := preview.render(row.content_json, outline=True)) is not None:
             return data, preview.SVG_TYPE
     return None

@@ -5,7 +5,10 @@ import re
 from html import escape
 from typing import Any
 
+from syna.storage.download import INLINE_TYPES
+
 SVG_TYPE = "image/svg+xml"
+IMAGE_TYPES = INLINE_TYPES | {SVG_TYPE}
 _HEX_COLOR = re.compile(r"#[\da-fA-F]{3}(?:[\da-fA-F]{3})?", re.ASCII)
 _XML_CONTROLS = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
@@ -21,10 +24,16 @@ def _color(value: Any, default: str) -> str:
     return value if isinstance(value, str) and _HEX_COLOR.fullmatch(value) else default
 
 
-def render(snapshot: dict[str, Any] | None, *, outline: bool = False) -> bytes | None:
+def render(
+    snapshot: dict[str, Any] | None,
+    *,
+    outline: bool = False,
+    images: dict[str, str] | None = None,
+) -> bytes | None:
     elements = (snapshot or {}).get("elements", [])
     shapes: list[str] = []
     bounds: list[tuple[float, float]] = []
+    image_defs: dict[str, tuple[str, str]] = {}
     for element in elements:
         if not isinstance(element, dict) or element.get("isDeleted") is True:
             continue
@@ -81,6 +90,22 @@ def render(snapshot: dict[str, Any] | None, *, outline: bool = False) -> bytes |
                     f'font-size="{size}" xml:space="preserve">{label}</text>'
                 )
             bottom = max(bottom, size * len(lines) * 1.25)
+        elif kind == "image" and not outline and images is not None:
+            file_id = element.get("fileId")
+            if not isinstance(file_id, str) or file_id not in images:
+                return None
+            image_id = f"image{len(image_defs)}"
+            image_id, _ = image_defs.setdefault(file_id, (image_id, images[file_id]))
+            scale = element.get("scale")
+            sx, sy = (
+                (-1 if scale[0] == -1 else 1, -1 if scale[1] == -1 else 1)
+                if isinstance(scale, list) and len(scale) == 2
+                else (1, 1)
+            )
+            shape = (
+                f'<use href="#{image_id}" transform="translate({w if sx < 0 else 0} '
+                f'{h if sy < 0 else 0}) scale({sx * w} {sy * h})"/>'
+            )
         else:
             dash = ' stroke-dasharray="4 3"' if kind in ("frame", "magicframe") else ""
             shape = f'<rect width="{w}" height="{h}"{dash}/>'
@@ -104,11 +129,15 @@ def render(snapshot: dict[str, Any] | None, *, outline: bool = False) -> bytes |
         f"{min(xs) - pad:.4f} {min(ys) - pad:.4f} {width + 2 * pad:.4f} {height + 2 * pad:.4f}"
     )
     stroke_width = max(width, height, 1) / 280
+    image_markup = "".join(
+        f'<image id="{image_id}" width="1" height="1" preserveAspectRatio="none" href="{url}"/>'
+        for image_id, url in image_defs.values()
+    )
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view_box}" width="640" height="480" '
         f'stroke-width="{stroke_width:.4f}" stroke-linejoin="round" stroke-linecap="round">'
         '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" '
         'markerWidth="6" markerHeight="6" orient="auto">'
         '<path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="currentColor"/>'
-        "</marker></defs>" + "".join(shapes) + "</svg>"
+        f"</marker>{image_markup}</defs>" + "".join(shapes) + "</svg>"
     ).encode()

@@ -104,7 +104,7 @@ function BoardCard({ href, board, level }: { href: string; board: Whiteboard; le
             board.has_preview ? 'bg-raised' : 'bg-subtle',
           )}
         >
-          {board.has_preview || board.version > 0 ? (
+          {board.has_preview || board.preview_pending ? (
             <Preview board={board} title={title} fallback={placeholder} />
           ) : (
             placeholder

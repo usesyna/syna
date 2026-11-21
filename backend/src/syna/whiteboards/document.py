@@ -227,7 +227,7 @@ def _elements(doc: Doc) -> list[Json]:
     return [element for _, _, element in entries]
 
 
-def _files(doc: Doc) -> dict[str, Json]:
+def file_references(doc: Doc) -> dict[str, Json]:
     files = {}
     for key, value in _entries(doc, FILES):
         if isinstance(value, dict) and isinstance(value.get("attachmentId"), str):
@@ -239,7 +239,7 @@ def scene(doc: Doc) -> Json:
     """The scene: live elements back to front, and the files they use."""
     elements = [element for element in _elements(doc) if not element.get("isDeleted")]
     used = {file_id for element in elements if isinstance(file_id := element.get("fileId"), str)}
-    files = {key: value for key, value in _files(doc).items() if key in used}
+    files = {key: value for key, value in file_references(doc).items() if key in used}
     return {"elements": elements, "files": files}
 
 

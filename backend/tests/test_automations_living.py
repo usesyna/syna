@@ -288,6 +288,8 @@ async def test_living_block_cites_each_source_once_per_statement(
         "title",
         "jira_id",
         "canonical_url",
+        "idna_host",
+        "ipv6_host",
         "url_path",
         "url_space",
         "url_unreserved",
@@ -315,6 +317,12 @@ async def test_living_block_groups_citations_by_source_identity(
         )
     elif shared_field == "canonical_url":
         second_fields["url"] = "HTTPS://ONE.EXAMPLE:443/browse/REL-1"
+    elif shared_field == "idna_host":
+        first_fields["url"] = "https://bücher.example/guide"
+        second_fields["url"] = "https://xn--bcher-kva.example/guide"
+    elif shared_field == "ipv6_host":
+        first_fields["url"] = "https://[2001:0db8:0:0:0:0:0:1]/guide"
+        second_fields["url"] = "https://[2001:db8::1]/guide"
     elif shared_field == "url_path":
         second_fields["url"] = "https://one.example/import/a/../%2E%2e/browse/./REL-1"
     elif shared_field == "url_space":
@@ -366,7 +374,15 @@ async def test_living_block_groups_citations_by_source_identity(
     distinct = (
         (first, other)
         if shared_field
-        in {"canonical_url", "url_path", "url_space", "url_unreserved", "relative_url"}
+        in {
+            "canonical_url",
+            "idna_host",
+            "ipv6_host",
+            "url_path",
+            "url_space",
+            "url_unreserved",
+            "relative_url",
+        }
         else (first, second, other)
     )
     assert [[node["attrs"]["itemId"] for node in bullet[1:]] for bullet in bullets] == [

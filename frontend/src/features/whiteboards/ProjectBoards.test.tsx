@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
@@ -11,32 +12,45 @@ vi.mock('@/api/hooks', () => ({
 vi.mock('./useWhiteboardActions', () => ({
   useWhiteboardActions: () => ({ creating: false, createWhiteboard: vi.fn() }),
 }))
-vi.mock('./api', () => ({
-  useWhiteboards: () => ({
-    data: [
-      {
-        id: 'flow',
-        version: 1,
-        has_preview: false,
-        title: 'Flow',
-        level_rank: 10,
-        updated_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
-      },
-      {
-        id: 'empty',
-        version: 0,
-        has_preview: false,
-        title: '',
-        level_rank: 10,
-        updated_at: new Date().toISOString(),
-      },
-    ],
-  }),
-  usePreviewUrl: () => '/api/v1/whiteboards/flow/preview?v=1',
-}))
+
+function showBoards() {
+  const flow = {
+    id: 'flow',
+    version: 1,
+    has_preview: false,
+    preview_pending: true,
+    title: 'Flow',
+    level_rank: 10,
+    updated_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  }
+  const empty = {
+    ...flow,
+    id: 'empty',
+    version: 2,
+    preview_pending: false,
+    title: '',
+    updated_at: new Date().toISOString(),
+  }
+  const fetchBoards = vi.fn(async () => Response.json([flow, empty]))
+  vi.stubGlobal('fetch', fetchBoards)
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <ProjectBoards
+          workspace={{ id: 'work', slug: 'work', kind: 'company' } as Workspace}
+          project={{ id: 'project', slug: 'project', role: 'viewer' } as Project}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return { flow, empty, fetchBoards }
+}
 
 afterEach(async () => {
   cleanup()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
   await i18n.changeLanguage('en')
 })
 
@@ -47,16 +61,9 @@ it.each([
   'shows a localized board outline and blank card in %s',
   async (language, heading, outline, relativeTime, level, blank) => {
     await i18n.changeLanguage(language)
-    render(
-      <MemoryRouter>
-        <ProjectBoards
-          workspace={{ id: 'work', slug: 'work', kind: 'company' } as Workspace}
-          project={{ id: 'project', slug: 'project', role: 'viewer' } as Project}
-        />
-      </MemoryRouter>,
-    )
+    showBoards()
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
-    const image = screen.getByRole('img', { name: outline })
+    const image = await screen.findByRole('img', { name: outline })
     expect(image).toHaveAttribute('src', '/api/v1/whiteboards/flow/preview?v=1&outline=true')
     fireEvent.load(image)
     expect(image).toHaveClass('opacity-40')
@@ -65,3 +72,21 @@ it.each([
     expect(screen.getByText(blank)).toBeInTheDocument()
   },
 )
+
+it('polls for an old pending board and stops when only an empty board lacks a preview', async () => {
+  vi.useFakeTimers()
+  const { flow, empty, fetchBoards } = showBoards()
+  await act(async () => vi.advanceTimersByTimeAsync(20))
+  expect(screen.getByRole('img', { name: 'Outline of Flow' })).toBeInTheDocument()
+
+  fetchBoards.mockImplementation(async () =>
+    Response.json([{ ...flow, has_preview: true, preview_pending: false }, empty]),
+  )
+  await act(async () => vi.advanceTimersByTimeAsync(3100))
+
+  const preview = screen.getByRole('img', { name: 'Preview of Flow' })
+  expect(preview).toHaveAttribute('src', '/api/v1/whiteboards/flow/preview?v=1')
+  expect(fetchBoards).toHaveBeenCalledTimes(2)
+  await act(async () => vi.advanceTimersByTimeAsync(3100))
+  expect(fetchBoards).toHaveBeenCalledTimes(2)
+})

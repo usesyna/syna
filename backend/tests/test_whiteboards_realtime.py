@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,7 +22,7 @@ from syna.whiteboards.realtime import WhiteboardRoomManager, rooms
 
 from .conftest import Actor, World
 from .test_pages_realtime import Collaborator, Server, eventually
-from .test_whiteboards import create, label, rectangle
+from .test_whiteboards import create, label, rectangle, upload_image
 
 
 @pytest.fixture
@@ -105,6 +106,29 @@ async def test_the_scene_survives_leaving_and_reconnecting(
     await bob.synced.wait()
     assert ids(bob) == {"kept"}
     await bob.leave()
+
+
+async def test_a_live_update_cannot_share_another_boards_image(
+    world: World, server: Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
+    board = await create(world.admin, world.general, level_rank=0)
+    restricted = await create(world.admin, world.general, level_rank=20)
+    file = (await upload_image(world.admin, restricted))["file"]
+    editor = await Collaborator.join(server, world.admin, board)
+    viewer = await Collaborator.join(server, world.viewer, board)
+    await editor.synced.wait()
+    await viewer.synced.wait()
+
+    before = editor.doc.get_state()
+    draw(editor.doc, {"id": "image", "type": "image", "fileId": "foreign"})
+    editor.doc.get(document.FILES, type=Map)["foreign"] = file
+    await editor.socket.send(create_update_message(editor.doc.get_update(before)))
+
+    assert await editor.closed() == realtime.CLOSE_FORBIDDEN
+    assert (await scene(world.viewer, board))["elements"] == []
+    assert not ids(viewer)
+    await viewer.leave()
 
 
 async def test_viewers_read_live_but_cannot_write(world: World, server: Server) -> None:

@@ -20,8 +20,9 @@ from syna.pages import references
 from syna.pages.schemas import PageBacklink
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
-from syna.storage.router import INLINE_TYPES, _reject_oversized_body
-from syna.whiteboards import cards, document, realtime, service
+from syna.storage.models import Attachment
+from syna.storage.router import _reject_oversized_body
+from syna.whiteboards import cards, document, preview, realtime, service
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms
 from syna.whiteboards.schemas import (
@@ -43,8 +44,6 @@ from syna.whiteboards.service import WhiteboardAccess
 from syna.workspaces.models import Role
 
 router = APIRouter(tags=["whiteboards"])
-
-IMAGE_TYPES = INLINE_TYPES | {"image/svg+xml"}
 
 
 def _whiteboard(
@@ -391,7 +390,7 @@ async def upload_whiteboard_image(
     ``fileId`` of the image element. The image is read from ``url``.
     """
     content_type = storage.safe_content_type(file.content_type)
-    if content_type not in IMAGE_TYPES:
+    if content_type not in preview.IMAGE_TYPES:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PNG, JPEG, GIF, WebP and SVG images"
         )
@@ -405,13 +404,27 @@ async def upload_whiteboard_image(
     )
     await service.add_image(session, found, attachment)
     await session.commit()
+    return _image_out(attachment)
+
+
+@router.post("/whiteboards/{whiteboard_id}/images/{attachment_id}/copy", status_code=201)
+async def copy_whiteboard_image(
+    attachment_id: uuid.UUID, found: Editable, session: SessionDep
+) -> WhiteboardImage:
+    """Copy an attachment that the readers of the whiteboard can open."""
+    attachment = await service.copy_image(session, found, attachment_id)
+    await session.commit()
+    return _image_out(attachment)
+
+
+def _image_out(attachment: Attachment) -> WhiteboardImage:
     return WhiteboardImage(
         attachment_id=attachment.id,
         size_bytes=attachment.size_bytes,
         url=f"/api/v1/attachments/{attachment.id}/content",
         file=WhiteboardFile(
             attachment_id=attachment.id,
-            mime_type=content_type,
+            mime_type=attachment.content_type,
             created=int(datetime.now(UTC).timestamp() * 1000),
         ),
     )
@@ -494,7 +507,7 @@ async def get_whiteboard_preview(
     etag = f'"{hashlib.sha256(data).hexdigest()[:32]}"'
     headers = {
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Security-Policy": "default-src 'none'; img-src data:; sandbox",
         "Cache-Control": "private, no-cache",
         "ETag": etag,
     }
