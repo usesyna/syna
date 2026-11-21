@@ -34,7 +34,12 @@ export function useRangeRows(dateProp: Property | undefined, from: Date, to: Dat
   }, [spec, dateProp, first, last])
   const query = useRows(database.id, rangeSpec, { pageSize: 200, enabled: Boolean(dateProp) })
   const rows: Row[] = useMemo(() => flattenRows(query.data), [query.data])
-  useReportRows(rows, 0, !query.isPlaceholderData && !query.isError)
+  useReportRows(
+    rows,
+    { spec: rangeSpec, pageSize: 200 },
+    0,
+    Boolean(dateProp) && !query.isPlaceholderData && !query.isError,
+  )
   const total = query.data?.pages[0]?.total ?? 0
   useEffect(() => {
     if (query.hasNextPage && !query.isFetchingNextPage && rows.length < RANGE_LIMIT) {

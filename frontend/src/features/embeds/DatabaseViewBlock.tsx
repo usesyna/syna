@@ -47,7 +47,7 @@ import {
   OpenRowContext,
   RevealRowContext,
   RowNavigationContext,
-  rowPosition,
+  useRowPosition,
   useViewRowOrder,
 } from '@/features/databases/row/navigation'
 import type { RowOrigin } from '@/features/databases/row/navigation'
@@ -413,7 +413,7 @@ export function EmbeddedView({
   ])
 
   const rowMode = phone ? 'full' : config.row_open
-  const { reportRows, rowIds, rowIdsRef } = useViewRowOrder()
+  const { reportRows, queries, viewRef } = useViewRowOrder()
   const openRow = useCallback(
     (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
       if (mode === 'page' || rowMode === 'full') {
@@ -421,8 +421,12 @@ export function EmbeddedView({
         if (ui.search) params.set('q', ui.search)
         if (latest.current) params.set('a', latest.current)
         const origin: RowOrigin | undefined =
-          mode === 'peek' || row.id === ui.rowId || rowIdsRef.current.includes(row.id)
-            ? { databaseId: database.id, search: params.toString(), rowIds: rowIdsRef.current }
+          mode === 'peek' || row.id === ui.rowId || viewRef.current.rowIds.has(row.id)
+            ? {
+                databaseId: database.id,
+                search: params.toString(),
+                queries: viewRef.current.queries,
+              }
             : undefined
         setUi({ rowId: null })
         void navigate(pagePaths.page(workspace.slug, project.slug, row.id), {
@@ -436,12 +440,12 @@ export function EmbeddedView({
       database.id,
       navigate,
       project.slug,
-      rowIdsRef,
       rowMode,
       setUi,
       ui.rowId,
       ui.search,
       view.id,
+      viewRef,
       workspace.slug,
     ],
   )
@@ -449,13 +453,23 @@ export function EmbeddedView({
     if (ui.rowId && rowMode === 'full') openRow({ id: ui.rowId })
   }, [openRow, rowMode, ui.rowId])
 
-  const position = rowPosition(rowIds, ui.rowId ?? '')
+  const position = useRowPosition(
+    database.id,
+    queries,
+    rowMode === 'full' ? null : ui.rowId,
+    database.properties,
+  )
   const stepRow = (direction: -1 | 1) => {
     const id = direction < 0 ? position.previous : position.next
     if (id) setUi({ rowId: id })
   }
+  const [lastClosed, setLastClosed] = useState<string | null>(null)
   const activeRow = rowMode === 'side' ? ui.rowId : null
-  const revealRow = useMemo(() => (activeRow ? { id: activeRow, seek: false } : null), [activeRow])
+  const revealId = ui.rowId ? activeRow : lastClosed
+  const revealRow = useMemo(
+    () => (revealId ? { id: revealId, seek: false, restoreFocus: !ui.rowId } : null),
+    [revealId, ui.rowId],
+  )
 
   const propertyMap = useMemo(
     () => new Map(database.properties.map((prop) => [prop.id, prop])),
@@ -588,7 +602,10 @@ export function EmbeddedView({
               mode={rowMode}
               position={position}
               onStep={stepRow}
-              onClose={() => setUi({ rowId: null })}
+              onClose={() => {
+                setLastClosed(ui.rowId)
+                setUi({ rowId: null })
+              }}
             />
           ) : null}
         </Announcer>

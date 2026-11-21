@@ -13,7 +13,6 @@ import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import { databaseKeys } from '../api'
 import { RowPeek } from './RowPeek'
-import { rowPosition } from './navigation'
 
 const patch = vi.fn()
 vi.mock('@/api/client', async (original) => {
@@ -128,7 +127,7 @@ function Preview({
       userId="u1"
       mode={mode}
       rowId="row1"
-      position={rowPosition(['row1', 'row2'], 'row1')}
+      position={{ index: 0, count: 2, previous: undefined, next: 'row2' }}
       onStep={onStep}
       onClose={onClose}
     />

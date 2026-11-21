@@ -27,23 +27,32 @@ async function setMode(page: Page, mode: string) {
   expect((await saved).ok()).toBe(true)
 }
 
-test('view modes, width, keyboard navigation and returning from a row page', async ({ page }) => {
+test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
-  const request = page.request
-  await create(request, 'auth/setup', {
-    setup_token: 'e2e-setup-token',
-    name: 'Ada Lovelace',
-    email: 'ada@example.com',
-    password: 'analytical-engine',
-  })
-  const workspace = await create<{ id: string; slug: string }>(request, 'workspaces', {
-    name: 'Row opening',
-  })
+  const { request } = page
+  const instance = await (await request.get('/api/v1/instance')).json()
+  const user = { email: 'ada@example.com', password: 'analytical-engine' }
+  const response = instance.setup_required
+    ? await request.post('/api/v1/auth/setup', {
+        data: { ...user, setup_token: 'e2e-setup-token', name: 'Ada Lovelace' },
+      })
+    : await request.post('/api/v1/auth/login', { data: user })
+  expect(response.ok(), await response.text()).toBe(true)
+})
+
+async function createProject(request: APIRequestContext, name: string) {
+  const workspace = await create<{ id: string; slug: string }>(request, 'workspaces', { name })
   const project = await create<{ id: string; slug: string }>(
     request,
     `workspaces/${workspace.id}/projects`,
     { name: 'Launch', visibility: 'workspace', default_level_rank: 10, fact_review_mode: 'auto' },
   )
+  return { project, base: `/w/${workspace.slug}/p/${project.slug}/pages` }
+}
+
+test('view modes, width, keyboard navigation and returning from a row page', async ({ page }) => {
+  const request = page.request
+  const { project, base } = await createProject(request, 'Row opening')
   const database = await create<{ id: string }>(request, `projects/${project.id}/databases`, {
     title: 'Tasks',
   })
@@ -56,7 +65,6 @@ test('view modes, width, keyboard navigation and returning from a row page', asy
   const second = await create<{ id: string }>(request, `databases/${database.id}/rows`, {
     title: 'Second task',
   })
-  const base = `/w/${workspace.slug}/p/${project.slug}/pages`
   const databaseUrl = `${base}/${database.id}`
   await page.goto(databaseUrl)
 
@@ -117,4 +125,96 @@ test('view modes, width, keyboard navigation and returning from a row page', asy
   await expect(page).toHaveURL(`${base}/${first.id}`)
   await expect(center).toHaveCount(0)
   await expect(side).toHaveCount(0)
+})
+
+test('row navigation crosses an unloaded grouped list page in previews and full pages', async ({
+  page,
+}) => {
+  const { request } = page
+  const { project, base } = await createProject(request, 'Grouped rows')
+  const database = await create<{
+    id: string
+    properties: { id: string; name: string; config: { options: { id: string }[] } }[]
+  }>(request, `projects/${project.id}/databases`, {
+    title: 'Tasks',
+    properties: [{ name: 'Stage', type: 'select', config: { options: [{ name: 'Planned' }] } }],
+  })
+  const stage = database.properties.find((prop) => prop.name === 'Stage')!
+  const view = (name: string, row_open: string) =>
+    create<{ id: string }>(request, `databases/${database.id}/views`, {
+      name,
+      layout: 'list',
+      config: { group_by: stage.id, row_open },
+    })
+  const preview = await view('Preview', 'center')
+  const fullPage = await view('Full page', 'full')
+  const rows = []
+  for (let index = 1; index <= 31; index++) {
+    rows.push(
+      await create<{ id: string }>(request, `databases/${database.id}/rows`, {
+        title: `Task ${index}`,
+        values: { [stage.id]: stage.config.options[0]!.id },
+      }),
+    )
+  }
+  const beforeBoundary = rows[29]!
+  const afterBoundary = rows[30]!
+  const databaseUrl = `${base}/${database.id}`
+
+  await page.goto(`${databaseUrl}?v=${preview.id}`)
+  await expect(page.getByRole('button', { name: 'Load 1 more' })).toBeVisible()
+  await expect(tableRow(page, afterBoundary.id)).toHaveCount(0)
+  await tableRow(page, beforeBoundary.id).click()
+  const dialog = page.getByRole('dialog', { name: 'Open row' })
+  await expect(dialog).toContainText('30 of 31')
+  await dialog.getByRole('button', { name: 'Next row' }).click()
+  await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Task 31')
+  await expect(dialog).toContainText('31 of 31')
+  await expect(dialog.getByRole('button', { name: 'Next row' })).toBeDisabled()
+
+  await page.goto(`${databaseUrl}?v=${fullPage.id}`)
+  await expect(page.getByRole('button', { name: 'Load 1 more' })).toBeVisible()
+  await expect(tableRow(page, afterBoundary.id)).toHaveCount(0)
+  await tableRow(page, beforeBoundary.id).click()
+  await expect(page).toHaveURL(`${base}/${beforeBoundary.id}`)
+  await page.getByRole('button', { name: 'Next row' }).click()
+  await expect(page).toHaveURL(`${base}/${afterBoundary.id}`)
+  await page.getByRole('link', { name: 'Back to table' }).click()
+  await expect(tableRow(page, afterBoundary.id)).toBeInViewport()
+})
+
+test('closing a keyboard-opened preview restores the grid and its active cell', async ({
+  page,
+}) => {
+  const { request } = page
+  const { project, base } = await createProject(request, 'Grid focus')
+  const database = await create<{ id: string }>(request, `projects/${project.id}/databases`, {
+    title: 'Tasks',
+    properties: [{ name: 'Points', type: 'number' }],
+  })
+  const first = await create<{ id: string }>(request, `databases/${database.id}/rows`, {
+    title: 'First task',
+  })
+  const second = await create<{ id: string }>(request, `databases/${database.id}/rows`, {
+    title: 'Second task',
+  })
+  await page.goto(`${base}/${database.id}`)
+  const grid = page.getByRole('grid')
+  const firstCell = tableRow(page, first.id).locator('[data-col="1"]')
+  const secondCell = tableRow(page, second.id).locator('[data-col="1"]')
+  await expect(firstCell).toBeVisible()
+
+  await grid.focus()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowRight')
+  await expect(firstCell).toHaveAttribute('data-cursor', 'true')
+  await page.keyboard.press('Shift+Enter')
+  const side = page.getByRole('complementary', { name: 'Open row' })
+  await expect(side.getByRole('textbox', { name: 'Title' })).toHaveValue('First task')
+  await page.keyboard.press('Escape')
+  await expect(side).toHaveCount(0)
+  await expect(grid).toBeFocused()
+  await expect(firstCell).toHaveAttribute('data-cursor', 'true')
+  await page.keyboard.press('ArrowDown')
+  await expect(secondCell).toHaveAttribute('data-cursor', 'true')
 })

@@ -76,7 +76,7 @@ function Stream({
   const { spec } = useViewControls()
   const query = useRows(database.id, spec, { pageSize: PAGE })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
-  useReportRows(rows, 0, !query.isPlaceholderData && !query.isError)
+  useReportRows(rows, { spec, pageSize: PAGE }, 0, !query.isPlaceholderData && !query.isError)
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []
     if (users.length) learnUsers(users)
@@ -161,7 +161,12 @@ function Section({
   const [open, setOpen] = useState(true)
   const query = useRows(database.id, spec, { group: groupKey, pageSize: 30, enabled: open })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
-  useReportRows(rows, order, open && !query.isPlaceholderData && !query.isError)
+  useReportRows(
+    rows,
+    { spec, group: groupKey, pageSize: 30 },
+    order,
+    open && !query.isPlaceholderData && !query.isError,
+  )
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []
     if (users.length) learnUsers(users)

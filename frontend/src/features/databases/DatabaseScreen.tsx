@@ -63,8 +63,8 @@ import {
   RevealRowContext,
   RowNavigationContext,
   rememberRowVisit,
-  rowPosition,
   rowVisitedFrom,
+  useRowPosition,
   useViewRowOrder,
 } from './row/navigation'
 import type { RowOrigin } from './row/navigation'
@@ -296,7 +296,7 @@ function DatabaseView({
 
   const openRowId = params.get('row')
   const rowMode = phoneScreen ? 'full' : config.row_open
-  const { reportRows, rowIds, rowIdsRef } = useViewRowOrder()
+  const { reportRows, queries, viewRef } = useViewRowOrder()
   const openAsPage = useCallback(
     (id: string, fromView: boolean, replace = false) => {
       const search = new URLSearchParams(location.search)
@@ -305,7 +305,7 @@ function DatabaseView({
         ? {
             databaseId: database.id,
             search: search.toString(),
-            rowIds: rowIdsRef.current,
+            queries: viewRef.current.queries,
           }
         : undefined
       if (origin) rememberRowVisit(origin, id)
@@ -314,21 +314,21 @@ function DatabaseView({
         state: origin ? { rowOrigin: origin } : undefined,
       })
     },
-    [database.id, location.search, navigate, project.slug, rowIdsRef, workspace.slug],
+    [database.id, location.search, navigate, project.slug, viewRef, workspace.slug],
   )
   const openRow = useCallback(
     (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
       if (mode === 'page' || rowMode === 'full') {
         openAsPage(
           row.id,
-          mode === 'peek' || row.id === openRowId || rowIdsRef.current.includes(row.id),
+          mode === 'peek' || row.id === openRowId || viewRef.current.rowIds.has(row.id),
           row.id === openRowId,
         )
         return
       }
       updateParams((next) => next.set('row', row.id), Boolean(openRowId))
     },
-    [openAsPage, openRowId, rowIdsRef, rowMode, updateParams],
+    [openAsPage, openRowId, rowMode, updateParams, viewRef],
   )
   useEffect(() => {
     if (openRowId && rowMode === 'full') openAsPage(openRowId, true, true)
@@ -339,7 +339,12 @@ function DatabaseView({
     setLastClosed(openRowId)
     updateParams((next) => next.delete('row'))
   }, [openRowId, updateParams])
-  const position = rowPosition(rowIds, openRowId ?? '')
+  const position = useRowPosition(
+    database.id,
+    queries,
+    rowMode === 'full' ? null : openRowId,
+    database.properties,
+  )
   const stepRow = useCallback(
     (direction: -1 | 1) => {
       const nextId = direction < 0 ? position.previous : position.next
@@ -353,7 +358,14 @@ function DatabaseView({
   const revealRow = rowMode === 'center' && openRowId ? null : (openRowId ?? lastClosed ?? returned)
   const revealed = useRef<string | null>(null)
   const revealRequest = useMemo(
-    () => (revealRow ? { id: revealRow, seek: !openRowId && revealRow === returned } : null),
+    () =>
+      revealRow
+        ? {
+            id: revealRow,
+            seek: !openRowId && revealRow === returned,
+            restoreFocus: !openRowId,
+          }
+        : null,
     [openRowId, returned, revealRow],
   )
   const revealKey = revealRow ? `${openRowId ? 'open' : 'return'}:${revealRow}` : null
@@ -370,12 +382,15 @@ function DatabaseView({
         `[data-database-row-id="${CSS.escape(revealRow)}"]`,
       )
       if (!row) return false
-      row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      if (!openRowId) {
-        const focus = row.matches('[tabindex], button')
-          ? row
-          : row.querySelector<HTMLElement>('button')
-        focus?.focus({ preventScroll: true })
+      // The table restores its cell cursor and focus, including virtualized rows.
+      if (openRowId || !row.closest('[data-database-grid]')) {
+        row.scrollIntoView({ block: openRowId ? 'nearest' : 'center', inline: 'nearest' })
+        if (!openRowId) {
+          const focus = row.matches('[tabindex], button')
+            ? row
+            : row.querySelector<HTMLElement>('button')
+          focus?.focus({ preventScroll: true })
+        }
       }
       revealed.current = revealKey
       return true

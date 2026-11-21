@@ -1,28 +1,15 @@
-import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { isApiError } from '@/api/client'
 import type { Project, Workspace } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
 import { pagePaths } from '@/features/pages/paths'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
-import { fetchRow, useDatabase, useRow } from '../api'
-import { rememberRowVisit, rowPosition, useRowKeys } from './navigation'
+import { useDatabase, useRow } from '../api'
+import { rememberRowVisit, useRowKeys, useRowPosition } from './navigation'
 import type { RowOrigin } from './navigation'
 import { RowNavigation } from './RowNavigation'
-
-async function readableNeighbor(databaseId: string, ids: string[]) {
-  for (const id of ids) {
-    try {
-      const row = await fetchRow(id)
-      if (row.database_id === databaseId && !row.trashed_at) return id
-    } catch (error) {
-      if (!isApiError(error, 404) && !isApiError(error, 403)) throw error
-    }
-  }
-}
 
 export function RowPageToolbar({
   workspace,
@@ -42,20 +29,13 @@ export function RowPageToolbar({
     database.isSuccess && database.data.project_id === project.id ? database.data.id : undefined
   const origin = (location.state as { rowOrigin?: RowOrigin } | null)?.rowOrigin
   const source = origin?.databaseId === databaseId ? origin : undefined
-  const index = source?.rowIds.indexOf(rowId) ?? -1
-  const neighbors = useQuery({
-    queryKey: ['databases', databaseId, 'row-neighbors', rowId, location.key],
-    enabled: Boolean(databaseId && source && index >= 0),
-    retry: false,
-    queryFn: async () => {
-      const [previous, next] = await Promise.all([
-        readableNeighbor(databaseId!, source!.rowIds.slice(0, index).reverse()),
-        readableNeighbor(databaseId!, source!.rowIds.slice(index + 1)),
-      ])
-      return { previous, next }
-    },
-  })
-  const position = { ...rowPosition([], rowId), ...neighbors.data }
+  const position = useRowPosition(
+    databaseId,
+    source?.queries,
+    rowId,
+    database.data?.properties,
+    location.key,
+  )
   const step = useCallback(
     (direction: -1 | 1) => {
       const next = direction < 0 ? position.previous : position.next

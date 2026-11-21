@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  infiniteQueryOptions,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -10,6 +15,7 @@ export const databaseKeys = {
   all: ['databases'] as const,
   detail: (databaseId: string) => ['databases', databaseId, 'detail'] as const,
   rows: (databaseId: string) => ['databases', databaseId, 'rows'] as const,
+  rowNavigation: (databaseId: string) => ['databases', databaseId, 'row-navigation'] as const,
   query: (databaseId: string, spec: unknown, group: GroupKey | undefined, size: number) =>
     ['databases', databaseId, 'rows', spec, group === undefined ? '*' : group, size] as const,
   row: (rowId: string) => ['databases', 'row', rowId] as const,
@@ -186,14 +192,14 @@ export interface RowsOptions {
   enabled?: boolean
 }
 
-/**
- * The rows of a view, a page at a time. The server only counts and returns
- * rows the reader may open, so totals and groups are safe to show as they are.
- */
-export function useRows(databaseId: string, spec: QuerySpec, options: RowsOptions = {}) {
-  const { group, pageSize = 100, enabled = true } = options
-  const queryClient = useQueryClient()
-  return useInfiniteQuery({
+export function rowsQueryOptions(
+  queryClient: QueryClient,
+  databaseId: string,
+  spec: QuerySpec,
+  options: RowsOptions = {},
+) {
+  const { group, pageSize = 100 } = options
+  return infiniteQueryOptions({
     queryKey: databaseKeys.query(databaseId, spec, group, pageSize),
     queryFn: ({ pageParam }) =>
       refreshViewOnRevision(
@@ -204,8 +210,19 @@ export function useRows(databaseId: string, spec: QuerySpec, options: RowsOption
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
-    enabled,
     staleTime: 30_000,
+  })
+}
+
+/**
+ * The rows of a view, a page at a time. The server only counts and returns
+ * rows the reader may open, so totals and groups are safe to show as they are.
+ */
+export function useRows(databaseId: string, spec: QuerySpec, options: RowsOptions = {}) {
+  const queryClient = useQueryClient()
+  return useInfiniteQuery({
+    ...rowsQueryOptions(queryClient, databaseId, spec, options),
+    enabled: options.enabled,
     placeholderData: (previous, query) =>
       // Keep the rows on screen while a new filter or sort loads, but not across databases.
       !spec.filter_suspended && previous && query?.queryKey[1] === databaseId
@@ -375,9 +392,12 @@ export function insertRow(
   refreshCalculations(queryClient, databaseId)
 }
 
-export function invalidateRows(queryClient: QueryClient, databaseId: string): Promise<void> {
+export async function invalidateRows(queryClient: QueryClient, databaseId: string): Promise<void> {
   refreshCalculations(queryClient, databaseId)
-  return queryClient.invalidateQueries({ queryKey: databaseKeys.rows(databaseId) })
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: databaseKeys.rows(databaseId) }),
+    queryClient.invalidateQueries({ queryKey: databaseKeys.rowNavigation(databaseId) }),
+  ])
 }
 
 /** Sub-page edits can change filtered-out rows and calculations that use related databases. */
@@ -385,7 +405,7 @@ export function invalidateSubpageValues(queryClient: QueryClient): Promise<void>
   return queryClient.invalidateQueries({
     queryKey: databaseKeys.all,
     predicate: ({ queryKey: [, scope, kind] }) =>
-      scope === 'row' || kind === 'rows' || kind === 'calculations',
+      scope === 'row' || kind === 'rows' || kind === 'row-navigation' || kind === 'calculations',
   })
 }
 

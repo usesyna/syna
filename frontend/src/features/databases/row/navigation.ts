@@ -1,3 +1,5 @@
+import { InfiniteQueryObserver, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import {
   createContext,
   useCallback,
@@ -8,29 +10,46 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { Row } from '../model/types'
+import { databaseKeys, rowsQueryOptions } from '../api'
+import type { GroupKey, Property, Row } from '../model/types'
+import type { QuerySpec } from '../model/viewState'
 
-type ReportRows = (order: number, rows: readonly Row[]) => () => void
-
-export const RowNavigationContext = createContext<ReportRows | null>(null)
-export const RevealRowContext = createContext<{ id: string; seek: boolean } | null>(null)
-export const OpenRowContext = createContext<string | null>(null)
-
-export function useReportRows(rows: readonly Row[], order = 0, ready = true) {
-  const report = useContext(RowNavigationContext)
-  useEffect(() => {
-    if (ready) return report?.(order, rows)
-  }, [report, order, rows, ready])
+interface RowViewQuery {
+  spec: QuerySpec
+  pageSize: number
+  group?: GroupKey
 }
 
-/** Collects the layout's readable rows in its display order, including offscreen table rows. */
+type ReportRows = (order: number, rows: readonly Row[], query: RowViewQuery) => () => void
+
+export const RowNavigationContext = createContext<ReportRows | null>(null)
+export const RevealRowContext = createContext<{
+  id: string
+  seek: boolean
+  restoreFocus: boolean
+} | null>(null)
+export const OpenRowContext = createContext<string | null>(null)
+
+export function useReportRows(
+  rows: readonly Row[],
+  { spec, pageSize, group }: RowViewQuery,
+  order = 0,
+  ready = true,
+) {
+  const report = useContext(RowNavigationContext)
+  useEffect(() => {
+    if (ready) return report?.(order, rows, { spec, pageSize, group })
+  }, [report, order, rows, spec, pageSize, group, ready])
+}
+
+/** Collects the layout's queries in display order, including collapsed and hidden group exclusions. */
 export function useViewRowOrder() {
-  const [sections, setSections] = useState<Map<symbol, { order: number; rows: readonly Row[] }>>(
-    () => new Map(),
-  )
-  const reportRows = useCallback<ReportRows>((order, rows) => {
+  const [sections, setSections] = useState<
+    Map<symbol, { order: number; rows: readonly Row[]; query: RowViewQuery }>
+  >(() => new Map())
+  const reportRows = useCallback<ReportRows>((order, rows, query) => {
     const key = Symbol()
-    setSections((previous) => new Map(previous).set(key, { order, rows }))
+    setSections((previous) => new Map(previous).set(key, { order, rows, query }))
     return () => {
       setSections((previous) => {
         const next = new Map(previous)
@@ -39,27 +58,24 @@ export function useViewRowOrder() {
       })
     }
   }, [])
-  const rowIds = useMemo(
-    () => [
-      ...new Set(
-        [...sections.values()]
-          .sort((a, b) => a.order - b.order)
-          .flatMap(({ rows }) => rows.map((row) => row.id)),
-      ),
-    ],
-    [sections],
-  )
-  const rowIdsRef = useRef(rowIds)
+  const view = useMemo(() => {
+    const ordered = [...sections.values()].sort((a, b) => a.order - b.order)
+    return {
+      queries: ordered.map(({ query }) => query),
+      rowIds: new Set(ordered.flatMap(({ rows }) => rows.map((row) => row.id))),
+    }
+  }, [sections])
+  const viewRef = useRef(view)
   useLayoutEffect(() => {
-    rowIdsRef.current = rowIds
-  }, [rowIds])
-  return { reportRows, rowIds, rowIdsRef }
+    viewRef.current = view
+  }, [view])
+  return { reportRows, queries: view.queries, viewRef }
 }
 
 export interface RowOrigin {
   databaseId: string
   search: string
-  rowIds: string[]
+  queries: RowViewQuery[]
 }
 
 export interface RowPosition {
@@ -69,14 +85,91 @@ export interface RowPosition {
   next: string | undefined
 }
 
-export function rowPosition(ids: readonly string[], rowId: string): RowPosition {
-  const index = ids.indexOf(rowId)
-  return {
-    index,
-    count: ids.length,
-    previous: index > 0 ? ids[index - 1] : undefined,
-    next: index >= 0 ? ids[index + 1] : undefined,
+const noPosition: RowPosition = { index: -1, count: 0, previous: undefined, next: undefined }
+
+async function resolvePosition(
+  client: QueryClient,
+  databaseId: string,
+  queries: RowViewQuery[],
+  rowId: string,
+  overlapping: boolean,
+  fresh: boolean,
+  signal: AbortSignal,
+): Promise<RowPosition> {
+  let { index, count, previous, next } = noPosition
+  let last: string | undefined
+  const seen = new Set<string>()
+  for (const [sectionIndex, query] of queries.entries()) {
+    signal.throwIfAborted()
+    const options = rowsQueryOptions(client, databaseId, query.spec, query)
+    let { pages } = await client.fetchInfiniteQuery({
+      ...options,
+      staleTime: fresh ? 0 : options.staleTime,
+    })
+    if (sectionIndex === 0 && !overlapping) {
+      const first = pages[0]
+      count =
+        queries.length === 1
+          ? (first?.total ?? 0)
+          : (first?.groups ?? [])
+              .filter((group) => queries.some((section) => section.group === group.key))
+              .reduce((sum, group) => sum + group.count, 0)
+    }
+
+    let processed = 0
+    while (true) {
+      for (const page of pages.slice(processed)) {
+        for (const { id } of page.rows) {
+          if (seen.has(id)) continue
+          if (index >= 0 && !next) next = id
+          if (id === rowId) {
+            index = seen.size
+            previous = last
+          }
+          last = id
+          seen.add(id)
+        }
+      }
+      if (!pages.at(-1)?.next_cursor || (next && !overlapping)) break
+      signal.throwIfAborted()
+      processed = pages.length
+      // Fetch through the layout's cache so the row can be revealed when the preview closes.
+      const observer = new InfiniteQueryObserver(client, options)
+      const page = await observer.fetchNextPage({ cancelRefetch: false, throwOnError: true })
+      pages = page.data!.pages
+    }
+    if (next && !overlapping) break
   }
+  // A row in several groups occupies only its first position in the view.
+  return { index, count: overlapping ? seen.size : count, previous, next }
+}
+
+export function useRowPosition(
+  databaseId: string | undefined,
+  queries: RowViewQuery[] | undefined,
+  rowId: string | null,
+  properties: Property[] | undefined,
+  locationKey?: string,
+): RowPosition {
+  const client = useQueryClient()
+  const groupType = properties?.find((prop) => prop.id === queries?.[0]?.spec.group_by)?.type
+  const overlapping =
+    Boolean(queries && queries.filter((query) => query.group != null).length > 1) &&
+    (groupType === 'multi_select' || groupType === 'person')
+  const position = useQuery({
+    queryKey: [
+      ...databaseKeys.rowNavigation(databaseId ?? ''),
+      queries,
+      rowId,
+      overlapping,
+      locationKey,
+    ],
+    enabled: Boolean(databaseId && queries?.length && rowId),
+    retry: false,
+    queryFn: ({ signal }) =>
+      resolvePosition(client, databaseId!, queries!, rowId!, overlapping, !!locationKey, signal),
+  })
+  return position.isSuccess ? position.data : noPosition
 }
 
 // The originating history entry has no row in its URL. Remember where to reveal on browser Back.
@@ -127,7 +220,7 @@ export function useRowKeys({
   step?: (direction: -1 | 1) => void
   close?: () => void
 }) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return
     function onKeyDown(event: KeyboardEvent) {
       if (

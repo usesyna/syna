@@ -480,7 +480,12 @@ const BoardColumn = memo(function BoardColumn({
   const newRow = useNewRow()
   const query = useRows(database.id, spec, { group: group.key, pageSize: PAGE })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
-  useReportRows(rows, order, !query.isPlaceholderData && !query.isError)
+  useReportRows(
+    rows,
+    { spec, group: group.key, pageSize: PAGE },
+    order,
+    !query.isPlaceholderData && !query.isError,
+  )
   const [naming, setNaming] = useState<string | null>(null)
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []

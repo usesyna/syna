@@ -230,11 +230,10 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     [grouped, sections, flatRows],
   )
   useReportRows(
-    rows,
+    flatRows,
+    { spec, pageSize: PAGE_SIZE },
     0,
-    grouped
-      ? !groupsQuery.isPlaceholderData && !groupsQuery.isError
-      : !flat.isPlaceholderData && !flat.isError,
+    !grouped && !flat.isPlaceholderData && !flat.isError,
   )
   const revealRow = useContext(RevealRowContext)
   const revealIndex = revealRow ? rows.findIndex((row) => row.id === revealRow.id) : -1
@@ -437,6 +436,26 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     },
     [store, scrollToCell],
   )
+
+  const focusedReveal = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!revealRow?.restoreFocus) {
+      focusedReveal.current = null
+      return
+    }
+    if (
+      revealIndex < 0 ||
+      focusedReveal.current === revealRow.id ||
+      !gridRef.current ||
+      !columns.length
+    )
+      return
+    const { cursor } = store.get()
+    if (cursor && rows[cursor.row]?.id === revealRow.id) scrollToCell(cursor)
+    else moveTo({ row: revealIndex, col: Math.min(cursor?.col ?? 0, columns.length - 1) })
+    focusGrid()
+    focusedReveal.current = revealRow.id
+  }, [columns.length, focusGrid, moveTo, revealIndex, revealRow, rows, scrollToCell, store])
 
   const step = useCallback(
     (move: Direction | undefined) => {
@@ -1607,13 +1626,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
               <TableSkeleton template={template} columns={columns.length} />
             ) : grouped && groupProp ? (
               <div ref={bodyRef} role="presentation">
-                {sections.map((section) => (
+                {sections.map((section, order) => (
                   <GroupSection
                     key={String(section.group.key)}
                     api={api}
                     groupProp={groupProp}
                     groupKey={section.group.key}
                     count={section.group.count}
+                    order={order}
                     start={section.start}
                     collapsed={collapsed.has(section.group.key)}
                     onToggle={() =>
@@ -2130,6 +2150,7 @@ function GroupSection({
   groupProp,
   groupKey,
   count,
+  order,
   start,
   collapsed,
   onToggle,
@@ -2144,6 +2165,7 @@ function GroupSection({
   groupProp: Property
   groupKey: GroupKey
   count: number
+  order: number
   start: number
   collapsed: boolean
   onToggle: () => void
@@ -2164,6 +2186,12 @@ function GroupSection({
     enabled: !collapsed,
   })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
+  useReportRows(
+    rows,
+    { spec, group: groupKey, pageSize: GROUP_PAGE },
+    order,
+    !collapsed && !query.isPlaceholderData && !query.isError,
+  )
   useEffect(() => {
     if (!query.isPlaceholderData) onRows(groupKey, rows)
   }, [groupKey, rows, query.isPlaceholderData, onRows])
