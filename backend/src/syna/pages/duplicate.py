@@ -20,14 +20,13 @@ What is copied
   such a database itself is refused.
 * Whiteboards under a page are not copied: the answer lists them as left out.
 
-Nothing is copied when the subtree holds a page the caller cannot open, or more than
-:data:`MAX_PAGES` pages (rows count).
+Only readable project descendants are copied. The limit is :data:`MAX_PAGES` pages including rows.
 """
 
 import io
 import uuid
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import status
 from sqlalchemy import select
@@ -46,6 +45,7 @@ from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
+from syna.whiteboards.service import visible_whiteboards
 from syna.workspaces.models import Role
 
 # A duplicate never copies more pages than this, rows of databases included.
@@ -167,8 +167,8 @@ async def _place_after(session: AsyncSession, original: Page, copy: Page) -> Non
         await service.place(session, copy.project_id, copy.parent_id, copy.id, following)
 
 
-async def _descendants(session: AsyncSession, source: Page) -> list[Page]:
-    tree = service._subtree(source.id)
+async def _descendants(session: AsyncSession, source: Page, *conditions: Any) -> list[Page]:
+    tree = service._subtree(source.id, *conditions)
     children = list(
         await session.scalars(
             select(Page)
@@ -202,7 +202,7 @@ async def duplicate_page(
 
     The caller needs the editor role in the project. Raises 409 ``page.not_duplicable`` for a
     page that is not a doc or a database, or a database that leads to another database, and
-    409 ``page.duplicate_too_large``; 403 when the subtree holds pages the caller cannot open.
+    409 ``page.duplicate_too_large`` when the visible copy would exceed the size limit.
     """
     source = found.page
     if source.kind not in (PageKind.DOC, PageKind.DATABASE):
@@ -211,17 +211,17 @@ async def duplicate_page(
             "page.not_duplicable",
             "Only a doc page or a database can be duplicated",
         )
-    if include_subpages:
-        await service._ensure_subtree_reachable(
-            session,
-            principal,
-            source,
-            Page.trashed_at.is_(None),
-            boards=(Whiteboard.trashed_at.is_(None),),
-        )
+    # Pages the caller cannot see, and private pages, stay out of the copy.
+    visible = (
+        service.visible_pages(principal)
+        .with_only_columns(Page.id)
+        .where(Page.trashed_at.is_(None), Page.audience_id.is_(None))
+    )
     flushed = {source.id}
     if include_subpages:
-        flushed.update(page.id for page in await _descendants(session, source))
+        flushed.update(
+            page.id for page in await _descendants(session, source, Page.id.in_(visible))
+        )
     # Rooms store in their own transactions and need a share lock on the project.
     for page_id in sorted(flushed):
         await rooms.flush(page_id)
@@ -231,21 +231,13 @@ async def duplicate_page(
     children: list[Page] = []
     boards: list[Whiteboard] = []
     if include_subpages:
-        await service._ensure_subtree_reachable(
-            session,
-            principal,
-            source,
-            Page.trashed_at.is_(None),
-            boards=(Whiteboard.trashed_at.is_(None),),
-        )
-        children = await _descendants(session, source)
+        children = await _descendants(session, source, Page.id.in_(visible))
         if any(page.id not in flushed for page in children):
             raise service._conflict("The subtree changed in the meantime: try again")
-        tree = service._subtree(source.id)
         boards = list(
             await session.scalars(
-                select(Whiteboard).where(
-                    Whiteboard.parent_page_id.in_(select(tree.c.id)),
+                visible_whiteboards(principal).where(
+                    Whiteboard.parent_page_id.in_([source.id, *(p.id for p in children)]),
                     Whiteboard.trashed_at.is_(None),
                 )
             )

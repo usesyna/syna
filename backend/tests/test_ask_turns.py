@@ -331,3 +331,34 @@ async def test_saved_rewrites_follow_the_access_of_an_uncited_dependency(
     assert (turn["question"], turn["query"]) == (question, question)
     if outcome == "answered":
         assert (turn["withheld"], turn["answer"]) == (True, None)
+
+
+@pytest.mark.parametrize("no_results", [False, True])
+async def test_saved_rewrite_follows_private_source_on_reload(world, fake, monkeypatch, no_results):
+    from syna.search import service as search
+
+    from .test_page_memory import settle
+    from .test_pages import create
+    from .test_private_pages import change
+
+    source = await create(world.editor, world.general, "Falcon nesting", level_rank=0)
+    await settle(source["id"], [NEST])
+    await run_jobs()
+    first = await ask(world.owner.client, "Where does the falcon nest?", workspace_id=world.acme)
+    assert first["outcome"] == "answered"
+    fake.rewrite = "What is the falcon doing on the north tower?"
+    if no_results:
+
+        async def empty(*args, **kwargs):
+            return []
+
+        monkeypatch.setattr(search, "retrieve", empty)
+    question = "What is it doing there?"
+    second = await ask(world.owner.client, question, conversation_id=first["conversation_id"])
+    assert second["query"] == fake.rewrite
+    if no_results:
+        assert second["outcome"] == "not_covered"
+    await change(world.editor, source, "author")
+    result = await world.owner.client.get(f"/ask/conversations/{first['conversation_id']}")
+    assert result.json()["turns"][-1]["query"] == question
+    assert not result.json()["turns"][0]["sources"]

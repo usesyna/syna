@@ -29,7 +29,7 @@ from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import events, realtime
+from syna import events, permissions, realtime
 from syna.auth.models import User
 from syna.comments import targets
 from syna.comments.models import Comment, CommentReaction, CommentThread, CommentThreadRead
@@ -47,8 +47,10 @@ from syna.comments.schemas import (
 from syna.comments.targets import Target
 from syna.errors import ApiError, raise_on_unique
 from syna.memory import access
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.memory.schemas import RelatedItem
 from syna.pages import document
+from syna.pages.models import Page
 from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.pages.references import resolve_mentions
 from syna.permissions import Principal, Role
@@ -56,10 +58,8 @@ from syna.workspaces.models import Project, WorkspaceMember
 
 Status = Literal["open", "resolved", "all"]
 
-# Threads looked at for the count of unread ones, and for one page of "my threads", before
-# keeping those the caller can read.
+# Visible threads considered for the unread count.
 MY_THREADS_WINDOW = 200
-MY_THREADS_SCAN = 500
 
 
 def _not_found(what: Literal["comment_thread", "comment", "comment_target"]) -> ApiError:
@@ -210,6 +210,7 @@ async def references(
         items=[
             CommentCitedItem(item_id=item_id, item=RelatedItem.of(resolved[item_id]))
             for item_id in item_ids
+            if resolved[item_id].item is not None
         ],
     )
 
@@ -248,12 +249,26 @@ async def comments_out(
             CommentReactionCount(emoji=emoji, count=count, mine=mine)
         )
     users = await _users(session, (comment.author_id for comment in comments))
+    refs = await references(session, principal, target, comments)
+    pages = {str(p.page_id) for p in refs.pages}
+    items = {str(i.item_id) for i in refs.items}
+
+    def body_of(comment):
+        if comment.body is None:
+            return None
+        return [
+            node
+            for node in comment.body
+            if (node["type"] != "pageMention" or node["attrs"]["pageId"] in pages)
+            and (node["type"] != "memoryCitation" or node["attrs"]["itemId"] in items)
+        ]
+
     return [
         CommentOut(
             id=comment.id,
             thread_id=comment.thread_id,
             author=users.get(comment.author_id),
-            body=comment.body,
+            body=body_of(comment),
             deleted=comment.deleted_at is not None,
             edited_at=comment.edited_at,
             created_at=comment.created_at,
@@ -453,8 +468,25 @@ async def count_threads(
     ]
 
 
-def _my_candidates(me: uuid.UUID, workspace_id: uuid.UUID | None, status_: Status) -> Select:
+def _my_candidates(principal: Principal, workspace_id: uuid.UUID | None, status_: Status) -> Select:
     """The threads the caller opened, replied to or was mentioned in, newest activity first."""
+    me = principal.user_id
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    pages = (
+        select(Page.id)
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
+        )
+        .where(Page.trashed_at.is_(None))
+    )
+    items = (
+        select(MemoryItem.id)
+        .join(scope, access.readable(principal, scope))
+        .where(MemoryItem.kind != MemoryKind.PAGE)
+    )
     live = Comment.deleted_at.is_(None)
     took_part = exists().where(Comment.thread_id == CommentThread.id, Comment.author_id == me, live)
     mentioned = exists().where(
@@ -462,7 +494,15 @@ def _my_candidates(me: uuid.UUID, workspace_id: uuid.UUID | None, status_: Statu
     )
     stmt = (
         select(CommentThread, mentioned.label("mentioned"))
-        .where(or_(CommentThread.created_by_id == me, took_part, mentioned))
+        .where(
+            or_(CommentThread.created_by_id == me, took_part, mentioned),
+            or_(
+                and_(CommentThread.target_type == "page", CommentThread.target_id.in_(pages)),
+                and_(
+                    CommentThread.target_type == "memory_item", CommentThread.target_id.in_(items)
+                ),
+            ),
+        )
         .order_by(CommentThread.last_activity_at.desc(), CommentThread.id.desc())
     )
     stmt = _status_filter(stmt, status_)
@@ -531,12 +571,10 @@ async def my_threads(
     """The threads the caller opened, replied to or was mentioned in, latest activity first,
     with what they are on and what the caller has not read.
 
-    Only threads whose target the caller can read now are returned or counted. Threads are
-    looked at in batches until a page is filled or ``MY_THREADS_SCAN`` of them were looked
-    at, so a page can be shorter than ``limit`` and still have a ``next_cursor``.
+    Only visible threads participate in cursor validation and pagination.
     """
     me = principal.user_id
-    base = _my_candidates(me, workspace_id, status_)
+    base = _my_candidates(principal, workspace_id, status_)
     stmt = base
     if cursor is not None:
         after = (
@@ -549,33 +587,15 @@ async def my_threads(
         if after is None:
             raise _not_found("comment_thread")
         stmt = base.where(tuple_(CommentThread.last_activity_at, CommentThread.id) < tuple_(*after))
-    picked: list[tuple[CommentThread, bool, Target]] = []
-    scanned = 0
-    last_scanned: uuid.UUID | None = None
-    exhausted = False
-    position = 0
-    while len(picked) <= limit and scanned < MY_THREADS_SCAN:
-        batch = max(limit + 1, 50)
-        rows = (await session.execute(stmt.offset(position).limit(batch))).all()
-        if not rows:
-            exhausted = True
-            break
-        position += len(rows)
-        readable = await _readable_targets(session, principal, [row[0] for row in rows])
-        for thread, mentioned in rows:
-            scanned += 1
-            last_scanned = thread.id
-            target = readable.get((thread.target_type, thread.target_id))
-            if target is not None:
-                picked.append((thread, mentioned, target))
-                if len(picked) > limit:
-                    break
-        if len(rows) < batch:
-            exhausted = True
-            break
-    more = len(picked) > limit
+    rows = (await session.execute(stmt.limit(limit + 1))).all()
+    readable = await _readable_targets(session, principal, [thread for thread, _ in rows])
+    picked = [
+        (thread, mentioned, target)
+        for thread, mentioned in rows
+        if (target := readable.get((thread.target_type, thread.target_id))) is not None
+    ]
     page = picked[:limit]
-    next_cursor = page[-1][0].id if more else (None if exhausted else last_scanned)
+    next_cursor = page[-1][0].id if len(picked) > limit else None
     thread_ids = [thread.id for thread, _, _ in page]
     unread, marks = await _unread_counts(session, me, thread_ids)
     counts = dict(
@@ -649,7 +669,7 @@ async def _unread_threads(
     me = principal.user_id
     rows = (
         await session.scalars(
-            _my_candidates(me, workspace_id, status_)
+            _my_candidates(principal, workspace_id, status_)
             .with_only_columns(CommentThread)
             .limit(MY_THREADS_WINDOW)
         )

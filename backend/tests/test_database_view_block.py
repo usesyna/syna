@@ -28,10 +28,10 @@ def view_block(database_id: str, view_id: str | None = None) -> dict:
     }
 
 
-async def mention_of(actor: Actor, page_id: str, target_id: str) -> dict:
+async def mention_of(actor: Actor, page_id: str, target_id: str) -> dict | None:
     response = await actor.client.get(f"/pages/{page_id}/references")
     assert response.status_code == 200, response.text
-    return next(m for m in response.json()["mentions"] if m["page_id"] == target_id)
+    return next((m for m in response.json()["mentions"] if m["page_id"] == target_id), None)
 
 
 def test_the_block_is_a_reference_to_the_database_and_adds_no_text() -> None:
@@ -75,15 +75,7 @@ async def test_an_inline_database_is_a_child_database_resolved_for_who_may_read_
     seen = await mention_of(world.viewer, host["id"], inline["id"])
     assert (seen["state"], seen["title"], seen["kind"]) == ("available", "Inline", "database")
     restricted = await mention_of(world.viewer, host["id"], hidden["id"])
-    assert restricted == {
-        "page_id": hidden["id"],
-        "state": "restricted",
-        "project_id": None,
-        "kind": None,
-        "title": None,
-        "icon": None,
-        "level_rank": None,
-    }
+    assert restricted is None
     assert "Payroll" not in (await world.viewer.client.get(f"/pages/{host['id']}/references")).text
     # The database lists the pages that show it, to who can open them.
     backlinks = await world.admin.client.get(f"/pages/{hidden['id']}/backlinks")
@@ -95,7 +87,7 @@ async def test_an_inline_database_is_a_child_database_resolved_for_who_may_read_
     await world.owner.client.delete(f"/pages/{hidden['id']}")
     assert (await mention_of(world.admin, host["id"], hidden["id"]))["state"] == "removed"
     await world.owner.client.post(f"/pages/{hidden['id']}/purge")
-    assert (await mention_of(world.admin, host["id"], hidden["id"]))["state"] == "restricted"
+    assert await mention_of(world.admin, host["id"], hidden["id"]) is None
 
 
 async def test_a_view_of_another_database_or_none_is_refused_alike(world: World) -> None:
@@ -168,11 +160,11 @@ async def test_agents_read_a_database_shown_in_a_page_as_a_reference_and_keep_it
         read = await ok(client, "get_page", id=host["id"])
         markdown = read.data["markdown"]
         assert f"[Tasks](syna://database/{tasks['id']}/views/{view_id})" in markdown
-        assert f"[restricted](syna://database/{payroll['id']})" in markdown
+        assert payroll["id"] not in markdown
         assert "Payroll" not in read.dump()
         mentions = {m["id"]: m for m in read.data["mentions"]}
         assert mentions[tasks["id"]]["title"] == "Tasks"
-        assert mentions[payroll["id"]]["state"] == "restricted"
+        assert payroll["id"] not in mentions
         await ok(
             client,
             "update_page",
@@ -187,7 +179,6 @@ async def test_agents_read_a_database_shown_in_a_page_as_a_reference_and_keep_it
     ]
     assert blocks == [
         {"type": "databaseView", "attrs": {"databaseId": tasks["id"], "viewId": view_id}},
-        {"type": "databaseView", "attrs": {"databaseId": payroll["id"]}},
     ]
 
 

@@ -711,7 +711,7 @@ async def test_references_are_resolved_for_each_reader(db: AsyncSession, world: 
         key for key, value in by_item(result).items() if value["item"]["state"] == "available"
     }
     assert available == {public["id"], internal["id"], restricted["id"], secret["id"]}
-    assert by_item(result)[chat["id"]]["item"]["state"] == "restricted"
+    assert chat["id"] not in by_item(result)
     full = by_item(result)[public["id"]]["item"]
     assert (full["title"], full["kind"], full["level_rank"], full["excerpt"]) == (
         "Public changelog",
@@ -729,23 +729,11 @@ async def test_references_are_resolved_for_each_reader(db: AsyncSession, world: 
         internal["id"],
     }
     for hidden in (restricted, secret, chat):
-        assert items[hidden["id"]]["item"] == {
-            "state": "restricted",
-            **{key: None for key in items[public["id"]]["item"] if key not in ("state",)},
-        }
-        assert items[hidden["id"]]["page_id"] is None
+        assert hidden["id"] not in items
     mentions = by_page(result)
     assert mentions[visible_page["id"]]["title"] == "Open handbook"
     for hidden in (hidden_page, secret_page):
-        assert mentions[hidden["id"]] == {
-            "page_id": hidden["id"],
-            "state": "restricted",
-            "project_id": None,
-            "kind": None,
-            "title": None,
-            "icon": None,
-            "level_rank": None,
-        }
+        assert hidden["id"] not in mentions
     assert not any(word in str(result) for word in hidden_words)
 
     # A viewer (clearance 0) reads only what is public.
@@ -800,7 +788,7 @@ async def test_editors_are_told_how_many_readers_follow_a_citation(
     # An editor gets numbers for what they can read, and nothing for the rest.
     as_editor = by_item(await references_of_page(world.editor, page["id"]))
     assert (as_editor[public["id"]]["readers"], as_editor[internal["id"]]["readers"]) == (4, 3)
-    assert as_editor[restricted["id"]]["readers"] is None
+    assert restricted["id"] not in as_editor
     # A viewer is not told how many people read the page.
     as_viewer = await references_of_page(world.viewer, page["id"])
     assert as_viewer["page_readers"] is None
@@ -855,7 +843,7 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
         for key in by_item(await references_of_page(owner, page["id"]))[cited["id"]]["item"]
         if key != "state"
     }
-    removed, restricted = {"state": "removed"} | blank, {"state": "restricted"} | blank
+    removed = {"state": "removed"} | blank
 
     await owner.client.delete(f"/memory/items/{cited['id']}")
     await memory.purge_item(db, purged_item["id"] and uuid.UUID(purged_item["id"]))
@@ -869,14 +857,14 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     # Purged, never there, above the reader's clearance or in another workspace: one
     # placeholder, so that a reference never tells whether something exists.
     for item_id in (purged_item["id"], str(never), hidden_item["id"], elsewhere_item["id"]):
-        assert by_item(result)[item_id]["item"] == restricted
+        assert item_id not in by_item(result)
     for page_id in (str(never), hidden["id"], elsewhere["id"]):
-        assert by_page(result)[page_id]["state"] == "restricted"
+        assert page_id not in by_page(result)
     assert "Soon gone" not in str(result)
     # Even for the person who can read the other workspace.
     seen_by_owner = await references_of_page(world.owner, page["id"])
-    assert by_page(seen_by_owner)[elsewhere["id"]]["state"] == "restricted"
-    assert by_item(seen_by_owner)[elsewhere_item["id"]]["item"] == restricted
+    assert elsewhere["id"] not in by_page(seen_by_owner)
+    assert elsewhere_item["id"] not in by_item(seen_by_owner)
 
     # Back from the trash, the citation works again.
     await owner.client.post(f"/memory/items/{cited['id']}/restore")
@@ -885,7 +873,7 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     assert by_item(result)[cited["id"]]["item"]["title"] == "Soon gone"
     assert by_page(result)[mentioned["id"]]["title"] == "Mentioned page"
     # Purged for good, the page still holds the id and shows a placeholder.
-    assert by_item(result)[purged_item["id"]]["item"]["state"] == "restricted"
+    assert purged_item["id"] not in by_item(result)
 
 
 async def test_a_citation_of_a_page_mirror_names_the_page(db: AsyncSession, world: World) -> None:

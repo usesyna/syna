@@ -315,9 +315,9 @@ class Computer:
         missing = list({row_id for row_id in ids if row_id not in self.rows})
         if not missing:
             return
-        readable = self.reader.page_visible(Page.id, Page.project_id, Page.level_rank).label(
-            "readable"
-        )
+        readable = self.reader.page_visible(
+            Page.id, Page.project_id, Page.level_rank, Page.audience_id
+        ).label("readable")
         records = await self.session.execute(
             rows_select()
             .add_columns(readable)

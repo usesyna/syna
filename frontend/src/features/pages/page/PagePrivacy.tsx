@@ -49,9 +49,17 @@ export function PagePrivacy({
       unwrap(
         api.PUT('/api/v1/pages/{page_id}/privacy', {
           params: { path: { page_id: page.id } },
-          body: { mode, member_ids: mode === 'members' ? selected : [], confirm },
+          body: {
+            mode,
+            member_ids: mode === 'members' ? selected : [],
+            confirm,
+            preview_token: confirm ? preview?.preview_token : null,
+          },
         }),
       ),
+    onError() {
+      setPreview(null)
+    },
     onSuccess(result, confirm) {
       if (!confirm) {
         setPreview(result)

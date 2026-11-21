@@ -21,6 +21,7 @@ from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, run_query
+from .search_support import note
 from .test_database_view_block import view_block
 from .test_page_covers import PNG, set_image
 from .test_page_memory import mirror_of, run_job
@@ -127,11 +128,13 @@ async def test_the_copy_has_the_content_and_its_own_history(db: AsyncSession, wo
 
 async def test_the_content_keeps_the_ids_it_points_at_and_leaves_the_originals_own_behind(
     world: World,
+    db: AsyncSession,
 ) -> None:
     other = await create(world.editor, world.general, "Other", level_rank=0)
     board_id = (await board(world.editor, world.general, "Sketch"))["id"]
     thread = str(uuid.uuid4())
-    item = str(uuid.uuid4())
+    item = str((await note(db, world.editor, world.general, "Source", level_rank=0)).id)
+    missing = str(uuid.uuid4())
     anchored = t("Friday", {"type": f"commentAnchor--{thread[:8]}", "attrs": {"threadId": thread}})
     living = {
         "type": "blockContainer",
@@ -153,7 +156,15 @@ async def test_the_content_keeps_the_ids_it_points_at_and_leaves_the_originals_o
     page = await create(world.editor, world.general, "Plan", level_rank=0)
     await store(
         page["id"],
-        paragraph(t("Due "), anchored, t(" see "), link_to(other["id"]), t(" and "), cite(item)),
+        paragraph(
+            t("Due "),
+            anchored,
+            t(" see "),
+            link_to(other["id"]),
+            t(" and "),
+            cite(item),
+            cite(missing),
+        ),
         paragraph(person(world.editor)),
         embed(board_id),
         living,
@@ -167,6 +178,7 @@ async def test_the_content_keeps_the_ids_it_points_at_and_leaves_the_originals_o
     for value in (other["id"], item, board_id, str(world.editor.id)):
         assert value in text
     # What belongs to the original alone is not copied.
+    assert missing not in text
     assert thread not in text
     assert "commentAnchor" not in text
     assert "livingBlock" not in text
@@ -317,12 +329,12 @@ async def test_a_page_with_sub_pages_the_caller_cannot_open_is_not_copied(world:
     await create(world.owner, world.general, "Open", parent_id=root["id"])
     await create(world.owner, world.general, "Board only", parent_id=root["id"], level_rank=30)
 
-    refused = await duplicate_of(world.editor, root["id"], 403, include_subpages=True)
-    assert "sub-pages you cannot access" in refused["detail"]
+    copy = await duplicate_of(world.editor, root["id"], include_subpages=True)
+    assert await titles(world.editor, f"/pages/{copy['id']}/children") == ["Open"]
     # Without sub-pages there is nothing to hide: the page alone is copied.
     await duplicate_of(world.editor, root["id"])
     siblings = await titles(world.owner, f"/projects/{world.general}/pages")
-    assert siblings.count("Copy of Handbook") == 1
+    assert siblings.count("Copy of Handbook") == 2
 
 
 async def test_a_duplicate_has_a_size_limit(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -444,10 +456,9 @@ async def test_what_hangs_under_the_rows_of_a_database_is_copied_by_the_same_rul
     assert refused["code"] == "page.duplicate_too_large"
     monkeypatch.setattr(duplicate, "MAX_PAGES", 200)
 
-    # So does the access of the caller: a page they cannot open under a row stops the copy.
     await create(world.owner, world.general, "Board only", parent_id=first["id"], level_rank=30)
-    forbidden = await duplicate_of(world.editor, root["id"], 403, include_subpages=True)
-    assert "sub-pages you cannot access" in forbidden["detail"]
+    copied = await duplicate_of(world.editor, root["id"], include_subpages=True)
+    assert "Board only" not in str(copied)
 
 
 async def test_the_body_of_a_row_shows_the_copy_of_a_database_copied_with_it(

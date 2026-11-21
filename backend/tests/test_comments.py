@@ -6,7 +6,6 @@ private project that only the owner and the admin reach. The outsider belongs
 to another workspace only.
 """
 
-import json
 import uuid
 from collections.abc import Iterator
 
@@ -606,36 +605,13 @@ async def test_mentioned_pages_and_items_are_resolved_for_each_reader(world: Wor
     # A page that does not exist looks like one the reader cannot open.
     assert [(p["state"], p["title"]) for p in seen["pages"]] == [
         ("available", "Salaries"),
-        ("restricted", None),
     ]
     assert seen["items"][0]["item"]["title"] == "Board minutes"
 
     restricted = (await world.viewer.client.get(f"/comment-threads/{thread_id}")).json()[
         "references"
     ]
-    assert restricted["pages"] == [
-        {
-            "page_id": hidden_page["id"],
-            "state": "restricted",
-            "project_id": None,
-            "kind": None,
-            "title": None,
-            "icon": None,
-            "level_rank": None,
-        },
-        {
-            "page_id": body[3]["attrs"]["pageId"],
-            "state": "restricted",
-            "project_id": None,
-            "kind": None,
-            "title": None,
-            "icon": None,
-            "level_rank": None,
-        },
-    ]
-    assert restricted["items"][0]["item"] == {"state": "restricted"} | {
-        key: None for key in restricted["items"][0]["item"] if key != "state"
-    }
+    assert restricted["pages"] == restricted["items"] == []
 
 
 async def test_references_to_missing_or_unreachable_objects_look_the_same(
@@ -660,14 +636,8 @@ async def test_references_to_missing_or_unreachable_objects_look_the_same(
         created = await open_thread(reader, target["id"], body)
         thread = await reader.client.get(f"/comment-threads/{created['thread']['id']}")
         references = thread.json()["references"]
-        states = {(entry["state"], entry["title"]) for entry in references["pages"]}
-        items_seen = {json.dumps(entry["item"], sort_keys=True) for entry in references["items"]}
-        if reader is world.viewer:
-            assert states == {("restricted", None)}
-            assert len(items_seen) == 1
-        assert ("available", "Other plans") not in states
-        assert "Other notes" not in thread.text
-        assert [entry["page_id"] for entry in references["pages"]][1:] == pages[1:]
+        assert references["pages"] == references["items"] == []
+        assert not any(identifier in thread.text for identifier in pages + items)
 
     # Mentioning a person of another workspace or nobody at all fails the same way.
     for user_id in (str(world.outsider.id), str(uuid.uuid4())):

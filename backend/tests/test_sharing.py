@@ -369,9 +369,9 @@ async def test_the_preview_says_exactly_what_the_public_reads(
         "include_subpages": True,
         "subpages": 2,
         "attachments": 1,
-        "citations": 2,
+        "citations": 0,
         # The page above the link and the one outside it.
-        "page_mentions": 2,
+        "page_mentions": 0,
         # The viewer's name is not written in the page; the editor's is.
         "people": 1,
         "living_blocks": 0,
@@ -385,7 +385,7 @@ async def test_the_preview_says_exactly_what_the_public_reads(
         "new_attachments": None,
     }
     without = await preview(world.editor, root["id"])
-    assert (without["subpages"], without["citations"], without["page_mentions"]) == (0, 1, 3)
+    assert (without["subpages"], without["citations"], without["page_mentions"]) == (0, 0, 0)
 
     token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
     served = (await read(anonymous, token)).json()
@@ -513,9 +513,7 @@ async def test_every_inline_shape_is_made_safe(world: World, anonymous: AsyncCli
         {"type": "text", "text": "bold", "marks": [{"type": "bold"}]},
         {"type": "text", "text": " anchored", "marks": [{"type": "italic"}]},
         {"type": "text", "text": " overlap"},
-        {"type": "citationPlaceholder"},
         {"type": "pageMention", "attrs": {"pageId": child["id"]}},
-        {"type": "mentionPlaceholder"},
         {"type": "text", "text": "Editor"},
         {"type": "personPlaceholder"},
     ]

@@ -127,8 +127,11 @@ class _Reach:
             found = await pages.find_page(session, principal, uuid.UUID(database_id))
             if not found or found.page.trashed_at or found.page.project_id != rule.project_id:
                 return False
-        page_id = _page_of(rule)
-        return page_id is None or await pages.find_page(session, principal, page_id) is not None
+        for part in (rule.trigger, rule.action):
+            page_id = part.get("page_id")
+            if page_id and await pages.find_page(session, principal, uuid.UUID(page_id)) is None:
+                return False
+        return True
 
     def edits(self, rule: AutomationRule) -> bool:
         if rule.project_id is None:

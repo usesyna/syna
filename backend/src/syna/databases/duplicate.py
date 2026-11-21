@@ -16,7 +16,6 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
@@ -132,7 +131,8 @@ async def _copy_rows(
     and level, without the body. Returns the new id of each row by the id of the original."""
     schema = Schema(target.database.properties)
     found = await session.execute(
-        select(Page, DatabaseRow)
+        pages.visible_pages(principal)
+        .with_only_columns(Page, DatabaseRow)
         .join(DatabaseRow, DatabaseRow.id == Page.id)
         .where(Page.parent_id == source.id, Page.trashed_at.is_(None))
         .order_by(DatabaseRow.position.asc().nulls_last(), Page.id)

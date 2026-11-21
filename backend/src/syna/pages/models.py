@@ -19,7 +19,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, ChangeSequence, string_enum
@@ -107,6 +107,7 @@ class Page(ChangeSequence, Base):
             "verification_expires_at",
             postgresql_where=text("verification_notified_at IS NULL AND trashed_at IS NULL"),
         ),
+        Index(None, "source_ids", postgresql_using="gin"),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
         Index(
             None,
@@ -118,6 +119,8 @@ class Page(ChangeSequence, Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column()
     project_id: Mapped[uuid.UUID] = mapped_column()
     audience_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    # Every input of a saved answer, including uncited inputs and rewritten history.
+    source_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID), server_default=text("'{}'"))
     parent_id: Mapped[uuid.UUID | None] = mapped_column()
     kind: Mapped[PageKind] = mapped_column(string_enum(PageKind, "kind"))
     title: Mapped[str] = mapped_column(String(255), server_default="")

@@ -374,11 +374,19 @@ async def _detach_derived_facts(
     session: AsyncSession, source_ids: Collection[uuid.UUID], reason: str
 ) -> int:
     """These items stop being evidence: purge their unverified auto facts, flag the others."""
+    private_evidence = select(MemoryItem.id).where(
+        MemoryItem.id.in_(source_ids), MemoryItem.audience_id.is_not(None)
+    )
+    restricted = set(
+        await session.scalars(
+            select(FactEvidence.fact_id).where(FactEvidence.source_id.in_(private_evidence))
+        )
+    )
     doomed = []
     for fact in await _derived_facts(session, source_ids):
         if fact.id in source_ids:
             continue
-        if fact.origin is FactOrigin.AUTO and not fact.verified:
+        if fact.id in restricted or (fact.origin is FactOrigin.AUTO and not fact.verified):
             doomed.append(fact.id)
         else:
             fact.evidence_lost = True
@@ -1556,7 +1564,11 @@ async def lower_level(
 
 
 async def set_audience(
-    session: AsyncSession, item_ids: Collection[uuid.UUID], audience_id: uuid.UUID | None
+    session: AsyncSession,
+    item_ids: Collection[uuid.UUID],
+    audience_id: uuid.UUID | None,
+    *,
+    retire_conflicts: bool = False,
 ) -> int:
     """Restrict source or page items to an audience, or clear it with ``None``.
 
@@ -1588,8 +1600,15 @@ async def set_audience(
                 .where(FactEvidence.fact_id == fact.id)
             )
         ) - {None}
+        if fact.evidence_lost and fact.audience_id is not None:
+            # Older purges may already have removed the private source.
+            await _delete(session, [fact.id], "evidence_purged")
+            continue
         if len(audiences) > 1:
-            raise RuleViolation("A fact would be left with evidence of different audiences")
+            if not retire_conflicts:
+                raise RuleViolation("A fact would be left with evidence of different audiences")
+            await _delete(session, [fact.id], "incompatible_evidence_audiences")
+            continue
         inherited = audiences.pop() if audiences else None
         if fact.audience_id != inherited:
             changes.append((fact, fact.audience_id))

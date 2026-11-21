@@ -21230,6 +21230,17 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
           }
         },
         "required": [
@@ -21253,9 +21264,14 @@
             },
             "title": "Lost",
             "type": "array"
+          },
+          "preview_token": {
+            "title": "Preview Token",
+            "type": "string"
           }
         },
         "required": [
+          "preview_token",
           "gained",
           "lost"
         ],

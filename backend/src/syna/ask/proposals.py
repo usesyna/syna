@@ -88,8 +88,8 @@ from syna.messaging import messages
 from syna.messaging.models import Conversation
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
-from syna.pages.service import _ensure_subtree_reachable
 from syna.permissions import Principal, Role
+from syna.storage.models import Attachment
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace, WorkspaceMember
@@ -325,14 +325,8 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
         case "trash_page":
             page = await _editable_page(session, principal, args.id)
             try:
-                # What would go with it, as trashing it checks: the preview counts it.
-                await _ensure_subtree_reachable(
-                    session,
-                    principal,
-                    page,
-                    Page.trashed_at.is_(None),
-                    boards=(Whiteboard.trashed_at.is_(None),),
-                )
+                found = await pages.get_page(session, principal, page.id, Role.EDITOR)
+                await pages._editable_branch(session, found, whole_databases=True)
             except HTTPException:
                 raise _unreachable() from None
             return _in_place(page, "database" if page.kind is PageKind.DATABASE else "page")
@@ -894,7 +888,9 @@ def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
     return args
 
 
-async def _lock_grants(session: AsyncSession, stored: Provenance, target: Target) -> None:
+async def _lock_grants(
+    session: AsyncSession, stored: Provenance, target: Target, *, save_artifact: bool
+) -> None:
     """Until the write's call ends, what deciding where it may go and who reads it rests on,
     in the order changes of access take it, so that one waits for the other and none crosses:
 
@@ -936,7 +932,7 @@ async def _lock_grants(session: AsyncSession, stored: Provenance, target: Target
             select(Project.id)
             .where(Project.id.in_(project_ids))
             .order_by(Project.id)
-            .with_for_update(read=True, key_share=True)
+            .with_for_update(read=not save_artifact, key_share=True)
         )
     if workspace_id is not None:
         people = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
@@ -996,7 +992,16 @@ def _hold(
             )
 
     async def before(call: "tools.Call") -> None:
-        await _lock_grants(call.session, stored, confirmed)
+        save_artifact = tool in {"create_page", "create_rows"} and bool(stored.sources)
+        await _lock_grants(call.session, stored, confirmed, save_artifact=save_artifact)
+        if save_artifact:
+            for model_type in (Page, Whiteboard, MemoryItem, Conversation, Attachment):
+                await call.session.execute(
+                    select(model_type.id)
+                    .where(model_type.id.in_([s.id for s in stored.sources.values()]))
+                    .order_by(model_type.id)
+                    .with_for_update(read=True)
+                )
         await check(call)
         if tool not in TRASH_TOOLS:
             call.authorization.guard(lambda: check(call))
@@ -1111,11 +1116,23 @@ async def apply(
     await session.commit()
 
     invoke, tools = _mcp()
+
+    async def save_dependencies(call, outcome):
+        if not stored.sources or proposal.tool not in {"create_page", "create_rows"}:
+            return
+        created = [outcome.data["page"]] if proposal.tool == "create_page" else outcome.data["rows"]
+        await call.session.execute(
+            update(Page)
+            .where(Page.id.in_([p["id"] for p in created]))
+            .values(source_ids=sorted({source.id for source in stored.sources.values()}))
+        )
+
     invocation = await invoke.invoke(
         principal,
         tools.AssistantActor(conversation_id, proposal.id),
         proposal.tool,
         args,
+        after=save_dependencies,
         before=_hold(stored, proposal.tool, model, target, shown.get("reader_ids", [])),
     )
     if invocation.error is None and invocation.outcome is not None:

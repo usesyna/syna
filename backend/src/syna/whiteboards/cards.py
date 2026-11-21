@@ -155,9 +155,6 @@ async def resolve_cards(
     for card in cards:
         fields = found.get(card.id)
         if fields is None:
-            resolved.append(
-                WhiteboardCard(kind=card.kind, id=card.id, state=ReferenceState.RESTRICTED)
-            )
             continue
         trashed = fields.pop("trashed")
         can_restore = fields.pop("can_restore") and trashed
@@ -174,6 +171,27 @@ async def resolve_cards(
     return resolved
 
 
+async def visible_scene(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, scene
+):
+    elements = scene.get("elements") or []
+    wanted = document.cards(elements)
+    if not wanted:
+        return scene
+    visible = {
+        entry.id
+        for entry in await resolve_cards(session, principal, wanted, workspace_id=workspace_id)
+    }
+    return {
+        **scene,
+        "elements": [
+            element
+            for element in elements
+            if (card := document.card_of(element)) is None or card.id in visible
+        ],
+    }
+
+
 async def resolve(
     session: AsyncSession, principal: Principal, board: Whiteboard
 ) -> WhiteboardCards:
@@ -183,16 +201,16 @@ async def resolve(
     order of their first card: a scene is written by clients, and a board with
     thousands of cards must not turn one read into thousands of lookups.
     """
-    scene = await session.scalar(select(Whiteboard.content_json).where(Whiteboard.id == board.id))
+    scene = await session.scalar(
+        visible_whiteboards(principal)
+        .with_only_columns(Whiteboard.content_json)
+        .where(Whiteboard.id == board.id, Whiteboard.trashed_at.is_(None))
+    )
     elements = (scene or {}).get("elements")
     cards = document.cards(elements if isinstance(elements, list) else [])
     limit = limits.WHITEBOARD_CARDS_RESOLVED
-    return WhiteboardCards(
-        cards=await resolve_cards(
-            session, principal, cards[:limit], workspace_id=board.workspace_id
-        ),
-        truncated=len(cards) > limit,
-    )
+    visible = await resolve_cards(session, principal, cards, workspace_id=board.workspace_id)
+    return WhiteboardCards(cards=visible[:limit], truncated=len(visible) > limit)
 
 
 async def boards_showing(

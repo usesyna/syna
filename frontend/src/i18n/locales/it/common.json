@@ -259,6 +259,9 @@
     "pagePrivateDocOnly": "Solo le pagine documento possono essere private.",
     "pagePrivateMove": "Le pagine private restano nel loro progetto.",
     "pagePrivateCopy": "Le pagine private non possono essere duplicate.",
+    "pagePreviewChanged": "Il pubblico è cambiato. Controlla di nuovo l’anteprima prima di confermare.",
+    "pageTreeClearance": "Per modificare un database con tutte le sue righe serve l’accesso a tutti i livelli.",
+    "pageMoveClearance": "Per spostare un albero di pagine tra progetti serve l’accesso a tutti i livelli.",
     "pagePrivateEvidence": "Un fatto contiene prove provenienti da un altro pubblico privato."
   },
   "load": {

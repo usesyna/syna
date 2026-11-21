@@ -703,11 +703,11 @@ async def test_pages_round_trip(api: Api, world: World, db: AsyncSession) -> Non
 
         read = await ok(client, "get_page", id=page["id"])
         assert f"[Runbook](syna://memory/{cited.id})" in read.data["markdown"]
-        assert f"[restricted](syna://memory/{hidden.id})" in read.data["markdown"]
+        assert str(hidden.id) not in read.dump()
         assert "Board minutes" not in read.dump()
         assert "Merger" not in read.dump()
         assert read.data["page"]["path"] == [{"id": parent_id, "title": "Operations"}]
-        assert {c.get("title") for c in read.data["citations"]} == {"Runbook", None}
+        assert {c.get("title") for c in read.data["citations"]} == {"Runbook"}
 
         listed = await ok(client, "list_pages", parent_id=parent_id)
         assert [p["title"] for p in listed.data["pages"]] == ["Incidents"]
@@ -740,7 +740,7 @@ async def test_pages_round_trip(api: Api, world: World, db: AsyncSession) -> Non
         text = final.data["markdown"]
         assert final.data["page"]["title"] == "Incidents 2026"
         # The restricted citation survived a round trip through an agent that cannot read it.
-        assert f"[restricted](syna://memory/{hidden.id})" in text
+        assert str(hidden.id) not in text
         assert text.index("A new line.") < text.index("Appended at the end")
         assert "- first" in text
 

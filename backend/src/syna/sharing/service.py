@@ -579,7 +579,7 @@ async def preview(
     for body in rendered.values():
         for name, count in content.placeholders(body).items():
             counts[name] += count
-    snapshots = (await content.snapshots(session, served.page_ids)).values()
+    snapshots = [entry.snapshot for entry in served.pages if not entry.has_inserted_answer]
     return PublicLinkPreview(
         title=served.root.title,
         project_id=page.project_id,
@@ -919,8 +919,7 @@ async def _qualifying(
         return None
     files: set[uuid.UUID] = set()
     if link.confirmed_attachment_ids:
-        stored = await content.snapshots(session, served.page_ids)
-        shown = {i for snapshot in stored.values() for i in content.attachment_ids(snapshot)}
+        shown = {i for page in served.pages for i in content.attachment_ids(page.snapshot)}
         shown |= content.cover_images(served.pages, served.page_ids)
         files = await content.qualifying_attachments(
             session,

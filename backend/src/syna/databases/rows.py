@@ -180,7 +180,7 @@ async def check_all_references(
                     Page.kind == PageKind.ROW,
                     Page.parent_id == uuid.UUID(prop.config["database_id"]),
                     Page.trashed_at.is_(None),
-                    reader.can_read(Page.project_id, Page.level_rank),
+                    reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
                 )
             found.update(await session.scalars(statement))
         if ids - found:
@@ -209,7 +209,7 @@ async def readable_references(
             select(Page.id).where(
                 Page.id.in_(rows),
                 Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank),
+                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
             )
         )
         readable.update(str(item) for item in found)
@@ -523,7 +523,7 @@ async def _position(
                 Page.parent_id == database_id,
                 Page.kind == PageKind.ROW,
                 Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank),
+                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
             )
         )
         if anchor is None:
@@ -1037,7 +1037,7 @@ async def _readable_rows(
                 Page.parent_id == database.id,
                 Page.kind == PageKind.ROW,
                 Page.trashed_at.is_not(None) if trashed else Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank),
+                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
             )
             .order_by(Page.id)
             .execution_options(populate_existing=True)

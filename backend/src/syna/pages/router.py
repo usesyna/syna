@@ -12,6 +12,7 @@ from syna import errors
 from syna.audiences.models import Audience
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError
 from syna.memory.access import get_readable
 from syna.pages import (
     document,
@@ -396,11 +397,21 @@ async def list_trashed_pages(
 
 
 async def _content(session: SessionDep, found: service.PageAccess) -> PageContent:
+    readable = await session.scalar(
+        service.visible_pages(found.principal)
+        .with_only_columns(Page.id)
+        .where(Page.id == found.page.id)
+    )
+    if readable is None:
+        raise ApiError(404, "page.not_found", "Page not found")
     body = await reading.content(session, found.page.id)
+    snapshot = await references.visible_snapshot(
+        session, found.principal, found.page.workspace_id, body.snapshot
+    )
     return PageContent(
         version=body.version,
         text=body.text,
-        content=body.snapshot,
+        content=snapshot,
         snapshot_only=body.snapshot_only,
     )
 
@@ -518,6 +529,9 @@ async def get_page_revision(
     text, content = "", None
     if found.page.kind in DOCUMENT_KINDS:
         text, content = document.derive(_without_generated(revision.state))
+        content = await references.visible_snapshot(
+            session, found.principal, found.page.workspace_id, content
+        )
     return PageRevisionDetail(
         **service.revision_out(revision, created_by_name, restored_from_shown).model_dump(),
         text=text,

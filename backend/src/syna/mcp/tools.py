@@ -856,8 +856,7 @@ def _provenance(item: MemoryItem) -> Json:
         "Read one memory item in full: its text, where it comes from (provenance and source "
         "link), its confidentiality level and, among what you can read, the facts derived "
         "from it or, for a fact, the evidence it rests on. The mirror of a whiteboard also "
-        "lists the pages, databases and whiteboards it shows as cards ('restricted' for one "
-        "you cannot read)."
+        "lists the readable pages, databases and whiteboards it shows as cards."
     ),
 )
 async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
@@ -1092,17 +1091,9 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
         {page_id: mentioned[page_id].title for page_id in mentioned},
         {board_id: boards[board_id].title for board_id in boards},
     )
-    citations = [
-        _item_summary(items[item_id], names)
-        if item_id in items
-        else {"id": item_id, "uri": content.memory_uri(item_id), "state": content.RESTRICTED}
-        for item_id in sorted(item_ids)
-    ]
+    citations = [_item_summary(items[item_id], names) for item_id in sorted(items)]
     mentions = [
-        _page_summary(mentioned[page_id], names)
-        if page_id in mentioned
-        else {"id": page_id, "uri": content.page_uri(page_id), "state": content.RESTRICTED}
-        for page_id in sorted(page_ids - {page.id})
+        _page_summary(mentioned[page_id], names) for page_id in sorted(mentioned.keys() - {page.id})
     ]
     whiteboards = [
         {
@@ -1112,9 +1103,8 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
             "project_id": boards[board_id].project_id,
             "level_rank": boards[board_id].level_rank,
         }
-        if board_id in boards
-        else {"id": board_id, "uri": content.whiteboard_uri(board_id), "state": content.RESTRICTED}
         for board_id in board_ids
+        if board_id in boards
     ]
     return _RenderedPage(markdown, citations, mentions, whiteboards)
 
@@ -1131,8 +1121,7 @@ class GetPage(Arguments):
         "Read a page as Markdown. Citations of memory items read [title](syna://memory/<id>) "
         "and links to pages [title](syna://page/<id>); a whiteboard shown in the page is a "
         "paragraph [title](syna://whiteboard/<id>), a database shown in it [title]"
-        "(syna://database/<id>) (with /views/<view id> for a saved view); one you cannot read "
-        "shows 'restricted'. "
+        "(syna://database/<id>) (with /views/<view id> for a saved view). "
         "A paragraph with nested blocks is a :::paragraph block. "
         "A toggle list is a :::toggle block, a callout a :::callout block (tone=decision or "
         "tone=warning; note by default) and columns a ::::columns block of :::column blocks "
@@ -1148,6 +1137,13 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
     found = await pages.get_page(call.session, call.principal, args.id, in_trash=False)
     await rooms.flush(found.page.id)
     page = found.page
+    visible = await call.session.scalar(
+        pages.visible_pages(call.principal)
+        .with_only_columns(Page.id)
+        .where(Page.id == page.id, Page.trashed_at.is_(None))
+    )
+    if visible is None:
+        raise ToolError("page.not_found", "Page not found")
     stored = await reading.content(call.session, page.id)
     version = stored.version
     snapshot = stored.snapshot if page.kind in DOCUMENT_KINDS else None

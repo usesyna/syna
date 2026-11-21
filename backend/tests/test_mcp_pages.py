@@ -275,15 +275,14 @@ async def test_a_page_the_token_cannot_open_is_not_duplicated(api: Api, world: W
     root = await page(world.owner, world.general, "Handbook", level_rank=0)
     await page(world.owner, world.general, "Board only", parent_id=root["id"], level_rank=30)
     async with connect(await token(api, world.editor)) as client:
-        refused = await call(client, "duplicate_page", id=root["id"], include_subpages=True)
+        copied = await ok(client, "duplicate_page", id=root["id"], include_subpages=True)
         missing = await call(client, "duplicate_page", id=str(uuid.uuid4()))
-    assert refused.error["code"] == "permission.denied"
-    assert "sub-pages you cannot access" in refused.error["message"]
     assert missing.error["code"] == "page.not_found"
-    assert await titles(world.owner, f"/projects/{world.general}/pages") == ["Handbook"]
-
-
-# --- Trash --------------------------------------------------------------------
+    assert "Board only" not in copied.dump()
+    assert await titles(world.owner, f"/projects/{world.general}/pages") == [
+        "Handbook",
+        "Copy of Handbook",
+    ]
 
 
 async def test_pages_are_trashed_listed_and_restored(api: Api, world: World) -> None:
@@ -375,16 +374,11 @@ async def test_a_subtree_with_pages_beyond_the_caller_stays_out_of_the_trash(
     team = await page(world.owner, world.general, "Team", level_rank=0)
     hidden = await page(world.owner, world.general, "Layoffs", level_rank=30, parent_id=team["id"])
     async with connect(await token(api, world.editor)) as client:
-        refused = await call(client, "trash_page", id=team["id"])
-    by_api = await world.editor.client.delete(f"/pages/{team['id']}")
-    assert by_api.status_code == 403
-    # The service refuses with a plain 403, which a tool answers with the generic code.
-    assert refused.error["code"] == "permission.denied"
-    assert "sub-pages you cannot access" in refused.error["message"]
-    assert "Layoffs" not in refused.dump()
-    for sample in (team, hidden):
-        stored = (await world.owner.client.get(f"/pages/{sample['id']}")).json()
-        assert stored["trashed_at"] is None
+        result = await ok(client, "trash_page", id=team["id"])
+    assert hidden["id"] not in result.dump()
+    stored = (await world.owner.client.get(f"/pages/{hidden['id']}")).json()
+    assert stored["trashed_at"] is None
+    assert stored["parent_id"] is None
 
 
 async def test_a_child_of_a_trashed_page_is_restored_at_the_root(api: Api, world: World) -> None:
@@ -509,9 +503,7 @@ async def test_the_history_of_a_page_is_listed_and_read(api: Api, world: World) 
     assert await api.audit(world.owner, world.acme, action="mcp.write") == []
 
 
-async def test_a_revision_shows_what_the_reader_cannot_read_as_restricted(
-    api: Api, world: World
-) -> None:
+async def test_a_revision_omits_references_the_reader_cannot_open(api: Api, world: World) -> None:
     hidden = await page(world.owner, world.general, "Merger plans", level_rank=30)
     async with connect(await token(api, world.owner)) as client:
         spec = await ok(
@@ -528,10 +520,8 @@ async def test_a_revision_shows_what_the_reader_cannot_read_as_restricted(
         revision_id = listed.data["revisions"][0]["id"]
         read = await ok(client, "get_page_revision", id=page_id, revision_id=revision_id)
     assert "agent" in listed.data["revisions"][0]["label"]
-    assert read.data["mentions"] == [
-        {"id": hidden["id"], "uri": f"syna://page/{hidden['id']}", "state": "restricted"}
-    ]
-    assert "restricted" in read.data["markdown"]
+    assert read.data["mentions"] == []
+    assert hidden["id"] not in read.dump()
     assert "Merger" not in read.dump()
 
 

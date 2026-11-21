@@ -91,23 +91,6 @@ async def cards_of(client: AsyncClient, target: dict, expect: int = 200) -> dict
     return response.json()
 
 
-def restricted(kind: str, target_id: str) -> dict:
-    return {
-        "kind": kind,
-        "id": target_id,
-        "state": "restricted",
-        "title": None,
-        "icon": None,
-        "level_rank": None,
-        "project_id": None,
-        "project_name": None,
-        "breadcrumbs": [],
-        "excerpt": None,
-        "updated_at": None,
-        "can_restore": False,
-    }
-
-
 # --- What a card is ---------------------------------------------------------
 
 
@@ -233,19 +216,14 @@ async def test_cards_resolve_for_each_reader_and_restricted_answers_like_missing
         {"id": parent["id"], "title": "Handbook", "icon": "📘"}
     ]
     # Above the clearance, in a private project, in another workspace, nonexistent: one answer.
-    assert seen["cards"][3:7] == [
-        restricted("page", target)
-        for target in (hidden["id"], secret["id"], foreign["id"], missing)
-    ]
-    # A card for the board itself is the board.
-    assert seen["cards"][7]["title"] == "Planning"
+    assert [card["title"] for card in seen["cards"][3:]] == ["Planning"]
     body = json.dumps(seen)
     for title in ("Layoffs", "Acquisition", "Foreign", "Secret"):
         assert title not in body
 
     # The owner reads all of this workspace, never the foreign page.
     states = [entry["state"] for entry in (await cards_of(owner.client, host))["cards"]]
-    assert states == ["available"] * 5 + ["restricted", "restricted", "available"]
+    assert states == ["available"] * 6
 
 
 async def test_revocation_shows_at_once(world: World, db: AsyncSession) -> None:
@@ -264,11 +242,11 @@ async def test_revocation_shows_at_once(world: World, db: AsyncSession) -> None:
     # The level raised above the reader's clearance.
     raised = await owner.client.put(f"/pages/{spec['id']}/level", json={"level_rank": 20})
     assert raised.status_code == 200, raised.text
-    assert (await cards_of(editor.client, host))["cards"][0] == restricted("page", spec["id"])
+    assert [c["id"] for c in (await cards_of(editor.client, host))["cards"]] == [plan["id"]]
     # The project membership removed.
     removed = await owner.client.delete(f"{members}/{editor.id}")
     assert removed.status_code == 204, removed.text
-    assert (await cards_of(editor.client, host))["cards"][1] == restricted("page", plan["id"])
+    assert (await cards_of(editor.client, host))["cards"] == []
 
 
 async def test_a_trashed_target_reads_as_removed_and_purged_as_restricted(world: World) -> None:
@@ -293,9 +271,7 @@ async def test_a_trashed_target_reads_as_removed_and_purged_as_restricted(world:
     assert (await cards_of(world.viewer.client, host))["cards"][0]["state"] == "available"
     # Purged, it is like any target that does not exist.
     await owner.client.post(f"/whiteboards/{sketch['id']}/purge")
-    assert (await cards_of(world.viewer.client, host))["cards"][1] == restricted(
-        "whiteboard", sketch["id"]
-    )
+    assert [c["id"] for c in (await cards_of(world.viewer.client, host))["cards"]] == [spec["id"]]
 
 
 async def test_many_cards_are_resolved_up_to_a_limit(
@@ -305,7 +281,9 @@ async def test_many_cards_are_resolved_up_to_a_limit(
     owner = world.owner
     host = await board(owner, world.general, "Wall", level_rank=0)
     spec = await page(owner, world.general, "Spec", level_rank=0)
-    targets = [spec["id"]] + [str(uuid.uuid4()) for _ in range(7)]
+    targets = [spec["id"]] + [
+        (await page(owner, world.general, f"Doc {n}", level_rank=0))["id"] for n in range(7)
+    ]
     # Two hundred cards for eight targets: each target once, the first five resolved.
     await draw(owner, host, *(card("page", targets[n % 8]) for n in range(200)))
 
@@ -336,7 +314,7 @@ async def test_who_reads_the_board_reads_its_cards_and_tokens_follow_their_limit
     # A token that reads the board but not the target sees what any such reader sees.
     lobby = await board(owner, world.general, "Lobby", level_rank=0)
     await draw(owner, lobby, card("page", spec["id"]))
-    assert (await cards_of(capped, lobby))["cards"] == [restricted("page", spec["id"])]
+    assert (await cards_of(capped, lobby))["cards"] == []
 
 
 # --- References and backlinks -----------------------------------------------
@@ -457,12 +435,7 @@ async def test_a_reader_without_access_learns_nothing_of_the_target_anywhere(
     async with connect(created["token"]) as client:
         read = await ok(client, "get_memory_item", id=str(mirror_id))
         assert read.data["cards"][0]["title"] == "Roadmap"
-        assert read.data["cards"][1] == {
-            "kind": "page",
-            "id": hidden["id"],
-            "uri": f"syna://page/{hidden['id']}",
-            "state": "restricted",
-        }
+        assert hidden["id"] not in read.dump()
         assert "Layoffs" not in read.dump()
 
     # The export (by an admin, clearance 20): a link with the title only for what it holds.
@@ -477,13 +450,8 @@ async def test_a_reader_without_access_learns_nothing_of_the_target_anywhere(
     record = json.loads(archive.read(name))
     assert record["cards"][0]["title"] == "Roadmap"
     assert record["cards"][0]["path"].endswith("Roadmap.md")
-    assert record["cards"][1] == {
-        "element_id": "hid",
-        "kind": "page",
-        "id": hidden["id"],
-        "title": None,
-        "path": None,
-    }
+    assert len(record["cards"]) == 1
+    assert hidden["id"] not in json.dumps(record)
 
     # Public links: a board is never public, with or without cards.
     allowed = await owner.client.patch(

@@ -429,10 +429,12 @@ async def display_overrides(
 # --- The tree ---------------------------------------------------------------
 
 
-def _subtree(root_id: uuid.UUID) -> CTE:
+def _subtree(root_id: uuid.UUID, *descendant_conditions: Any) -> CTE:
     """Ids of a page and of all its descendants, trashed or not."""
     tree = select(Page.id).where(Page.id == root_id).cte("subtree", recursive=True)
-    return tree.union_all(select(Page.id).join(tree, Page.parent_id == tree.c.id))
+    return tree.union_all(
+        select(Page.id).join(tree, Page.parent_id == tree.c.id).where(*descendant_conditions)
+    )
 
 
 async def _lock_tree(session: AsyncSession, page: Page | None, *project_ids: uuid.UUID) -> None:
@@ -498,55 +500,71 @@ async def lock_for_content(session: AsyncSession, found: PageAccess) -> PageAcce
     return fresh
 
 
-async def _ensure_subtree_reachable(
-    session: AsyncSession,
-    principal: Principal,
-    page: Page,
-    *conditions: Any,
-    boards: tuple[Any, ...] = (),
-) -> None:
-    """Refuse to change a subtree that holds pages or whiteboards the caller cannot open.
+async def _full_clearance(session: AsyncSession, found: PageAccess) -> bool:
+    highest = await session.scalar(
+        select(func.max(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == found.page.workspace_id
+        )
+    )
+    return found.access.clearance_rank >= (highest or 0)
 
-    Moving, trashing, restoring or purging a page acts on its descendants too,
-    and on the whiteboards under them: one the caller cannot open is never
-    changed on their behalf. The refusal says nothing about how many such pages
-    there are or what they are. ``conditions`` and ``boards`` narrow the pages
-    and the whiteboards that count.
+
+async def _editable_branch(
+    session: AsyncSession, found: PageAccess, *, whole_databases: bool = False
+) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    """The contiguous visible branch sharing the root's audience.
+
+    A database and its rows must stay together. For a destructive operation,
+    only include databases when the actor has authority at every possible level.
+    This decision is independent of the existence of any rows.
     """
-    scope = permissions.access_scope_cte(principal, project_id=page.project_id)
-    reachable = select(Page.id).join(
-        scope,
-        permissions.content_visible(
-            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
-        ),
+    page = found.page
+    eligible = (
+        visible_pages(found.principal)
+        .with_only_columns(Page.id)
+        .where(Page.audience_id.is_not_distinct_from(page.audience_id))
     )
-    hidden = await session.scalar(
-        select(Page.id)
-        .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.id.not_in(reachable), *conditions)
-        .limit(1)
-    )
-    if hidden is None:
-        reachable_boards = select(Whiteboard.id).join(
-            scope,
-            permissions.content_visible(
-                principal, scope, Whiteboard.project_id, Whiteboard.level_rank
-            ),
-        )
-        hidden = await session.scalar(
-            select(Whiteboard.id)
-            .where(
-                Whiteboard.parent_page_id.in_(select(_subtree(page.id).c.id)),
-                Whiteboard.id.not_in(reachable_boards),
-                *boards,
+    if whole_databases and not await _full_clearance(session, found):
+        if page.kind is PageKind.DATABASE:
+            raise ApiError(
+                403, "page.tree_clearance", "Changing a database tree requires full clearance"
             )
-            .limit(1)
+        eligible = eligible.where(Page.kind != PageKind.DATABASE)
+    ids = list(await session.scalars(select(_subtree(page.id, Page.id.in_(eligible)).c.id)))
+    scope = permissions.access_scope_cte(found.principal, project_id=page.project_id)
+    boards = list(
+        await session.scalars(
+            select(Whiteboard.id)
+            .join(
+                scope,
+                permissions.content_visible(
+                    found.principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+                ),
+            )
+            .where(Whiteboard.parent_page_id.in_(ids))
         )
-    if hidden is not None:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "This page contains sub-pages you cannot access: "
-            "ask someone who can open them to do this",
-        )
+    )
+    return ids, boards
+
+
+async def _detach_outside(
+    session: AsyncSession,
+    page: Page,
+    ids: list[uuid.UUID],
+    boards: list[uuid.UUID],
+    *,
+    below: int | None = None,
+) -> None:
+    """Keep independent branches in their original project when their parent changes."""
+    pages = update(Page).where(Page.parent_id.in_(ids), Page.id.not_in(ids))
+    whiteboards = update(Whiteboard).where(
+        Whiteboard.parent_page_id.in_(ids), Whiteboard.id.not_in(boards)
+    )
+    if below is not None:
+        pages = pages.where(Page.level_rank < below)
+        whiteboards = whiteboards.where(Whiteboard.level_rank < below)
+    await session.execute(pages.values(parent_id=page.parent_id))
+    await session.execute(whiteboards.values(parent_page_id=page.parent_id))
 
 
 def _with_boards(payload: dict[str, Any], whiteboard_ids: list[uuid.UUID]) -> dict[str, Any]:
@@ -1101,14 +1119,6 @@ async def move_page(
             raise _conflict("Only rows go inside a database")
         if await _is_inside(session, page.id, parent.id):
             raise _conflict("A page cannot be moved inside itself")
-    if parent is not None and parent.level_rank > page.level_rank:
-        await _ensure_subtree_reachable(
-            session,
-            principal,
-            page,
-            Page.level_rank < parent.level_rank,
-            boards=(Whiteboard.level_rank < parent.level_rank,),
-        )
     if before_id is not None:
         if before_id == page.id:
             raise _conflict("The page to place this one before is not under the new parent")
@@ -1116,23 +1126,20 @@ async def move_page(
 
     change = None
     if target_project != page.project_id:
-        # The members of the target project would reach the whole subtree.
-        await _ensure_subtree_reachable(session, principal, page)
-        if await session.scalar(
-            select(Page.id)
-            .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.audience_id.is_not(None))
-            .limit(1)
-        ):
+        if page.audience_id is not None:
             raise ApiError(409, "page.private_move", "Private pages stay in their project")
-        floor = parent.level_rank if parent is not None else 0
-        levels = list(
-            await session.scalars(
-                select(Page.level_rank).where(Page.id.in_(select(_subtree(page.id).c.id)))
+        # A whole-tree move requires authority at every possible level, even on an
+        # empty page. Independently private branches always stay in the old project.
+        if not await _full_clearance(session, found):
+            raise ApiError(
+                403, "page.move_clearance", "Moving a project tree requires full clearance"
             )
-        )
+        moving, moving_boards = await _editable_branch(session, found)
+        floor = parent.level_rank if parent is not None else 0
+        levels = list(await session.scalars(select(Page.level_rank).where(Page.id.in_(moving))))
         # The whiteboards under the subtree go along and are counted with it.
         levels += await session.scalars(
-            select(Whiteboard.level_rank).where(Whiteboard.id.in_(_boards_under(page.id)))
+            select(Whiteboard.level_rank).where(Whiteboard.id.in_(moving_boards))
         )
         change = await move_change(
             session,
@@ -1152,7 +1159,8 @@ async def move_page(
     boards_moved: list[uuid.UUID] = []
     if target_project != page.project_id:
         # The whiteboards under the subtree follow through their foreign key.
-        boards_moved = list(await session.scalars(_boards_under(page.id)))
+        boards_moved = moving_boards
+        await _detach_outside(session, page, moving, moving_boards)
         # Detached first: at every statement a child is in the project of its parent.
         page.parent_id = None
         await session.flush()
@@ -1166,6 +1174,9 @@ async def move_page(
             )
         )
         await session.refresh(page)
+    if target_project == origin["project_id"] and parent and parent.level_rank > page.level_rank:
+        ids, boards = await _editable_branch(session, found)
+        await _detach_outside(session, page, ids, boards, below=parent.level_rank)
     page.parent_id = parent_id
     await session.flush()
     await _place(session, page, before_id)
@@ -1272,18 +1283,12 @@ async def change_level(
             raise _conflict("A page cannot be less confidential than its parent")
 
     audience = await _audience(session, page, min(old, level_rank), max(old, level_rank))
-    await _ensure_subtree_reachable(
-        session,
-        principal,
-        page,
-        Page.level_rank < level_rank,
-        boards=(Whiteboard.level_rank < level_rank,),
-    )
+    ids, boards = await _editable_branch(session, found)
     below = await session.scalar(
         select(func.count())
         .select_from(Page)
         .where(
-            Page.id.in_(select(_subtree(page.id).c.id)),
+            Page.id.in_(ids),
             Page.id != page.id,
             Page.level_rank < level_rank,
         )
@@ -1292,7 +1297,7 @@ async def change_level(
         await session.scalar(
             select(func.count())
             .select_from(Whiteboard)
-            .where(Whiteboard.id.in_(_boards_under(page.id)), Whiteboard.level_rank < level_rank)
+            .where(Whiteboard.id.in_(boards), Whiteboard.level_rank < level_rank)
         )
         or 0
     )
@@ -1305,6 +1310,8 @@ async def change_level(
             )
         if lowering:
             permissions.ensure_browser_session(principal)
+        if level_rank > old:
+            await _detach_outside(session, page, ids, boards, below=level_rank)
         page.level_rank = level_rank
         await session.flush()
         changed = [page.id, *await _raise_descendants(session, page)]
@@ -1355,13 +1362,8 @@ async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     found = await _relock(session, found, Role.EDITOR, in_trash=False)
     page = found.page
     await _lock_boards(session, page.id)
-    await _ensure_subtree_reachable(
-        session,
-        found.principal,
-        page,
-        Page.trashed_at.is_(None),
-        boards=(Whiteboard.trashed_at.is_(None),),
-    )
+    ids, boards = await _editable_branch(session, found, whole_databases=True)
+    await _detach_outside(session, page, ids, boards)
     now = datetime.now(UTC)
     trashed = list(
         await session.scalars(
@@ -1423,13 +1425,8 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
     page = found.page
     await _lock_boards(session, page.id)
     batch = page.trashed_at
-    await _ensure_subtree_reachable(
-        session,
-        found.principal,
-        page,
-        Page.trashed_at == batch,
-        boards=(Whiteboard.trashed_at == batch,),
-    )
+    ids, boards = await _editable_branch(session, found, whole_databases=True)
+    await _detach_outside(session, page, ids, boards)
     if page.parent_id is not None:
         parent_trashed = await session.scalar(
             select(Page.trashed_at).where(Page.id == page.parent_id)
@@ -1527,7 +1524,8 @@ async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     """Delete a trashed page and its subtree for good; returns the ids of the pages deleted."""
     found = await _relock(session, found, Role.ADMIN, in_trash=True)
     page = found.page
-    await _ensure_subtree_reachable(session, found.principal, page)
+    ids, boards = await _editable_branch(session, found, whole_databases=True)
+    await _detach_outside(session, page, ids, boards)
     purged = list(await session.scalars(select(_subtree(page.id).c.id)))
     boards = list(await session.scalars(_boards_under(page.id)))
     covers = list(await session.scalars(_cover_images(purged)))
@@ -1786,9 +1784,15 @@ async def copy_content(
     """
     source = (
         await session.execute(
-            select(Page.state, Page.has_inserted_answer).where(Page.id == source_id)
+            select(Page.state, Page.has_inserted_answer, Page.source_ids).where(
+                Page.id == source_id
+            )
         )
     ).one_or_none()
+    if source is not None and source.source_ids:
+        await session.execute(
+            update(Page).where(Page.id == target_id).values(source_ids=source.source_ids)
+        )
     if source is None:
         return
     if not source.state:

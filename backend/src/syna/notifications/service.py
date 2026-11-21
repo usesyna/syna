@@ -170,10 +170,18 @@ async def list_notifications(
     if unread_only:
         stmt = stmt.where(Notification.read_at.is_(None))
     if before is not None:
+        kind = await session.scalar(
+            select(Notification.source_type).where(
+                Notification.id == before, Notification.user_id == principal.user_id
+            )
+        )
+        conditions = visible(principal, workspace_id, only=kind) if kind else []
+        if not conditions:
+            raise _not_found()
         cursor = (
             await session.execute(
                 select(Notification.created_at, Notification.id).where(
-                    Notification.id == before, Notification.user_id == principal.user_id
+                    Notification.id == before, *conditions
                 )
             )
         ).one_or_none()

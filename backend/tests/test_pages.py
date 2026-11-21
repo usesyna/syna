@@ -601,6 +601,12 @@ async def test_moving_to_another_project_needs_the_editor_role_in_both(
     await world.owner.client.patch(
         f"/projects/{lab['id']}/members/{world.editor.id}", json={"role": "editor"}
     )
+    denied = await world.editor.client.post(move, json={"project_id": lab["id"], "parent_id": None})
+    assert denied.json()["code"] == "page.move_clearance"
+    granted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 30}
+    )
+    assert granted.status_code == 200
     moved = await world.editor.client.post(move, json={"project_id": lab["id"], "parent_id": None})
 
     assert moved.status_code == 200
@@ -630,23 +636,19 @@ async def test_a_subtree_with_pages_beyond_the_caller_stays_where_it_is(
     moved = await world.editor.client.post(
         f"{url}/move", json={"project_id": lab["id"], "parent_id": None}
     )
-    trashed = await world.editor.client.delete(url)
-
-    assert (moved.status_code, trashed.status_code) == (403, 403)
-    assert "sub-pages you cannot access" in moved.json()["detail"]
-    assert "Layoffs" not in moved.text + trashed.text
+    assert moved.status_code == 403
+    assert moved.json()["code"] == "page.move_clearance"
+    assert (await world.editor.client.delete(url)).status_code == 204
     stored = (await world.owner.client.get(f"/pages/{hidden['id']}")).json()
-    assert (stored["project_id"], stored["trashed_at"]) == (world.general, None)
-    # Inside the project the subtree can still be reordered: nobody gains access.
-    reordered = await world.editor.client.post(f"{url}/move", json={"parent_id": None})
-    assert reordered.status_code == 200
-    # Restore and purge take hidden pages along too.
-    assert (await world.owner.client.delete(url)).status_code == 204
-    restored = await world.editor.client.post(f"{url}/restore")
-    purged = await world.admin.client.post(f"{url}/purge")
-    assert (restored.status_code, purged.status_code) == (403, 403)
-    assert (await world.owner.client.get(f"/pages/{hidden['id']}")).json()["trashed_at"]
-    assert (await world.owner.client.post(f"{url}/purge")).status_code == 204
+    assert (stored["project_id"], stored["parent_id"], stored["trashed_at"]) == (
+        world.general,
+        None,
+        None,
+    )
+    assert (await world.editor.client.post(f"{url}/restore")).status_code == 200
+    assert (await world.editor.client.delete(url)).status_code == 204
+    assert (await world.admin.client.post(f"{url}/purge")).status_code == 204
+    assert (await world.owner.client.get(f"/pages/{hidden['id']}")).status_code == 200
 
 
 async def test_pages_never_move_across_workspaces(world: World) -> None:

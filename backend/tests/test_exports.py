@@ -175,7 +175,7 @@ async def test_an_export_holds_what_the_requester_can_read(
     assert f"[Cited decision](memory:{made['cited']['id']})" in onboarding
     # The mention and the citation of the page's mirror both link to its file.
     assert onboarding.count("[Linked page](<../Linked page.md>)") == 2
-    assert onboarding.count("(not included in this export)") == 2
+    assert "(not included in this export)" not in onboarding
     assert "Board minutes" not in onboarding
 
     records = items_of(archive)
@@ -646,7 +646,7 @@ async def test_nested_whiteboards_stay_with_their_page_and_embeds_are_links(
     text = page_file(archive, "general/Handbook.md")
     assert "[Sketch](Handbook/Sketch.json)" in text
     assert "[Customers](Customers.md)" in text
-    assert text.count("(not included in this export)") == 2
+    assert "(not included in this export)" not in text
     everything = text + " ".join(names) + archive.read("manifest.json").decode()
     for hidden in ("Reorg", "Payroll", "Salary", reorg["id"], payroll["id"]):
         assert hidden not in everything

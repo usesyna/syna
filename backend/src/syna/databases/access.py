@@ -52,14 +52,23 @@ class Reader:
         self.scope = permissions.access_scope_cte(principal) if principal is not None else None
 
     def can_read(
-        self, project_id: ColumnElement[uuid.UUID], level_rank: ColumnElement[int]
+        self,
+        project_id: ColumnElement[uuid.UUID],
+        level_rank: ColumnElement[int],
+        audience_id: ColumnElement | None = None,
     ) -> ColumnElement[bool]:
         """A predicate on content columns: whether this reader can read the row."""
         if self.principal is None or self.scope is None:
             if self.project_id is None or self.level_rank is None:
                 return false()
-            return and_(project_id == self.project_id, level_rank <= self.level_rank)
-        visible = permissions.content_visible(self.principal, self.scope, project_id, level_rank)
+            return and_(
+                project_id == self.project_id,
+                level_rank <= self.level_rank,
+                audience_id.is_(None) if audience_id is not None else True,
+            )
+        visible = permissions.content_visible(
+            self.principal, self.scope, project_id, level_rank, audience_id=audience_id
+        )
         return exists(select(1).select_from(self.scope).where(visible))
 
     def page_visible(
@@ -67,8 +76,9 @@ class Reader:
         page_id: ColumnElement[uuid.UUID],
         project_id: ColumnElement[uuid.UUID],
         level_rank: ColumnElement[int],
+        audience_id: ColumnElement | None = None,
     ) -> ColumnElement[bool]:
-        visible = self.can_read(project_id, level_rank)
+        visible = self.can_read(project_id, level_rank, audience_id)
         if self.published_pages is not None:
             visible = and_(visible, page_id.in_(self.published_pages))
         return visible

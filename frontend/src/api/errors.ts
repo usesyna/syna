@@ -9,6 +9,10 @@ import { ApiError } from './client'
  * follows the status code.
  */
 const KNOWN_CODES: Record<string, ErrorKey> = {
+  'page.preview_changed': 'pagePreviewChanged',
+  'page.tree_clearance': 'pageTreeClearance',
+  'page.move_clearance': 'pageMoveClearance',
+  'page.private_clearance': 'levelAboveClearance',
   'page.private': 'pagePrivate',
   'page.private_files': 'pagePrivateFiles',
   'page.private_owner': 'pagePrivateOwner',
@@ -87,6 +91,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'pagePreviewChanged'
+  | 'pageTreeClearance'
+  | 'pageMoveClearance'
   | 'pagePrivateEvidence'
   | 'pagePrivateCopy'
   | 'pagePrivateMove'

@@ -137,6 +137,7 @@ async def invoke(
     *,
     client_name: str | None = None,
     before: Callable[[tools.Call], Awaitable[None]] | None = None,
+    after: Callable[[tools.Call, tools.Outcome], Awaitable[None]] | None = None,
 ) -> Invocation:
     """Call the tool ``name`` with ``arguments`` as ``principal``, for ``actor``.
 
@@ -175,6 +176,8 @@ async def invoke(
                 # The final authorization check starts a new transaction after it closes.
                 await session.rollback()
             outcome = await spec.handler(call, args)
+            if after is not None:
+                await after(call, outcome)
             # Whatever the tool is (a read, a write, a dry run of one), what it returns
             # leaves only if the call is still allowed it now; a write under its locks.
             await tools.still_authorized(call, writes=spec.writes)

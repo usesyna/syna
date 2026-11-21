@@ -504,9 +504,11 @@ class PagePrivacy(BaseModel):
 class PagePrivacyChange(BaseModel):
     mode: Literal["author", "self", "project", "members"]
     member_ids: set[uuid.UUID] = Field(default_factory=set)
+    preview_token: str | None = None
     confirm: bool = False
 
 
 class PagePrivacyPreview(BaseModel):
+    preview_token: str
     gained: list[PageAudienceMember]
     lost: list[PageAudienceMember]

@@ -3,6 +3,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import select
 
 from syna.ask import provenance
@@ -16,7 +17,7 @@ from . import test_exports as exports
 from . import test_favourites as favourites
 from . import test_notifications as notices
 from . import test_sharing as sharing
-from .automation_support import create_rule, only_defaults, run_due, runs_of, waiting_jobs
+from .automation_support import create_rule, only_defaults, rules, run_due, runs_of, waiting_jobs
 from .mcp_support import call, connect, ok
 from .search_support import install_embeddings, run_jobs, search
 from .test_graph import around, overview
@@ -26,10 +27,14 @@ from .test_stale_pages import age, stale
 
 
 async def change(actor, page, mode, *, expect=200, confirm=True, members=()):
+    token = None
+    if mode == "project" and confirm and expect == 200:
+        token = (await change(actor, page, mode, confirm=False))["preview_token"]
     response = await actor.client.put(
         f"/pages/{page['id']}/privacy",
         json={
             "mode": mode,
+            "preview_token": token,
             "confirm": confirm,
             "member_ids": [str(person.id) for person in members],
         },
@@ -190,8 +195,9 @@ async def test_whiteboard_card_cannot_resolve_private_page(world):
     own = await cards_of(world.editor.client, host)
     hidden = await cards_of(world.owner.client, host)
     assert own["cards"][0]["title"] == "Private note"
-    assert hidden["cards"][0]["title"] is None
-    assert hidden["cards"][0]["state"] == "restricted"
+    assert hidden == {"cards": [], "truncated": False}
+    scene = await world.owner.client.get(f"/whiteboards/{host['id']}/scene")
+    assert target["id"] not in scene.text
 
 
 async def test_privatizing_a_source_withholds_earlier_ask_turns_and_queued_rules(world, db):
@@ -211,9 +217,193 @@ async def test_privatizing_a_source_withholds_earlier_ask_turns_and_queued_rules
     turn = provenance.Provenance()
     turn.note(provenance.source_of(await db.get(Page, page_id)))
     await change(world.editor, page, "author")
+    assert rule["id"] not in str(await rules(world.owner, world.acme))
     reread = await provenance.recheck(db, world.owner.principal, turn)
     assert reread.unreadable == {(provenance.SourceKind.PAGE, page_id)}
     await run_due()
     assert not await runs_of(rule["id"])
     await write(world.editor, page, "Private revision")
     assert not any(rule["id"] in job["queueing_lock"] for job in await waiting_jobs())
+
+
+async def test_purging_private_evidence_retires_the_fact(world, db):
+    private = await create(world.owner, world.general, "Personal", private=True)
+    shared = await create(world.editor, world.general, "Public")
+    evidence = [await mirror_of(db, p["id"]) for p in (private, shared)]
+    fact = await memory.create_fact(
+        db,
+        world.owner.principal,
+        body="Private conclusion",
+        evidence_ids=[item.id for item in evidence],
+    )
+    await db.commit()
+    assert (await world.owner.client.delete(f"/pages/{private['id']}")).status_code == 204
+    assert (await world.owner.client.post(f"/pages/{private['id']}/purge")).status_code == 204
+    await change(world.editor, shared, "author")
+    for actor in (world.editor, world.owner):
+        assert (await actor.client.get(f"/memory/items/{fact.id}")).status_code == 404
+
+
+async def test_saved_artifacts_close_with_the_source_after_the_conversation_is_deleted(
+    world, api, db
+):
+    from .database_support import create_database, titles
+    from .test_ask_proposals import _apply, _conversation, _propose
+
+    actor = world.editor
+    source = await create(actor, world.general, "Draft", level_rank=10)
+    conversation = await _conversation(db, actor, world.acme)
+    database = await create_database(actor, world.general, level_rank=10)
+    artifacts = []
+    for tool, args in [
+        (
+            "create_page",
+            {"project_id": world.general, "title": "Answer", "markdown": "Source detail"},
+        ),
+        (
+            "create_rows",
+            {"database_id": database["id"], "rows": [{"title": "Task", "body": "Source detail"}]},
+        ),
+    ]:
+        proposal = await _propose(
+            actor, conversation, tool, args, [(Page, uuid.UUID(source["id"]))]
+        )
+        applied = await _apply(actor, conversation, proposal.proposal.id)
+        assert applied.status_code == 200, applied.text
+        result = applied.json()["result"]
+        artifacts.append(result["page"]["id"] if tool == "create_page" else result["rows"][0]["id"])
+    assert (await actor.client.delete(f"/ask/conversations/{conversation.id}")).status_code == 204
+    await change(actor, source, "author")
+    reader = await api.join(
+        world.owner, world.acme, "later@example.com", role="viewer", clearance_rank=10
+    )
+    assert await titles(reader, database) == []
+    for page_id in artifacts:
+        assert (await reader.client.get(f"/pages/{page_id}/content")).status_code == 404
+
+
+async def test_content_reads_use_the_authorized_snapshot(world, db):
+    from fastapi import HTTPException
+
+    from syna.pages import router, service
+    from syna.sharing import service as public
+
+    page = await create(world.editor, world.general, "Public")
+    await write(world.editor, page, "Earlier version")
+    await sharing.allow(world)
+    published = await sharing.publish(world.owner, page["id"])
+    token = published["link"]["token"]
+    opened = await public.open_link(db, token)
+    found = await service.get_page(db, world.owner.principal, uuid.UUID(page["id"]))
+    await change(world.editor, page, "author")
+    await write(world.editor, page, "Later private version")
+    assert "Later private version" not in str(
+        await public.render(db, opened, opened.publication.page_ids, token)
+    )
+    with pytest.raises(HTTPException) as error:
+        await router._content(db, found)
+    assert error.value.status_code == 404
+
+
+async def test_project_confirmation_expires_when_clearance_changes(world):
+    page = await create(world.editor, world.general, "Private", private=True, level_rank=10)
+    preview = await change(world.editor, page, "project", confirm=False)
+    assert str(world.viewer.id) not in {p["user_id"] for p in preview["gained"]}
+    raised = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.viewer.id}", json={"clearance_rank": 10}
+    )
+    assert raised.status_code == 200
+    result = await world.editor.client.put(
+        f"/pages/{page['id']}/privacy",
+        json={"mode": "project", "confirm": True, "preview_token": preview["preview_token"]},
+    )
+    assert result.status_code == 409
+    assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 404
+    await change(world.editor, page, "project")
+    assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 200
+
+
+async def test_private_mentions_vanish_from_snapshots_publication_mcp_and_export(
+    api, world, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    actor = world.editor
+    host = await create(actor, world.general, "Guide")
+    target = await create(actor, world.general, "Private topic", parent_id=host["id"])
+    await settle(host["id"], ["See also ", ("mention", target["id"])])
+    await sharing.allow(world)
+    link = await sharing.publish(world.owner, host["id"], include_subpages=True)
+    await change(actor, target, "author")
+    for suffix in ("content", "references"):
+        response = await world.owner.client.get(f"/pages/{host['id']}/{suffix}")
+        assert response.status_code == 200
+        assert target["id"] not in response.text
+    served = await sharing.read(world.owner.client, link["link"]["token"])
+    assert served.status_code == 200
+    assert "mentionPlaceholder" not in str(served.json()["content"])
+    _, credential = await api.token(world.owner, read_only=True)
+    async with connect(credential["token"]) as client:
+        shown = await ok(client, "get_page", id=host["id"])
+        assert shown.data["mentions"] == []
+        assert target["id"] not in shown.dump()
+    archive = await exports.download(
+        world.owner, await exports.build(await exports.request(world.owner, world.acme))
+    )
+    [guide] = [n for n in archive.namelist() if n.endswith("Guide.md")]
+    body = archive.read(guide)
+    assert target["id"].encode() not in body
+    assert b"(not included in this export)" not in body
+
+
+async def test_subtree_preview_and_copy_do_not_reveal_a_private_child(api, world):
+    roots = [await create(world.editor, world.general, name) for name in ("A", "B")]
+    hidden = await create(
+        world.owner, world.general, "Hidden", parent_id=roots[1]["id"], private=True
+    )
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    results = []
+    for page in roots:
+        copy = await world.editor.client.post(
+            f"/pages/{page['id']}/duplicate", json={"include_subpages": True}
+        )
+        assert copy.status_code == 201, copy.text
+        assert copy.json()["copied_pages"] == 1
+        move = await world.editor.client.post(
+            f"/pages/{page['id']}/move",
+            json={"project_id": lab["id"], "parent_id": None, "dry_run": True},
+        )
+        results.append((move.status_code, move.json()))
+    assert results[0] == results[1]
+    assert results[0][0] == 403
+    granted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 30}
+    )
+    assert granted.status_code == 200
+    for page in roots:
+        url = f"/pages/{page['id']}/move"
+        args = {"project_id": lab["id"], "parent_id": None}
+        preview = await world.editor.client.post(url, json={**args, "dry_run": True})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["move_change"]["items"] == 1
+        applied = await world.editor.client.post(url, json={**args, "confirm_widening": True})
+        assert applied.status_code == 200, applied.text
+    stayed = (await world.owner.client.get(f"/pages/{hidden['id']}")).json()
+    assert (stayed["parent_id"], stayed["project_id"]) == (None, world.general)
+
+
+async def test_cursors_require_a_still_visible_source(world):
+    page = await create(world.editor, world.general, "Source")
+    thread = await notices.open_thread(
+        world.editor, page["id"], [notices.comment_mention(world.owner)]
+    )
+    [notice] = (await notices.centre(world.owner))["items"]
+    await change(world.editor, page, "author")
+    for url, param, cursor in [
+        ("/comment-threads/mine", "cursor", thread["id"]),
+        ("/notifications", "before", notice["id"]),
+    ]:
+        hidden = await world.owner.client.get(url, params={param: cursor})
+        missing = await world.owner.client.get(url, params={param: str(uuid.uuid4())})
+        assert hidden.status_code == missing.status_code == 404
+        assert hidden.json() == missing.json()
+    assert (await world.owner.client.get("/comment-threads/mine")).json()["next_cursor"] is None

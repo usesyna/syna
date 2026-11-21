@@ -200,8 +200,8 @@ async def test_read_tools_stay_within_the_token(
                 _same_refusal(page, missing_page)
                 _same_refusal(related, missing_related)
         lima = await ok(client, "get_page", id=str(ids["lima"]))
-        assert f"[restricted](syna://memory/{ids['delta']})" in lima.data["markdown"]
-        assert f"[restricted](syna://page/{ids['india']})" in lima.data["markdown"]
+        assert str(ids["delta"]) not in lima.dump()
+        assert str(ids["india"]) not in lima.dump()
         assert "[Falcon alpha]" in lima.data["markdown"]
         assert "[Falcon hotel]" in lima.data["markdown"]
 
@@ -247,7 +247,7 @@ async def test_resources_out_of_reach_are_not_found(api: Api, world: World, corp
             "syna://memory/{id}",
         }
         page = await client.read_resource(f"syna://page/{corpus.ids['lima']}")
-        assert "restricted" in page.contents[0].text
+        assert str(corpus.ids["india"]) not in page.contents[0].text
         errors = []
         for uri in (
             f"syna://memory/{corpus.ids['delta']}",

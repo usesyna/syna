@@ -1,18 +1,29 @@
 """Knowledge graph: the overview of a workspace or project, and the neighbourhood of a node."""
 
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import PrincipalDep
-from syna.db import SessionDep
+from syna.db import SessionLocal
 from syna.errors import responses
 from syna.graph import service
 from syna.graph.service import EdgeType, NodeType
 
 router = APIRouter(tags=["graph"])
+
+
+async def _snapshot() -> AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        yield session
+
+
+GraphSession = Annotated[AsyncSession, Depends(_snapshot)]
 
 
 class GraphNode(BaseModel):
@@ -93,7 +104,7 @@ class GraphOverview(BaseModel):
 async def get_graph_overview(
     workspace_id: uuid.UUID,
     principal: PrincipalDep,
-    session: SessionDep,
+    session: GraphSession,
     project_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=service.OVERVIEW_PAGE_MAX)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -131,7 +142,7 @@ async def get_graph_neighbourhood(
     workspace_id: uuid.UUID,
     node_id: str,
     principal: PrincipalDep,
-    session: SessionDep,
+    session: GraphSession,
     depth: Annotated[int, Query(ge=1, le=2)] = 1,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,

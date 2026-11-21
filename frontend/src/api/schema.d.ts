@@ -17026,6 +17026,8 @@ export interface components {
        * @enum {string}
        */
       mode: 'author' | 'self' | 'project' | 'members'
+      /** Preview Token */
+      preview_token?: string | null
     }
     /** PagePrivacyPreview */
     PagePrivacyPreview: {
@@ -17033,6 +17035,8 @@ export interface components {
       gained: components['schemas']['PageAudienceMember'][]
       /** Lost */
       lost: components['schemas']['PageAudienceMember'][]
+      /** Preview Token */
+      preview_token: string
     }
     /** PageQuestion */
     PageQuestion: {

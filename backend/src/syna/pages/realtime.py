@@ -53,6 +53,7 @@ from pycrdt import (
     create_update_message,
     handle_sync_message,
     read_message,
+    write_message,
 )
 from sqlalchemy import func, make_url, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -187,7 +188,11 @@ class Connection:
         self.user_id = user_id
         self.can_write = can_write
         self.wants_ack = False
-        self.outbox: asyncio.Queue[bytes] = asyncio.Queue(OUTBOX_LIMIT)
+        self.room: Room | None = None
+        self.projection: Doc | None = None
+        self.projected_content = None
+        self.sent_content = False
+        self.outbox: asyncio.Queue[tuple[int, bytes]] = asyncio.Queue(OUTBOX_LIMIT)
         # Awareness client ids announced through this connection, removed when it closes.
         self.awareness_clients: set[int] = set()
         # Every awareness client id it ever announced or removed: there is a limit.
@@ -212,7 +217,7 @@ class Connection:
         if message is None:
             return
         try:
-            self.outbox.put_nowait(message)
+            self.outbox.put_nowait((self.room.sequence if self.room else 0, message))
         except asyncio.QueueFull:
             # The client reconnects and synchronizes again from its own state.
             self.close(status.WS_1013_TRY_AGAIN_LATER)
@@ -257,12 +262,14 @@ class Room:
     """
 
     model: type[Any] = Page
+    is_board = False
 
     def __init__(self, page_id: uuid.UUID, kind: PageKind, state: bytes | None, version: int):
         self.page_id = page_id
         self.kind = kind
         self.doc: Doc = document.load(state)
         self.version = version
+        self.sequence = 0
         self.connections: set[Connection] = set()
         # Connections plus callers working on the document through the manager.
         self.users = 0
@@ -295,6 +302,7 @@ class Room:
     # --- Clients ------------------------------------------------------------
 
     def join(self, connection: Connection) -> None:
+        connection.room = self
         self.connections.add(connection)
         if connection.wants_ack:
             connection.send(self._stored_snapshot)
@@ -512,6 +520,7 @@ class Room:
         update = event.update
         if update == _EMPTY_UPDATE:
             return
+        self.sequence += 1
         message = create_update_message(update)
         for connection in self.connections:
             if connection is not self._origin:
@@ -1263,7 +1272,38 @@ async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, 
         return principal.user_id, found.access.role.at_least(Role.EDITOR)
 
 
-async def _receive(connection: Connection, room: Room) -> None:
+@contextlib.asynccontextmanager
+async def _frame_access(room: Room, connection: Connection, token: str | None):
+    # The page lock orders a live edit with a privacy change on another worker.
+    # Re-read the audience after acquiring it, including same-audience member edits.
+    from syna.whiteboards import service as boards
+    from syna.whiteboards.models import Whiteboard
+
+    # Under the room lock first: a store of this room locks the row after it.
+    async with room.lock, SessionLocal() as session:
+        await connection.checked.wait()
+        principal = await principal_from_session_token(session, token) if token else None
+        if principal is None or principal.user_id != connection.user_id:
+            raise _Denied(CLOSE_UNAUTHENTICATED)
+        model = Whiteboard if room.is_board else Page
+        await session.execute(
+            select(model.id).where(model.id == room.page_id).with_for_update(read=True)
+        )
+        stmt = (
+            boards.visible_whiteboards(principal)
+            if model is Whiteboard
+            else service.visible_pages(principal)
+        )
+        row = (
+            await session.execute(stmt.where(model.id == room.page_id, model.trashed_at.is_(None)))
+        ).one_or_none()
+        if row is None:
+            raise _Denied(CLOSE_FORBIDDEN)
+        connection.can_write = row.role.at_least(Role.EDITOR) and connection.projection is None
+        yield session, principal, row[0].workspace_id
+
+
+async def _receive(connection: Connection, room: Room, token: str | None) -> None:
     while True:
         message = await connection.websocket.receive()
         if message["type"] == "websocket.disconnect":
@@ -1313,13 +1353,13 @@ async def _receive(connection: Connection, room: Room) -> None:
                         pass
                 reply = _INSERT_RESULT if data[0] == _INSERT_ANSWER else _WRITING_RESULT
                 connection.send(bytes((reply, result)) + committed)
-            elif room.kind in DOCUMENT_KINDS:
-                # In turn with writing edits, which store under the lock.
-                async with room.lock:
-                    await connection.checked.wait()
-                    await room.receive(connection, data)
             else:
-                await room.receive(connection, data)
+                # Under the room lock: in turn with writing edits, which store under it.
+                async with _frame_access(room, connection, token):
+                    await room.receive(connection, data)
+        except _Denied as denied:
+            connection.close(denied.code)
+            return
         except UpdateRejected as rejected:
             connection.close(rejected.code, rejected.reason)
             return
@@ -1331,11 +1371,81 @@ async def _receive(connection: Connection, room: Room) -> None:
             return
 
 
-async def _send(connection: Connection) -> None:
+async def _delivery(
+    room: Room,
+    connection: Connection,
+    sequence: int,
+    message: bytes,
+    session,
+    principal,
+    workspace_id,
+):
+    """Send a filtered document when a sync frame could carry unreadable references."""
+    from syna.pages.references import visible_snapshot
+    from syna.whiteboards import cards
+    from syna.whiteboards import document as board_document
+
+    if message[0] != YMessageType.SYNC:
+        return message
     while True:
-        message = await connection.outbox.get()
+        current = room.sequence
+        if room.is_board:
+            original = board_document.scene(room.doc)
+            visible = await cards.visible_scene(session, principal, workspace_id, original)
+            # Deleted Excalidraw elements are retained inside the binary document.
+            deleted_cards = any(
+                e.get("isDeleted") and board_document.card_of({**e, "isDeleted": False})
+                for e in board_document._elements(room.doc)
+            )
+        else:
+            original = document.to_json(room.doc)
+            visible = await visible_snapshot(session, principal, workspace_id, original)
+            deleted_cards = False
+        if current == room.sequence:
+            break
+
+    if connection.projection is None and visible == original and not deleted_cards:
+        if sequence == current or message[1] == YSyncMessageType.SYNC_STEP1:
+            connection.sent_content |= message[1] != YSyncMessageType.SYNC_STEP1
+            return message
+        # The queued delta may describe a reference removed since. Send current state.
+        connection.sent_content = True
+        return message[:2] + write_message(room.doc.get_update())
+
+    if connection.sent_content:
+        # A new document identity is required when switching a synced client to a
+        # filtered view. The reconnect starts directly with the filtered document.
+        connection.close(status.WS_1012_SERVICE_RESTART)
+        return None
+    if connection.projection is None:
+        connection.projection = Doc()
+    projection = connection.projection
+    before = projection.get_state()
+    if visible != connection.projected_content:
+        if room.is_board:
+            board_document.replace_scene(projection, visible["elements"], visible["files"])
+        else:
+            document.replace_content(projection, visible)
+        connection.projected_content = visible
+    if message[1] == YSyncMessageType.SYNC_STEP1:
+        return create_sync_message(projection)
+    state = None if message[1] == YSyncMessageType.SYNC_STEP2 else before
+    return message[:2] + write_message(projection.get_update(state))
+
+
+async def _send(connection: Connection, room: Room, token: str | None) -> None:
+    while True:
+        sequence, message = await connection.outbox.get()
         await connection.checked.wait()
-        await connection.websocket.send_bytes(message)
+        try:
+            async with _frame_access(room, connection, token) as access:
+                packet = await _delivery(room, connection, sequence, message, *access)
+                if packet is None:
+                    return
+                await connection.websocket.send_bytes(packet)
+        except _Denied as denied:
+            connection.close(denied.code)
+            return
 
 
 async def _watch(
@@ -1398,8 +1508,8 @@ async def serve(
         async with manager.open(page_id) as room:
             room.join(connection)
             tasks = [
-                asyncio.create_task(_receive(connection, room)),
-                asyncio.create_task(_send(connection)),
+                asyncio.create_task(_receive(connection, room, token)),
+                asyncio.create_task(_send(connection, room, token)),
                 asyncio.create_task(_watch(connection, token, page_id, authorize)),
             ]
             try:

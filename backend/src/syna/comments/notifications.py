@@ -137,6 +137,10 @@ class _TargetSource:
                 page_id: verification.expiry_notice_id(page_id, verified_at, assignment_id)
                 for page_id, verified_at, assignment_id in rows
             }
+        visible_threads = select(CommentThread.id).where(
+            CommentThread.target_type == self.name,
+            CommentThread.target_id.in_(self.readable(principal, None)),
+        )
         slugs = dict(
             (
                 await session.execute(
@@ -160,14 +164,16 @@ class _TargetSource:
             (
                 await session.execute(
                     select(Comment.id, Comment.body).where(
-                        Comment.id.in_(comment_ids), Comment.deleted_at.is_(None)
+                        Comment.id.in_(comment_ids),
+                        Comment.deleted_at.is_(None),
+                        Comment.thread_id.in_(visible_threads),
                     )
                 )
             ).all()
         )
         threads = set(
             await session.scalars(
-                select(CommentThread.id).where(
+                visible_threads.where(
                     CommentThread.id.in_({n.thread_id for n in notifications if n.thread_id})
                 )
             )

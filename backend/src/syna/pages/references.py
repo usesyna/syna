@@ -4,10 +4,8 @@ A page cites memory items and links to other pages through inline nodes (see
 ``syna.pages.document``). The server derives them from the stored content into
 ``page_references`` on the debounced pass of ``syna.pages.mirror``.
 
-Titles are content: a reference the reader cannot open is a placeholder with
-nothing but its state, and no list here says how many of them there are. A
-reference never widens an audience: it is resolved against the access scope of
-whoever reads it, not of whoever wrote it.
+References are resolved in the scope of whoever reads them. Unreadable targets
+are omitted from both structured content and reference lists.
 """
 
 import uuid
@@ -156,6 +154,8 @@ async def _citations(
     for item_id in item_ids:
         reference = resolved[item_id]
         item = reference.item
+        if reference.state == ReferenceState.RESTRICTED:
+            continue
         count = None
         if editor and item is not None:
             key = (item.workspace_id, item.project_id, item.level_rank, item.audience_id)
@@ -174,6 +174,64 @@ async def _citations(
     return citations
 
 
+async def visible_snapshot(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, snapshot
+):
+    """Remove structured references the reader cannot open, including their attributes."""
+    items, pages = document.references(snapshot)
+    boards = document.embedded_whiteboards(snapshot)
+    if not (items or pages or boards):
+        return snapshot
+    visible = {}
+    if pages:
+        ids = set(
+            await session.scalars(
+                visible_pages(principal)
+                .with_only_columns(Page.id)
+                .where(
+                    Page.id.in_(pages), Page.workspace_id == workspace_id, Page.trashed_at.is_(None)
+                )
+            )
+        )
+        visible[document.PAGE_MENTION] = (document.MENTION_ATTRIBUTE, ids)
+        visible[document.DATABASE_VIEW_BLOCK] = (document.DATABASE_ATTRIBUTE, ids)
+    if items:
+        ids = set(
+            await session.scalars(
+                access.readable_items(principal, workspace_id=workspace_id)
+                .with_only_columns(MemoryItem.id)
+                .where(MemoryItem.id.in_(items))
+            )
+        )
+        visible[document.MEMORY_CITATION] = (document.CITATION_ATTRIBUTE, ids)
+    if boards:
+        found = await readable_whiteboards(session, principal, boards, workspace_id=workspace_id)
+        visible[document.WHITEBOARD_BLOCK] = (
+            document.WHITEBOARD_ATTRIBUTE,
+            {b.id for b in found.values() if b.trashed_at is None},
+        )
+
+    def keep(node):
+        ref = visible.get(node.get("type"))
+        if ref:
+            attr, allowed = ref
+            try:
+                target = uuid.UUID(str((node.get("attrs") or {}).get(attr)))
+            except ValueError:
+                return None
+            if target not in allowed:
+                return None
+        children = node.get("content")
+        if isinstance(children, list):
+            kept = [value for child in children if (value := keep(child)) is not None]
+            if children and not kept and node.get("type") in {"blockContainer", "blockGroup"}:
+                return None
+            return {**node, "content": kept}
+        return node
+
+    return keep(snapshot)
+
+
 async def resolve_mentions(
     session: AsyncSession,
     principal: Principal,
@@ -184,9 +242,7 @@ async def resolve_mentions(
     """Mentioned pages as the caller may see them, in the order given.
 
     ``AVAILABLE`` with the title, ``REMOVED`` for a page in a trash the caller
-    can read, ``RESTRICTED`` for anything else: a page they cannot open, of
-    another workspace than ``workspace_id`` (the one of the mentioning content),
-    or none at all. Nothing is looked up beyond the caller's scope.
+    can read. Other targets are omitted.
     """
     if not page_ids:
         return []
@@ -211,8 +267,6 @@ async def resolve_mentions(
             )
         elif page_id in readable:
             mentions.append(PageMention(page_id=page_id, state=ReferenceState.REMOVED))
-        else:
-            mentions.append(PageMention(page_id=page_id, state=ReferenceState.RESTRICTED))
     return mentions
 
 
@@ -255,7 +309,7 @@ async def resolve_whiteboards(
     """Embedded whiteboards as the caller may see them, in the order given.
 
     ``AVAILABLE`` with the title, ``REMOVED`` for one in a trash the caller can
-    read, ``RESTRICTED`` for anything else, exactly like a page mention.
+    read. Other targets are omitted.
     """
     readable = await readable_whiteboards(
         session, principal, whiteboard_ids, workspace_id=workspace_id
@@ -277,8 +331,6 @@ async def resolve_whiteboards(
             )
         elif board is not None:
             resolved.append(PageWhiteboard(whiteboard_id=board_id, state=ReferenceState.REMOVED))
-        else:
-            resolved.append(PageWhiteboard(whiteboard_id=board_id, state=ReferenceState.RESTRICTED))
     return resolved
 
 
@@ -286,7 +338,7 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     """The references of a page the caller can open, as the caller may see them.
 
     Every cited item the caller can read comes with its title, kind, level,
-    source link and excerpt; every other one is a placeholder. Editors of the
+    source link and excerpt. Editors of the
     page also get, for each readable item, how many people who can read the
     page can read it too: a citation few readers can follow is worth a warning.
     """
@@ -295,7 +347,10 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     pages = [row.target_id for row in stored if row.target_type is ReferenceTarget.PAGE]
     page = found.page
     # In document order, from the stored content rather than the rows.
-    snapshot = (await reading.content(session, page.id)).snapshot
+    readable = await session.scalar(
+        visible_pages(principal).with_only_columns(Page.id).where(Page.id == page.id)
+    )
+    snapshot = (await reading.content(session, page.id)).snapshot if readable else None
     cited, _ = document.references(snapshot)
     items = list(dict.fromkeys([*items, *sorted(cited)]))
     stored_boards = {

@@ -405,7 +405,9 @@ def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[
         condition = and_(
             cast(target.c.id, Text) == items.c.value,
             target.c.trashed_at.is_(None),
-            ctx.reader.page_visible(target.c.id, target.c.project_id, target.c.level_rank),
+            ctx.reader.page_visible(
+                target.c.id, target.c.project_id, target.c.level_rank, target.c.audience_id
+            ),
         )
     return exists(select(1).select_from(items).join(target, condition))
 
@@ -1055,7 +1057,7 @@ async def plan_for_reader(
     base = rows_select().where(
         Page.parent_id == database.id,
         Page.trashed_at.is_(None),
-        reader.page_visible(Page.id, Page.project_id, Page.level_rank),
+        reader.page_visible(Page.id, Page.project_id, Page.level_rank, Page.audience_id),
     )
     if spec.search:
         base = base.where(Page.title.ilike(_like(spec.search[:200], "%x%"), escape="\\"))

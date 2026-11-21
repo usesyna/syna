@@ -11,9 +11,8 @@ what is served.
   confirms the link again. A sub-page is reached only through its parent, so a
   page that is not served hides its subtree.
 * The content (:func:`sanitize`), from the stored JSON snapshot: memory
-  citations become placeholders without an id; mentions of pages outside the
-  link become placeholders; a mention of a person becomes the person's name
-  as plain text only when that name is already written in the page outside
+  citations and mentions of pages outside the link are omitted. A mention of a person
+  becomes the person's name as plain text only when that name is already written in the page outside
   its living blocks, otherwise
   a placeholder, and never carries the person's id; comment anchors are
   removed; attachments keep a link (through the token) only when they qualify,
@@ -141,6 +140,7 @@ class SharedPage:
     cover_token: str | None
     cover_offset: int
     has_inserted_answer: bool
+    snapshot: Json | None
 
 
 class PublicChart(BaseModel):
@@ -313,12 +313,12 @@ def _node(node: Json, context: _Context) -> Json | None:
     node_type = node.get("type")
     attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
     if node_type == document.MEMORY_CITATION:
-        return {"type": CITATION_PLACEHOLDER}
+        return None
     if node_type == document.PAGE_MENTION:
         page_id = _uuid(attrs.get(document.MENTION_ATTRIBUTE))
         if page_id is not None and page_id in context.pages:
             return {"type": document.PAGE_MENTION, "attrs": {"pageId": str(page_id)}}
-        return {"type": MENTION_PLACEHOLDER}
+        return None
     if node_type == document.USER_MENTION:
         name = context.names.get(_uuid(attrs.get(document.USER_ATTRIBUTE)))
         if name and name.casefold() in context.text:
@@ -468,7 +468,7 @@ async def _public_charts(
                 other_files = await _allowed_attachments(
                     session,
                     publication,
-                    await snapshots(session, other_pages),
+                    _snapshots(publication, other_pages),
                     workspace_id=workspace_id,
                     project_id=project_id,
                 )
@@ -539,6 +539,7 @@ async def publication(
         Page.cover_token,
         Page.cover_offset,
         Page.has_inserted_answer,
+        Page.content_json,
     )
     tree = (
         select(Page.id, Page.parent_id)
@@ -598,16 +599,15 @@ async def publication(
     )
 
 
-async def snapshots(
-    session: AsyncSession, page_ids: set[uuid.UUID]
+def _snapshots(
+    publication: Publication, page_ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, Json | None]:
-    # The public scope and its bodies can be read in separate queries.
-    rows = await session.execute(
-        select(Page.id, Page.content_json).where(
-            Page.id.in_(page_ids), Page.has_inserted_answer.is_(False)
-        )
-    )
-    return {row.id: row.content_json for row in rows}
+    # Read with the publication's pages, in the same snapshot as their scope.
+    return {
+        page.id: page.snapshot
+        for page in publication.pages
+        if page.id in page_ids and not page.has_inserted_answer
+    }
 
 
 def cover_images(pages: Collection[SharedPage], page_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
@@ -699,7 +699,7 @@ async def render(
 
     Also fills ``publication.attachments`` with the attachments these pages may show.
     """
-    stored = await snapshots(session, page_ids)
+    stored = _snapshots(publication, page_ids)
     allowed = await _allowed_attachments(
         session, publication, stored, workspace_id=workspace_id, project_id=project_id
     )

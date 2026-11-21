@@ -259,6 +259,9 @@
     "pagePrivateDocOnly": "Only document pages can be private.",
     "pagePrivateMove": "Private pages stay in their project.",
     "pagePrivateCopy": "Private pages cannot be duplicated.",
+    "pagePreviewChanged": "The audience changed. Preview it again before confirming.",
+    "pageTreeClearance": "Changing a whole database tree requires clearance for every level.",
+    "pageMoveClearance": "Moving a page tree between projects requires clearance for every level.",
     "pagePrivateEvidence": "A fact has evidence from another private audience."
   },
   "load": {

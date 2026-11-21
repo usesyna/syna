@@ -671,7 +671,7 @@ async def _nodes(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> dict
     if by_type[NodeType.PAGE]:
         for row in await session.execute(
             select(Page.id, Page.title, Page.kind, Page.project_id, Page.level_rank).where(
-                Page.id.in_(by_type[NodeType.PAGE])
+                Page.id.in_(by_type[NodeType.PAGE]), Page.id.in_(r.pages())
             )
         ):
             key = (NodeType.PAGE, row.id)
@@ -680,7 +680,9 @@ async def _nodes(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> dict
         for row in await session.execute(
             select(
                 Whiteboard.id, Whiteboard.title, Whiteboard.project_id, Whiteboard.level_rank
-            ).where(Whiteboard.id.in_(by_type[NodeType.WHITEBOARD]))
+            ).where(
+                Whiteboard.id.in_(by_type[NodeType.WHITEBOARD]), Whiteboard.id.in_(r.whiteboards())
+            )
         ):
             key = (NodeType.WHITEBOARD, row.id)
             nodes[key] = Node(key, row.title, "whiteboard", None, row.project_id, row.level_rank)
@@ -695,7 +697,7 @@ async def _nodes(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> dict
                 MemoryItem.item_type,
                 MemoryItem.project_id,
                 MemoryItem.level_rank,
-            ).where(MemoryItem.id.in_(by_type[NodeType.ITEM]))
+            ).where(MemoryItem.id.in_(by_type[NodeType.ITEM]), MemoryItem.id.in_(r.items()))
         ):
             key = (NodeType.ITEM, row.id)
             label = row.title or excerpt(row.body, LABEL_LENGTH)
@@ -767,7 +769,9 @@ async def neighbourhood(
         kept = {edge for edge in kept if edge.source in selected and edge.target in selected}
     nodes = await _nodes(session, r, selected)
     graph.nodes = [nodes[key] for key in sorted(selected) if key in nodes]
-    graph.edges = sorted(kept)
+    if len(nodes) != len(selected):
+        raise _node_not_found()
+    graph.edges = sorted(e for e in kept if e.source in nodes and e.target in nodes)
     return graph
 
 
@@ -936,6 +940,8 @@ async def overview(session: AsyncSession, r: _Reader, *, limit: int, offset: int
     ).all()
     keys = [(NodeType(row.node_type), row.node_id) for row in rows]
     nodes = await _nodes(session, r, keys)
+    if len(nodes) != len(keys):
+        raise _node_not_found()
     for row, key in zip(rows, keys, strict=True):
         nodes[key].degree = row.degree
     return Graph(

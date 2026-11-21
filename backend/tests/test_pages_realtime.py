@@ -1496,3 +1496,33 @@ async def test_private_page_disconnects_existing_admin(
     assert response.status_code == 200, response.text
     assert await admin.closed() == 4403
     assert await (await Collaborator.join(server, world.owner, page)).closed() == 4403
+
+
+async def test_frames_recheck_access_with_a_delayed_privacy_listener(world, server, monkeypatch):
+    from .test_private_pages import change
+
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    monkeypatch.setattr(realtime.RoomManager, "recheck_all", lambda self: None)
+    page = await create(world.editor, world.general, "Shared")
+    peer = await Collaborator.join(server, world.admin, page)
+    author = await Collaborator.join(server, world.editor, page)
+    await peer.delivered()
+    await author.delivered()
+    await change(world.editor, page, "author")
+    await author.type("Current private text")
+    assert await peer.closed() == 4403
+    assert "Current private text" not in peer.text
+    await author.leave()
+
+
+async def test_sync_omits_a_private_page_mention(world, server):
+    from .test_page_memory import settle
+
+    target = await create(world.editor, world.general, "Draft", private=True)
+    host = await create(world.editor, world.general, "Handbook")
+    await settle(host["id"], ["Shared text", ("mention", target["id"])])
+    peer = await Collaborator.join(server, world.admin, host)
+    await peer.delivered()
+    assert "Shared text" in peer.text
+    assert target["id"].encode() not in peer.doc.get_update()
+    await peer.leave()

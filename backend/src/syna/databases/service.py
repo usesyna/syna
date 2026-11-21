@@ -209,7 +209,7 @@ async def list_databases(
             Page.workspace_id == workspace_id,
             Page.kind == PageKind.DATABASE,
             Page.trashed_at.is_(None),
-            reader.can_read(Page.project_id, Page.level_rank),
+            reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
         )
         .order_by(Page.title, Page.id)
     )
@@ -709,7 +709,10 @@ async def _ensure_reads_every_row(
     reader = Reader(principal)
     hidden = await session.scalar(
         select(Page.id)
-        .where(Page.id.in_(_row_ids(found.id)), ~reader.can_read(Page.project_id, Page.level_rank))
+        .where(
+            Page.id.in_(_row_ids(found.id)),
+            ~reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+        )
         .limit(1)
     )
     if hidden is not None:
@@ -799,7 +802,9 @@ async def convert_property(
             select(
                 DatabaseRow.id,
                 DatabaseRow.values,
-                audience.can_read(Page.project_id, Page.level_rank).label("shared"),
+                audience.can_read(Page.project_id, Page.level_rank, Page.audience_id).label(
+                    "shared"
+                ),
             )
             .join(Page, Page.id == DatabaseRow.id)
             .where(DatabaseRow.id.in_(_row_ids(found.id)), DatabaseRow.values.has_key(old.id))

@@ -660,10 +660,7 @@ def _link(text: str, href: str) -> dict[str, Any]:
     return {"type": "text", "text": text, "marks": [{"type": "link", "attrs": {"href": href}}]}
 
 
-_NOT_INCLUDED = {"type": "text", "text": "(not included in this export)"}
-
-
-def _embed(content: _Content, page: Page, node: dict[str, Any]) -> dict[str, Any]:
+def _embed(content: _Content, page: Page, node: dict[str, Any]) -> dict[str, Any] | None:
     """The line written for a whiteboard or a database shown in a page: a link to its file.
 
     The title is written only for what the export holds, which is what the requester reads.
@@ -675,15 +672,14 @@ def _embed(content: _Content, page: Page, node: dict[str, Any]) -> dict[str, Any
     except ValueError:
         target = None
     paths = content.board_paths if board else content.paths
-    link = _NOT_INCLUDED
-    if target in paths:
-        titles = content.whiteboards if board else content.pages
-        title = next((entry.title for entry in titles if entry.id == target), "")
-        here = posixpath.dirname(content.paths[page.id])
-        link = _link(
-            title or ("Whiteboard" if board else "Untitled"),
-            posixpath.relpath(paths[target], here),
-        )
+    if target not in paths:
+        return None
+    titles = content.whiteboards if board else content.pages
+    title = next((entry.title for entry in titles if entry.id == target), "")
+    here = posixpath.dirname(content.paths[page.id])
+    link = _link(
+        title or ("Whiteboard" if board else "Untitled"), posixpath.relpath(paths[target], here)
+    )
     return {"type": "paragraph", "content": [link]}
 
 
@@ -691,7 +687,7 @@ def _rewrite(content: _Content, page: Page, node: Any) -> Any:
     """The snapshot with citations, mentions and embedded whiteboards and databases turned
     into links to what the export holds."""
     if isinstance(node, list):
-        return [_rewrite(content, page, child) for child in node]
+        return [kept for child in node if (kept := _rewrite(content, page, child)) is not None]
     if not isinstance(node, dict):
         return node
     kind = node.get("type")
@@ -720,7 +716,7 @@ def _rewrite(content: _Content, page: Page, node: Any) -> Any:
             return _link(
                 title or "Whiteboard", posixpath.relpath(content.board_paths[board_id], here)
             )
-        return _NOT_INCLUDED
+        return None
     rewritten = dict(node)
     if "content" in node:
         rewritten["content"] = _rewrite(content, page, node["content"])
@@ -973,7 +969,7 @@ async def _write_attachments(
 
 def _cards(content: _Content, board: Whiteboard, elements: Any) -> list[dict[str, Any]]:
     """The cards of a whiteboard: each a link to the file of its target, with its title,
-    when the export holds the target; nothing but what the card itself holds otherwise."""
+    when the export holds the target. Other cards are omitted."""
     here = posixpath.dirname(content.board_paths[board.id])
     pages = {page.id: page.title for page in content.pages}
     boards = {entry.id: entry.title for entry in content.whiteboards}
@@ -985,14 +981,15 @@ def _cards(content: _Content, board: Whiteboard, elements: Any) -> list[dict[str
         titles, paths = (
             (boards, content.board_paths) if card.kind == "whiteboard" else (pages, content.paths)
         )
-        held = card.id in paths
+        if card.id not in paths:
+            continue
         cards.append(
             {
                 "element_id": element.get("id"),
                 "kind": card.kind,
                 "id": card.id,
-                "title": (titles[card.id] or "Untitled") if held else None,
-                "path": posixpath.relpath(paths[card.id], here) if held else None,
+                "title": titles[card.id] or "Untitled",
+                "path": posixpath.relpath(paths[card.id], here),
             }
         )
     return cards
@@ -1038,7 +1035,13 @@ async def _write_whiteboards(
                 "author": content.people.get(board.created_by_id) if board.created_by_id else None,
                 "created_at": board.created_at.isoformat(),
                 "updated_at": board.updated_at.isoformat(),
-                "elements": scene.get("elements") or [],
+                "elements": [
+                    element
+                    for element in scene.get("elements") or []
+                    if (card := board_document.card_of(element)) is None
+                    or card.id
+                    in (content.board_paths if card.kind == "whiteboard" else content.paths)
+                ],
                 "images": images,
                 "cards": _cards(content, board, scene.get("elements")),
             }

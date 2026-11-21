@@ -8,7 +8,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, WebSocket, status
 from fastapi.responses import Response
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import Principal, PrincipalDep
@@ -282,18 +281,24 @@ async def list_trashed_whiteboards(
 # --- Scene ------------------------------------------------------------------
 
 
-async def _scene(session: SessionDep, whiteboard_id: uuid.UUID) -> WhiteboardScene:
+async def _scene(session: SessionDep, found: WhiteboardAccess) -> WhiteboardScene:
     row = (
         await session.execute(
-            select(Whiteboard.version, Whiteboard.content_json).where(
-                Whiteboard.id == whiteboard_id
-            )
+            service.visible_whiteboards(found.principal)
+            .with_only_columns(Whiteboard.version, Whiteboard.content_json)
+            .where(Whiteboard.id == found.whiteboard.id)
         )
-    ).one()
+    ).one_or_none()
+    if row is None:
+        raise ApiError(404, "whiteboard.not_found", "Whiteboard not found")
     scene = row.content_json or {"elements": [], "files": {}}
+    scene_hash = document.scene_hash(scene)
+    scene = await cards.visible_scene(
+        session, found.principal, found.whiteboard.workspace_id, scene
+    )
     return WhiteboardScene(
         version=row.version,
-        scene_hash=document.scene_hash(scene),
+        scene_hash=scene_hash,
         elements=scene["elements"],
         files=scene["files"],
     )
@@ -307,7 +312,7 @@ async def get_whiteboard_scene(found: Readable, session: SessionDep) -> Whiteboa
     the elements is the one of Excalidraw; images are references (see ``files``).
     """
     await rooms.flush(found.whiteboard.id)
-    return await _scene(session, found.whiteboard.id)
+    return await _scene(session, found)
 
 
 @router.put("/whiteboards/{whiteboard_id}/scene")
@@ -370,7 +375,7 @@ async def replace_whiteboard_scene(
         ) from too_large
     except pages_realtime.PageGone as gone:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Whiteboard not found") from gone
-    return await _scene(session, found.whiteboard.id)
+    return await _scene(session, found)
 
 
 # --- Images -----------------------------------------------------------------

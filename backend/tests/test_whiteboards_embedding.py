@@ -144,36 +144,19 @@ async def test_references_resolve_an_embedded_whiteboard_for_who_may_read_it(
         "version": 0,
         "has_preview": False,
     }
-    restricted = {
-        "state": "restricted",
-        "project_id": None,
-        "title": None,
-        "level_rank": None,
-        "version": None,
-        "has_preview": None,
-    }
-    # Above the clearance, in a private project, in another workspace, nonexistent: one answer.
-    assert seen[1:] == [
-        {"whiteboard_id": board_id, **restricted}
-        for board_id in (hidden["id"], secret["id"], foreign["id"], missing)
-    ]
+    assert seen[1:] == []
     # The owner reads the ones of this workspace, never the foreign one.
     owner_view = await embedded(world.owner, host["id"])
     assert [entry["state"] for entry in owner_view] == [
         "available",
         "available",
         "available",
-        "restricted",
-        "restricted",
     ]
     # A trashed whiteboard reads as removed to who can see the trash; purged, as restricted.
     await world.owner.client.delete(f"/whiteboards/{open_board['id']}")
     assert (await embedded(world.viewer, host["id"]))[0]["state"] == "removed"
     await world.owner.client.post(f"/whiteboards/{open_board['id']}/purge")
-    assert (await embedded(world.viewer, host["id"]))[0] == {
-        "whiteboard_id": open_board["id"],
-        **restricted,
-    }
+    assert await embedded(world.viewer, host["id"]) == []
 
 
 async def test_a_whiteboard_lists_the_pages_that_embed_it_to_who_can_open_them(
@@ -302,7 +285,7 @@ async def test_agents_read_an_embedded_whiteboard_as_a_reference_and_keep_it(
         read = await ok(client, "get_page", id=host["id"])
         markdown = read.data["markdown"]
         assert f"[Readable](syna://whiteboard/{readable['id']})" in markdown
-        assert f"[restricted](syna://whiteboard/{hidden['id']})" in markdown
+        assert hidden["id"] not in markdown
         assert "Hidden plan" not in read.dump()
         assert read.data["whiteboards"] == [
             {
@@ -312,13 +295,8 @@ async def test_agents_read_an_embedded_whiteboard_as_a_reference_and_keep_it(
                 "project_id": world.general,
                 "level_rank": 10,
             },
-            {
-                "id": hidden["id"],
-                "uri": f"syna://whiteboard/{hidden['id']}",
-                "state": "restricted",
-            },
         ]
-        # Writing the page back keeps both blocks, also the one the agent cannot read.
+        # Writing back the visible Markdown keeps the readable embed.
         written = await ok(
             client,
             "update_page",
@@ -331,7 +309,6 @@ async def test_agents_read_an_embedded_whiteboard_as_a_reference_and_keep_it(
     content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()["content"]
     assert document.embedded_whiteboards(content) == [
         uuid.UUID(readable["id"]),
-        uuid.UUID(hidden["id"]),
     ]
     # A link to a whiteboard among other words keeps the words only.
     assert "syna://whiteboard" not in json.dumps(content)

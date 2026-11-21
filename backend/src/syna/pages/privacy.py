@@ -1,5 +1,7 @@
 """Manage document audiences under the same project lock as page tree changes."""
 
+import hmac
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -10,10 +12,11 @@ from syna import events, permissions, realtime, weblinks
 from syna.audiences import service as audiences
 from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import User
+from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory import service as memory
-from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.messaging.models import Conversation
 from syna.notifications import registry
 from syna.pages import service
 from syna.pages.models import Page, PageKind
@@ -25,6 +28,8 @@ from syna.pages.schemas import (
     PrivatePagePerson,
 )
 from syna.sharing.content import attachment_ids
+from syna.storage.models import Attachment
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Role, Workspace, WorkspaceMember
 
 
@@ -62,8 +67,34 @@ async def change(
     session: AsyncSession, found: service.PageAccess, change: PagePrivacyChange
 ) -> PagePrivacyPreview:
     permissions.ensure_browser_session(found.principal)
+    if change.confirm and change.mode == "project":
+        # Invites lock the workspace; role, clearance and project grants lock the
+        # membership. Account reactivation locks the user. Take them in grant order.
+        await session.execute(
+            select(Workspace.id)
+            .where(Workspace.id == found.page.workspace_id)
+            .with_for_update(read=True)
+        )
     found = await service._relock(session, found, Role.EDITOR, in_trash=False)
     page, actor = found.page, found.access.user_id
+    if change.confirm and change.mode == "project":
+        memberships = select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == page.workspace_id
+        )
+        await session.execute(
+            select(User.id)
+            .where(
+                User.id.in_(memberships.with_only_columns(WorkspaceMember.user_id)),
+                User.is_active.is_(False),
+            )
+            .order_by(User.id)
+            .with_for_update(read=True)
+        )
+        await session.execute(
+            memberships.with_only_columns(WorkspaceMember.id)
+            .order_by(WorkspaceMember.id)
+            .with_for_update(read=True)
+        )
     state = await details(session, found)
     if page.audience_id:
         if state.owner_id != actor or change.mode not in {"members", "project"}:
@@ -96,8 +127,16 @@ async def change(
             "page.private_ineligible",
             "Everyone selected must have project access and sufficient clearance",
         )
-    await service._ensure_subtree_reachable(session, found.principal, page)
-    tree = select(service._subtree(page.id).c.id)
+    tree = select(
+        service._subtree(page.id, Page.audience_id.is_not_distinct_from(page.audience_id)).c.id
+    )
+    # A nested page with its own private audience keeps that audience.
+    if await session.scalar(
+        select(Page.id)
+        .where(Page.id.in_(tree), Page.level_rank > found.access.clearance_rank)
+        .limit(1)
+    ):
+        raise ApiError(403, "page.private_clearance", "Sharing requires sufficient clearance")
     rows = (
         await session.execute(
             select(
@@ -107,7 +146,9 @@ async def change(
     ).all()
     if any(
         row.audience_id != page.audience_id or row.kind != PageKind.DOC for row in rows
-    ) or await session.scalar(service._boards_under(page.id).limit(1)):
+    ) or await session.scalar(
+        select(Whiteboard.id).where(Whiteboard.parent_page_id.in_(tree)).limit(1)
+    ):
         raise ApiError(
             409, "page.private_tree", "Sharing requires a tree of documents with the same audience"
         )
@@ -121,7 +162,26 @@ async def change(
             if p.user_id in ids
         ]
 
-    preview = PagePrivacyPreview(gained=people(wanted - current), lost=people(current - wanted))
+    binding = json.dumps(
+        [
+            str(page.id),
+            str(actor),
+            change.mode,
+            str(owner_id),
+            sorted(map(str, current)),
+            sorted(map(str, wanted)),
+        ]
+    ).encode()
+    token = hmac.digest(
+        get_settings().secret_key.get_secret_value().encode(), binding, "sha256"
+    ).hex()
+    if change.confirm and change.mode == "project" and change.preview_token != token:
+        raise ApiError(
+            409, "page.preview_changed", "Preview the current audience before confirming"
+        )
+    preview = PagePrivacyPreview(
+        preview_token=token, gained=people(wanted - current), lost=people(current - wanted)
+    )
     if not change.confirm:
         return preview
     # Serialize owner removal with granting this audience. The member.remove
@@ -159,12 +219,7 @@ async def change(
             MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id.in_([str(i) for i in ids])
         )
     )
-    try:
-        await memory.set_audience(session, list(mirrors), audience_id)
-    except RuleViolation as exc:
-        raise ApiError(
-            409, "page.private_evidence", "A fact has evidence from another private audience"
-        ) from exc
+    await memory.set_audience(session, list(mirrors), audience_id, retire_conflicts=True)
     await events.emit(
         session,
         "page.change_privacy",
@@ -193,6 +248,113 @@ async def change(
             realtime.to_users(recipients[start : start + 100], workspace_id=page.workspace_id),
         )
     return preview
+
+
+async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
+    """Close saved pages and tasks before a source restriction commits.
+
+    Consume the dependency once. Mirrors, further saved answers, existing public
+    links and archives receive the same privacy event as for a manual change.
+    """
+    if event.action == "page.move" and not event.metadata.get("page_ids"):
+        return
+    if event.action == "page.change_privacy" and event.metadata.get("private") is False:
+        return
+    if event.action == "page.change_level" and event.metadata.get("to", 1) <= event.metadata.get(
+        "from", 0
+    ):
+        return
+    if event.action == "memory_item.change_audience" and event.metadata.get("to") is None:
+        return
+    if event.metadata.get("widening"):
+        return
+    sources = {
+        uuid.UUID(str(i))
+        for i in (
+            *event.payload.get("page_ids", []),
+            *event.metadata.get("page_ids", []),
+            *event.payload.get("whiteboard_ids", []),
+            event.target_id,
+        )
+        if i
+    }
+    if event.action == "project.change_visibility":
+        if event.metadata["to"] != "private":
+            return
+        for model in (Page, MemoryItem, Whiteboard, Conversation, Attachment):
+            sources.update(
+                await session.scalars(select(model.id).where(model.project_id == event.target_id))
+            )
+    if event.target_type == "page":
+        sources.update(
+            await session.scalars(
+                select(MemoryItem.id).where(
+                    MemoryItem.kind == MemoryKind.PAGE,
+                    MemoryItem.external_id.in_([str(i) for i in sources]),
+                )
+            )
+        )
+    derived = list(
+        await session.scalars(
+            select(Page)
+            .where(Page.source_ids.overlap(sorted(sources)))
+            .order_by(Page.id)
+            .with_for_update()
+        )
+    )
+    await close_saved_pages(session, derived)
+
+
+async def close_saved_pages(session: AsyncSession, derived: list[Page]) -> None:
+    for page in derived:
+        page.source_ids = []
+    await session.flush()
+    for page in derived:
+        audience = await audiences.create_audience(session, page.workspace_id, ())
+        page.audience_id = audience.id
+        audience.closed_at = datetime.now(UTC)
+        await session.flush()
+        mirrors = list(
+            await session.scalars(
+                select(MemoryItem.id).where(
+                    MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(page.id)
+                )
+            )
+        )
+        await memory.set_audience(session, mirrors, audience.id, retire_conflicts=True)
+        await events.emit(
+            session,
+            "page.change_privacy",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+            metadata={"private": True, "page_ids": [page.id]},
+            payload={"page_ids": [page.id]},
+        )
+
+
+events.subscribe(
+    withdraw_derived,
+    actions=[
+        "page.change_privacy",
+        "page.change_level",
+        "page.purge",
+        "page.move",
+        "page.trash",
+        "memory_item.change_audience",
+        "memory_item.raise_level",
+        "project.change_visibility",
+        "whiteboard.change_level",
+        "whiteboard.move",
+        "whiteboard.trash",
+        "whiteboard.purge",
+        "conversation.change_visibility",
+        "conversation.change_level",
+        "attachment.purge",
+        "memory_item.purge",
+        "memory_item.trash",
+    ],
+)
 
 
 async def close_departed(session: AsyncSession, event: events.Event) -> None:

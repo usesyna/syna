@@ -35,13 +35,10 @@ class SceneTooLarge(Exception):
 
 class WhiteboardRoom(Room):
     model = Whiteboard
+    is_board = True
 
     def __init__(self, whiteboard_id: uuid.UUID, state: bytes | None, version: int) -> None:
         super().__init__(whiteboard_id, PageKind.WHITEBOARD, state, version)
-
-    async def apply_client_update(self, connection: realtime.Connection, update: bytes) -> None:
-        async with self.lock:
-            await super().apply_client_update(connection, update)
 
     async def validate_client_update(self, update: bytes) -> None:
         draft = document.load(self.doc.get_update())
