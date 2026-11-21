@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Property, Row } from '../model/types'
-import { HISTORY_LIMIT, planRedo, remember, sameValue } from './history'
+import { sameCellValue } from '../model/values'
+import { HISTORY_LIMIT, planHistory, remember } from './history'
 import type { HistoryStep } from './history'
 
 const prop = { id: 'p1', name: 'Notes', type: 'text' } as unknown as Property
@@ -12,23 +13,28 @@ const step = (before: unknown, after: unknown): HistoryStep => ({
   entries: [{ row: row(before), prop, before, after }],
 })
 
-describe('redo plan', () => {
+describe('history plan', () => {
   it('writes again what the step wrote, where the cell still holds the undone value', () => {
-    const plan = planRedo(step('a', 'b'), () => row('a'))
-    expect(plan.skipped).toBe(0)
-    expect(plan.apply.map((item) => item.display)).toEqual(['b'])
+    const plan = planHistory(step('a', 'b'), new Map([['r1', row('a')]]), 'redo')
+    expect(plan.map((item) => item.display)).toEqual(['b'])
   })
 
-  it('skips a cell that changed since, and says how many', () => {
-    const plan = planRedo(step('a', 'b'), () => row('someone else'))
-    expect(plan.apply).toEqual([])
-    expect(plan.skipped).toBe(1)
+  it('undoes by id using the current values, skipping unavailable or changed cells', () => {
+    const current = row('b')
+    const original = step('a', 'b')
+    expect(planHistory(original, new Map([['r1', current]]), 'undo')).toEqual([
+      { row: current, prop, display: 'a' },
+    ])
+    expect(planHistory(original, new Map(), 'undo')).toEqual([])
+    const changed = new Map([['r1', row('someone else')]])
+    expect(planHistory(original, changed, 'undo')).toEqual([])
+    expect(planHistory(original, changed, 'redo')).toEqual([])
   })
 
   it('treats an empty cell and a missing one as the same', () => {
-    expect(sameValue(undefined, null)).toBe(true)
-    expect(sameValue(['x'], ['x'])).toBe(true)
-    expect(sameValue(['x'], ['y'])).toBe(false)
+    expect(sameCellValue(prop, undefined, null)).toBe(true)
+    expect(sameCellValue(prop, ['x'], ['x'])).toBe(true)
+    expect(sameCellValue(prop, ['x'], ['y'])).toBe(false)
   })
 })
 

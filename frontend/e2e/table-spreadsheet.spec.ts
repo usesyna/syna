@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
-import { createWorkspace, signInAdmin } from './support'
+import type { Row } from '../src/features/databases/model/types'
+import { addMember, createWorkspace, signInAdmin, signedIn } from './support'
 
 async function post<T>(request: APIRequestContext, url: string, data: unknown): Promise<T> {
   const response = await request.post(url, { data })
@@ -16,10 +17,35 @@ const selected = (page: Page) => grid(page).locator('[data-cell][aria-selected="
 const allRows = (page: Page) => grid(page).locator('[data-row-id]')
 const undo = (page: Page) => page.keyboard.press('ControlOrMeta+z')
 const redo = (page: Page) => page.keyboard.press('ControlOrMeta+Shift+z')
+const announcer = (page: Page) => page.locator('[data-database-announcer]')
+
+async function getRow(page: Page, id: string): Promise<Row> {
+  const response = await page.request.get(`/api/v1/database-rows/${id}`)
+  expect(response.ok(), await response.text()).toBe(true)
+  return response.json()
+}
+
+async function rowAt(page: Page, index: number): Promise<Row> {
+  return getRow(page, (await allRows(page).nth(index).getAttribute('data-row-id'))!)
+}
+
+async function setValues(page: Page, row: Row, values: Record<string, unknown>) {
+  const result = await page.request.patch(`/api/v1/database-rows/${row.id}`, {
+    data: { base_version: row.version, values },
+  })
+  expect(result.ok(), await result.text()).toBe(true)
+}
 
 async function mouseTo(page: Page, target: Locator) {
   const rect = (await target.boundingBox())!
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 8 })
+}
+
+async function dragFill(page: Page, target: Locator) {
+  await mouseTo(page, handle(page))
+  await page.mouse.down()
+  await mouseTo(page, target)
+  await page.mouse.up()
 }
 
 async function spreadsheetPaste(page: Page, data: Record<string, string>) {
@@ -58,7 +84,7 @@ test.beforeEach(async ({ page }, testInfo) => {
   const workspace = await createWorkspace(
     request,
     'Spreadsheet Lab',
-    `spreadsheet-lab-${testInfo.title.split(' ')[0]}`,
+    `spreadsheet-lab-${testInfo.title.split(' ').slice(0, 3).join('-')}`,
   )
   const project = await post<{ id: string; slug: string }>(
     request,
@@ -92,6 +118,7 @@ test.beforeEach(async ({ page }, testInfo) => {
           ? {
               [id('Points')]: index + 1,
               [id('Due')]: { start: `2026-11-2${index + 4}`, end: null },
+              ...(index === 0 ? { Stage: 'In progress' } : {}),
             }
           : {},
     })
@@ -221,8 +248,10 @@ test('fill previews series and copies with Alt, with one undo step per drag', as
   await undo(page)
   await expect(cell(page, 2, 1)).toBeEmpty()
   await expect(cell(page, 3, 2)).toBeEmpty()
+  await expect(announcer(page)).toHaveText('Change undone')
   await redo(page)
   await expect(cell(page, 3, 2)).toHaveText('2026-11-27')
+  await expect(announcer(page)).toHaveText('Change redone')
 
   await cell(page, 0, 1).click()
   await cell(page, 1, 2).click({ modifiers: ['Shift'] })
@@ -248,4 +277,239 @@ test('phone editing keeps the grid visible and saves from the keyboard bar', asy
   await page.getByRole('button', { name: 'Save cell', exact: true }).click()
   await expect(field).toHaveCount(0)
   await expect(title).toHaveText(/Edited on phone/)
+})
+
+test('an untouched number editor keeps full precision and sends no patch', async ({ page }) => {
+  const row = await rowAt(page, 0)
+  const precise = 0.1234567890123
+  const pointsId = Object.keys(row.values).find((id) => row.values[id] === 1)!
+  await setValues(page, row, { Points: precise })
+  await page.reload()
+
+  const patches: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'PATCH' && request.url().endsWith(`/database-rows/${row.id}`)) {
+      patches.push(request.url())
+    }
+  })
+  await cell(page, 0, 1).click()
+  await expect(cell(page, 0, 1).getByRole('textbox')).toHaveValue(String(precise))
+  await cell(page, 1, 1).click()
+  await expect(cell(page, 1, 1).getByRole('textbox')).toBeFocused()
+  expect((await getRow(page, row.id)).values[pointsId]).toBe(precise)
+  expect(patches).toEqual([])
+})
+
+test('undo and redo reach filtered rows and preserve cells changed since the paste', async ({
+  page,
+}) => {
+  const rows = await Promise.all([rowAt(page, 0), rowAt(page, 1), rowAt(page, 2)])
+  const pointsId = Object.keys(rows[0]!.values).find((id) => rows[0]!.values[id] === 1)!
+  await cell(page, 0, 1).click()
+  await spreadsheetPaste(page, { 'text/plain': '10\n20\n30' })
+  await expect(page.getByText('3 cells pasted', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Filter', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a condition' }).click()
+  await page
+    .getByRole('combobox', { name: 'Property', exact: true })
+    .selectOption({ label: 'Stage' })
+  await page
+    .getByRole('combobox', { name: 'Value', exact: true })
+    .selectOption({ label: 'In progress' })
+  await page.keyboard.press('Escape')
+  await expect(allRows(page)).toHaveCount(1)
+  await setValues(page, await getRow(page, rows[2]!.id), { Points: 91 })
+
+  const readPoints = () =>
+    Promise.all(rows.map(async ({ id }) => (await getRow(page, id)).values[pointsId]))
+  await grid(page).focus()
+  await undo(page)
+  await expect(announcer(page)).toHaveText('1 cell could not be undone')
+  expect(await readPoints()).toEqual([1, 2, 91])
+  await redo(page)
+  await expect(announcer(page)).toHaveText('Change redone')
+  expect(await readPoints()).toEqual([10, 20, 91])
+})
+
+test('a failed row write in a fill is skipped and stays out of undo and redo', async ({ page }) => {
+  const kept = await rowAt(page, 2)
+  const rejected = await rowAt(page, 3)
+  let rejectedPatches = 0
+  await page.route(`**/api/v1/database-rows/${rejected.id}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue()
+    rejectedPatches += 1
+    return route.fulfill({ status: 422, json: { detail: 'Rejected test write' } })
+  })
+  await cell(page, 1, 1).click()
+  await page.keyboard.press('Escape')
+  await dragFill(page, cell(page, 3, 1))
+  await expect(page.getByText('1 cell filled', { exact: true })).toBeVisible()
+  await expect(page.getByText('1 cell skipped', { exact: true })).toBeVisible()
+  await expect(cell(page, 2, 1)).toHaveText('2')
+  await expect(cell(page, 3, 1)).toBeEmpty()
+
+  await undo(page)
+  await expect(announcer(page)).toHaveText('Change undone')
+  await expect(cell(page, 2, 1)).toBeEmpty()
+  await redo(page)
+  await expect(announcer(page)).toHaveText('Change redone')
+  await expect(cell(page, 2, 1)).toHaveText('2')
+  expect((await getRow(page, kept.id)).values).not.toEqual(kept.values)
+  expect((await getRow(page, rejected.id)).values).toEqual(rejected.values)
+  expect(rejectedPatches).toBe(1)
+})
+
+test('partial append reports failed and unattempted rows and undoes the successful prefix', async ({
+  page,
+}) => {
+  const row = await rowAt(page, 3)
+  let creates = 0
+  await page.route(`**/api/v1/databases/${row.database_id}/rows`, async (route) => {
+    if (route.request().method() !== 'POST' || ++creates !== 2) return route.continue()
+    return route.fulfill({ status: 422, json: { detail: 'Rejected test create' } })
+  })
+  await cell(page, 3, 0).click()
+  await spreadsheetPaste(page, { 'text/plain': 'Existing\nCreated\nRejected\nUnattempted' })
+  await expect(page.getByText('2 cells pasted', { exact: true })).toBeVisible()
+  await expect(page.getByText('1 row added · 2 cells skipped', { exact: true })).toBeVisible()
+  await expect(allRows(page)).toHaveCount(5)
+  expect((await rowAt(page, 4)).title).toBe('Created')
+  expect(creates).toBe(2)
+
+  await page.getByRole('button', { name: 'Show skipped cells' }).click()
+  const report = page.getByRole('dialog', { name: '2 cells skipped' })
+  await expect(report.getByRole('listitem').filter({ hasText: 'Row 6 · Name' })).toContainText(
+    'The value could not be saved.',
+  )
+  await expect(report.getByRole('listitem').filter({ hasText: 'Row 7 · Name' })).toContainText(
+    'An earlier row could not be added, so this row was skipped.',
+  )
+  await page.keyboard.press('Escape')
+  await undo(page)
+  await expect(announcer(page)).toHaveText('Change undone')
+  await expect(allRows(page)).toHaveCount(4)
+  expect((await getRow(page, row.id)).title).toBe('Task 4')
+})
+
+test('grouped paste reports different inputs targeting the same underlying cell', async ({
+  page,
+}) => {
+  const row = await rowAt(page, 0)
+  await post(page.request, `/api/v1/databases/${row.database_id}/properties`, {
+    name: 'Tags',
+    type: 'multi_select',
+    config: { options: [{ name: 'Alpha' }, { name: 'Beta' }] },
+  })
+  await setValues(page, row, { Tags: ['Alpha', 'Beta'] })
+  const tagged = await getRow(page, row.id)
+  await page.reload()
+  await page.getByRole('button', { name: 'Group', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Tags', exact: true }).click()
+  const appearances = grid(page).locator(`[data-row-id="${row.id}"] [data-cell][data-col="1"]`)
+  await expect(appearances).toHaveCount(2)
+  const first = Number(await appearances.first().getAttribute('data-row'))
+  expect(Number(await appearances.last().getAttribute('data-row'))).toBe(first + 1)
+
+  await appearances.first().click()
+  await spreadsheetPaste(page, { 'text/plain': '7\n8' })
+  await expect(page.getByText('0 cells pasted', { exact: true })).toBeVisible()
+  await expect(appearances).toHaveText(['1', '1'])
+  expect((await getRow(page, row.id)).version).toBe(tagged.version)
+  await page.getByRole('button', { name: 'Show skipped cells' }).click()
+  const report = page.getByRole('dialog', { name: '2 cells skipped' })
+  await expect(
+    report.getByText('Different values target the same cell in multiple groups.'),
+  ).toHaveCount(2)
+  await page.keyboard.press('Escape')
+
+  await spreadsheetPaste(page, { 'text/plain': '7\n7' })
+  await expect(page.getByText('1 cell pasted', { exact: true })).toBeVisible()
+  await expect(appearances).toHaveText(['7', '7'])
+})
+
+test('a paste rejected in every row creates no rows', async ({ page }) => {
+  const row = await rowAt(page, 3)
+  let creates = 0
+  await page.route(`**/api/v1/databases/${row.database_id}/rows`, async (route) => {
+    if (route.request().method() === 'POST') creates += 1
+    await route.continue()
+  })
+  await cell(page, 3, 4).click()
+  await spreadsheetPaste(page, { 'text/plain': '4\n5\n6' })
+  await expect(page.getByText('0 cells pasted', { exact: true })).toBeVisible()
+  await expect(page.getByText('3 cells skipped', { exact: true })).toBeVisible()
+  await expect(allRows(page)).toHaveCount(4)
+  expect(creates).toBe(0)
+})
+
+test('the append confirmation and preview omit lines with only rejected cells', async ({
+  page,
+}) => {
+  await cell(page, 3, 1).click()
+  await spreadsheetPaste(page, { 'text/plain': '9\nbad\n11\nbad\n12\n13\n14' })
+  const confirm = page.getByRole('dialog', { name: 'Paste 7 rows' })
+  await expect(confirm.getByText(/This adds 4 rows at the bottom/)).toBeVisible()
+  const add = confirm.getByRole('button', { name: 'Add 4 rows and paste' })
+  const preview = grid(page).locator('[data-paste-preview] > div')
+  await expect(preview).toHaveText(['11', '12', '13', '14'])
+  await add.click()
+  await expect(page.getByText('4 rows added · 2 cells skipped', { exact: true })).toBeVisible()
+  await expect(allRows(page)).toHaveCount(8)
+  await expect(cell(page, 4, 1)).toHaveText('11')
+  await expect(cell(page, 7, 1)).toHaveText('14')
+})
+
+test('a horizontal fill cannot expose a restricted relation title in shared text', async ({
+  page,
+  browser,
+}) => {
+  const shared = await rowAt(page, 0)
+  const { request } = page
+  const database = `/api/v1/databases/${shared.database_id}`
+  const response = await request.get(database)
+  expect(response.ok()).toBe(true)
+  const { workspace_id } = (await response.json()) as { workspace_id: string }
+  const related = await post<{ id: string }>(
+    request,
+    `/api/v1/projects/${shared.project_id}/databases`,
+    { title: 'Specs' },
+  )
+  const secret = await post<{ id: string }>(request, `/api/v1/databases/${related.id}/rows`, {
+    title: 'Restricted fixture title',
+    level_rank: 30,
+  })
+  await post(request, `${database}/properties`, {
+    name: 'Related spec',
+    type: 'relation',
+    config: { database_id: related.id },
+  })
+  await post(request, `${database}/properties`, { name: 'Notes', type: 'text' })
+  await setValues(page, shared, { 'Related spec': [secret.id], Notes: 'Shared notes' })
+  await page.reload()
+
+  const notes = cell(page, 0, 6)
+  await notes.click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ArrowLeft')
+  await expect(cell(page, 0, 5)).toContainText('Restricted fixture title')
+  await dragFill(page, notes)
+  await expect(page.getByText('0 cells filled', { exact: true })).toBeVisible()
+  await expect(notes).toHaveText('Shared notes')
+
+  const person = {
+    name: 'Spreadsheet Reader',
+    email: 'spreadsheet-reader@example.com',
+    password: 'spreadsheet-reader-password',
+  }
+  await addMember(request, browser, workspace_id, person, 'viewer')
+  const context = await signedIn(browser, person)
+  try {
+    const reader = await context.newPage()
+    await reader.goto(page.url())
+    await expect(cell(reader, 0, 6)).toHaveText('Shared notes')
+    await expect(grid(reader)).not.toContainText('Restricted fixture title')
+  } finally {
+    await context.close()
+  }
 })

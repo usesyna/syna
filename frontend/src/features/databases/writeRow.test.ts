@@ -96,4 +96,27 @@ describe('writing a row', () => {
     await pending
     expect(flattenRows(read())[0]!.version).toBe(2)
   })
+
+  it('keeps the checked version through a history write conflict', async () => {
+    const client = new QueryClient()
+    const read = cached(client)
+    fetchMock.mockReset()
+    const patches: unknown[] = []
+    fetchMock.mockImplementation(async (request) => {
+      if (request.method === 'PATCH') {
+        patches.push(await request.json())
+        return answer(409, { detail: 'The row changed', code: 'database.conflict', params: {} })
+      }
+      return answer(200, { ...row('a', 'Concurrent edit'), version: 4, role: 'editor', users: [] })
+    })
+    await expect(
+      writeRow(client, 'db', 'a', { title: 'Undo' }, undefined, 3),
+    ).rejects.toMatchObject({
+      status: 409,
+    })
+    const checked = { base_version: 3, title: 'Undo' }
+    // The transport can retry a database conflict with the same request.
+    expect(patches).toEqual([checked, checked])
+    await vi.waitFor(() => expect(flattenRows(read())[0]!.title).toBe('Concurrent edit'))
+  })
 })

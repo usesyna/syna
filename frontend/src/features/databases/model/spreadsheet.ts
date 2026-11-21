@@ -3,7 +3,7 @@ import { parseTsv, toTsv } from './grid'
 import type { CellPos, CellRange } from './grid'
 import { isEditable } from './types'
 import type { DateValue, Property, Row } from './types'
-import { cellText, cellValue, parseCellText } from './values'
+import { cellText, cellValue, formatNumberInput, parseCellText, sameCellValue } from './values'
 import type { PasteContext } from './values'
 
 export function readClipboard(
@@ -50,8 +50,7 @@ export function writeClipboard(clipboard: Pick<DataTransfer, 'setData'>, data: s
 /** Copy full precision and absolute dates, even when the cell rounds or shows a relative date. */
 export function clipboardCell(prop: Property, value: unknown, ctx: PasteContext): string {
   if (prop.type === 'number' && typeof value === 'number') {
-    const decimal = new Intl.NumberFormat(ctx.locale).format(1.1).charAt(1)
-    return String(value).replace('.', decimal)
+    return formatNumberInput(value, ctx.locale)
   }
   if (prop.type === 'date' && value && typeof (value as DateValue).start === 'string') {
     const { start, end } = value as DateValue
@@ -63,8 +62,11 @@ export function clipboardCell(prop: Property, value: unknown, ctx: PasteContext)
 
 export type PasteIssue = CellPos & {
   prop: Property
-  reason: 'readOnly' | 'unsupported' | 'invalid' | 'option'
+  reason:
+    'readOnly' | 'unsupported' | 'invalid' | 'option' | 'conflict' | 'writeFailed' | 'notAttempted'
 }
+
+export type PasteCell = CellPos & { prop: Property; value: unknown }
 
 export interface CellChange {
   row: Row
@@ -72,13 +74,19 @@ export interface CellChange {
   display: unknown
 }
 
+export function cellKey(row: Row, prop: Property): string {
+  return `${row.id}:${prop.id}`
+}
+
 export function planPaste(
   targets: { row: number; col: number; text: string }[],
+  rows: Row[],
   props: Property[],
   ctx: PasteContext,
 ) {
   const issues: PasteIssue[] = []
-  const accepted: (CellPos & { prop: Property; value: unknown })[] = []
+  const accepted: PasteCell[] = []
+  const byCell = new Map<string, PasteCell[]>()
   for (const { row, col, text } of targets) {
     const prop = props[col]!
     if (!isEditable(prop)) issues.push({ row, col, prop, reason: 'readOnly' })
@@ -86,12 +94,35 @@ export function planPaste(
       issues.push({ row, col, prop, reason: 'unsupported' })
     else {
       const parsed = parseCellText(prop, text, ctx)
-      if (parsed && !parsed.newOptions?.length)
-        accepted.push({ row, col, prop, value: parsed.value })
-      else issues.push({ row, col, prop, reason: parsed ? 'option' : 'invalid' })
+      if (!parsed || parsed.newOptions?.length) {
+        issues.push({ row, col, prop, reason: parsed ? 'option' : 'invalid' })
+        continue
+      }
+      const cell = { row, col, prop, value: parsed.value }
+      const existing = rows[row]
+      if (existing) {
+        const key = cellKey(existing, prop)
+        const matches = byCell.get(key) ?? []
+        matches.push(cell)
+        byCell.set(key, matches)
+      } else {
+        accepted.push(cell)
+      }
     }
   }
-  return { accepted, issues }
+  const newRows = [...new Set(accepted.map((cell) => cell.row))].sort((a, b) => a - b)
+  const existingRows = new Set<string>()
+  for (const matches of byCell.values()) {
+    const first = matches[0]!
+    if (matches.some((cell) => !sameCellValue(first.prop, cell.value, first.value))) {
+      for (const { row, col, prop } of matches) issues.push({ row, col, prop, reason: 'conflict' })
+    } else {
+      accepted.push(first)
+      existingRows.add(rows[first.row]!.id)
+    }
+  }
+  issues.sort((a, b) => a.row - b.row || a.col - b.col)
+  return { accepted, issues, newRows, existingRows: existingRows.size }
 }
 
 export function fillRange(source: CellRange, pointer: CellPos): CellRange | null {
@@ -197,6 +228,17 @@ export function planFill(
         skipped += 1
         continue
       }
+      // Keep references in their own property so the server can scope their display per reader.
+      if (
+        from.prop.id !== prop.id &&
+        (from.prop.type === 'relation' ||
+          from.prop.type === 'files' ||
+          prop.type === 'relation' ||
+          prop.type === 'files')
+      ) {
+        skipped += 1
+        continue
+      }
       let display: unknown
       if (extrapolate) {
         display = next(offset + 1)
@@ -207,8 +249,7 @@ export function planFill(
         series = true
       } else if (
         from.prop.id === prop.id ||
-        (from.prop.type === prop.type &&
-          !['select', 'status', 'multi_select', 'relation', 'files'].includes(prop.type))
+        (from.prop.type === prop.type && !['select', 'status', 'multi_select'].includes(prop.type))
       ) {
         display = from.value ?? null
       } else {

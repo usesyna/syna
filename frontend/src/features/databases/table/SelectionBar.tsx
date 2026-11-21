@@ -10,16 +10,11 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
 import { InlineBulkField } from '../components/BulkField'
-import {
-  DateEditor,
-  OptionEditor,
-  PersonEditor,
-  RelationEditor,
-  writeValueOf,
-} from '../components/editors'
+import { DateEditor, OptionEditor, PersonEditor, RelationEditor } from '../components/editors'
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
+import { writeValueOf } from '../model/values'
 
 const BULK_TYPES = new Set([
   'text',

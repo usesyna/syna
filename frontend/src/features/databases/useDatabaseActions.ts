@@ -497,8 +497,10 @@ export function useDatabaseActions(database: Database) {
       row: Row,
       write: { values?: Record<string, unknown>; title?: string; icon?: string | null },
       display?: { values?: Record<string, unknown>; title?: string; icon?: string | null },
+      baseVersion?: number,
     ) {
-      return writeRow(queryClient, id, row.id, write, display).catch((error: unknown) => {
+      const saving = writeRow(queryClient, id, row.id, write, display, baseVersion)
+      return saving.catch((error: unknown) => {
         if (isApiError(error, 404)) {
           if (!gone.current.has(row.id)) {
             gone.current.add(row.id)

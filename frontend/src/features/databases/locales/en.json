@@ -556,8 +556,10 @@
     "pasteReadOnly_other": "{{count}} read-only cells skipped",
     "undone": "Change undone",
     "redone": "Change redone",
-    "redoSkipped_one": "{{count}} cell left as it is: it changed since",
-    "redoSkipped_other": "{{count}} cells left as they are: they changed since",
+    "undoSkipped_one": "{{count}} cell could not be undone",
+    "undoSkipped_other": "{{count}} cells could not be undone",
+    "redoSkipped_one": "{{count}} cell could not be redone",
+    "redoSkipped_other": "{{count}} cells could not be redone",
     "columnMoved": "Column moved"
   },
   "spreadsheet": {
@@ -586,7 +588,10 @@
       "readOnly": "This property is read-only.",
       "unsupported": "This property needs a selection from its picker.",
       "invalid": "The value could not be converted to {{type}}.",
-      "option": "The value does not match an existing option."
+      "option": "The value does not match an existing option.",
+      "conflict": "Different values target the same cell in multiple groups.",
+      "writeFailed": "The value could not be saved.",
+      "notAttempted": "An earlier row could not be added, so this row was skipped."
     },
     "rowsAdded_one": "{{count}} row added",
     "rowsAdded_other": "{{count}} rows added",

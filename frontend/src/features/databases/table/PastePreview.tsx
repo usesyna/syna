@@ -5,19 +5,18 @@ import { Button } from '@/components/ui/Button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
 import { cn } from '@/lib/cn'
 import { CellDisplay } from '../components/CellDisplay'
-import type { CellPos } from '../model/grid'
-import type { PasteIssue } from '../model/spreadsheet'
+import type { PasteCell, PasteIssue } from '../model/spreadsheet'
 import type { Property, Row } from '../model/types'
 import type { PasteContext } from '../model/values'
 
 export interface PastePlan {
-  origin: CellPos
   rows: Row[]
   props: Property[]
-  accepted: (CellPos & { prop: Property; value: unknown })[]
+  accepted: PasteCell[]
   issues: PasteIssue[]
-  newRows: number
-  end: number
+  newRows: number[]
+  existingRows: number
+  rowCount: number
   defaults: Record<string, unknown>
   anchor: HTMLElement | null
 }
@@ -50,14 +49,14 @@ export function PastePopover({
       >
         <h2 id={title} className="font-display text-base font-semibold">
           {onApply
-            ? t('spreadsheet.pasteRows', { count: plan.end - plan.origin.row })
+            ? t('spreadsheet.pasteRows', { count: plan.rowCount })
             : t('spreadsheet.skipped', { count: plan.issues.length })}
         </h2>
         {onApply ? (
           <p className="mt-1 text-fg-muted">
             {t('spreadsheet.pasteDescription', {
-              count: plan.newRows,
-              existing: plan.end - plan.origin.row - plan.newRows,
+              count: plan.newRows.length,
+              existing: plan.existingRows,
             })}
           </p>
         ) : null}
@@ -81,7 +80,7 @@ export function PastePopover({
         {onApply ? (
           <div className="mt-3 flex flex-wrap gap-1">
             <Button size="sm" variant="primary" autoFocus onClick={() => onApply(true)}>
-              {t('spreadsheet.appendAndPaste', { count: plan.newRows })}
+              {t('spreadsheet.appendAndPaste', { count: plan.newRows.length })}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => onApply(false)}>
               {t('spreadsheet.pasteExisting')}
@@ -105,7 +104,7 @@ export function PasteGhostRows({
   cells: PasteContext
 }) {
   const { t } = useTranslation('databases')
-  const count = Math.min(20, plan.newRows)
+  const previewRows = plan.newRows.slice(0, 20)
   const newCells = new Map(
     plan.accepted
       .filter((cell) => cell.row >= plan.rows.length)
@@ -114,7 +113,7 @@ export function PasteGhostRows({
   const issues = new Set(plan.issues.map((cell) => `${cell.row}:${cell.col}`))
   return (
     <div aria-hidden className="pointer-events-none select-none" data-paste-preview="">
-      {Array.from({ length: count }, (_, index) => (
+      {previewRows.map((index) => (
         <div
           key={index}
           className="grid h-9 items-stretch border-b border-dashed border-border bg-subtle text-fg-subtle"
@@ -124,7 +123,7 @@ export function PasteGhostRows({
             <Plus className="size-3.5" />
           </span>
           {plan.props.map((prop, col) => {
-            const key = `${plan.rows.length + index}:${col}`
+            const key = `${index}:${col}`
             const targeted = newCells.has(key)
             return (
               <div
@@ -144,9 +143,9 @@ export function PasteGhostRows({
           })}
         </div>
       ))}
-      {plan.newRows > count ? (
+      {plan.newRows.length > previewRows.length ? (
         <p className="sticky left-0 w-fit px-2 py-1 text-xs text-fg-subtle">
-          {t('spreadsheet.previewMore', { count: plan.newRows - count })}
+          {t('spreadsheet.previewMore', { count: plan.newRows.length - previewRows.length })}
         </p>
       ) : null}
     </div>

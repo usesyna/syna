@@ -1,7 +1,8 @@
 /** The steps the table takes back and re-applies: cell edits and pastes. */
 
 import type { Property, Row } from '../model/types'
-import { cellValue } from '../model/values'
+import type { CellChange } from '../model/spreadsheet'
+import { cellValue, sameCellValue } from '../model/values'
 
 export interface HistoryEntry {
   row: Row
@@ -22,33 +23,27 @@ export interface HistoryStep {
 
 export const HISTORY_LIMIT = 50
 
-export function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
-}
-
 export function remember(stack: HistoryStep[], step: HistoryStep): void {
   stack.push(step)
   if (stack.length > HISTORY_LIMIT) stack.shift()
 }
 
 /**
- * What a redo writes: the cells that still hold what the undo left, with the value the step wrote.
- * A cell that changed since (by someone else, or by a later edit) is left alone and counted.
+ * Restore only cells that still hold the expected value in the freshly read row.
  */
-export function planRedo(
+export function planHistory(
   step: HistoryStep,
-  currentRow: (row: Row) => Row,
-): { apply: { row: Row; prop: Property; display: unknown }[]; skipped: number } {
-  const apply: { row: Row; prop: Property; display: unknown }[] = []
-  let skipped = 0
+  currentRows: ReadonlyMap<string, Row | null>,
+  direction: 'undo' | 'redo',
+): CellChange[] {
+  const apply: CellChange[] = []
   for (const entry of step.entries) {
-    const row = currentRow(entry.row)
-    // After the undo the cell holds what the step found there.
-    if (sameValue(cellValue(row, entry.prop), entry.before)) {
-      apply.push({ row, prop: entry.prop, display: entry.after })
-    } else {
-      skipped += 1
+    const row = currentRows.get(entry.row.id)
+    const { prop, before, after } = entry
+    const expected = direction === 'undo' ? after : before
+    if (row && !row.trashed_at && sameCellValue(prop, cellValue(row, prop), expected)) {
+      apply.push({ row, prop, display: direction === 'undo' ? before : after })
     }
   }
-  return { apply, skipped }
+  return apply
 }

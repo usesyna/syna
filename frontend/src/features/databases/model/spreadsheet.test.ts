@@ -44,6 +44,7 @@ describe('spreadsheet clipboard', () => {
     const values = ['10', 'maybe', '2026-02-30', 'new option', '5', 'receipt.pdf']
     const plan = planPaste(
       values.map((text, col) => ({ row: 9, col, text })),
+      [],
       props,
       ctx,
     )
@@ -55,6 +56,42 @@ describe('spreadsheet clipboard', () => {
       [9, 'readOnly'],
       [9, 'unsupported'],
     ])
+  })
+
+  it('rejects conflicting values for the same grouped cell and coalesces equal values', () => {
+    const shared = { ...row({}), id: 'shared' }
+    const rows = [shared, { ...shared }]
+    const props = [prop('notes', 'text'), prop('points', 'number')]
+    const plan = planPaste(
+      [
+        { row: 0, col: 0, text: 'first' },
+        { row: 0, col: 1, text: '3' },
+        { row: 1, col: 0, text: 'second' },
+        { row: 1, col: 1, text: '3.0' },
+      ],
+      rows,
+      props,
+      ctx,
+    )
+    expect(plan.accepted.map(({ row, col, value }) => [row, col, value])).toEqual([[0, 1, 3]])
+    expect(plan.issues.map(({ row, col, reason }) => [row, col, reason])).toEqual([
+      [0, 0, 'conflict'],
+      [1, 0, 'conflict'],
+    ])
+    expect(plan.existingRows).toBe(1)
+  })
+
+  it('plans new rows only for lines with at least one accepted cell', () => {
+    const props = [prop('ID', 'unique_id'), prop('Points', 'number')]
+    const targets = [
+      { row: 1, col: 0, text: '1' },
+      { row: 2, col: 0, text: '2' },
+      { row: 3, col: 0, text: '3' },
+    ]
+    expect(planPaste(targets, [row({})], props, ctx).newRows).toEqual([])
+    expect(
+      planPaste([...targets, { row: 2, col: 1, text: '2' }], [row({})], props, ctx).newRows,
+    ).toEqual([2])
   })
 })
 
@@ -133,5 +170,19 @@ describe('fill handle', () => {
     expect(copy.preview.get(2)?.get(0)?.display).toBe(1)
     expect(copy.preview.has(3)).toBe(false)
     expect(copy.skipped).toBe(2)
+  })
+
+  it.each([
+    ['relation', { id: 'restricted-row', title: 'Restricted fixture title' }],
+    ['files', { id: 'restricted-file', file_name: 'restricted-fixture.pdf' }],
+  ] as const)('keeps %s references from becoming text in a shared row', (type, item) => {
+    const source = { top: 0, bottom: 0, left: 0, right: 0 }
+    const props = [prop('references', type), prop('notes', 'text')]
+    const rows = [row({ references: [item], notes: 'Shared notes' }), row({})]
+    const right = planFill(source, fillRange(source, { row: 0, col: 1 }), rows, props, false, ctx)
+    expect(right.preview.size).toBe(0)
+    expect(right.skipped).toBe(1)
+    const down = planFill(source, fillRange(source, { row: 1, col: 0 }), rows, props, true, ctx)
+    expect(down.preview.get(1)?.get(0)?.display).toEqual([item])
   })
 })

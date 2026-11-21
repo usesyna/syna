@@ -78,6 +78,12 @@ export function formatNumber(
   return format === 'percent' ? `${text}%` : text
 }
 
+/** Full precision with the locale's decimal separator, for editing and copying. */
+export function formatNumberInput(value: number, locale: string): string {
+  const decimal = numberFormat(locale).format(1.5).charAt(1)
+  return String(value).replace('.', decimal)
+}
+
 /**
  * Reads a number typed in the cell, in the conventions of the locale or the
  * plain dot notation: "1.234,5" in Italian, "1,234.5" in English, "12 %".
@@ -221,6 +227,20 @@ export function optionById(prop: Property, id: unknown): SelectOption | undefine
 export function cellValue(row: Row, prop: Property): unknown {
   if (prop.type === 'title') return row.title
   return row.values[prop.id]
+}
+
+/** Relations and files display their labels and are written as ids. */
+export function writeValueOf(prop: Property, display: unknown): unknown {
+  if ((prop.type === 'relation' || prop.type === 'files') && Array.isArray(display)) {
+    return display.map((item) => (typeof item === 'string' ? item : (item as { id: string }).id))
+  }
+  return display
+}
+
+export function sameCellValue(prop: Property, a: unknown, b: unknown): boolean {
+  return (
+    JSON.stringify(writeValueOf(prop, a) ?? null) === JSON.stringify(writeValueOf(prop, b) ?? null)
+  )
 }
 
 function computedText(value: ComputedValue | undefined, locale: string): string {

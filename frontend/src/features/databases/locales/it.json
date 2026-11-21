@@ -556,8 +556,10 @@
     "pasteReadOnly_other": "{{count}} celle di sola lettura saltate",
     "undone": "Modifica annullata",
     "redone": "Modifica ripristinata",
-    "redoSkipped_one": "{{count}} cella lasciata com'è: è cambiata nel frattempo",
-    "redoSkipped_other": "{{count}} celle lasciate come sono: sono cambiate nel frattempo",
+    "undoSkipped_one": "Non è stato possibile annullare la modifica di {{count}} cella",
+    "undoSkipped_other": "Non è stato possibile annullare le modifiche di {{count}} celle",
+    "redoSkipped_one": "Non è stato possibile ripristinare la modifica di {{count}} cella",
+    "redoSkipped_other": "Non è stato possibile ripristinare le modifiche di {{count}} celle",
     "columnMoved": "Colonna spostata"
   },
   "spreadsheet": {
@@ -586,7 +588,10 @@
       "readOnly": "Questa proprietà è in sola lettura.",
       "unsupported": "Per questa proprietà occorre scegliere un valore nel menu.",
       "invalid": "Non è stato possibile convertire il valore in {{type}}.",
-      "option": "Il valore non corrisponde a un’opzione esistente."
+      "option": "Il valore non corrisponde a un’opzione esistente.",
+      "conflict": "Valori diversi puntano alla stessa cella in più gruppi.",
+      "writeFailed": "Non è stato possibile salvare il valore.",
+      "notAttempted": "Questa riga è stata saltata perché non è stato possibile aggiungere una riga precedente."
     },
     "rowsAdded_one": "{{count}} riga aggiunta",
     "rowsAdded_other": "{{count}} righe aggiunte",

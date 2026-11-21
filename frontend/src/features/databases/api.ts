@@ -479,6 +479,7 @@ function applyDisplay(row: Row, patch: RowPatch): Row {
 /**
  * Writes a change to a row. `display` is how the cells look meanwhile (a
  * relation shows titles, but is written as ids); it defaults to `write`.
+ * Pass a checked version for edits that should be refused if the row has changed.
  */
 export function writeRow(
   queryClient: QueryClient,
@@ -486,6 +487,7 @@ export function writeRow(
   rowId: string,
   write: RowPatch,
   display: RowPatch = write,
+  baseVersion?: number,
 ): Promise<RowDetail> {
   const patchId = nextPatchId++
   const pending = pendingByRow.get(rowId) ?? []
@@ -510,9 +512,9 @@ export function writeRow(
     let result: RowDetail
     try {
       try {
-        result = await send(cachedVersion(queryClient, databaseId, rowId))
+        result = await send(baseVersion ?? cachedVersion(queryClient, databaseId, rowId))
       } catch (error) {
-        if (!isApiError(error, 409)) throw error
+        if (baseVersion !== undefined || !isApiError(error, 409)) throw error
         const fresh = await fetchRow(rowId)
         rememberVersion(rowId, fresh.version)
         result = await send(fresh.version)

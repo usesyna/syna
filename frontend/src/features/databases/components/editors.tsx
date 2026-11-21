@@ -38,18 +38,10 @@ import {
 } from '../model/dates'
 import { optionsOf } from '../model/types'
 import type { DateValue, FileValue, Property, RelationValue, SelectOption } from '../model/types'
-import { formatDate, formatNumber, parseDateText, parseNumber } from '../model/values'
+import { formatDate, formatNumberInput, parseDateText, parseNumber } from '../model/values'
 import { OptionPill } from './look'
 
 export type Direction = 'up' | 'down' | 'left' | 'right'
-
-/** What is written for a value shown in a cell: relations and files are written as ids. */
-export function writeValueOf(prop: Property, display: unknown): unknown {
-  if ((prop.type === 'relation' || prop.type === 'files') && Array.isArray(display)) {
-    return display.map((item) => (typeof item === 'string' ? item : (item as { id: string }).id))
-  }
-  return display
-}
 
 /** Types edited in place, in the cell itself; the others open a picker over it. */
 export const INLINE_TYPES = new Set(['title', 'text', 'number', 'url', 'email', 'phone'])
@@ -68,9 +60,7 @@ export interface EditorProps {
 
 function initialText(prop: Property, value: unknown, locale: string): string {
   if (prop.type === 'number') {
-    return typeof value === 'number'
-      ? formatNumber(value, { format: 'number', precision: null }, locale)
-      : ''
+    return typeof value === 'number' ? formatNumberInput(value, locale) : ''
   }
   return typeof value === 'string' ? value : ''
 }
@@ -91,9 +81,8 @@ export function InlineEditor({
 }: EditorProps & { tableRow?: number; phone?: boolean }) {
   const { t, i18n } = useTranslation('databases')
   const multiline = prop.type === 'text'
-  const [draft, setDraft] = useState(() =>
-    initial !== undefined ? initial : initialText(prop, value, i18n.language),
-  )
+  const [original] = useState(() => initialText(prop, value, i18n.language))
+  const [draft, setDraft] = useState(initial ?? original)
   // Keys that arrived before the field had focus.
   const [seenInitial, setSeenInitial] = useState(initial)
   if (initial !== seenInitial) {
@@ -157,6 +146,11 @@ export function InlineEditor({
 
   function commit(move?: Direction) {
     if (done.current) return
+    if (draft === original) {
+      done.current = true
+      onClose(move)
+      return
+    }
     const result = parsed()
     if (!result.ok) {
       setInvalid(true)
