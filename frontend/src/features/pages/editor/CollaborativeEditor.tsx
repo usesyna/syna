@@ -22,6 +22,7 @@ import { BlockSideMenu } from './BlockMenu'
 import { getSession, holdSession } from './realtimeSession'
 import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
+import { SelectionToolbar } from './SelectionToolbar'
 import { ColumnsInEditor, columnsDictionary, pageDropCursor } from './columns'
 import { pageExtensions, pageSchema } from './schema'
 import type { PageEditor } from './schema'
@@ -127,14 +128,14 @@ function BoundEditor({
   uploadFile,
 }: CollaborativeEditorProps & { session: RealtimeSession }) {
   const { t, i18n } = useTranslation('pages')
-  const language = i18n.resolvedLanguage === 'it' ? 'it' : 'en'
+  const language = (i18n.resolvedLanguage ?? i18n.language)?.split('-')[0] === 'it' ? 'it' : 'en'
   const { doc, provider } = session
 
   const editor = useCreateBlockNote(
     withCollaboration({
       schema: pageSchema,
       extensions: EXTENSIONS,
-      dictionary: dictionaryFor(language, t),
+      dictionary: dictionaryFor(language, i18n.getFixedT(language, 'pages')),
       dropCursor: pageDropCursor,
       uploadFile,
       collaboration: {
@@ -209,8 +210,8 @@ function BoundEditor({
       <BlockSideMenu />
       <ColumnsInEditor />
       <PortalElementOverride target={document.body}>
-        {/* The selection toolbar, with its comment button, floats on the body too. */}
         <CommentsInEditor />
+        <SelectionToolbar />
         <SuggestionMenuController
           triggerCharacter="/"
           getItems={async (query) =>

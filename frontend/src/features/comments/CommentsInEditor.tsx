@@ -1,10 +1,4 @@
-import {
-  FormattingToolbar,
-  FormattingToolbarController,
-  getFormattingToolbarItems,
-  useBlockNoteEditor,
-  useComponentsContext,
-} from '@blocknote/react'
+import { useBlockNoteEditor, useComponentsContext } from '@blocknote/react'
 import { MessageSquarePlus } from 'lucide-react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,9 +8,7 @@ import { useComments } from './CommentsContext'
 import type { AnyEditor } from './CommentsContext'
 
 /**
- * The comments inside the page editor: the comment button of the selection
- * toolbar, the shortcut, and clicks on highlighted passages. Rendered inside
- * the editor view; it does nothing on a page without comments.
+ * The comment shortcut and clicks on highlighted passages, inside the page editor.
  */
 export function CommentsInEditor() {
   const editor = useBlockNoteEditor() as unknown as AnyEditor
@@ -89,36 +81,14 @@ export function CommentsInEditor() {
     }
   }, [editor, activate, startDraft])
 
-  return (
-    <FormattingToolbarController
-      formattingToolbar={() =>
-        ownBlockSelected(editor) ? null : (
-          <FormattingToolbar>
-            {getFormattingToolbarItems()}
-            {comments?.canAnchor ? <CommentButton key="comment" /> : null}
-          </FormattingToolbar>
-        )
-      }
-    />
-  )
+  return null
 }
 
-/** Blocks of Syna's own (a living block, a database, a whiteboard): nothing in them to format. */
-const OWN_BLOCKS = new Set(['livingBlock', 'databaseView', 'whiteboard'])
-
-/**
- * Whether the selection is one of those blocks as a whole, as it is right after one is inserted:
- * the toolbar would offer only a comment with no text to anchor it to.
- */
-function ownBlockSelected(editor: AnyEditor): boolean {
-  const selection = editor.prosemirrorState.selection as { node?: { type: { name: string } } }
-  return Boolean(selection.node && OWN_BLOCKS.has(selection.node.type.name))
-}
-
-function CommentButton() {
+export function CommentButton() {
   const { t } = useTranslation('comments')
   const Components = useComponentsContext()!
   const comments = useComments()
+  if (!comments?.canAnchor) return null
   return (
     <Components.FormattingToolbar.Button
       className="bn-button"
@@ -126,7 +96,7 @@ function CommentButton() {
       mainTooltip={t('add')}
       secondaryTooltip={`${modKeyLabel()}⇧M`}
       icon={<MessageSquarePlus aria-hidden />}
-      onClick={() => comments?.startDraft()}
+      onClick={() => comments.startDraft()}
     >
       {t('commentAction')}
     </Components.FormattingToolbar.Button>
