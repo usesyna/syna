@@ -528,6 +528,42 @@ async def test_assign_people_to_empty_person_properties(api: Api, world: World) 
     ]
 
 
+@pytest.mark.parametrize("matches_member_id", [False, True], ids=["unused-uuid", "member-id"])
+async def test_assign_person_with_uuid_display_name(
+    api: Api, world: World, matches_member_id: bool
+) -> None:
+    name = str(world.admin.id if matches_member_id else uuid.uuid4())
+    renamed = await world.viewer.client.patch("/auth/me", json={"name": name})
+    assert renamed.status_code == 200, renamed.text
+    database = await create_database(world.editor, world.general, "Assignments")
+    owner = await add_property(world.editor, database, "Owner", "person")
+    row = await create_row(world.editor, database, "Unassigned")
+
+    async with connect(await token(api, world.editor)) as client:
+        roster = await ok(client, "list_members", workspace_id=world.acme)
+        viewer = next(
+            member for member in roster.data["members"] if member["id"] == str(world.viewer.id)
+        )
+        assert viewer["name"] == name
+        updated = await ok(
+            client,
+            "update_row",
+            row_id=row["id"],
+            base_version=0,
+            values={"Owner": [viewer["name"]]},
+        )
+
+    expected = (
+        {"id": str(world.admin.id), "name": "Admin"}
+        if matches_member_id
+        else {
+            "id": viewer["id"],
+            "name": name,
+        }
+    )
+    assert updated.data["row"]["values"][owner["id"]]["value"] == [expected]
+
+
 async def test_update_row_checks_the_version_it_read(api: Api, world: World, tasks: dict) -> None:
     internal = await create_row(world.editor, tasks["database"], "Internal", level_rank=10)
     spec = tasks["spec"]["id"]
