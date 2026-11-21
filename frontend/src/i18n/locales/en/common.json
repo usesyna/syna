@@ -243,7 +243,7 @@
     "mappingTooManyValues": "The mapping produces too many values for a cell. Choose fewer destinations.",
     "conversionUndoConflict": "This conversion can no longer be undone. The property or its values may have changed.",
     "adminRuleOwner": "A workspace admin must take ownership before enabling this rule.",
-    "publicLinkAnswerBlocks": "Remove inserted answers from the pages you want to publish.",
+    "publicLinkAnswerBlocks": "Pages with a history of inserted answers cannot be published.",
     "databaseConflict": "Syna was busy with another change at the same moment. Try again.",
     "filterRevisionConflict": "The saved filter or database schema has changed. Review the current filter and try again.",
     "factRevisionConflict": "The fact changed. Read it again before approving.",

@@ -46,6 +46,7 @@ publish again (two-step verification turned back on, say), with the scope that
 was confirmed. Someone else who may publish takes it over by confirming it
 again. A link stops serving, without being suspended, when it expires and when
 the instance forbids public links.
+Confirmed scopes containing pages with inserted answers are unavailable.
 
 For other domains: :func:`share_state` (is a page public, and through which
 link) and :func:`has_public_link`, for the level-change preview of pages.
@@ -59,9 +60,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import CTE, Select, func, literal, select, update
+from sqlalchemy import CTE, Select, exists, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.selectable import Exists
 
 from syna import crypto, events, permissions
 from syna.auth.models import User
@@ -190,6 +192,28 @@ class _PageState:
     project_id: uuid.UUID
     level_rank: int
     trashed_at: datetime | None
+    has_inserted_answers: bool
+
+
+def _confirmed_answers(link: PublicLink) -> Exists:
+    confirmed = {link.page_id}
+    if link.include_subpages:
+        confirmed.update(link.confirmed_page_ids)
+    page = aliased(Page)
+    return exists().where(page.id.in_(confirmed), page.has_inserted_answer.is_(True))
+
+
+async def _page_state(
+    session: AsyncSession, link: PublicLink, *, active: bool = False
+) -> _PageState | None:
+    """The page of a link; with ``active``, only while its project and workspace are."""
+    stmt = select(
+        Page.project_id, Page.level_rank, Page.trashed_at, _confirmed_answers(link)
+    ).where(Page.id == link.page_id)
+    if active:
+        stmt = stmt.where(permissions.active_project(Page.project_id))
+    row = (await session.execute(stmt)).one_or_none()
+    return _PageState(*row) if row is not None else None
 
 
 def _status(
@@ -202,6 +226,7 @@ def _status(
     if (
         publish_role(workspace) is None
         or page.trashed_at is not None
+        or page.has_inserted_answers
         or page.project_id != link.project_id
         or page.level_rank > link.level_rank
     ):
@@ -215,14 +240,12 @@ async def link_status(
     session: AsyncSession, link: PublicLink
 ) -> tuple[LinkStatus, SuspendReason | None]:
     """The status of a link now, with the reason when it is suspended."""
-    page = (
-        await session.execute(
-            select(Page.project_id, Page.level_rank, Page.trashed_at).where(Page.id == link.page_id)
-        )
-    ).one()
+    page = await _page_state(session, link)
+    if page is None:
+        return "unavailable", None
     workspace = await session.get_one(Workspace, link.workspace_id)
     could_publish = await _could_publish(session, link, workspace)
-    return _status(link, _PageState(*page), workspace, could_publish)
+    return _status(link, page, workspace, could_publish)
 
 
 # --- Reading links ----------------------------------------------------------
@@ -373,18 +396,11 @@ async def has_public_link(session: AsyncSession, page_id: uuid.UUID) -> bool:
 
 async def _publication(session: AsyncSession, link: PublicLink) -> Publication | None:
     """What the link serves now, or None when it serves nothing."""
-    row = (
-        await session.execute(
-            select(Page.project_id, Page.level_rank, Page.trashed_at).where(
-                Page.id == link.page_id, permissions.active_project(Page.project_id)
-            )
-        )
-    ).one_or_none()
+    page = await _page_state(session, link, active=True)
     workspace = await session.get(Workspace, link.workspace_id)
     could_publish = await _could_publish(session, link, workspace)
-    if row is None or workspace is None:
+    if page is None or workspace is None:
         return None
-    page = _PageState(*row)
     if _status(link, page, workspace, could_publish)[0] != "active":
         return None
     return await content.publication(
@@ -526,16 +542,11 @@ async def _eligible(
     return served, rendered
 
 
-async def _publishable_snapshots(
-    session: AsyncSession, page_ids: set[uuid.UUID]
-) -> list[document.Json | None]:
-    stored = await content.snapshots(session, page_ids)
-    if await content.answer_blocks(session, stored.values()):
-        raise _conflict(
-            "public_link.answer_blocks",
-            "Remove inserted answers from the pages you want to publish.",
-        )
-    return list(stored.values())
+def _answer_conflict() -> ApiError:
+    return _conflict(
+        "public_link.answer_blocks",
+        "Pages with a history of inserted answers cannot be published.",
+    )
 
 
 async def preview(
@@ -560,11 +571,13 @@ async def preview(
     if eligible is None:
         raise not_found()
     served, rendered = eligible
+    if any(shared.has_inserted_answer for shared in served.pages):
+        raise _answer_conflict()
     counts = dict.fromkeys(content.PLACEHOLDERS, 0)
     for body in rendered.values():
         for name, count in content.placeholders(body).items():
             counts[name] += count
-    snapshots = await _publishable_snapshots(session, served.page_ids)
+    snapshots = (await content.snapshots(session, served.page_ids)).values()
     return PublicLinkPreview(
         title=served.root.title,
         project_id=page.project_id,
@@ -756,8 +769,8 @@ async def update_link(
         link.confirmed_page_ids = pages
         link.confirmed_attachment_ids = files
         counts = {"subpages": len(pages) - 1, "attachments": len(files)}
-    elif widening:
-        await _publishable_snapshots(session, set(link.confirmed_page_ids))
+    elif widening and await session.scalar(select(_confirmed_answers(link))):
+        raise _answer_conflict()
     before = {"include_subpages": link.include_subpages, "expires_at": link.expires_at}
     for name, value in changes.items():
         setattr(link, name, value)

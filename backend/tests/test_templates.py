@@ -372,6 +372,35 @@ async def make_preset(actor: Actor, project_id: str, preset: str, **fields) -> d
     return response.json()
 
 
+async def test_okr_reminder_preview_combines_recipients_and_delivers_per_row(world, db):
+    owner = world.owner
+    database = await make_preset(owner, world.general, "okrs")
+    rule = await db.scalar(
+        select(AutomationRule).where(AutomationRule.action["operation"].astext == "notify")
+    )
+    prop = rule.action["recipient_property"]
+    first = await create_row(owner, database, values={prop: [str(owner.id)]})
+    second = await create_row(owner, database, values={prop: [str(world.editor.id)]})
+    third = await create_row(owner, database, values={prop: [str(world.editor.id)]})
+    await run_jobs()
+
+    url = f"/automation-rules/{rule.id}"
+    preview = await owner.client.post(f"{url}/dry-run", json={})
+    assert preview.status_code == 200, preview.text
+    assert sorted(preview.json()["recipient_ids"]) == sorted([str(owner.id), str(world.editor.id)])
+    notices = select(Notification).where(Notification.kind == "database_reminder")
+    assert not list(await db.scalars(notices))
+
+    enabled = await owner.client.patch(url, json={"enabled": True})
+    assert enabled.status_code == 200, enabled.text
+    await engine.run_rule(rule_id=rule.id, trigger="schedule", key="weekly")
+    assert {(str(notice.source_id), notice.user_id) for notice in await db.scalars(notices)} == {
+        (first["id"], owner.id),
+        (second["id"], world.editor.id),
+        (third["id"], world.editor.id),
+    }
+
+
 async def test_preset_reminder_reaches_row_readers_with_required_two_step(world, db):
     await require_two_step(world)
     await enrol(world.editor)

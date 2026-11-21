@@ -139,12 +139,12 @@ async def execute(ctx: actions.RunContext, row_id: uuid.UUID | None) -> None:
 async def _notify(
     ctx: actions.RunContext, page: Page, item: MemoryItem, recipients: list[str]
 ) -> None:
-    await actions.notify(ctx, item, row=(page.id, [uuid.UUID(id) for id in recipients]))
-    if not ctx.dry_run and ctx.preview["recipient_ids"]:
+    readers = await actions.notify(ctx, item, row=(page.id, [uuid.UUID(id) for id in recipients]))
+    if not ctx.dry_run and readers:
         notice = registry.Notice(
             kind="database_reminder",
             workspace_id=ctx.workspace.id,
-            user_ids=ctx.preview["recipient_ids"],
+            user_ids=readers,
             source=registry.Ref("page", page.id),
             target=registry.Ref("row_reminder", uuid.uuid5(ctx.run_id, str(page.id))),
         )

@@ -68,14 +68,7 @@ from syna.db import SessionLocal, after_outer_commit
 from syna.errors import ApiError
 from syna.events import Event
 from syna.pages import document, reading, service
-from syna.pages.models import (
-    DOCUMENT_KINDS,
-    Page,
-    PageAnswerProvenance,
-    PageKind,
-    PageRevision,
-    PageRevisionAgent,
-)
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision, PageRevisionAgent
 from syna.workspaces.models import Role
 
 log = logging.getLogger(__name__)
@@ -451,17 +444,18 @@ class Room:
                     text=text,
                     snapshot=snapshot,
                     editor_id=connection.user_id,
+                    has_inserted_answer=answer,
                 )
                 if version is None:
                     raise writing.changed()
                 if answer:
-                    session.add(
-                        PageAnswerProvenance(
-                            id=proposal.answer_id,
-                            page_id=self.page_id,
-                            workspace_id=found.page.workspace_id,
-                            source_ids=proposal.context.item_ids,
-                        )
+                    await events.emit(
+                        session,
+                        "page.insert_answer",
+                        workspace_id=found.page.workspace_id,
+                        target_type="page",
+                        target_id=self.page_id,
+                        actor_user_id=connection.user_id,
                     )
                 await service.keep_writing_version(
                     session,

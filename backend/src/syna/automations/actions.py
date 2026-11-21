@@ -647,7 +647,7 @@ async def classify(ctx: RunContext, item: MemoryItem) -> None:
 
 async def notify(
     ctx: RunContext, item: MemoryItem, *, row: tuple[uuid.UUID, list[uuid.UUID]] | None = None
-) -> None:
+) -> list[uuid.UUID]:
     """A notification event with ids only, for the chosen people who can read the item, and
     a message with the item's id in the chosen channel when all its readers can read it."""
     ctx.read += 1
@@ -670,7 +670,10 @@ async def notify(
                 ctx.skip("no_access")
                 continue
             recipients.append(user_id)
-    ctx.preview["recipient_ids"] = recipients
+    if ctx.dry_run:
+        ctx.preview["recipient_ids"] = sorted(
+            set(ctx.preview.get("recipient_ids", [])) | set(recipients)
+        )
     channel = None
     if conversation_id is not None:
         channel = await _channel(ctx, conversation_id)
@@ -682,7 +685,7 @@ async def notify(
             channel = None
         ctx.preview["conversation_id"] = channel.id if channel is not None else None
     if not recipients and channel is None:
-        return
+        return recipients
     if not ctx.dry_run:
         with rule_writes():
             if recipients:
@@ -703,6 +706,7 @@ async def notify(
             if channel is not None:
                 await _post(ctx, channel, f"[[memory:{item.id}]]")
     ctx.written += 1
+    return recipients
 
 
 # --- Channels -------------------------------------------------------------------

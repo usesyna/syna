@@ -49,7 +49,7 @@ export function PageQuestionCard({
   const [insertion, setInsertion] = useState<'ready' | 'inserted' | 'stale'>('ready')
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
-  const anchored = useRef(editor.prosemirrorState.selection.$head.pos)
+  const anchored = useRef(answerAnchor(editor, editor.prosemirrorState.selection.$head.pos))
   const presented = useRef(editor.prosemirrorState.doc)
   const insertedDoc = useRef<typeof presented.current | null>(null)
   const open = useRef(true)
@@ -86,7 +86,7 @@ export function PageQuestionCard({
     () =>
       editor.onSelectionChange(() => {
         if (!editor.prosemirrorView?.hasFocus()) return
-        anchored.current = editor.prosemirrorState.selection.$head.pos
+        anchored.current = answerAnchor(editor, editor.prosemirrorState.selection.$head.pos)
         presented.current = editor.prosemirrorState.doc
       }),
     [editor],
@@ -131,12 +131,13 @@ export function PageQuestionCard({
         setError(t('writing.cursorChanged'))
         return
       }
-      const error = await apply(answer.proposal, answerAnchor(editor, anchored.current))
+      const error = await apply(answer.proposal, anchored.current)
       if (error) {
         setError(t(`writing.${error}`))
         return
       }
-      insertedDoc.current = editor.prosemirrorState.doc
+      insertedDoc.current = presented.current = editor.prosemirrorState.doc
+      anchored.current = answer.block_id
       setInsertion('inserted')
       const block = editor.prosemirrorView?.dom.querySelector(
         `[data-id="${CSS.escape(answer.block_id)}"]`,
@@ -274,6 +275,10 @@ export function PageQuestionCard({
                         if (!insertedDoc.current?.eq(editor.prosemirrorState.doc)) return
                         if (editor.undo()) {
                           presented.current = editor.prosemirrorState.doc
+                          anchored.current = answerAnchor(
+                            editor,
+                            editor.prosemirrorState.selection.$head.pos,
+                          )
                           setInsertion('stale')
                           setQuestion((current) => current || asked)
                           input.current?.focus()

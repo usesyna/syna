@@ -39,6 +39,30 @@ _LEAVES = {
     "whiteboard",
 }
 _DEFAULTS = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
+# Match the defaults of the page editor's schema when ProseMirror materializes them.
+_NODE_DEFAULTS = {
+    "heading": {"level": 1, "isToggleable": False},
+    "checkListItem": {"checked": False},
+    "codeBlock": {"language": "text"},
+    "column": {"width": 1},
+    "tableCell": {"colspan": 1, "rowspan": 1},
+    "tableHeader": {"colspan": 1, "rowspan": 1},
+    "image": {"name": "", "url": "", "caption": "", "showPreview": True},
+    "callout": {"tone": "note"},
+    "memoryCitation": {"itemId": ""},
+    "pageMention": {"pageId": ""},
+    "userMention": {"userId": ""},
+    "databaseView": {"databaseId": "", "viewId": ""},
+    "whiteboard": {"whiteboardId": "", "height": 320, "caption": ""},
+    "livingBlock": {
+        "ruleId": "",
+        "updatedAt": "",
+        "sources": "[]",
+        "status": "pending",
+        "state": "",
+        "contentHash": "",
+    },
+}
 Json = document.Json
 
 
@@ -256,11 +280,7 @@ def fingerprint(snapshot: Json) -> str:
     def canonical(node: Json) -> Json:
         kind = node["type"]
         result = {key: value for key, value in node.items() if key not in {"attrs", "content"}}
-        defaults = {**_DEFAULTS}
-        if kind == "checkListItem":
-            defaults["checked"] = False
-        if kind in {"tableCell", "tableHeader"}:
-            defaults.update(colspan=1, rowspan=1)
+        defaults = _DEFAULTS | _NODE_DEFAULTS.get(kind, {})
         attrs = {
             key: value
             for key, value in (node.get("attrs") or {}).items()

@@ -10,7 +10,10 @@ import { askPage } from './writingApi'
 vi.mock('./writingApi', () => ({ askPage: vi.fn() }))
 vi.mock('./writingEditor', () => ({ answerAnchor: () => 'anchor' }))
 
-it('asks for a fresh proposal before allowing another insertion after undo', async () => {
+it.each([
+  ['inserts a follow-up after the previous answer without returning to the editor', false],
+  ['asks for a fresh proposal before allowing another insertion after undo', true],
+] as const)('%s', async (_name, undoFirst) => {
   await i18n.changeLanguage('en')
   const user = userEvent.setup()
   const context = { project_id: 'project', level_rank: 0, item_ids: [] }
@@ -64,13 +67,19 @@ it('asks for a fresh proposal before allowing another insertion after undo', asy
   await user.click(await screen.findByRole('button', { name: 'Insert' }))
   expect(apply).toHaveBeenNthCalledWith(1, 'first', 'anchor')
 
-  await user.click(await screen.findByRole('button', { name: 'Undo' }))
-  expect(undo).toHaveBeenCalledOnce()
-  expect(screen.getByRole('status')).toHaveTextContent('Ask again to get a fresh answer')
-  expect(screen.queryByRole('button', { name: 'Insert' })).not.toBeInTheDocument()
-  expect(screen.getByRole('textbox')).toHaveValue('When is the launch?')
+  if (undoFirst) {
+    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(undo).toHaveBeenCalledOnce()
+    expect(screen.getByRole('status')).toHaveTextContent('Ask again to get a fresh answer')
+    expect(screen.queryByRole('button', { name: 'Insert' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveValue('When is the launch?')
+  } else {
+    await user.type(screen.getByRole('textbox'), 'What time?')
+  }
 
   await user.click(screen.getByRole('button', { name: 'Ask' }))
   await user.click(await screen.findByRole('button', { name: 'Insert' }))
-  await waitFor(() => expect(apply).toHaveBeenNthCalledWith(2, 'fresh', 'anchor'))
+  await waitFor(() =>
+    expect(apply).toHaveBeenNthCalledWith(2, 'fresh', undoFirst ? 'anchor' : 'first-block'),
+  )
 })

@@ -1572,6 +1572,7 @@ async def store_content(
     restored_from_id: uuid.UUID | None = None,
     agent_revision: AgentRevision | None = None,
     editor_ids: Collection[uuid.UUID] | None = None,
+    has_inserted_answer: bool = False,
 ) -> int | None:
     """Store the document of a page with what was derived from it; returns the new version.
 
@@ -1655,6 +1656,7 @@ async def store_content(
             updated_at=now,
             updated_by_id=editor_id or page.updated_by_id,
             content_author_id=content_author_id,
+            has_inserted_answer=Page.has_inserted_answer | has_inserted_answer,
         )
         .execution_options(synchronize_session=False)
     )
@@ -1710,10 +1712,20 @@ async def copy_content(
     The page is stored as it is now: flush the realtime room of the source first. No
     revision of the source is copied.
     """
-    state = await session.scalar(select(Page.state).where(Page.id == source_id))
-    if not state:
+    source = (
+        await session.execute(
+            select(Page.state, Page.has_inserted_answer).where(Page.id == source_id)
+        )
+    ).one_or_none()
+    if source is None:
         return
-    doc = document.for_copy(state, databases=databases, views=views)
+    if not source.state:
+        if source.has_inserted_answer:
+            await session.execute(
+                update(Page).where(Page.id == target_id).values(has_inserted_answer=True)
+            )
+        return
+    doc = document.for_copy(source.state, databases=databases, views=views)
     text, snapshot = document.derive(doc)
     await store_content(
         session,
@@ -1722,6 +1734,7 @@ async def copy_content(
         text=text,
         snapshot=snapshot,
         editor_id=editor_id,
+        has_inserted_answer=source.has_inserted_answer,
     )
 
 

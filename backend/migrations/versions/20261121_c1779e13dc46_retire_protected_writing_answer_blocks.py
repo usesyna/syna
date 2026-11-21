@@ -63,6 +63,7 @@ async def _convert(connection: AsyncConnection) -> None:
                     document.insert_node(block, 0, {"type": "paragraph", "content": inline})
                     changed = True
                 if changed:
+                    page.has_inserted_answer = True
                     row.state = doc.get_update()
                     if model is Page:
                         row.content_text, row.content_json = document.derive(doc)
@@ -94,6 +95,19 @@ async def _convert(connection: AsyncConnection) -> None:
 
 
 def upgrade() -> None:
+    op.add_column(
+        "pages",
+        sa.Column(
+            "has_inserted_answer", sa.Boolean(), server_default=sa.text("false"), nullable=False
+        ),
+        if_not_exists=True,
+    )
+    op.execute(
+        """
+        UPDATE pages SET has_inserted_answer = true
+        WHERE id IN (SELECT page_id FROM page_writing_answers)
+        """
+    )
     bind = op.get_bind()
     await_only(_convert(AsyncConnection(AsyncEngine(bind.engine), bind)))
     op.drop_index(op.f("ix_page_writing_answers_page_id"), table_name="page_writing_answers")

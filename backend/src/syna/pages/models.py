@@ -16,11 +16,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    Uuid,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, ChangeSequence, string_enum
@@ -147,6 +146,8 @@ class Page(ChangeSequence, Base):
     content_author_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # Once set, it follows the page through edits, restores and copies.
+    has_inserted_answer: Mapped[bool] = mapped_column(server_default=text("false"))
 
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
@@ -203,21 +204,6 @@ class PageRevision(Base):
     content_author_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
-
-
-class PageAnswerProvenance(Base):
-    """The inputs of an inserted answer, keyed by the id of its document block."""
-
-    __tablename__ = "page_answer_provenance"
-
-    # A duplicate may still hold this block after the originating page is purged.
-    page_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("pages.id", ondelete="SET NULL"), index=True
-    )
-    workspace_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
-    )
-    source_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
 
 
 class ReferenceTarget(enum.StrEnum):
