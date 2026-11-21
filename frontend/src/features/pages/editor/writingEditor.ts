@@ -1,11 +1,8 @@
-import { blockToNode, inlineContentToNodes } from '@blocknote/core'
 import type { Schemas } from '@/api/client'
 import type { PageBlock, PageEditor } from './schema'
 
 export type WritingAction = Schemas['WritingRequest']['action']
 export type WritingSnapshot = ReturnType<typeof writingSnapshot>
-type AnswerSource = Schemas['PageAnswerSource']
-type InlineContent = Parameters<PageEditor['insertInlineContent']>[0]
 
 export function writingSnapshot(editor: PageEditor) {
   const { doc, selection } = editor.prosemirrorState
@@ -14,7 +11,7 @@ export function writingSnapshot(editor: PageEditor) {
   const to = whole ? doc.content.size : selection.to
   const lines: string[] = []
   doc.nodesBetween(from, to, (node, pos) => {
-    if (node.firstChild?.type.name === 'livingBlock') return false
+    if (['livingBlock', 'writingAnswer'].includes(node.firstChild?.type.name ?? '')) return false
     if (!node.isTextblock) return
     const start = Math.max(0, from - pos - 1)
     const end = Math.min(node.content.size, to - pos - 1)
@@ -74,64 +71,26 @@ export function proposalBlocks(action: WritingAction, text: string): PageBlock[]
   return lines.map((line) => ({ type: 'paragraph', content: line }))
 }
 
-export function applyProposal(
-  editor: PageEditor,
-  snapshot: WritingSnapshot,
-  blocks: PageBlock[],
-  replace: boolean,
-) {
+export function applyProposal(editor: PageEditor, snapshot: Record<string, unknown>) {
   editor.transact((tr) => {
-    if (!replace) {
-      if (snapshot.after) editor.insertBlocks(blocks, snapshot.after, 'after')
-      return
-    }
-    if (snapshot.whole) {
-      editor.replaceBlocks(editor.document, blocks)
-      return
-    }
-    tr.setSelection(snapshot.selection)
-    const schema = tr.doc.type.schema
-    const nodes = blocks.map((block) => blockToNode(block, schema))
-    const first = blocks[0]
-    if (blocks.length === 1 && first?.type === 'paragraph' && typeof first.content === 'string') {
-      tr.insertText(first.content)
-      return
-    }
-    const content = schema.topNodeType.create(null, schema.nodes.blockGroup!.create(null, nodes))
-    const edge = blocks.every((block) => block.type === 'paragraph') ? 3 : 1
-    tr.replaceSelection(content.slice(edge, content.content.size - edge))
+    const next = tr.doc.type.schema.nodeFromJSON(snapshot)
+    tr.replaceWith(0, tr.doc.content.size, next.content)
   })
 }
 
-/** Only the numbered memory sources become inline nodes when the answer is inserted. */
-export function answerContent(text: string, sources: AnswerSource[]): InlineContent {
-  const items = new Map(sources.map((source) => [source.number, source.item_id]))
-  return text
-    .split(/(\[\d+(?:, \d+)*\])/)
-    .flatMap<Exclude<InlineContent, string>[number]>((part, index) =>
-      index % 2 === 0
-        ? part
-          ? [part]
-          : []
-        : part
-            .slice(1, -1)
-            .split(', ')
-            .flatMap((number) => {
-              const itemId = items.get(Number(number))
-              return itemId ? [{ type: 'memoryCitation', props: { itemId } }] : []
-            }),
-    )
-}
-
-export function insertAnswer(editor: PageEditor, position: number, content: InlineContent) {
+export function insertAnswer(editor: PageEditor, position: number, id: string) {
   editor.transact((tr) => {
-    const { parent } = tr.doc.resolve(position)
-    if (parent.inlineContent && parent.type.name !== 'codeBlock') {
-      const nodes = inlineContentToNodes(content, tr.doc.type.schema, parent.type.name)
-      tr.insert(position, nodes)
-    } else {
-      const block = editor.getTextCursorPosition().block
-      editor.insertBlocks([{ type: 'paragraph', content }], block, 'after')
+    const cursor = tr.doc.resolve(position)
+    for (let depth = cursor.depth; depth > 0; depth--) {
+      const node = cursor.node(depth)
+      if (node.type.name !== 'blockContainer') continue
+      editor.insertBlocks([{ id, type: 'writingAnswer' }], node.attrs.id as string, 'after')
+      return
     }
+    editor.insertBlocks(
+      [{ id, type: 'writingAnswer' }],
+      editor.getTextCursorPosition().block,
+      'after',
+    )
   })
 }

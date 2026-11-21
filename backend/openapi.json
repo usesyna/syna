@@ -19518,12 +19518,21 @@
       },
       "PageAnswer": {
         "properties": {
+          "block_id": {
+            "format": "uuid",
+            "title": "Block Id",
+            "type": "string"
+          },
           "context": {
             "$ref": "#/components/schemas/WritingContext"
           },
           "material_left_out": {
             "title": "Material Left Out",
             "type": "boolean"
+          },
+          "proposal": {
+            "title": "Proposal",
+            "type": "string"
           },
           "sources": {
             "items": {
@@ -19540,8 +19549,10 @@
         "required": [
           "text",
           "context",
+          "proposal",
           "sources",
-          "material_left_out"
+          "material_left_out",
+          "block_id"
         ],
         "title": "PageAnswer",
         "type": "object"
@@ -25111,6 +25122,40 @@
           "revoked_at"
         ],
         "title": "RevokedAgentToken",
+        "type": "object"
+      },
+      "RewriteProposal": {
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/WritingContext"
+          },
+          "insert": {
+            "additionalProperties": true,
+            "title": "Insert",
+            "type": "object"
+          },
+          "proposal": {
+            "title": "Proposal",
+            "type": "string"
+          },
+          "replace": {
+            "additionalProperties": true,
+            "title": "Replace",
+            "type": "object"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "context",
+          "proposal",
+          "replace",
+          "insert"
+        ],
+        "title": "RewriteProposal",
         "type": "object"
       },
       "Role": {
@@ -31899,6 +31944,7 @@
         "type": "object"
       },
       "WritingRequest": {
+        "additionalProperties": false,
         "properties": {
           "action": {
             "enum": [
@@ -31919,35 +31965,38 @@
             "title": "Action",
             "type": "string"
           },
-          "text": {
-            "maxLength": 48000,
-            "minLength": 1,
-            "title": "Text",
-            "type": "string"
+          "selection": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "action",
-          "text"
+          "version"
         ],
         "title": "WritingRequest",
-        "type": "object"
-      },
-      "WritingResult": {
-        "properties": {
-          "context": {
-            "$ref": "#/components/schemas/WritingContext"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "text",
-          "context"
-        ],
-        "title": "WritingResult",
         "type": "object"
       }
     },
@@ -60773,7 +60822,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WritingResult"
+                  "$ref": "#/components/schemas/RewriteProposal"
                 }
               }
             },
@@ -60849,6 +60898,92 @@
           }
         ],
         "summary": "Rewrite Page",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/writing-answers/{block_id}": {
+      "get": {
+        "operationId": "get_writing_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "block_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Block Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Writing Answer",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Writing Answer",
         "tags": [
           "pages"
         ]

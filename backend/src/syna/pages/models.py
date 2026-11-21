@@ -232,3 +232,16 @@ class PageReference(Base):
         string_enum(ReferenceTarget, "target_type")
     )
     target_id: Mapped[uuid.UUID] = mapped_column()
+
+
+class PageWritingAnswer(Base):
+    """The server-owned content and source provenance of an inserted answer block."""
+
+    __tablename__ = "page_writing_answers"
+
+    page_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pages.id", ondelete="CASCADE"), index=True
+    )
+    level_rank: Mapped[int] = mapped_column(Integer)
+    source_ids: Mapped[list[str]] = mapped_column(JSONB)
+    content: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)

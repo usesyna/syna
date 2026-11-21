@@ -5957,6 +5957,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/writing-answers/{block_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Writing Answer */
+    get: operations['get_writing_answer']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/writing/check': {
     parameters: {
       query?: never
@@ -16214,9 +16231,16 @@ export interface components {
     NotifyLevel: 'all' | 'mentions' | 'nothing'
     /** PageAnswer */
     PageAnswer: {
+      /**
+       * Block Id
+       * Format: uuid
+       */
+      block_id: string
       context: components['schemas']['WritingContext']
       /** Material Left Out */
       material_left_out: boolean
+      /** Proposal */
+      proposal: string
       /** Sources */
       sources: components['schemas']['PageAnswerSource'][]
       /** Text */
@@ -18536,6 +18560,22 @@ export interface components {
        * Format: date-time
        */
       revoked_at: string
+    }
+    /** RewriteProposal */
+    RewriteProposal: {
+      context: components['schemas']['WritingContext']
+      /** Insert */
+      insert: {
+        [key: string]: unknown
+      }
+      /** Proposal */
+      proposal: string
+      /** Replace */
+      replace: {
+        [key: string]: unknown
+      }
+      /** Text */
+      text: string
     }
     /**
      * Role
@@ -21601,14 +21641,10 @@ export interface components {
         | 'table'
         | 'checklist'
         | 'actions'
-      /** Text */
-      text: string
-    }
-    /** WritingResult */
-    WritingResult: {
-      context: components['schemas']['WritingContext']
-      /** Text */
-      text: string
+      /** Selection */
+      selection?: [number, number] | null
+      /** Version */
+      version: number
     }
   }
   responses: never
@@ -40604,7 +40640,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['WritingResult']
+          'application/json': components['schemas']['RewriteProposal']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -40654,6 +40690,58 @@ export interface operations {
       }
       /** @description Bad Gateway */
       502: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_writing_answer: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        block_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            [key: string]: unknown
+          }[]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }

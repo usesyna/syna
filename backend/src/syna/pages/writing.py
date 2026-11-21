@@ -1,23 +1,27 @@
 """Generate writing proposals and grounded answers without changing the document."""
 
 import json
+import time
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import llm
+from syna import crypto, llm
 from syna.ask.service import clean_answer
 from syna.automations.actions import PageScope, inputs_in_scope
 from syna.errors import ApiError
 from syna.llm.settings import resolve
-from syna.pages import document, service
-from syna.pages.models import DOCUMENT_KINDS, Page
+from syna.memory.models import MemoryItem
+from syna.pages import document, service, writing_edits
+from syna.pages.models import DOCUMENT_KINDS, Page, PageWritingAnswer
 from syna.pages.realtime import rooms
 from syna.pages.service import PageAccess
+from syna.pages.writing_answers import inline_answer
 from syna.search import service as search
-from syna.workspaces.models import Role, Workspace
+from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.settings import get_settings
 
 Action = Literal[
@@ -69,8 +73,11 @@ class WritingAvailability(BaseModel):
 
 
 class WritingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     action: Action
-    text: str = Field(min_length=1, max_length=_MAX_TEXT)
+    version: int = Field(ge=0)
+    selection: tuple[int, int] | None = None
 
 
 class WritingContext(BaseModel):
@@ -82,6 +89,48 @@ class WritingContext(BaseModel):
 class WritingResult(BaseModel):
     text: str
     context: WritingContext
+    proposal: str
+
+
+class RewriteProposal(WritingResult):
+    replace: dict
+    insert: dict
+
+
+class _Proposal(BaseModel):
+    purpose: Literal["page-writing"]
+    actor: uuid.UUID
+    page: uuid.UUID
+    version: int
+    expires_at: int
+    context: WritingContext
+    edits: list[str] = Field(default_factory=list)
+    answer_id: uuid.UUID | None = None
+    answer_content: list[dict] = Field(default_factory=list)
+
+
+def _issue(found: PageAccess, version: int, context: WritingContext, **change) -> str:
+    proposal = _Proposal(
+        purpose="page-writing",
+        actor=found.access.user_id,
+        page=found.page.id,
+        version=version,
+        expires_at=int(time.time()) + 600,
+        context=context,
+        **change,
+    )
+    return crypto.encrypt(proposal.model_dump_json())
+
+
+def changed() -> ApiError:
+    return ApiError(409, "page.writing_changed", "The page or its sources changed. Try again.")
+
+
+def _decode(token: str) -> _Proposal:
+    try:
+        return _Proposal.model_validate_json(crypto.decrypt(token))
+    except (crypto.DecryptionError, ValidationError):
+        raise changed() from None
 
 
 class PageQuestion(BaseModel):
@@ -101,6 +150,7 @@ class PageAnswerSource(BaseModel):
 class PageAnswer(WritingResult):
     sources: list[PageAnswerSource]
     material_left_out: bool
+    block_id: uuid.UUID
 
 
 def _check_document(found: PageAccess) -> None:
@@ -204,6 +254,12 @@ async def _sources_fit(session: AsyncSession, found: PageAccess, ids: list[uuid.
 async def check_context(
     session: AsyncSession, found: PageAccess, context: WritingContext, *, editing: bool = False
 ) -> None:
+    await _checked_context(session, found, context, editing=editing)
+
+
+async def _checked_context(
+    session: AsyncSession, found: PageAccess, context: WritingContext, *, editing: bool
+) -> PageAccess:
     fresh = await service.get_page(
         session,
         found.principal,
@@ -217,27 +273,154 @@ async def check_context(
         or fresh.page.level_rank != context.level_rank
         or not await _sources_fit(session, fresh, context.item_ids)
     ):
-        raise ApiError(409, "page.writing_changed", "The page or its sources changed. Try again.")
+        raise changed()
+    return fresh
+
+
+async def _lock_context(
+    session: AsyncSession, found: PageAccess, context: WritingContext, *, editing: bool
+) -> PageAccess:
+    # The tree lock also covers page-backed sources in this project. Memory items can
+    # change independently, so hold their rows through dispatch or the insertion commit.
+    await session.execute(
+        select(Workspace.id)
+        .where(Workspace.id == found.page.workspace_id)
+        .with_for_update(read=True)
+    )
+    await session.execute(
+        select(Project.id).where(Project.id == context.project_id).with_for_update(read=True)
+    )
+    if context.item_ids:
+        await session.execute(
+            select(MemoryItem.id)
+            .where(MemoryItem.id.in_(context.item_ids))
+            .order_by(MemoryItem.id)
+            .with_for_update(read=True)
+        )
+    return await _checked_context(session, found, context, editing=editing)
+
+
+async def _stored(session: AsyncSession, page_id: uuid.UUID):
+    return (
+        await session.execute(
+            select(Page.version, Page.state).where(Page.id == page_id).with_for_update(read=True)
+        )
+    ).one()
 
 
 async def rewrite(
     session: AsyncSession, found: PageAccess, payload: WritingRequest
-) -> WritingResult:
+) -> RewriteProposal:
     context = _context(found.page)
-    state = await availability(session, found)
+    await rooms.flush(found.page.id)
     await check_context(session, found, context, editing=True)
-    instruction = _INSTRUCTIONS[payload.action]
+    found = await _lock_context(session, found, context, editing=True)
+    state = await availability(session, found)
+    if state.blocked:
+        raise _ceiling_error(state.ceiling_rank)
+    if state.slot is None:
+        raise ApiError(409, "page.writing_no_model", "Connect a model to use the writing tools.")
+    stored = await _stored(session, found.page.id)
+    if stored.version != payload.version:
+        raise changed()
+    snapshot = document.to_json(document.load(stored.state))
+    try:
+        parts = writing_edits.passage(snapshot, payload.selection)
+    except (UnicodeError, KeyError, RecursionError):
+        raise changed() from None
+    passage = "\n".join(part.text for part in parts).strip()
+    if not passage:
+        raise changed()
+    if len(passage) > _MAX_TEXT:
+        raise ApiError(422, "page.writing_too_long", "The page is too long for the writing tools.")
     text = await _complete(
         session,
         found,
         state,
         "page.rewrite",
-        f"{instruction} Preserve the original language unless translating. "
+        f"{_INSTRUCTIONS[payload.action]} Preserve the original language unless translating. "
         "Return only the result, without a preamble, links, images, HTML or code fences.",
-        {"passage": payload.text},
+        {"passage": passage},
     )
-    await check_context(session, found, context, editing=True)
-    return WritingResult(text=text, context=context)
+    replace, insert = writing_edits.edits(
+        snapshot,
+        parts,
+        writing_edits.proposal_blocks(payload.action, text),
+        whole=payload.selection is None,
+    )
+    proposal = _issue(
+        found,
+        stored.version,
+        context,
+        edits=[
+            writing_edits.fingerprint(replace),
+            writing_edits.fingerprint(insert),
+        ],
+    )
+    return RewriteProposal(
+        text=text, context=context, proposal=proposal, replace=replace, insert=insert
+    )
+
+
+async def lock_proposal(session: AsyncSession, found: PageAccess, token: str) -> _Proposal:
+    proposal = _decode(token)
+    if (
+        proposal.actor != found.principal.user_id
+        or proposal.page != found.page.id
+        or proposal.expires_at < time.time()
+    ):
+        raise changed()
+    await _lock_context(session, found, proposal.context, editing=True)
+    return proposal
+
+
+def authorize_edit(
+    session: AsyncSession,
+    proposal: _Proposal,
+    version: int,
+    before: document.Json,
+    after: document.Json,
+) -> None:
+    if proposal.version != version:
+        raise changed()
+    if proposal.answer_id is None:
+        fingerprint = writing_edits.fingerprint(after)
+        if fingerprint not in proposal.edits or fingerprint == writing_edits.fingerprint(before):
+            raise changed()
+        return
+
+    matches = [
+        node
+        for node in document.nodes(after)
+        if document.writing_answer_id(node) == proposal.answer_id
+    ]
+    marker = {
+        "type": "blockContainer",
+        "attrs": {"id": str(proposal.answer_id)},
+        "content": [{"type": document.WRITING_ANSWER}],
+    }
+    if matches != [marker]:
+        raise changed()
+
+    def remove(node: document.Json) -> document.Json:
+        if not node.get("content"):
+            return node
+        return {
+            **node,
+            "content": [remove(child) for child in node["content"] if child is not matches[0]],
+        }
+
+    if writing_edits.fingerprint(remove(after)) != writing_edits.fingerprint(before):
+        raise changed()
+    session.add(
+        PageWritingAnswer(
+            id=proposal.answer_id,
+            page_id=proposal.page,
+            level_rank=proposal.context.level_rank,
+            source_ids=[str(id) for id in proposal.context.item_ids],
+            content=proposal.answer_content,
+        )
+    )
 
 
 async def _memory(
@@ -289,14 +472,12 @@ async def ask(session: AsyncSession, found: PageAccess, payload: PageQuestion) -
     context = _context(page)
     await rooms.flush(page.id)
     await check_context(session, found, context)
-    stored = await session.scalar(
-        service.visible_pages(found.principal)
-        .with_only_columns(Page.state)
-        .where(Page.id == page.id)
-    )
+    version, stored = (
+        await session.execute(select(Page.version, Page.state).where(Page.id == page.id))
+    ).one()
     doc = document.load(stored)
     document.blank_living_blocks(doc)
-    page_text, _ = document.derive(doc)
+    page_text = document.plain_text(doc)
     if len(page_text) > _MAX_TEXT:
         raise ApiError(422, "page.writing_too_long", "The page is too long for the writing tools.")
 
@@ -306,6 +487,12 @@ async def ask(session: AsyncSession, found: PageAccess, payload: PageQuestion) -
         passages, left_out = await _memory(session, found, query)
     context.item_ids = list(dict.fromkeys(p.item_id for p in passages))
     await check_context(session, found, context)
+
+    found = await _lock_context(session, found, context, editing=False)
+    page = found.page
+    if (await _stored(session, page.id)).version != version:
+        raise changed()
+    state = await availability(session, found, for_answer=True)
 
     sources = [
         PageAnswerSource(number=1, item_id=None, title=page.title, level_rank=page.level_rank)
@@ -337,11 +524,24 @@ async def ask(session: AsyncSession, found: PageAccess, payload: PageQuestion) -
             "sources": material,
         },
     )
-    await check_context(session, found, context)
     cleaned = clean_answer(answer, len(sources))
+    cited = [source for source in sources if source.number in cleaned.cited]
+    block_id = uuid.uuid4()
+    proposal = _issue(
+        found,
+        version,
+        context,
+        answer_id=block_id,
+        answer_content=inline_answer(
+            cleaned.text,
+            {source.number: source.item_id for source in cited if source.item_id is not None},
+        ),
+    )
     return PageAnswer(
         text=cleaned.text,
         context=context,
-        sources=[s for s in sources if s.number in cleaned.cited],
+        proposal=proposal,
+        block_id=block_id,
+        sources=cited,
         material_left_out=left_out,
     )

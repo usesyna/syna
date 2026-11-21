@@ -1,20 +1,44 @@
 """Writing proposals and page answers use only the material permitted for the page."""
 
+import asyncio
 import json
 import uuid
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
+from pycrdt import (
+    Doc,
+    Encoder,
+    YMessageType,
+    YSyncMessageType,
+    create_sync_message,
+    create_update_message,
+    handle_sync_message,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from websockets.asyncio.client import ClientConnection, connect
 
 from syna.audiences import service as audiences
+from syna.auth.principal import SESSION_COOKIE
+from syna.config import get_settings
 from syna.llm.models import LlmUsage
+from syna.pages import document, mirror, writing
+from syna.pages.models import PageWritingAnswer
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, install_models
-from .conftest import World
+from .conftest import Actor, Api, World
+from .mcp_support import connect as connect_mcp
+from .mcp_support import ok
 from .search_support import imported, note, run_jobs
+from .test_exports import build, download, request
 from .test_llm import set_ceiling
+from .test_page_memory import mirror_of
 from .test_pages import create, write
+from .test_pages_realtime import Server
+from .test_pages_realtime import server as server
 
 
 @pytest.fixture
@@ -37,7 +61,7 @@ async def test_writing_proposes_without_updating_the_page(
         "ceiling_rank": None,
     }
     response = await world.editor.client.post(
-        url, json={"action": "summarise", "text": before["text"]}
+        url, json={"action": "summarise", "version": before["version"]}
     )
     assert response.status_code == 200, response.text
     assert response.json()["text"] == model.reply
@@ -65,7 +89,7 @@ async def test_ceiling_blocks_both_operations_before_any_provider_call(
         "ceiling_rank": 10,
     }
     for path, payload in (
-        ("writing", {"action": "english", "text": "Restricted text"}),
+        ("writing", {"action": "english", "version": 0}),
         ("question", {"question": "Restricted question", "include_memory": True}),
     ):
         response = await owner.post(f"{url}/{path}", json=payload)
@@ -125,7 +149,7 @@ async def test_memory_respects_page_level_project_and_audience(
     assert result.json()["material_left_out"] is False
     assert [source["item_id"] for source in result.json()["sources"]] == [None]
     assert (
-        await viewer.post(f"{url}/writing", json={"action": "list", "text": "Falcons"})
+        await viewer.post(f"{url}/writing", json={"action": "list", "version": 1})
     ).status_code == 403
 
     follow_up = await owner.post(
@@ -144,7 +168,337 @@ async def test_no_model_reports_unavailable_without_attempting_a_call(
     page = await create(world.editor, world.general)
     url = f"/pages/{page['id']}/writing"
     assert (await world.editor.client.get(url)).json()["slot"] is None
-    response = await world.editor.client.post(url, json={"action": "list", "text": "A"})
+    response = await world.editor.client.post(url, json={"action": "list", "version": 0})
     assert response.status_code == 409
     assert response.json()["code"] == "page.writing_no_model"
     assert not fake.requests
+
+
+@asynccontextmanager
+async def connected(
+    server: Server, actor: Actor, page: dict
+) -> AsyncIterator[tuple[ClientConnection, Doc]]:
+    cookie = actor.client.cookies[SESSION_COOKIE]
+    async with connect(
+        f"{server.url}/{page['id']}",
+        additional_headers={"Cookie": f"{SESSION_COOKIE}={cookie}"},
+    ) as socket:
+        doc = document.load(None)
+        await socket.send(create_sync_message(doc))
+        async with asyncio.timeout(5):
+            while True:
+                message = await socket.recv()
+                if message[0] != YMessageType.SYNC:
+                    continue
+                if reply := handle_sync_message(message[1:], doc):
+                    await socket.send(reply)
+                if message[1] == YSyncMessageType.SYNC_STEP2:
+                    break
+        yield socket, doc
+
+
+async def submit(
+    socket: ClientConnection, doc: Doc, proposal: str, change: Callable[[Doc], None]
+) -> bool:
+    draft = document.load(doc.get_update())
+    change(draft)
+    frame = Encoder()
+    frame.write_var_uint(4)
+    frame.write_var_uint(YSyncMessageType.SYNC_UPDATE)
+    frame.write_var_string(proposal)
+    update = draft.get_update(doc.get_state())
+    frame.write_var_uint(len(update))
+    await socket.send(frame.to_bytes() + update)
+    async with asyncio.timeout(5):
+        while True:
+            message = await socket.recv()
+            if message[0] == 5:
+                return bool(message[1])
+
+
+def marker(block_id: str) -> dict:
+    return {
+        "type": "doc",
+        "content": [
+            {
+                "type": "blockGroup",
+                "content": [
+                    {
+                        "type": "blockContainer",
+                        "attrs": {"id": block_id},
+                        "content": [{"type": "writingAnswer"}],
+                    },
+                ],
+            }
+        ],
+    }
+
+
+async def test_rewrite_resolves_only_the_saved_selection(world: World, model: FakeChat) -> None:
+    low = await create(world.owner, world.general, "Draft", level_rank=0)
+    high = await create(world.owner, world.general, "Restricted", level_rank=20)
+    saved = await write(world.owner, low, "Start 🦅selected end")
+    secret = (await write(world.owner, high, "Higher confidentiality marker"))["text"]
+    await set_ceiling(world, 10)
+    url = f"/pages/{low['id']}/writing"
+    owner = world.owner.client
+    forged = await owner.post(
+        url,
+        json={
+            "action": "clearer",
+            "text": secret,
+            "version": saved["version"],
+            "selection": [9, 19],
+        },
+    )
+    assert forged.status_code == 422
+    assert not model.requests
+
+    model.reply = "chosen"
+    response = await owner.post(
+        url,
+        json={
+            "action": "clearer",
+            "version": saved["version"],
+            "selection": [9, 19],
+        },
+    )
+    assert response.status_code == 200, response.text
+    [request] = model.calls(FAST_MODEL)
+    assert json.loads(request["messages"][1]["content"]) == {"passage": "🦅selected"}
+    await write(world.owner, low, "A newer passage")
+    stale = await owner.post(url, json={"action": "clearer", "version": saved["version"]})
+    assert stale.status_code == 409
+    assert len(model.requests) == 1
+
+
+async def test_question_rechecks_under_lock_after_preliminary_check(
+    world: World, model: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = await create(world.owner, world.general, "Draft", level_rank=0)
+    await write(world.owner, page, "Dispatch race marker")
+    await set_ceiling(world, 10)
+    checked, resume = asyncio.Event(), asyncio.Event()
+    original = writing.check_context
+
+    checks = 0
+
+    async def pause_after_check(*args, **kwargs):
+        nonlocal checks
+        await original(*args, **kwargs)
+        checks += 1
+        if checks == 2:
+            checked.set()
+            await resume.wait()
+
+    monkeypatch.setattr(writing, "check_context", pause_after_check)
+    url = f"/pages/{page['id']}"
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        question = tasks.create_task(
+            world.owner.client.post(f"{url}/question", json={"question": "What?"})
+        )
+        await checked.wait()
+        raised = await world.owner.client.put(f"{url}/level", json={"level_rank": 20})
+        assert raised.status_code == 200, raised.text
+        resume.set()
+    assert question.result().status_code in {403, 409}
+    assert not model.requests
+
+
+async def test_writing_attribution_requires_the_exact_proposal(
+    world: World, model: FakeChat, server: Server
+) -> None:
+    page = await create(world.owner, world.general, "Draft", level_rank=0)
+    saved = await write(world.owner, page, "Original")
+    url = f"/pages/{page['id']}"
+    model.reply = "Proposed"
+    response = await world.owner.client.post(
+        f"{url}/writing",
+        json={
+            "action": "clearer",
+            "version": saved["version"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+
+    def manual(draft: Doc) -> None:
+        document.replace_content(draft, document.from_text("Manual fixture edit"))
+
+    async with connected(server, world.owner, page) as (socket, doc):
+        assert not await submit(socket, doc, "", manual)
+        assert not await submit(socket, doc, result["proposal"], manual)
+        assert await submit(
+            socket,
+            doc,
+            result["proposal"],
+            lambda draft: document.replace_content(draft, result["replace"]),
+        )
+    revisions = (await world.owner.client.get(f"{url}/revisions")).json()
+    [revision] = [entry for entry in revisions if entry["agent"] == "assistant"]
+    assert revision["created_by_id"] == str(world.owner.id)
+    assert (await world.owner.client.get(f"{url}/content")).json()["text"] == "Proposed"
+
+
+async def ask_with_sources(world: World, db: AsyncSession, model: FakeChat):
+    page = await create(world.owner, world.general, "Falcon plan", level_rank=0)
+    await write(world.owner, page, "The ordinary page text.")
+    cited = await note(
+        db, world.owner, world.general, "Falcon cited", "Falcon cited passage.", level_rank=0
+    )
+    extra = await note(
+        db, world.owner, world.general, "Falcon extra", "Falcon extra passage.", level_rank=0
+    )
+    await run_jobs()
+    model.reply = "Derived answer marker [2]."
+    url = f"/pages/{page['id']}"
+    result = await world.owner.client.post(
+        f"{url}/question", json={"question": "falcon", "include_memory": True}
+    )
+    assert result.status_code == 200, result.text
+    answer = result.json()
+    assert set(answer["context"]["item_ids"]) == {str(cited.id), str(extra.id)}
+    [source] = answer["sources"]
+    return page, answer, cited if source["item_id"] == str(extra.id) else extra
+
+
+async def test_insertion_revalidates_even_uncited_inputs_in_the_websocket_transaction(
+    world: World, db: AsyncSession, model: FakeChat, server: Server
+) -> None:
+    page, answer, uncited = await ask_with_sources(world, db, model)
+    url = f"/pages/{page['id']}"
+    owner = world.owner.client
+    assert (await owner.post(f"{url}/writing/check", json=answer["context"])).status_code == 204
+    async with connected(server, world.owner, page) as (socket, doc):
+        raised = await owner.put(f"/memory/items/{uncited.id}/level", json={"level_rank": 30})
+        assert raised.status_code == 200, raised.text
+        assert not await submit(
+            socket,
+            doc,
+            answer["proposal"],
+            lambda draft: document.append_content(
+                draft,
+                marker(answer["block_id"]),
+            ),
+        )
+    assert await db.get(PageWritingAnswer, uuid.UUID(answer["block_id"])) is None
+    assert (await owner.get(f"{url}/content")).json()["text"] == "The ordinary page text."
+
+
+async def test_answer_provenance_is_enforced_in_all_page_read_paths(
+    world: World,
+    api: Api,
+    db: AsyncSession,
+    model: FakeChat,
+    server: Server,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
+    page, answer, uncited = await ask_with_sources(world, db, model)
+    url = f"/pages/{page['id']}"
+    block_url = f"{url}/writing-answers/{answer['block_id']}"
+    async with connected(server, world.owner, page) as (socket, doc):
+        assert await submit(
+            socket,
+            doc,
+            answer["proposal"],
+            lambda draft: document.append_content(
+                draft,
+                marker(answer["block_id"]),
+            ),
+        )
+    stored = await db.get(PageWritingAnswer, uuid.UUID(answer["block_id"]))
+    assert set(stored.source_ids) == set(answer["context"]["item_ids"])
+    admin = world.admin.client
+    derived = "Derived answer marker"
+    before = await admin.get(f"{url}/content")
+    assert derived in before.json()["text"]
+    assert "memoryCitation" in before.text
+    assert (await admin.get(block_url)).status_code == 200
+
+    raised = await world.owner.client.put(
+        f"/memory/items/{uncited.id}/level", json={"level_rank": 30}
+    )
+    assert raised.status_code == 200, raised.text
+    after = await admin.get(f"{url}/content")
+    assert after.json()["text"] == "The ordinary page text."
+    [group] = after.json()["content"]["content"]
+    assert len(group["content"]) == 1
+    assert (await admin.get(block_url)).status_code == 404
+    assert derived in (await world.owner.client.get(f"{url}/content")).json()["text"]
+
+    page_id = uuid.UUID(page["id"])
+    assert await mirror.sync_page(db, page_id)
+    await db.commit()
+    mirrored = await mirror_of(db, page_id)
+    assert mirrored.body == "The ordinary page text."
+    token = (await api.token(world.admin, read_only=True))[1]["token"]
+    async with connect_mcp(token) as client:
+        result = await ok(client, "get_page", id=page["id"])
+    assert result.data["markdown"] == "The ordinary page text."
+    export = await build(await request(world.admin, world.acme))
+    archive = await download(world.admin, export)
+    content = archive.read("pages/general/Falcon plan.md").decode()
+    assert content.endswith("The ordinary page text.\n")
+    assert derived not in content
+    assert "writingAnswer" not in content
+    async with connected(server, world.admin, page) as (_, doc):
+        assert derived.encode() not in doc.get_update()
+        assert derived not in json.dumps(document.to_json(doc))
+        assert document.plain_text(doc) == "The ordinary page text."
+
+
+async def test_whole_page_replacement_preserves_omitted_blocks(
+    world: World, model: FakeChat, server: Server
+) -> None:
+    page = await create(world.owner, world.general, "Draft", level_rank=0)
+    await write(world.owner, page, "Replace this text")
+    url = f"/pages/{page['id']}"
+    extra = {
+        "type": "blockContainer",
+        "attrs": {"id": "image"},
+        "content": [
+            {
+                "type": "image",
+                "attrs": {
+                    "url": "https://example.invalid/fixture.png",
+                    "caption": "Keep this image",
+                },
+            },
+        ],
+    }
+    async with connected(server, world.owner, page) as (socket, doc):
+        draft = document.load(doc.get_update())
+        document.append_content(
+            draft, {"type": "doc", "content": [{"type": "blockGroup", "content": [extra]}]}
+        )
+        await socket.send(create_update_message(draft.get_update(doc.get_state())))
+    async with asyncio.timeout(5):
+        while True:
+            saved = (await world.owner.client.get(f"{url}/content")).json()
+            if "Keep this image" in saved["text"]:
+                break
+            await asyncio.sleep(0.02)
+    model.reply = "Rewritten"
+    response = await world.owner.client.post(
+        f"{url}/writing",
+        json={
+            "action": "shorter",
+            "version": saved["version"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    [prompt] = model.prompts(FAST_MODEL)
+    assert "Keep this image" not in prompt
+    result = response.json()
+    async with connected(server, world.owner, page) as (socket, doc):
+        assert await submit(
+            socket,
+            doc,
+            result["proposal"],
+            lambda draft: document.replace_content(draft, result["replace"]),
+        )
+    saved = (await world.owner.client.get(f"{url}/content")).json()
+    assert saved["text"] == "Rewritten\nKeep this image"
+    assert extra in list(document.nodes(saved["content"]))

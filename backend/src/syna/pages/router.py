@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, WebSocket, status
 from pycrdt import Doc
+from sqlalchemy import select
 
 from syna import errors
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
@@ -22,6 +23,7 @@ from syna.pages import (
     service,
     verification,
     writing,
+    writing_answers,
 )
 from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision
 from syna.pages.realtime import rooms
@@ -361,8 +363,8 @@ async def list_trashed_pages(
 # --- Content ----------------------------------------------------------------
 
 
-async def _content(session: SessionDep, page_id: uuid.UUID) -> PageContent:
-    body = await reading.content(session, page_id)
+async def _content(session: SessionDep, found: service.PageAccess) -> PageContent:
+    body = await writing_answers.content(session, found)
     return PageContent(
         version=body.version,
         text=body.text,
@@ -375,7 +377,7 @@ async def _content(session: SessionDep, page_id: uuid.UUID) -> PageContent:
 async def get_page_content(found: Readable, session: SessionDep) -> PageContent:
     """The content as stored, including what connected editors typed until now."""
     await rooms.flush(found.page.id)
-    return await _content(session, found.page.id)
+    return await _content(session, found)
 
 
 @router.get("/pages/{page_id}/writing", responses=errors.responses(404, 409))
@@ -389,7 +391,7 @@ async def get_page_writing(found: Readable, session: SessionDep) -> writing.Writ
 )
 async def rewrite_page(
     payload: writing.WritingRequest, found: Editable, session: SessionDep
-) -> writing.WritingResult:
+) -> writing.RewriteProposal:
     return await writing.rewrite(session, found, payload)
 
 
@@ -401,6 +403,17 @@ async def ask_about_page(
     payload: writing.PageQuestion, found: Readable, session: SessionDep
 ) -> writing.PageAnswer:
     return await writing.ask(session, found, payload)
+
+
+@router.get("/pages/{page_id}/writing-answers/{block_id}", responses=errors.responses(404))
+async def get_writing_answer(
+    block_id: uuid.UUID, found: Readable, session: SessionDep
+) -> list[dict]:
+    state = await session.scalar(select(Page.state).where(Page.id == found.page.id))
+    content = await writing_answers.read_block(session, found, state, block_id)
+    if content is None:
+        raise errors.ApiError(404, "page.writing_answer_missing", "Answer not found.")
+    return content
 
 
 @router.post(
@@ -445,7 +458,7 @@ async def update_page_content(
         ) from too_large
     except realtime.PageGone as gone:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Page not found") from gone
-    return await _content(session, found.page.id)
+    return await _content(session, found)
 
 
 # --- Revisions --------------------------------------------------------------

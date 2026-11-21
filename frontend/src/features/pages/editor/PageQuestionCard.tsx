@@ -9,8 +9,8 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { paths } from '@/lib/paths'
 import type { Schemas } from '@/api/client'
 import type { PageEditor } from './schema'
-import { askPage, checkWriting, writingError } from './writingApi'
-import { answerContent, insertAnswer } from './writingEditor'
+import { askPage, checkWriting, writingError, type WritingError } from './writingApi'
+import { insertAnswer } from './writingEditor'
 
 interface Props {
   editor: PageEditor
@@ -21,7 +21,7 @@ interface Props {
   levels: Level[]
   blocked: string | null
   close: () => void
-  apply: (edit: () => void) => boolean
+  apply: (proposal: string, edit: () => void) => Promise<WritingError | undefined>
 }
 
 export function PageQuestionCard({
@@ -133,18 +133,23 @@ export function PageQuestionCard({
         return
       }
       const position = anchored.current
-      const target = editor.prosemirrorView?.domAtPos(position).node
-      const element = target instanceof Element ? target : target?.parentElement
-      if (
-        !apply(() => insertAnswer(editor, position, answerContent(answer.text, answer.sources)))
-      ) {
-        setError(t('writing.offline'))
+      const error = await apply(answer.proposal, () =>
+        insertAnswer(editor, position, answer.block_id),
+      )
+      if (error) {
+        setError(t(`writing.${error}`))
         return
       }
       insertedDoc.current = editor.prosemirrorState.doc
       setInserted(true)
-      const block = element?.closest('.bn-block-outer')
-      if (block && block.getBoundingClientRect().bottom > card.current!.getBoundingClientRect().top)
+      const block = editor.prosemirrorView?.dom.querySelector(
+        `[data-id="${CSS.escape(answer.block_id)}"]`,
+      )
+      if (
+        block &&
+        card.current &&
+        block.getBoundingClientRect().bottom > card.current.getBoundingClientRect().top
+      )
         block.scrollIntoView({ block: 'start' })
     } catch (cause) {
       setError(t(`writing.${writingError(cause)}`))

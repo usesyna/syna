@@ -33,7 +33,13 @@ import { PageQuestionCard } from './PageQuestionCard'
 import { sendWritingEdit } from './realtimeSession'
 import type { PageBlock, PageEditor } from './schema'
 import { isolateUndo } from './undo'
-import { checkWriting, proposeWriting, writingAvailability, writingError } from './writingApi'
+import {
+  checkWriting,
+  proposeWriting,
+  writingAvailability,
+  writingError,
+  writingPageContent,
+} from './writingApi'
 import type { WritingError } from './writingApi'
 import { applyProposal, proposalBlocks, writingSnapshot } from './writingEditor'
 import type { WritingAction, WritingSnapshot } from './writingEditor'
@@ -85,7 +91,7 @@ interface Props {
 type WritingPanel = {
   snapshot: WritingSnapshot
   action?: WritingAction
-  result?: Schemas['WritingResult']
+  result?: Schemas['RewriteProposal']
   busy?: boolean
   error?: WritingError | 'noText'
 }
@@ -183,7 +189,16 @@ export function WritingTools({
     const request = ++revision.current
     setPanel({ snapshot, action, busy: true })
     try {
-      const result = await proposeWriting(pageId, { action, text: snapshot.text })
+      const { version } = await writingPageContent(pageId)
+      if (!editor.prosemirrorState.doc.eq(snapshot.doc)) {
+        if (request === revision.current) setPanel({ snapshot, action, error: 'changed' })
+        return
+      }
+      const result = await proposeWriting(pageId, {
+        action,
+        version,
+        selection: snapshot.whole ? null : [snapshot.selection.from, snapshot.selection.to],
+      })
       if (request !== revision.current) return
       setPanel({ snapshot, action, result })
     } catch (cause) {
@@ -191,11 +206,25 @@ export function WritingTools({
     }
   }
 
-  function apply(edit: () => void) {
-    const applied = sendWritingEdit(provider, () => isolateUndo(editor, edit))
-    if (applied)
-      void client.invalidateQueries({ queryKey: pageKeys.revisions(pageId), refetchType: 'none' })
-    return applied
+  async function apply(proposal: string, edit: () => void): Promise<WritingError | undefined> {
+    const pending = sendWritingEdit(
+      provider,
+      proposal,
+      () => isolateUndo(editor, edit),
+      () => editor.undo(),
+    )
+    if (!pending) return 'offline'
+    // Keep a rejected transaction at the top of this editor's undo stack.
+    const view = editor.prosemirrorView
+    const editorEditable = view?.props.editable
+    view?.setProps({ editable: () => false })
+    try {
+      if (!(await pending)) return 'changed'
+    } finally {
+      view?.setProps({ editable: editorEditable })
+    }
+    void client.invalidateQueries({ queryKey: pageKeys.revisions(pageId), refetchType: 'none' })
+    void client.invalidateQueries({ queryKey: ['page-writing-answer', pageId] })
   }
 
   const blocks =
@@ -210,8 +239,11 @@ export function WritingTools({
       await checkWriting(pageId, panel.result.context)
       if (request !== revision.current || !editor.isEditable) return
       if (!editor.prosemirrorState.doc.eq(panel.snapshot.doc)) return failed('changed')
-      if (!apply(() => applyProposal(editor, panel.snapshot, blocks, replace)))
-        return failed('offline')
+      const { result } = panel
+      const error = await apply(result.proposal, () => {
+        applyProposal(editor, replace ? result.replace : result.insert)
+      })
+      if (error) return failed(error)
       dismiss()
       editor.focus()
     } catch (cause) {

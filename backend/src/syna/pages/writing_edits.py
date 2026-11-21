@@ -1,0 +1,265 @@
+"""Resolve writing passages and prepare the exact document changes offered for confirmation."""
+
+import hashlib
+import json
+import re
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+from syna.pages import document
+
+# Only these bodies participate in a rewrite. Their surrounding layout, media, references
+# stored as blocks, and generated regions are outside the passage.
+_TEXT_BLOCKS = {
+    "paragraph",
+    "heading",
+    "quote",
+    "callout",
+    "bulletListItem",
+    "numberedListItem",
+    "checkListItem",
+    "toggleListItem",
+    "codeBlock",
+    "table",
+}
+_LEAVES = {
+    "audio",
+    "childPages",
+    "databaseView",
+    "divider",
+    "file",
+    "hardBreak",
+    "image",
+    "livingBlock",
+    "memoryCitation",
+    "pageMention",
+    "userMention",
+    "video",
+    "whiteboard",
+    document.WRITING_ANSWER,
+}
+_DEFAULTS = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
+Json = document.Json
+
+
+def _size(node: Json) -> int:
+    kind = node["type"]
+    if kind == "text":
+        return len(node["text"].encode("utf-16-le")) // 2
+    if kind in _LEAVES:
+        return 1
+    return 2 + sum(_size(child) for child in node.get("content", []))
+
+
+def _positioned(node: Json, start: int) -> Iterator[tuple[Json, int]]:
+    for child in node.get("content", []):
+        yield child, start
+        start += _size(child)
+
+
+def _slice_inline(body: Json, start: int, end: int) -> list[Json]:
+    result = []
+    for child, position in _positioned(body, 0):
+        stop = position + _size(child)
+        if position >= end or stop <= start:
+            continue
+        if child["type"] == "text":
+            raw = child["text"].encode("utf-16-le")
+            value = raw[2 * max(0, start - position) : 2 * min(stop - position, end - position)]
+            result.append({**child, "text": value.decode("utf-16-le")})
+        else:
+            result.append(child)
+    return result
+
+
+def _passage(node: Json, start: int, end: int) -> str:
+    if node["type"] in {"table", "tableRow", "tableCell", "tableHeader"}:
+        return "\n".join(
+            text
+            for child, position in _positioned(node, 0)
+            if (text := _passage(child, start - position - 1, end - position - 1))
+        )
+    return "".join(
+        child.get("text", "\n" if child["type"] == "hardBreak" else "")
+        for child in _slice_inline(node, start, end)
+    )
+
+
+@dataclass(frozen=True)
+class Part:
+    id: str
+    start: int
+    end: int
+    text: str
+
+
+def passage(snapshot: Json, selection: tuple[int, int] | None) -> list[Part]:
+    def walk(node: Json, offset: int) -> Iterator[Part]:
+        children = list(_positioned(node, offset))
+        if node["type"] == "blockContainer" and children:
+            body, position = children[0]
+            if body["type"] in {document.LIVING_BLOCK, document.WRITING_ANSWER}:
+                return
+            if body["type"] in _TEXT_BLOCKS:
+                size = _size(body) - 2
+                start, end = 0, size
+                if selection is not None:
+                    start = max(start, selection[0] - position - 1)
+                    end = min(end, selection[1] - position - 1)
+                if start < end and (text := _passage(body, start, end)).strip():
+                    yield Part(node["attrs"]["id"], start, end, text)
+            children = children[1:]
+        for child, position in children:
+            yield from walk(child, position + 1)
+
+    return list(walk(snapshot, 0))
+
+
+def _block(body: Json, *, id: str | None = None) -> Json:
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": id or str(uuid.uuid4())},
+        "content": [body],
+    }
+
+
+def _text_block(kind: str, text: str, attrs: Json | None = None) -> Json:
+    return {
+        "type": kind,
+        "attrs": attrs or {},
+        "content": [{"type": "text", "text": text}] if text else [],
+    }
+
+
+def proposal_blocks(action: str, text: str) -> list[Json]:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if action == "table":
+        rows = [
+            [
+                cell.strip().replace(r"\|", "|")
+                for cell in re.split(r"(?<!\\)\|", line.removeprefix("|").removesuffix("|"))
+            ]
+            for line in lines
+            if "|" in line
+        ]
+        rows = [row for row in rows if not all(re.fullmatch(r":?-+:?", cell) for cell in row)]
+        if rows:
+            width = len(rows[0])
+            return [
+                _block(
+                    {
+                        "type": "table",
+                        "content": [
+                            {
+                                "type": "tableRow",
+                                "content": [
+                                    {
+                                        "type": "tableHeader" if index == 0 else "tableCell",
+                                        "content": [_text_block("tableParagraph", cell)],
+                                    }
+                                    for cell in (row + [""] * width)[:width]
+                                ],
+                            }
+                            for index, row in enumerate(rows)
+                        ],
+                    }
+                )
+            ]
+    if action in {"list", "checklist", "actions"}:
+        kind = "bulletListItem" if action == "list" else "checkListItem"
+        return [
+            _block(_text_block(kind, re.sub(r"^(?:[-*+] |\d+[.)] )(?:\[[ xX]\] )?", "", line)))
+            for line in lines
+        ]
+    return [_block(_text_block("paragraph", line)) for line in lines]
+
+
+def edits(
+    snapshot: Json, parts: list[Part], blocks: list[Json], *, whole: bool
+) -> tuple[Json, Json]:
+    """Keep the structure around the passage and every block excluded from the preview."""
+    first, last = parts[0].id, parts[-1].id
+    targets = {part.id: part for part in parts}
+    inline = (
+        not whole
+        and first == last
+        and len(blocks) == 1
+        and blocks[0]["content"][0]["type"] == "paragraph"
+    )
+
+    def apply(node: Json, replace: bool) -> list[Json]:
+        children = [piece for child in node.get("content", []) for piece in apply(child, replace)]
+        current = {**node, "content": children} if "content" in node else node
+        id = (node.get("attrs") or {}).get("id")
+        if node["type"] != "blockContainer" or id not in targets:
+            return [current]
+        if not replace:
+            return [current, *blocks] if id == last else [current]
+        part = targets[id]
+        body, *nested = children
+        before = after = []
+        if body["type"] != "table":
+            before = _slice_inline(body, 0, part.start)
+            after = _slice_inline(body, part.end, _size(body) - 2)
+        elif part.start or part.end < _size(body) - 2:
+            # A partial table selection supplies text without deleting unselected cells.
+            return [current, *blocks] if id == first else [current]
+        if inline and body["type"] not in {"table", "codeBlock"}:
+            return [
+                {
+                    **current,
+                    "content": [
+                        {**body, "content": before + blocks[0]["content"][0]["content"] + after},
+                        *nested,
+                    ],
+                }
+            ]
+        leading = [{**current, "content": [{**body, "content": before}, *nested]}] if before else []
+        trailing = []
+        if after or (nested and not before):
+            tail = {**body, "content": after} if after else _text_block("paragraph", "")
+            trailing = [{**current, "content": [tail, *([] if before else nested)]}]
+            if before:
+                trailing[0] = _block(tail)
+        return [*leading, *(blocks if id == first else []), *trailing]
+
+    return apply(snapshot, True)[0], apply(snapshot, False)[0]
+
+
+def fingerprint(snapshot: Json) -> str:
+    """Compare node content rather than the client-specific encoding of its Yjs operations."""
+
+    def canonical(node: Json) -> Json:
+        kind = node["type"]
+        result = {key: value for key, value in node.items() if key not in {"attrs", "content"}}
+        defaults = {**_DEFAULTS}
+        if kind == "checkListItem":
+            defaults["checked"] = False
+        if kind in {"tableCell", "tableHeader"}:
+            defaults.update(colspan=1, rowspan=1)
+        attrs = {
+            key: value
+            for key, value in (node.get("attrs") or {}).items()
+            if value is not None and (key not in defaults or value != defaults[key])
+        }
+        if attrs:
+            result["attrs"] = attrs
+        children: list[Json] = []
+        for child in node.get("content", []):
+            value = canonical(child)
+            if (
+                value["type"] == "text"
+                and children
+                and children[-1]["type"] == "text"
+                and children[-1].get("marks") == value.get("marks")
+            ):
+                children[-1]["text"] += value["text"]
+            else:
+                children.append(value)
+        if children:
+            result["content"] = children
+        return result
+
+    encoded = json.dumps(canonical(snapshot), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(encoded.encode()).hexdigest()

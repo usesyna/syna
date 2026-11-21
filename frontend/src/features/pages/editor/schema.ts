@@ -7,6 +7,7 @@ import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
 import { calloutBlock } from './CalloutBlock'
 import { childPagesBlockSpec } from './ChildPagesBlock'
 import { memoryCitation, pageMention } from './ReferenceChips'
+import { writingAnswerBlock } from './WritingAnswerBlock'
 
 // Images go to the project's attachments at the level of the page. Video, audio
 // and generic files are left out until pages have a place to show them.
@@ -58,6 +59,7 @@ export const pageSchema = withMultiColumn(
       // The sub-pages of the page, read for each reader: the block stores nothing.
       childPages: childPagesBlockSpec(),
       livingBlock: livingBlockSpec(),
+      writingAnswer: writingAnswerBlock(),
       // A whiteboard or a database shown in the page, by id (see features/embeds).
       whiteboard: whiteboardBlockSpec(),
       databaseView: databaseViewBlockSpec(),

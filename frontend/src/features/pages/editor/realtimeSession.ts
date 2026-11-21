@@ -13,32 +13,95 @@ interface Entry {
   timer: ReturnType<typeof setTimeout> | null
 }
 
-const writingSockets = new WeakSet<WebSocket>()
+const writingUpdates = new WeakMap<WebSocket, { proposal: Uint8Array; sent: boolean }>()
+
+function lengthBytes(length: number) {
+  const bytes: number[] = []
+  while (length >= 128) {
+    bytes.push((length & 127) | 128)
+    length >>>= 7
+  }
+  return [...bytes, length]
+}
 
 class PageSocket extends WebSocket {
+  constructor(url: string | URL, protocols?: string | string[]) {
+    super(url, protocols)
+    this.addEventListener('message', (event: MessageEvent) => {
+      if (!(event.data instanceof ArrayBuffer)) return
+      const data = new Uint8Array(event.data)
+      if (data[0] !== 5) return
+      event.stopImmediatePropagation()
+      this.dispatchEvent(new CustomEvent('writing-result', { detail: data[1] === 1 }))
+    })
+  }
+
   override send(data: Parameters<WebSocket['send']>[0]) {
-    if (writingSockets.has(this) && data instanceof Uint8Array && data[0] === 0 && data[1] === 2) {
-      // Keep the Yjs update payload and use the page protocol's writing message type.
-      const message = data.slice()
-      message[0] = 4
+    const writing = writingUpdates.get(this)
+    if (writing && data instanceof Uint8Array && data[0] === 0 && data[1] === 2) {
+      const header = [4, 2, ...lengthBytes(writing.proposal.length)]
+      const message = new Uint8Array(header.length + writing.proposal.length + data.length - 2)
+      message.set(header)
+      message.set(writing.proposal, header.length)
+      message.set(data.subarray(2), header.length + writing.proposal.length)
       super.send(message)
+      writing.sent = true
     } else {
       super.send(data)
     }
   }
 }
 
-/** Tag the update from one local transaction so the server can keep its attributed version. */
-export function sendWritingEdit(provider: WebsocketProvider, edit: () => void): boolean {
+/** Send one local transaction with its proposal and wait for the server to store it. */
+export function sendWritingEdit(
+  provider: WebsocketProvider,
+  proposal: string,
+  edit: () => void,
+  revert: () => void,
+): Promise<boolean> | null {
   const socket = provider.ws
-  if (!provider.synced || socket?.readyState !== WebSocket.OPEN) return false
-  writingSockets.add(socket)
-  try {
-    edit()
-  } finally {
-    writingSockets.delete(socket)
-  }
-  return true
+  if (!provider.synced || socket?.readyState !== WebSocket.OPEN) return null
+  const writing = { proposal: new TextEncoder().encode(proposal), sent: false }
+  const before = Y.encodeStateVector(provider.doc)
+  return new Promise((resolve, reject) => {
+    function finish(accepted: boolean) {
+      clearTimeout(timeout)
+      socket!.removeEventListener('writing-result', result)
+      socket!.removeEventListener('close', closed)
+      if (!accepted && writing.sent) {
+        revert()
+        syncRevertedEdit(provider, before)
+      }
+      resolve(accepted)
+    }
+    const result = (event: Event) => finish((event as CustomEvent<boolean>).detail)
+    const closed = () => finish(false)
+    const timeout = setTimeout(closed, 10_000)
+    socket.addEventListener('writing-result', result)
+    socket.addEventListener('close', closed)
+    writingUpdates.set(socket, writing)
+    try {
+      edit()
+      if (!writing.sent) finish(false)
+    } catch (cause) {
+      reject(cause)
+      finish(false)
+    } finally {
+      writingUpdates.delete(socket)
+    }
+  })
+}
+
+/** Send the reverted state after a rejected edit so later edits have its Yjs clocks. */
+function syncRevertedEdit(provider: WebsocketProvider, before: Uint8Array) {
+  const socket = provider.ws
+  if (socket?.readyState !== WebSocket.OPEN) return
+  const update = Y.encodeStateAsUpdate(provider.doc, before)
+  const header = [0, 1, ...lengthBytes(update.length)]
+  const message = new Uint8Array(header.length + update.length)
+  message.set(header)
+  message.set(update, header.length)
+  socket.send(message)
 }
 
 // A session outlives a quick unmount and mount of its editor (React's strict

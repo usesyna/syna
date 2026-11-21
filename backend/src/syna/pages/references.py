@@ -23,7 +23,7 @@ from syna.memory import access
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.memory.schemas import RelatedItem
-from syna.pages import document, reading
+from syna.pages import document, writing_answers
 from syna.pages.models import Page, PageReference, ReferenceTarget
 from syna.pages.schemas import (
     PageCitation,
@@ -289,7 +289,9 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     pages = [row.target_id for row in stored if row.target_type is ReferenceTarget.PAGE]
     page = found.page
     # In document order, from the stored content rather than the rows.
-    snapshot = (await reading.content(session, page.id)).snapshot
+    snapshot = (await writing_answers.content(session, found)).snapshot
+    cited, _ = document.references(snapshot)
+    items = list(dict.fromkeys([*items, *sorted(cited)]))
     stored_boards = {
         row.target_id for row in stored if row.target_type is ReferenceTarget.WHITEBOARD
     }

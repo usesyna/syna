@@ -1,7 +1,7 @@
 import { BlockNoteEditor } from '@blocknote/core'
 import { describe, expect, it } from 'vitest'
 import { pageSchema } from './schema'
-import { answerContent, applyProposal, proposalBlocks, writingSnapshot } from './writingEditor'
+import { applyProposal, insertAnswer, proposalBlocks, writingSnapshot } from './writingEditor'
 
 describe('writing proposals', () => {
   it('creates native lists, checklists and tables', () => {
@@ -24,48 +24,36 @@ describe('writing proposals', () => {
     ])
   })
 
-  it('only turns known memory sources into citations, including grouped numbers', () => {
-    expect(
-      answerContent('March [1, 2]. Later [3].', [
-        { number: 1, item_id: null, title: 'This page', level_rank: 10 },
-        { number: 2, item_id: 'item', title: 'Note', level_rank: 10 },
-      ]),
-    ).toEqual(['March ', { type: 'memoryCitation', props: { itemId: 'item' } }, '. Later ', '.'])
-  })
-
-  it('transforms selected blocks and replaces the whole page through the editor', () => {
+  it('applies a whole-page plan while keeping the image and living block', () => {
     const editor = BlockNoteEditor.create({
       schema: pageSchema,
       initialContent: [
-        { id: 'before', content: 'Before' },
-        { id: 'selection', content: 'Coordinator and owner' },
-        { id: 'after', content: 'After' },
+        { id: 'text', content: 'Before' },
+        { id: 'image', type: 'image', props: { url: '/fixture.png', caption: 'Kept image' } },
+        { id: 'living', type: 'livingBlock', children: [{ content: 'Generated elsewhere' }] },
       ],
     })
-    editor.setTextCursorPosition('selection', 'start')
-    editor.transact((tr) => {
-      const selection = tr.selection
-      const Selection = selection.constructor as unknown as {
-        create: (doc: typeof tr.doc, from: number, to: number) => typeof selection
-      }
-      tr.setSelection(Selection.create(tr.doc, selection.from, selection.from + 21))
-    })
-    const selected = writingSnapshot(editor)
-    expect(selected.text).toBe('Coordinator and owner')
-    applyProposal(
-      editor,
-      selected,
-      proposalBlocks('table', '| Person | Role |\n| --- | --- |\n| Ada | Owner |'),
-      true,
-    )
-    expect(editor.document.map((block) => block.type)).toEqual(['paragraph', 'table', 'paragraph'])
-    expect(editor.document.at(0)?.id).toBe('before')
-    expect(editor.document.at(-1)?.id).toBe('after')
+    editor.setTextCursorPosition('text', 'start')
+    const snapshot = writingSnapshot(editor)
+    expect(snapshot.text).toBe('Before')
+    const json = snapshot.doc.toJSON()
+    const body = json.content[0].content[0]
+    body.content[0].content[0].text = 'Rewritten'
+    applyProposal(editor, json)
+    expect(editor.document.map((block) => block.id)).toEqual(['text', 'image', 'living'])
+    expect(writingSnapshot(editor).text).toBe('Rewritten')
+    expect(editor.getBlock('living')?.children).toHaveLength(1)
+  })
 
-    editor.setTextCursorPosition('before')
-    const whole = writingSnapshot(editor)
-    expect(whole.text).toBe('Before\nPerson\nRole\nAda\nOwner\nAfter')
-    applyProposal(editor, whole, proposalBlocks('summarise', 'Ada owns this work.'), true)
-    expect(writingSnapshot(editor).text).toBe('Ada owns this work.')
+  it('inserts an opaque answer block next to the cursor and keeps the original paragraph', () => {
+    const editor = BlockNoteEditor.create({
+      schema: pageSchema,
+      initialContent: [{ id: 'original', content: 'Ordinary text' }],
+    })
+    editor.setTextCursorPosition('original', 'start')
+    insertAnswer(editor, editor.prosemirrorState.selection.from, 'answer')
+    expect(editor.document[0]?.id).toBe('original')
+    expect(editor.document[1]).toMatchObject({ id: 'answer', type: 'writingAnswer' })
+    expect(writingSnapshot(editor).text).toBe('Ordinary text')
   })
 })

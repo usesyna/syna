@@ -38,7 +38,7 @@ from dataclasses import dataclass, replace
 from typing import Any, NoReturn
 
 import psycopg
-from fastapi import WebSocket, status
+from fastapi import HTTPException, WebSocket, status
 from pycrdt import (
     Awareness,
     Decoder,
@@ -107,6 +107,8 @@ COLORS = (
 _QUERY_AWARENESS = 3
 _STORED_SNAPSHOT = b"\x04"
 _WRITING_UPDATE = 4
+_WRITING_RESULT = 5
+_MAX_WRITING_PROPOSAL = 128 * 1024
 _EMPTY_UPDATE = b"\x00\x00"
 
 # Before a document is stored, each guard may put back what the server owns in it (the
@@ -389,24 +391,82 @@ class Room:
     async def validate_client_update(self, update: bytes) -> None:
         """Check domain-specific rules before applying and broadcasting a client update."""
 
-    async def apply_writing(self, connection: Connection, update: bytes) -> None:
+    async def apply_writing(self, connection: Connection, token: str, update: bytes) -> None:
+        from syna.pages import writing
+
         async with self.lock:
             while self.dirty:
                 await self.store()
             await connection.checked.wait()
             if not connection.can_write:
-                return
-            await self.apply_client_update(connection, update)
-            if not self.dirty:
-                return
-
-            async def record(session: AsyncSession, version: int) -> None:
+                raise writing.changed()
+            async with SessionLocal() as session:
+                cookie = connection.websocket.cookies.get(SESSION_COOKIE)
+                principal = await principal_from_session_token(session, cookie) if cookie else None
+                if principal is None or principal.user_id != connection.user_id:
+                    raise writing.changed()
+                found = await service.get_page(
+                    session, principal, self.page_id, Role.EDITOR, in_trash=False
+                )
+                proposal = await writing.lock_proposal(session, found, token)
+                await self.lock_tenancy(session)
+                await reading.lock_sources(session, self.page_id)
+                await self.merge_stored(session)
+                await reading.require_writable(session, self.page_id)
+                if len(update) > get_settings().realtime_max_update_bytes:
+                    raise UpdateRejected("Writing update is too large", CLOSE_TOO_LARGE)
+                draft = document.load(self.doc.get_update())
+                draft.apply_update(update)
+                writing.authorize_edit(
+                    session,
+                    proposal,
+                    self.version,
+                    document.to_json(self.doc),
+                    document.to_json(draft),
+                )
+                before_guards = draft.get_state()
+                for guard in document_guards:
+                    await guard(session, self.page_id, draft)
+                server_update = draft.get_update(before_guards)
+                update = draft.get_update(self.doc.get_state())
+                state = draft.get_update()
+                self.within_limit(state)
+                text, snapshot = document.derive(draft)
+                version = await service.store_content(
+                    session,
+                    self.page_id,
+                    state=state,
+                    text=text,
+                    snapshot=snapshot,
+                    editor_id=connection.user_id,
+                )
+                if version is None:
+                    raise writing.changed()
                 await service.keep_writing_version(
                     session, self.page_id, version, connection.user_id
                 )
-
-            await self.store(record=record)
+                await session.commit()
+            self._apply_stored_edit(connection, update, state, version)
+            if server_update != _EMPTY_UPDATE:
+                connection.send(create_update_message(server_update))
         await announce_stored(self.page_id)
+
+    def _apply_stored_edit(
+        self, connection: Connection, update: bytes, state: bytes, version: int
+    ) -> None:
+        # The stored edit can now reach clients, including those in other processes.
+        self._origin = connection
+        self._applying_stored = True
+        try:
+            self.doc.apply_update(update)
+        finally:
+            self._origin = None
+            self._applying_stored = False
+        # Stored above with its author: nothing of it is pending.
+        self.content_editors.discard(connection.user_id)
+        self.size = len(state)
+        self.version = version
+        self._acknowledge(state)
 
     def _check_size(self, update: bytes) -> None:
         """Refuse an update that is too large, or that would make the document too large.
@@ -1194,7 +1254,8 @@ async def _receive(connection: Connection, room: Room) -> None:
             continue
         # Checked before anything is decoded, whatever the kind of message.
         limit = get_settings().realtime_max_update_bytes
-        if len(data) > limit + _FRAME_OVERHEAD:
+        envelope = _MAX_WRITING_PROPOSAL if data[0] == _WRITING_UPDATE else 0
+        if len(data) > limit + _FRAME_OVERHEAD + envelope:
             connection.close(CLOSE_TOO_LARGE, f"Update too large: the limit is {limit} bytes")
             return
         if not connection.allow_message():
@@ -1205,8 +1266,27 @@ async def _receive(connection: Connection, room: Room) -> None:
             await room.client_updates_allowed.wait()
         try:
             if data[0] == _WRITING_UPDATE and room.kind in DOCUMENT_KINDS:
-                if connection.can_write and data[1] == YSyncMessageType.SYNC_UPDATE:
-                    await room.apply_writing(connection, read_message(data[2:]))
+                accepted = False
+                if (
+                    connection.can_write
+                    and len(data) > 2
+                    and data[1] == YSyncMessageType.SYNC_UPDATE
+                ):
+                    try:
+                        decoder = Decoder(data[2:])
+                        proposal = decoder.read_var_string()
+                        update = decoder.read_message()
+                        if proposal and len(proposal) <= _MAX_WRITING_PROPOSAL and update:
+                            await room.apply_writing(connection, proposal, update)
+                            accepted = True
+                    except (HTTPException, UnicodeDecodeError, IndexError, RuntimeError):
+                        pass
+                connection.send(bytes((_WRITING_RESULT, accepted)))
+            elif room.kind in DOCUMENT_KINDS:
+                # In turn with writing edits, which store under the lock.
+                async with room.lock:
+                    await connection.checked.wait()
+                    await room.receive(connection, data)
             else:
                 await room.receive(connection, data)
         except UpdateRejected as rejected:

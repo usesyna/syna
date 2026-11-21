@@ -1,4 +1,16 @@
 import { expect, test } from '@playwright/test'
+import { startFakeModel } from './fakeModel'
+import type { FakeModel } from './fakeModel'
+
+let model: FakeModel
+
+test.beforeEach(async () => {
+  model = await startFakeModel()
+})
+
+test.afterEach(async () => {
+  await model.close()
+})
 
 test('preview, collaborate and undo a writing edit, then ask from the page card', async ({
   page,
@@ -36,42 +48,27 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   const peer = await context.newPage()
   const url = `/w/${workspace.slug}/p/${project.slug}/pages/${doc.id}`
 
-  let available = false
-  let blocked = false
-  const provenance = { project_id: project.id, level_rank: 10, item_ids: [] }
-  await page.route(`**${base}/writing`, async (route) => {
-    if (route.request().method() === 'GET') {
-      await route.fulfill({
-        json: {
-          slot: available ? 'fast' : null,
-          ceiling_rank: blocked ? 0 : null,
-          blocked,
-        },
-      })
-      return
-    }
-    expect(route.request().postDataJSON()).toEqual({ action: 'english', text: 'old text' })
-    await route.fulfill({ json: { text: 'new text', context: provenance } })
-  })
-  const citationId = '2dfcf281-97f2-4df3-83d6-2a16a5ba7d10'
-  let asked = 0
-  await page.route(`**${base}/question`, async (route) => {
-    const body = route.request().postDataJSON()
-    expect(body.include_memory).toBe(true)
-    expect(body.previous_question).toBe(asked ? 'What is the plan?' : null)
-    asked += 1
-    await route.fulfill({
-      json: {
-        text: 'Launch in March [1, 2].',
-        material_left_out: true,
-        context: provenance,
-        sources: [
-          { number: 1, item_id: null, title: 'Launch plan', level_rank: 10 },
-          { number: 2, item_id: citationId, title: 'Launch note', level_rank: 10 },
-        ],
+  for (const level_rank of [10, 20]) {
+    const response = await request.post('/api/v1/memory/items', {
+      data: {
+        kind: 'note',
+        project_id: project.id,
+        title: level_rank === 10 ? 'Launch note' : 'Restricted launch note',
+        body: 'What is the plan? Launch in March.',
+        level_rank,
       },
     })
-  })
+    expect(response.ok()).toBe(true)
+  }
+  await expect
+    .poll(async () => {
+      const response = await request.get(`/api/v1/workspaces/${workspace.id}/search?q=launch`)
+      const { hits } = await response.json()
+      return hits.filter((item: { item_type: string }) => item.item_type === 'note').length
+    })
+    .toBe(2)
+
+  const settings = `/api/v1/workspaces/${workspace.id}/settings`
   const editor = page.locator('.bn-editor')
   await page.goto(url)
   await expect(editor).toContainText('Keep the old text and the ending.')
@@ -81,8 +78,21 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   await page.keyboard.press('Escape')
   await page.keyboard.press('Backspace')
 
-  available = true
-  blocked = true
+  expect(
+    (
+      await request.put(`/api/v1/workspaces/${workspace.id}/models/fast`, {
+        data: {
+          provider: 'openai_compatible',
+          model: 'fake-fast',
+          base_url: model.url,
+          api_key: 'sk-fake',
+        },
+      })
+    ).ok(),
+  ).toBe(true)
+  expect((await request.patch(settings, { data: { external_processing_max_rank: 0 } })).ok()).toBe(
+    true,
+  )
   const availability = () =>
     page.waitForResponse(
       (response) =>
@@ -96,7 +106,10 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   await page.keyboard.press('ControlOrMeta+j')
   await expect(page.getByText('Nothing was sent.', { exact: false })).toBeVisible()
 
-  blocked = false
+  expect(
+    (await request.patch(settings, { data: { external_processing_max_rank: null } })).ok(),
+  ).toBe(true)
+  model.rewrite = 'new text'
   const ready = availability()
   await page.reload()
   await ready
@@ -123,7 +136,12 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   })
   await page.getByRole('button', { name: 'Assistant', exact: true }).click()
   await page.getByRole('button', { name: 'Translate', exact: true }).click()
+  const rewrite = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && response.url().endsWith(`${base}/writing`),
+  )
   await page.getByRole('button', { name: 'Into English' }).click()
+  expect((await rewrite).ok()).toBe(true)
   await expect(page.getByRole('region', { name: 'Preview' })).toContainText('new text')
   await expect(editor).toHaveText('Keep the old text and the ending.')
   await page.getByRole('button', { name: 'Replace', exact: true }).click()
@@ -140,6 +158,7 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   await expect(editor).toHaveText('Keep the old text and the ending.')
   await expect.poll(peerText).toBe('Keep the old text and the ending.')
 
+  model.rewrite = 'Launch in March [1, 2].'
   await editor.evaluate((element) => {
     element.focus()
     const line = element.querySelector('.bn-inline-content')!
@@ -164,8 +183,12 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
       return JSON.stringify(content).match(/"type":"memoryCitation"/g)?.length ?? 0
     })
     .toBe(1)
+  const followUp = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && response.url().endsWith(`${base}/question`),
+  )
   await card.getByRole('textbox').fill('When?')
   await card.getByRole('button', { name: 'Ask', exact: true }).click()
-  await expect.poll(() => asked).toBe(2)
+  expect((await followUp).ok()).toBe(true)
   await context.close()
 })

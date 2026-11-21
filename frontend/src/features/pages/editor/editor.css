@@ -556,3 +556,10 @@
     transition: none !important;
   }
 }
+
+.syna-editor
+  .bn-block-outer:has(
+    > .bn-block > [data-content-type='writingAnswer'] [data-writing-answer-hidden]
+  ) {
+  display: none;
+}
