@@ -1,8 +1,9 @@
 """Comments in the notification centre (``syna.notifications``).
 
-The targets of comments (pages, memory items) are sources of notifications, read
-through ``syna.comments.targets`` with the access of each person. The kinds come
-from the events of ``syna.comments.service``, whose ``recipient_ids`` are already
+Pages and memory items are sources of notifications, read through
+``syna.comments.targets`` with the access of each person. Claude Code task
+alerts use the tracker page as their source. Comment notifications come from
+the events of ``syna.comments.service``, whose ``recipient_ids`` are already
 limited to the people who can read the target:
 
 * ``comment_mention``: mentioned in a comment;
@@ -98,7 +99,6 @@ class _TargetSource:
         found = await targets.find(session, principal, self.name, ids)
         if not found:
             return {}
-        titles = await self._titles(session, set(found))
         slugs = dict(
             (
                 await session.execute(
@@ -137,7 +137,9 @@ class _TargetSource:
         rendered: dict[uuid.UUID, Rendered] = {}
         for notification in notifications:
             target = found.get(notification.source_id)
-            if target is None or notification.thread_id not in threads:
+            if target is None or (
+                notification.thread_id is not None and notification.thread_id not in threads
+            ):
                 continue
             excerpt = None
             if notification.target_type == "comment":
@@ -157,14 +159,9 @@ class _TargetSource:
                     slug, target.id, comment_thread_id=notification.thread_id
                 )
             rendered[notification.id] = Rendered(
-                place=titles.get(target.id) or None, excerpt=excerpt, path=path
+                place=target.title or None, excerpt=excerpt, path=path
             )
         return rendered
-
-    async def _titles(self, session: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
-        model = Page if self.name == "page" else MemoryItem
-        rows = await session.execute(select(model.id, model.title).where(model.id.in_(ids)))
-        return {row[0]: row[1] or "" for row in rows}
 
 
 registry.register_source(_TargetSource("page"))

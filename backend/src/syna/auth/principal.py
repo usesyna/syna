@@ -37,7 +37,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -183,20 +183,21 @@ async def principal_from_session_token(session: AsyncSession, token: str) -> Pri
 
 
 async def principal_of_session(
-    session: AsyncSession, session_id: uuid.UUID, *, lock: bool = False
+    session: AsyncSession, session_id: uuid.UUID, *, lock: bool | Literal["no_key_update"] = False
 ) -> Principal | None:
     """The principal of a browser session for work done on its behalf after its request was
     authenticated (a tool the assistant calls), or None when it no longer authenticates:
     signed out, expired by the clock or its person deactivated.
 
-    With ``lock`` the session's row stays share-locked until the transaction ends, as a
-    token's does (:func:`principal_of_token`): a sign-out either came first and is seen
-    here, or waits for the transaction."""
+    With ``lock`` a sign-out either came first and is seen here, or waits for the
+    transaction. Use ``"no_key_update"`` to serialize writers using this session."""
     stmt = _session_principal_row().where(
         UserSession.id == session_id, UserSession.expires_at > func.clock_timestamp()
     )
     if lock:
-        stmt = stmt.with_for_update(read=True, of=UserSession)
+        stmt = stmt.with_for_update(
+            read=lock is True, key_share=lock == "no_key_update", of=UserSession
+        )
     row = (await session.execute(stmt)).one_or_none()
     if row is None:
         return None

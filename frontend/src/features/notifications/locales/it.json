@@ -151,6 +151,8 @@
     "comment_thread_opened_place": "ha aperto una discussione su {{place}}",
     "comment_thread_resolved": "ha risolto una discussione",
     "comment_thread_resolved_place": "ha risolto una discussione su {{place}}",
+    "claude_code_tasks": "ha segnalato nuove attività da Claude Code",
+    "claude_code_tasks_place": "ha segnalato nuove attività da Claude Code in {{place}}",
     "scheduled_message_failed": "Un messaggio programmato non è stato inviato. Aprilo per correggerlo o inviarlo subito.",
     "scheduled_message_failed_place": "Un messaggio programmato per {{place}} non è stato inviato. Aprilo per correggerlo o inviarlo subito.",
     "other": "ha novità per te",

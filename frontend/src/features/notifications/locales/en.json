@@ -151,6 +151,8 @@
     "comment_thread_opened_place": "started a discussion on {{place}}",
     "comment_thread_resolved": "resolved a discussion",
     "comment_thread_resolved_place": "resolved a discussion on {{place}}",
+    "claude_code_tasks": "reported new tasks from Claude Code",
+    "claude_code_tasks_place": "reported new tasks from Claude Code in {{place}}",
     "scheduled_message_failed": "A scheduled message could not be sent. Open it to fix or send it now.",
     "scheduled_message_failed_place": "A scheduled message for {{place}} could not be sent. Open it to fix or send it now.",
     "other": "has new activity for you",

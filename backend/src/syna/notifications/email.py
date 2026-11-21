@@ -57,6 +57,7 @@ PHRASES = {
         "comment_reply": "replied to a comment thread",
         "comment_thread_opened": "opened a comment thread",
         "comment_thread_resolved": "resolved a comment thread",
+        "claude_code_tasks": "reported new tasks from Claude Code",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -68,6 +69,7 @@ PHRASES = {
         "comment_reply": "ha risposto a un thread di commenti",
         "comment_thread_opened": "ha aperto un thread di commenti",
         "comment_thread_resolved": "ha risolto un thread di commenti",
+        "claude_code_tasks": "ha segnalato nuove attività da Claude Code",
     },
 }
 

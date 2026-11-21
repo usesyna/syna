@@ -8,7 +8,9 @@ import re
 import shlex
 import shutil
 import subprocess
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -18,24 +20,29 @@ import pytest
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from syna.auth import service as auth_service
 from syna.auth.models import PersonalAccessToken
 from syna.claude_code import artifacts, hook_client, install_client
 from syna.claude_code.models import ClaudeCodeBinding, ClaudeCodeInstall
 from syna.config import get_settings
 from syna.databases.models import DatabaseRow
+from syna.db import engine
 from syna.main import app
+from syna.mcp import authorization
 from syna.mcp.models import McpFeedback
 from syna.pages.models import Page
 from syna.security import hash_token, new_token
 
-from .conftest import PASSWORD, Api, World, serve_app
+from .bot_support import add_bot, bot_token, install_bot
+from .conftest import PASSWORD, Api, Streams, World, serve_app
 from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, http_client, ok
 from .messaging import create_channel, history
 from .test_guests import invite_guest
+from .test_notification_events import cursor_of, replayed
 
 PREFIX = "/mcp/claude-code"
 
@@ -92,6 +99,80 @@ async def redeem_confirmed(api, actor, grant, installation_id=None):
     result = await confirm(api, token.text, installation_id)
     assert result.status_code == 204, result.text
     return token
+
+
+@pytest.mark.parametrize("operation", ["issue", "redeem"])
+async def test_install_takes_one_session_lock_after_account_and_memberships(
+    world: World, operation
+):
+    actor = world.editor
+    grant = await prepare(actor, world.general, ["context"])
+    locks = []
+    task = asyncio.current_task()
+
+    def record_lock(_conn, _cursor, statement, *_):
+        if asyncio.current_task() == task and " FOR " in statement:
+            locks.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", record_lock)
+    try:
+        result = (
+            await prepare(actor, world.general, ["context"])
+            if operation == "issue"
+            else await redeem(actor, grant)
+        )
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", record_lock)
+
+    assert result.status_code == 200, result.text
+    session_locks = [sql for sql in locks if "FROM sessions" in sql]
+    assert len(session_locks) == 1
+    assert "FOR NO KEY UPDATE OF sessions" in session_locks[0]
+    for table in ("users", "workspace_members", "project_members"):
+        assert any(
+            f"FROM {table}" in sql and "FOR SHARE" in sql
+            for sql in locks[: locks.index(session_locks[0])]
+        )
+
+
+@pytest.mark.parametrize("operation", ["issue", "redeem"])
+async def test_install_can_race_with_account_deactivation(world: World, monkeypatch, operation):
+    actor = world.editor
+    grant = await prepare(actor, world.general, ["context"])
+    before_account_lock = asyncio.Event()
+    before_revocation = asyncio.Event()
+    proceed = asyncio.Event()
+    lock_person = authorization._lock_person
+    revoke = auth_service.revoke_credentials
+
+    async def wait_before_lock(session, user_id):
+        before_account_lock.set()
+        await proceed.wait()
+        return await lock_person(session, user_id)
+
+    async def wait_before_revoking(session, user_id):
+        before_revocation.set()
+        await proceed.wait()
+        return await revoke(session, user_id)
+
+    monkeypatch.setattr(authorization, "_lock_person", wait_before_lock)
+    monkeypatch.setattr(auth_service, "revoke_credentials", wait_before_revoking)
+    setup = asyncio.create_task(
+        prepare(actor, world.general, ["context"]) if operation == "issue" else redeem(actor, grant)
+    )
+    async with asyncio.timeout(10):
+        try:
+            await before_account_lock.wait()
+            deactivate = asyncio.create_task(
+                world.owner.client.patch(f"/instance/users/{actor.id}", json={"is_active": False})
+            )
+            await before_revocation.wait()
+        finally:
+            proceed.set()
+        result, deactivated = await asyncio.gather(setup, deactivate)
+
+    assert deactivated.status_code == 200, deactivated.text
+    assert result.status_code == (403 if operation == "issue" else 404), result.text
 
 
 async def test_install_link_is_single_use_scoped_and_revocable(api: Api, world: World):
@@ -479,15 +560,18 @@ def test_installer_refuses_a_configuration_directory_swapped_during_install(tmp_
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.chdir(repo)
     monkeypatch.setattr(install_client, "post", lambda *_: pytest.fail("Unexpected confirmation"))
-    write = install_client.atomic_write
+    stage = install_client.stage_file
+    original_claude = (repo / ".claude").stat()
 
-    def swap_claude(directory, name, content, **kwargs):
-        if name == "settings.local.json":
-            (repo / ".claude").rename(tmp_path / "moved-claude")
-            (repo / ".claude").symlink_to(other, target_is_directory=True)
-        write(directory, name, content, **kwargs)
+    @contextmanager
+    def swap_claude(directory, content):
+        with stage(directory, content) as temp:
+            if os.path.samestat(original_claude, os.fstat(directory)):
+                (repo / ".claude").rename(tmp_path / "moved-claude")
+                (repo / ".claude").symlink_to(other, target_is_directory=True)
+            yield temp
 
-    monkeypatch.setattr(install_client, "atomic_write", swap_claude)
+    monkeypatch.setattr(install_client, "stage_file", swap_claude)
     with pytest.raises(ValueError, match="Configuration directory moved"):
         install_client.install(
             install_entries(uuid4(), "token"), "http://localhost/confirm", "repository"
@@ -498,8 +582,9 @@ def test_installer_refuses_a_configuration_directory_swapped_during_install(tmp_
 
 
 @pytest.mark.parametrize("original_mcp", [None, '{"mcpServers":{"other":{"command":"other"}}}'])
-def test_installer_restores_mcp_if_configuration_directory_moves_after_writes(
-    tmp_path, monkeypatch, original_mcp
+@pytest.mark.parametrize("move_checkout", [False, True])
+def test_installer_keeps_originals_when_the_destination_moves_after_staging(
+    tmp_path, monkeypatch, original_mcp, move_checkout
 ):
     home, repo = (tmp_path / name for name in ("home", "repo"))
     home.mkdir()
@@ -515,26 +600,169 @@ def test_installer_restores_mcp_if_configuration_directory_moves_after_writes(
     monkeypatch.chdir(repo)
     monkeypatch.setattr(artifacts, "mcp_available", lambda: True)
     monkeypatch.setattr(install_client, "post", lambda *_: pytest.fail("Unexpected confirmation"))
-    write = install_client.atomic_write
+    stage = install_client.stage_file
+    original_claude = claude.stat()
+    original_dir = repo if move_checkout else claude
+    moved = tmp_path / "moved"
+    (original_dir / ".syna-unrelated").write_text("keep")
 
-    def move_after_write(directory, name, content, **kwargs):
-        write(directory, name, content, **kwargs)
-        if name == config.name:
-            assert "syna" in json.loads(mcp.read_text())["mcpServers"]
-            claude.rename(tmp_path / "moved-claude")
-            claude.mkdir()
-            config.write_text('{"env":{"CUSTOM":"keep"}}')
+    @contextmanager
+    def move_after_staging(directory, content):
+        with stage(directory, content) as temp:
+            if os.path.samestat(original_claude, os.fstat(directory)):
+                assert config.read_text() == "{}"
+                assert (mcp.read_text() if mcp.exists() else None) == original_mcp
+                original_dir.rename(moved)
+                original_dir.mkdir()
+                config.parent.mkdir(exist_ok=True)
+                config.write_text('{"env":{"CUSTOM":"keep"}}')
+            yield temp
 
-    monkeypatch.setattr(install_client, "atomic_write", move_after_write)
-    with pytest.raises(ValueError, match="Configuration directory moved"):
+    monkeypatch.setattr(install_client, "stage_file", move_after_staging)
+    with pytest.raises(ValueError, match="moved"):
         install_client.install(
             install_entries(uuid4(), "token"), "http://localhost/confirm", "repository"
         )
     assert config.read_text() == '{"env":{"CUSTOM":"keep"}}'
-    if original_mcp is None:
+    assert (
+        moved / (".claude/settings.local.json" if move_checkout else config.name)
+    ).read_text() == "{}"
+    original = moved / mcp.name if move_checkout else mcp
+    assert (original.read_text() if original.exists() else None) == original_mcp
+    assert list(tmp_path.rglob(".syna-*")) == [moved / ".syna-unrelated"]
+
+
+def test_installer_restores_replaced_files_if_a_rename_fails(tmp_path, monkeypatch):
+    home, repo = (tmp_path / name for name in ("home", "repo"))
+    home.mkdir()
+    repo.mkdir()
+    (repo / ".claude").mkdir()
+    config = repo / ".claude/settings.local.json"
+    mcp = repo / ".mcp.json"
+    for path in (config, mcp):
+        path.write_text("{}")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    binding = uuid4()
+    replace = os.replace
+    confirmed = False
+
+    @contextmanager
+    def post(*_):
+        nonlocal confirmed
+        assert config.read_text() == mcp.read_text() == "{}"
+        confirmed = True
+        yield SimpleNamespace(status=204)
+
+    def fail_last_replace(source, destination, **kwargs):
+        assert confirmed
+        if destination == config.name:
+            raise OSError("rename failed")
+        replace(source, destination, **kwargs)
+
+    monkeypatch.setattr(install_client, "post", post)
+    monkeypatch.setattr(os, "replace", fail_last_replace)
+    inode = mcp.stat().st_ino
+    with pytest.raises(OSError, match="rename failed"):
+        install_client.install(
+            install_entries(binding, "token"), "http://localhost/confirm", "repository"
+        )
+    assert config.read_text() == mcp.read_text() == "{}"
+    assert mcp.stat().st_ino == inode
+    assert not list((home / ".claude/syna" / str(binding)).iterdir())
+    assert not list(tmp_path.rglob(".syna-*"))
+
+
+def test_first_install_can_retry_a_lost_confirmation(tmp_path, monkeypatch):
+    home, repo = (tmp_path / name for name in ("home", "repo"))
+    home.mkdir()
+    repo.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    binding = uuid4()
+    entries = install_entries(binding, "token")
+    config = repo / ".claude/settings.local.json"
+    mcp = repo / ".mcp.json"
+    private = home / ".claude/syna" / str(binding)
+    confirmations = []
+
+    @contextmanager
+    def post(_, body):
+        assert not config.exists()
         assert not mcp.exists()
-    else:
-        assert mcp.read_text() == original_mcp
+        assert not (private / "token").exists()
+        assert not (private / "syna-claude.py").exists()
+        confirmations.append(body)
+        if len(confirmations) == 1:
+            raise ConnectionResetError("confirmation response was lost")
+        yield SimpleNamespace(status=204)
+
+    monkeypatch.setattr(install_client, "post", post)
+    with pytest.raises(ConnectionResetError):
+        install_client.install(entries, "http://localhost/confirm", "repository")
+    assert not config.exists()
+    assert not mcp.exists()
+    assert not list(private.iterdir())
+    assert not list(tmp_path.rglob(".syna-*"))
+
+    install_client.install(entries, "http://localhost/confirm", "repository")
+    assert confirmations[0] == confirmations[1]
+    assert config.exists()
+    assert mcp.exists()
+
+
+async def test_expired_retry_leaves_existing_install_working(api, world, db, tmp_path, monkeypatch):
+    home, repo = (tmp_path / name for name in ("home", "repo"))
+    home.mkdir()
+    repo.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.chdir(repo)
+    actor = world.editor
+
+    async def download():
+        grant = await prepare(actor, world.general, ["context"])
+        token = await redeem(actor, grant)
+        assert token.status_code == 200, token.text
+        binding = grant.json()["binding_id"]
+        return install_entries(binding, token.text, ["context"]), binding, token.text
+
+    def offline(*_):
+        raise ConnectionRefusedError("server unavailable")
+
+    async with serve_app(app) as server:
+        url = server.replace("ws:", "http:") + f"/api/v1{PREFIX}/install/confirm"
+        entries, binding, old_token = await download()
+        await asyncio.to_thread(install_client.install, entries, url, "repository")
+        private = home / ".claude/syna" / binding
+        originals = {
+            path: path.read_bytes()
+            for path in (
+                repo / ".claude/settings.local.json",
+                repo / ".mcp.json",
+                private / "token",
+                private / "syna-claude.py",
+            )
+        }
+        entries, pending, token = await download()
+        with monkeypatch.context() as patch:
+            patch.setattr(install_client, "post", offline)
+            with pytest.raises(ConnectionRefusedError):
+                install_client.install(entries, url, "repository")
+        assert all(path.read_bytes() == content for path, content in originals.items())
+        await db.execute(
+            update(PersonalAccessToken)
+            .where(PersonalAccessToken.token_hash == hash_token(token.strip()))
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        await db.commit()
+        with pytest.raises(SystemExit, match="Download a fresh bundle"):
+            await asyncio.to_thread(install_client.finish_install, entries, url, "repository")
+
+    assert all(path.read_bytes() == content for path, content in originals.items())
+    assert not list(tmp_path.rglob(".syna-*"))
+    assert not list((home / ".claude/syna" / pending).iterdir())
+    assert (await credential(api, old_token).get(f"{PREFIX}/hooks/context")).status_code == 200
 
 
 @pytest.mark.parametrize("kind", ["mcp", "settings"])
@@ -593,8 +821,6 @@ async def test_checkout_identity_and_interrupted_replacement(
                     install_client.install(entries, url, "repository")
             finally:
                 stop_before_confirmation = False
-            config = json.loads((moved / ".claude/settings.local.json").read_text())
-            assert grant.json()["binding_id"] in json.dumps(config["hooks"])
         else:
             install_client.install(entries, url, "repository")
         return token.text
@@ -621,8 +847,12 @@ async def test_checkout_identity_and_interrupted_replacement(
     await confirm_latest()
 
     monkeypatch.chdir(moved)
+    config = moved / ".claude/settings.local.json"
+    mcp = moved / ".mcp.json"
+    originals = (config.read_bytes(), mcp.read_bytes())
     interrupted = await install(["save"], interrupted=True)
-    # The local files have changed, while the server has yet to hear from the installer.
+    assert (config.read_bytes(), mcp.read_bytes()) == originals
+    assert not list(tmp_path.rglob(".syna-*"))
     assert (
         await credential(api, interrupted).post(
             f"{PREFIX}/hooks/finish", json={"session_id": "one"}
@@ -711,24 +941,61 @@ async def test_zip_confirmation_belongs_to_the_first_checkout(
         assert response.status_code == expected
 
 
-async def test_tasks_are_recorded_without_alerting_guests(api: Api, world: World, db):
+async def test_task_alerts_are_personal_and_recheck_tracker_access(
+    api: Api, world: World, db, streams: Streams
+):
     actor = world.editor
     channel = await create_channel(actor, world.general, "task-alerts", level_rank=0)
     grant = await prepare(actor, world.general, ["tasks"], level_rank=0, channel_id=channel["id"])
     token = await redeem_confirmed(api, actor, grant)
-    guest = await invite_guest(api, world.owner, world.acme, "guest@example.com", channel)
-    assert (await history(guest, channel))["items"] == []
-
-    response = await credential(api, token.text).post(
-        f"{PREFIX}/hooks/tasks", json={"session_id": "one", "tasks": ["Update labels"]}
-    )
-    assert response.status_code == 204, response.text
-    assert (await history(actor, channel))["items"] == []
-    assert (await history(guest, channel))["items"] == []
+    cursor = await cursor_of(streams, world.viewer, db)
+    for _ in range(2):
+        response = await credential(api, token.text).post(
+            f"{PREFIX}/hooks/tasks", json={"session_id": "one", "tasks": ["Update labels"]}
+        )
+        assert response.status_code == 204, response.text
 
     row = await db.scalar(select(Page).where(Page.kind == "row", Page.title == "Update labels"))
     assert row is not None
+    tracker = str(row.parent_id)
+    notices = await world.viewer.client.get("/notifications")
+    assert notices.status_code == 200, notices.text
+    assert notices.json()["unread_count"] == 1
+    (notice,) = notices.json()["items"]
+    assert notice["kind"] == "claude_code_tasks"
+    assert notice["source"] == {"type": "page", "id": tracker}
+    assert notice["path"].endswith(f"/pages/{tracker}")
+    assert "Update labels" not in notices.text
+
+    guest = await invite_guest(api, world.owner, world.acme, "guest@example.com", channel)
+    bot = await install_bot(world.admin, world.acme)
+    assert (await add_bot(world.owner, channel, bot)).is_success
+    client, _ = await bot_token(api, world.admin, bot)
+    assert (await history(actor, channel))["items"] == []
+    assert (await history(guest, channel))["items"] == []
+    bot_history = await client.get(f"/conversations/{channel['id']}/messages")
+    assert bot_history.status_code == 200, bot_history.text
+    assert tracker not in bot_history.text
+    hits = await actor.client.get(
+        f"/workspaces/{world.acme}/messages/search", params={"q": "tracker"}
+    )
+    assert hits.status_code == 200, hits.text
+    assert hits.json()["items"] == []
     assert (await guest.client.get(f"/pages/{row.parent_id}")).status_code in {403, 404}
+
+    (delivered,) = await replayed(streams, world.viewer, cursor, db)
+    assert delivered["type"] == "notification.created"
+    assert delivered["data"]["source"] == notice["source"]
+    changed = await world.owner.client.put(f"/pages/{tracker}/level", json={"level_rank": 10})
+    assert changed.status_code == 200, changed.text
+    assert (await history(world.viewer, channel))["items"] == []
+    hidden = await world.viewer.client.get("/notifications")
+    assert hidden.status_code == 200, hidden.text
+    assert hidden.json()["items"] == []
+    assert hidden.json()["unread_count"] == 0
+    assert await replayed(streams, world.viewer, cursor, db) == []
+    still_visible = await world.admin.client.get("/notifications")
+    assert [item["source"]["id"] for item in still_visible.json()["items"]] == [tracker]
 
 
 async def test_context_filters_facts_favourites_and_open_tasks(api: Api, world: World):
@@ -1026,5 +1293,8 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
     }
     messages = await actor.client.get(f"/conversations/{channel_id}/messages")
     assert messages.status_code == 200, messages.text
-    assert messages.text.count("Claude Code reported new tasks.") == 1
-    assert "Update labels" not in messages.text
+    assert messages.json()["items"] == []
+    notifications = await world.admin.client.get("/notifications")
+    assert notifications.status_code == 200, notifications.text
+    assert [item["kind"] for item in notifications.json()["items"]] == ["claude_code_tasks"]
+    assert "Update labels" not in notifications.text

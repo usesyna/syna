@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, select
 from syna import events, permissions
 from syna.auth import service as auth_service
 from syna.auth import two_step
-from syna.auth.models import PersonalAccessToken, User, UserSession
+from syna.auth.models import PersonalAccessToken, User
 from syna.auth.principal import (
     PrincipalDep,
     SessionPrincipalDep,
@@ -161,14 +161,11 @@ async def prepare_claude_code_install(
     """Preview the configuration or issue a 15-minute install link for it."""
     await _ensure_enabled(session)
     response.headers.update(_NO_STORE)
-    authorization = Authorization()
     if options.issue_link:
         _require_secure_request(request)
-        await two_step.ensure_recently_confirmed(session, principal)
-        await _lock_installs(session, principal.session_id)
-        if await authorization.start(session, principal) is not None:
+        if await _authorize_setup(session, principal) is not None:
             raise ApiError(403, "claude_code.access_changed", "Project access changed. Try again.")
-        await service.check_authorization(session, principal, authorization, lock=True)
+        await two_step.ensure_recently_confirmed(session, principal)
     await _check_options(
         session,
         principal,
@@ -210,10 +207,12 @@ async def prepare_claude_code_install(
     return result
 
 
-async def _lock_installs(session, session_id):
-    await session.execute(
-        select(UserSession.id).where(UserSession.id == session_id).with_for_update(key_share=True)
-    )
+async def _authorize_setup(session, principal):
+    authorization = Authorization()
+    refusal = await authorization.start(session, principal)
+    if refusal is not None:
+        return refusal
+    return await authorization.verify(session, principal, lock="no_key_update")
 
 
 def _gone() -> ApiError:
@@ -234,12 +233,9 @@ def _install_lookup(grant):
 
 async def _load_install(session, grant, principal):
     lookup = _install_lookup(grant).where(ClaudeCodeInstall.session_id == principal.session_id)
-    await _lock_installs(session, principal.session_id)
     await _ensure_enabled(session)
-    authorization = Authorization()
-    if await authorization.start(session, principal) is not None:
+    if await _authorize_setup(session, principal) is not None:
         raise _gone()
-    await service.check_authorization(session, principal, authorization, lock=True)
     install = await session.scalar(lookup)
     if install is None:
         raise _gone()
@@ -351,8 +347,8 @@ async def approve_claude_code_install(
 ) -> Response:
     """Approve the verifier presented by one terminal, using the issuing browser session."""
     _require_secure_request(request)
-    await two_step.ensure_recently_confirmed(session, principal)
     install, _ = await _load_install(session, grant, principal)
+    await two_step.ensure_recently_confirmed(session, principal)
     if _credential_used(install) or install.terminal_challenge not in (None, approval.challenge):
         raise _gone()
     install.terminal_challenge = approval.challenge

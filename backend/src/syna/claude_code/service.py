@@ -20,8 +20,8 @@ from syna.mcp.content import memory_link, page_link
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging import access as messaging_access
-from syna.messaging import messages
 from syna.messaging.models import Conversation, ConversationKind, ConversationMember
+from syna.notifications import registry
 from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind, PageRevisionAgent
@@ -63,7 +63,7 @@ async def project_access(session, principal, project_id, level_rank, *, writes):
 
 
 def alert_channels(principal, project_id, level_rank):
-    # The token has no conversation tools. Alerts can reach only the channel picked at setup.
+    # The token has no conversation tools. The selected channel defines the alert audience.
     return messaging_access.readable_conversations(
         replace(principal, include_conversations=True)
     ).where(
@@ -375,22 +375,21 @@ async def record_tasks(
     if channel_id is None:
         return
     channel = await session.scalar(
-        alert_channels(principal, access.project_id, level_rank)
-        .where(Conversation.id == channel_id)
-        .with_for_update(of=Conversation)
+        alert_channels(principal, access.project_id, level_rank).where(
+            Conversation.id == channel_id
+        )
     )
     if channel is None:
         return
-    readers = await messaging_access.readers_now(session, channel)
-    tracker_readers = await permissions.readers_of(
-        session, target.page.workspace_id, target.page.project_id, target.page.level_rank, readers
-    )
-    if readers != tracker_readers:
-        return
-    await messages.create_message(
+    notifications = await registry.create(
         session,
-        channel,
-        principal.user_id,
-        body=f"Claude Code reported new tasks. [Open the tracker]({page_link(target.id)}).",
-        readers=readers,
+        registry.Notice(
+            kind="claude_code_tasks",
+            workspace_id=access.workspace_id,
+            user_ids=await messaging_access.readers_now(session, channel),
+            source=registry.Ref("page", target.id),
+            target=registry.Ref("claude_code_task_report", new_tasks[0][1].id),
+            actor_id=principal.user_id,
+        ),
     )
+    await registry.publish(session, notifications)

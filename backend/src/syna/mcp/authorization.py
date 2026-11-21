@@ -123,12 +123,12 @@ def _kept[K](before: dict[K, _Grant], now: dict[K, _Grant]) -> bool:
 
 
 async def _credential_holds(
-    session: AsyncSession, principal: Principal, *, lock: bool = False
+    session: AsyncSession, principal: Principal, *, lock: bool | Literal["no_key_update"] = False
 ) -> bool:
     """Whether the token or the session of ``principal`` still authenticates with the same
     restrictions; with ``lock`` its row stays share-locked until the transaction ends."""
     if principal.token_id is not None:
-        current = await principal_of_token(session, principal.token_id, lock=lock)
+        current = await principal_of_token(session, principal.token_id, lock=bool(lock))
     else:
         assert principal.session_id is not None
         current = await principal_of_session(session, principal.session_id, lock=lock)
@@ -211,10 +211,11 @@ class Authorization:
         session: AsyncSession,
         principal: Principal,
         *,
-        lock: bool = False,
+        lock: bool | Literal["no_key_update"] = False,
         rolled_back: bool = False,
     ) -> Refusal | None:
         """Whether the call is still allowed what it started with; ``lock`` for a write.
+        Use ``"no_key_update"`` for a write serialized by the browser session.
         ``rolled_back`` after the call's writes were undone (a refusal): the content it
         loaded is compared with what it was first loaded with."""
         if not _checked(principal):

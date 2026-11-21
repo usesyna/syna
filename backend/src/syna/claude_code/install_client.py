@@ -9,12 +9,11 @@ import stat
 import subprocess
 import sys
 import time
-from contextlib import contextmanager, suppress
-from functools import partial
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 if __package__:
     from .transport_client import secure_opener
@@ -109,37 +108,65 @@ def read_file(directory, name):
         descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     except FileNotFoundError:
         return None
-    with os.fdopen(descriptor, encoding="utf-8") as source:
+    with os.fdopen(descriptor, encoding="utf-8", newline="") as source:
         if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
             raise ValueError("Invalid configuration file")
         return source.read()
 
 
-def validate_file(directory, name):
-    try:
-        current = os.stat(name, dir_fd=directory, follow_symlinks=False)
-    except FileNotFoundError:
-        return
-    if not stat.S_ISREG(current.st_mode):
-        raise ValueError("Invalid configuration file")
-
-
-def atomic_write(directory, name, content, *, check=None):
-    if check is not None:
-        check()
-    validate_file(directory, name)
+@contextmanager
+def stage_file(directory, content):
     temp = f".syna-{secrets.token_hex(12)}"
     descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as output:
             output.write(content)
-        if check is not None:
-            check()
-        validate_file(directory, name)
-        os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+        yield temp
     finally:
         with suppress(FileNotFoundError):
             os.unlink(temp, dir_fd=directory)
+
+
+@contextmanager
+def keep_original(directory, name):
+    backup = f".syna-{secrets.token_hex(12)}"
+    os.link(name, backup, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+    try:
+        yield backup
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(backup, dir_fd=directory)
+
+
+def publish_configuration(files, originals, contents, staged, check_directories):
+    with ExitStack() as cleanup:
+        backups = {
+            kind: cleanup.enter_context(keep_original(directory, name))
+            for kind, (directory, name) in files.items()
+            if originals[kind] is not None
+        }
+        replacing = {}
+        try:
+            for kind, (directory, name) in files.items():
+                if read_file(directory, name) != originals[kind]:
+                    raise ValueError("Configuration changed during installation")
+                replacing[kind] = os.stat(staged[kind], dir_fd=directory, follow_symlinks=False)
+                os.replace(staged[kind], name, src_dir_fd=directory, dst_dir_fd=directory)
+            check_directories()
+        except BaseException:
+            for kind, staged_info in reversed(replacing.items()):
+                directory, name = files[kind]
+                with suppress(OSError, ValueError):
+                    current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    if not os.path.samestat(staged_info, current):
+                        continue
+                    if read_file(directory, name) != contents[kind]:
+                        continue
+                    if kind in backups:
+                        os.replace(backups[kind], name, src_dir_fd=directory, dst_dir_fd=directory)
+                    else:
+                        os.unlink(name, dir_fd=directory)
+            raise
 
 
 def installation_id(settings, fingerprint):
@@ -154,7 +181,7 @@ def installation_id(settings, fingerprint):
     return None
 
 
-def save_configuration(entries, paths, scope, root, private, confirm_url, token):
+def save_configuration(entries, paths, scope, root, private, private_root, confirm_url, token):
     with (
         open_directory("." if scope == "repository" else root) as checkout,
         open_directory(".claude", parent=checkout, create=True) as claude,
@@ -165,75 +192,66 @@ def save_configuration(entries, paths, scope, root, private, confirm_url, token)
         fingerprint = hashlib.sha256(
             f"{confirm_url} {scope} {info.st_dev} {info.st_ino}".encode()
         ).hexdigest()
-        dirs = {"settings": claude, "mcp": checkout}
-        names = {kind: Path(path).name for kind, path in paths.items()}
-        originals = {kind: read_file(dirs[kind], name) for kind, name in names.items()}
+        files = {
+            "token": (private, "token"),
+            "helper": (private, "syna-claude.py"),
+            "mcp": (checkout, Path(paths["mcp"]).name),
+            "settings": (claude, Path(paths["settings"]).name),
+        }
+        originals = {kind: read_file(directory, name) for kind, (directory, name) in files.items()}
         existing = {
-            kind: json.loads(value) if value is not None else {}
-            for kind, value in originals.items()
+            kind: json.loads(originals[kind]) if originals[kind] is not None else {}
+            for kind in paths
         }
         previous = installation_id(existing["settings"], fingerprint)
-        checkout_id = previous or str(uuid4())
+        # The same bundle can retry a lost response even before its identity was saved.
+        checkout_id = previous or str(uuid5(NAMESPACE_URL, f"{fingerprint}:{entries['token'][0]}"))
         for kind, config in existing.items():
             merge(config, json.loads(entries[kind][1]), kind)
         existing["settings"].setdefault("env", {})[INSTALLATION_ENV] = (
             f"{fingerprint}:{checkout_id}"
         )
 
-        def check_path(kind):
+        def check_directories():
             if not os.path.samestat(info, os.stat(root, follow_symlinks=False)):
                 raise ValueError("Installation root moved")
-            if kind == "settings" and not os.path.samestat(
+            if not os.path.samestat(
                 os.fstat(claude), os.stat(".claude", dir_fd=checkout, follow_symlinks=False)
             ):
                 raise ValueError("Configuration directory moved")
+            if not os.path.samestat(
+                os.fstat(private), os.stat(private_root, follow_symlinks=False)
+            ):
+                raise ValueError("Credential directory moved")
 
-        def rollback():
-            for kind in reversed(changed):
-                check = partial(check_path, kind)
-                # A moved or inaccessible destination must not block the other restore.
-                with suppress(OSError, ValueError):
-                    original = originals[kind]
-                    if original is None:
-                        check()
-                        os.unlink(names[kind], dir_fd=dirs[kind])
-                    else:
-                        atomic_write(dirs[kind], names[kind], original, check=check)
+        def check_destinations():
+            check_directories()
+            for kind, (directory, name) in files.items():
+                if read_file(directory, name) != originals[kind]:
+                    raise ValueError("Configuration changed during installation")
 
-        atomic_write(private, "token", token)
-        atomic_write(private, "syna-claude.py", entries["helper"][1])
-        changed = []
-        try:
-            for kind in ("mcp", "settings"):
-                atomic_write(
-                    dirs[kind],
-                    names[kind],
-                    json.dumps(existing[kind], indent=2) + "\n",
-                    check=partial(check_path, kind),
-                )
-                changed.append(kind)
-            for kind, name in names.items():
-                check_path(kind)
-                validate_file(dirs[kind], name)
-        except (OSError, ValueError, KeyboardInterrupt):
-            rollback()
-            raise
-
-        # A lost response can follow a committed confirmation. Keep the saved
-        # configuration in that case so the same installation can be retried.
-        try:
+        contents = {
+            "token": token,
+            "helper": entries["helper"][1],
+            **{kind: json.dumps(config, indent=2) + "\n" for kind, config in existing.items()},
+        }
+        with ExitStack() as cleanup:
+            staged = {
+                kind: cleanup.enter_context(stage_file(directory, contents[kind]))
+                for kind, (directory, _) in files.items()
+            }
+            check_destinations()
             with post(
                 confirm_url, {"token": token.strip(), "installation_id": checkout_id}
             ) as response:
                 if response.status != 204:
                     raise ValueError("Install confirmation failed")
-        except HTTPError as error:
-            if error.code in (403, 404, 409):
-                rollback()
-            raise
+            check_destinations()
+            publish_configuration(files, originals, contents, staged, check_directories)
         if previous is None and any(
-            value and ("/.claude/syna/" in value or INSTALLATION_ENV in value)
-            for value in originals.values()
+            originals[kind]
+            and ("/.claude/syna/" in originals[kind] or INSTALLATION_ENV in originals[kind])
+            for kind in paths
         ):
             print(
                 message(
@@ -281,7 +299,16 @@ def install(entries, confirm_url, scope):
                 raise ValueError("Invalid lock file")
             fcntl.flock(lock, fcntl.LOCK_EX)
             with open_directory(binding, parent=managed, create=True) as private:
-                save_configuration(entries, paths, scope, root, private, confirm_url, token)
+                save_configuration(
+                    entries,
+                    paths,
+                    scope,
+                    root,
+                    private,
+                    home / private_path[2:],
+                    confirm_url,
+                    token,
+                )
     print(
         message(
             "Syna is installed. Open Claude Code to check your setup.",
@@ -310,6 +337,15 @@ def finish_install(entries, confirm_url, scope):
     try:
         install(entries, confirm_url, scope)
     except (OSError, ValueError, AttributeError, TypeError, KeyError) as error:
+        if isinstance(error, HTTPError) and error.code == 404:
+            raise SystemExit(
+                message(
+                    "This installation has expired. Download a fresh bundle or generate a "
+                    "new install link.",
+                    "Questa installazione è scaduta. Scarica un nuovo pacchetto o genera un "
+                    "nuovo link di installazione.",
+                )
+            ) from None
         if isinstance(error, HTTPError) and error.code == 409:
             raise SystemExit(
                 message(

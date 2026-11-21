@@ -2,16 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { KNOWN, kindOf } from './kinds'
 import { unreadSplit } from './api'
 import en from './locales/en.json'
+import itTranslations from './locales/it.json'
 
 describe('kindOf', () => {
   it('knows the kinds of the server and treats new ones as other', () => {
     expect(kindOf('mention')).toBe('mention')
     expect(kindOf('thread_reply')).toBe('thread_reply')
+    expect(kindOf('claude_code_tasks')).toBe('claude_code_tasks')
     expect(kindOf('something_new')).toBe('other')
   })
 
-  it('has a sentence with and without a place for each kind', () => {
-    const kinds = en.kinds as Record<string, string>
+  it.each([en, itTranslations])('has both sentences for each kind', ({ kinds: translations }) => {
+    const kinds = translations as Record<string, string>
     for (const kind of [...KNOWN, 'other']) {
       expect(kinds[kind], kind).toBeTruthy()
       expect(kinds[`${kind}_place`], `${kind}_place`).toBeTruthy()
