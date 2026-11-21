@@ -147,7 +147,7 @@
       "medium": "Medium",
       "large": "Large"
     },
-    "wrap": "Wrap cell text",
+    "wrap": "Wrap cell text in all columns",
     "hideEmpty": "Hide empty groups"
   },
   "adhoc": {
@@ -348,6 +348,12 @@
     "deletedHelp": "Its values can be restored for 30 days.",
     "restored": "“{{name}}” restored with its values",
     "resize": "Resize {{name}}",
+    "wrap": "Wrap text",
+    "wrapLines": "Maximum lines",
+    "wrapAll": "All",
+    "wrapHelp": "Maximum lines in this view. Text beyond the limit ends with …",
+    "wrapIndicator": "Wrap text · {{limit}} lines",
+    "wrapIndicatorAll": "Wrap text · all lines",
     "numberFormat": "Format",
     "decimals": "Decimal places",
     "decimalsAuto": "As typed",

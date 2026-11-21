@@ -12125,7 +12125,7 @@ export interface components {
     DatabaseViewUpdate: {
       /**
        * Config
-       * @description Only the keys given are replaced.
+       * @description Only the keys given are replaced. Set property_wrap_limits to a map of property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells.
        */
       config?: {
         [key: string]: unknown

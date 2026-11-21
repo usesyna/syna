@@ -17,6 +17,8 @@ an update replaces only the keys it names:
 * ``cover``: what a gallery card shows: ``"body"``, a files property, or null.
 * ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
 * ``chart``: the chart type, axis, split, aggregation and appearance.
+* ``property_wrap_limits``: ``{property id: 1, 2, 3 or "all"}``. An omitted
+  property inherits ``wrap_cells``.
 * ``calculations``: ``{property id: function}``, shown under the columns (see
   ``syna.databases.calculations``); an update replaces the whole map, and
   ``"none"`` leaves a property out.
@@ -46,6 +48,7 @@ T = PropertyType
 _DEFAULTS: dict[str, Any] = {
     "visible_properties": None,
     "property_widths": {},
+    "property_wrap_limits": {},
     "filter": None,
     "sorts": [],
     "group_by": None,
@@ -91,7 +94,7 @@ def _prune_config(config: dict[str, Any], missing: Callable[[str], bool]) -> dic
                 for option in ("group_order", "hidden_groups"):
                     if option in config:
                         clean[option] = []
-    for key in ("property_widths", "calculations"):
+    for key in ("property_widths", "property_wrap_limits", "calculations"):
         if key in config:
             clean[key] = {prop: value for prop, value in config[key].items() if not missing(prop)}
     if config.get("visible_properties") is not None:
@@ -189,6 +192,14 @@ def clean_config(
                 for k, v in value.items()
             ):
                 raise invalid("property_widths maps properties to a width from 40 to 2000")
+            value = {str(k): v for k, v in value.items()}
+        elif key == "property_wrap_limits":
+            if not isinstance(value, Mapping) or not all(
+                schema.get(str(k)) is not None
+                and (v == "all" or (type(v) is int and v in (1, 2, 3)))
+                for k, v in value.items()
+            ):
+                raise invalid('property_wrap_limits maps properties to 1, 2, 3 or "all"')
             value = {str(k): v for k, v in value.items()}
         elif key == "filter":
             value = query.clean_filter(value, schema, previous=result["filter"]) if value else None

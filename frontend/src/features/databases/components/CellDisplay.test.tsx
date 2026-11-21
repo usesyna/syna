@@ -14,10 +14,10 @@ const prop = (type: Property['type']): Property => ({
   deleted_at: null,
 })
 
-function show(type: Property['type'], value: unknown) {
+function show(type: Property['type'], value: unknown, lineLimit?: 1 | 2 | 3 | 'all') {
   return render(
     <TooltipPrimitive.Provider>
-      <CellDisplay prop={prop(type)} value={value} ctx={ctx} />
+      <CellDisplay prop={prop(type)} value={value} ctx={ctx} lineLimit={lineLimit} />
     </TooltipPrimitive.Provider>,
   )
 }
@@ -45,6 +45,56 @@ describe('computed cells', () => {
   it('show values without any hint of hidden related rows', () => {
     show('rollup', { type: 'number', value: 3 })
     expect(screen.getByText('3')).toBeInTheDocument()
+  })
+})
+
+describe('table wrap limits', () => {
+  it.each([
+    ['title', 'The full title', 1, 'truncate'],
+    ['text', 'The full text', 2, 'line-clamp-2'],
+    ['url', 'https://example.com/long/path', 3, 'line-clamp-3'],
+    ['text', 'All of this text', 'all', 'whitespace-pre-wrap'],
+  ] as const)(
+    'uses the requested limit for %s and keeps its full value',
+    (type, value, limit, css) => {
+      show(type, value, limit)
+      expect(screen.getByTitle(value)).toHaveClass(css)
+    },
+  )
+
+  it('wraps option labels and chip lists with the full readable names in their tooltips', () => {
+    const options = [
+      { id: 'a', name: 'One long option', color: 'default' },
+      { id: 'b', name: 'Another option', color: 'default' },
+    ]
+    const people = { ...ctx, userName: (id: string) => (id === 'p1' ? 'Ada' : 'Alan') }
+    render(
+      <>
+        <CellDisplay
+          prop={{ ...prop('select'), config: { options } }}
+          value="a"
+          ctx={ctx}
+          lineLimit={2}
+        />
+        <CellDisplay
+          prop={{ ...prop('multi_select'), config: { options } }}
+          value={['a', 'b']}
+          ctx={ctx}
+          lineLimit={3}
+        />
+        <CellDisplay prop={prop('person')} value={['p1', 'p2']} ctx={people} lineLimit="all" />
+        <CellDisplay
+          prop={prop('relation')}
+          value={[{ id: 'r', title: 'Visible row', icon: null }]}
+          ctx={ctx}
+          lineLimit={2}
+        />
+      </>,
+    )
+    expect(screen.getByTitle('One long option').firstElementChild).toHaveClass('line-clamp-2')
+    expect(screen.getByTitle('One long option, Another option')).toHaveClass('line-clamp-3')
+    expect(screen.getByTitle('Ada, Alan')).not.toHaveClass('truncate')
+    expect(screen.getByTitle('Visible row')).toHaveClass('line-clamp-2')
   })
 })
 

@@ -12,6 +12,7 @@ import {
   Repeat,
   Settings2,
   Trash2,
+  WrapText,
 } from 'lucide-react'
 import { DropdownMenu as MenuPrimitive } from 'radix-ui'
 import { useState } from 'react'
@@ -26,7 +27,7 @@ import {
 import { cn } from '@/lib/cn'
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
-import { GROUPABLE_TYPES, NOT_SORTABLE } from '../model/types'
+import { columnWrapLimit, GROUPABLE_TYPES, NOT_SORTABLE, WRAP_LIMITS } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
 import { moveVisible, toggleVisible } from '../model/viewState'
 import { useViewControls } from '../viewContext'
@@ -69,6 +70,7 @@ export function PropertyMenu({
   const { config, visible } = controls
   const [name, setName] = useState(prop.name)
   const isTitle = prop.type === 'title'
+  const wrapLimit = columnWrapLimit(config, prop)
   const order = visible.filter((item) => item.type !== 'title').map((item) => item.id)
   const index = order.indexOf(prop.id)
 
@@ -92,7 +94,7 @@ export function PropertyMenu({
   return (
     <DropdownMenuContent
       align={align}
-      className="w-60"
+      className={canEdit && wrapLimit !== undefined ? 'w-72' : 'w-60'}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
       {canEdit ? (
@@ -183,6 +185,42 @@ export function PropertyMenu({
         >
           {t('group.byProperty')}
         </DropdownMenuItem>
+      ) : null}
+      {canEdit && wrapLimit !== undefined ? (
+        <>
+          <DropdownMenuSeparator />
+          <div className="px-2 py-1">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="flex items-center gap-2 font-medium">
+                <WrapText aria-hidden className="size-3.5 text-fg-subtle" />
+                {t('property.wrap')}
+              </span>
+              <MenuPrimitive.RadioGroup
+                aria-label={t('property.wrapLines')}
+                value={String(wrapLimit)}
+                className="inline-flex gap-0.5 rounded-sm bg-muted p-0.5"
+              >
+                {WRAP_LIMITS.map((limit) => (
+                  <MenuPrimitive.RadioItem
+                    key={limit}
+                    value={String(limit)}
+                    onSelect={(event) => {
+                      event.preventDefault()
+                      if (config.property_wrap_limits[prop.id] === limit) return
+                      controls.saveConfig({
+                        property_wrap_limits: { ...config.property_wrap_limits, [prop.id]: limit },
+                      })
+                    }}
+                    className="grid h-6 min-w-7 cursor-pointer place-items-center rounded-xs px-1.5 text-xs font-semibold text-fg-muted outline-none hover:text-fg data-[state=checked]:bg-raised data-[state=checked]:text-fg data-[state=checked]:shadow-control data-highlighted:shadow-focus"
+                  >
+                    {limit === 'all' ? t('property.wrapAll') : limit}
+                  </MenuPrimitive.RadioItem>
+                ))}
+              </MenuPrimitive.RadioGroup>
+            </div>
+            <p className="mt-1 text-xs text-fg-subtle">{t('property.wrapHelp')}</p>
+          </div>
+        </>
       ) : null}
       {canEdit && !isTitle ? (
         <>

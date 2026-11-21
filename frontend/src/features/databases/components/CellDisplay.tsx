@@ -1,5 +1,6 @@
 import { Check, FileText, Paperclip, TriangleAlert } from 'lucide-react'
 import { memo } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -14,6 +15,7 @@ import type {
   Property,
   RelationValue,
   SelectOption,
+  WrapLimit,
 } from '../model/types'
 import { OptionPill } from './look'
 
@@ -23,6 +25,8 @@ interface CellDisplayProps {
   ctx: CellContext
   /** Lines wrap instead of being cut, as in cards and the wrap option of tables. */
   wrap?: boolean
+  /** The line limit of a column in a table. */
+  lineLimit?: WrapLimit
   /** Opens a related row. */
   onOpenRelation?: (row: RelationValue) => void
   className?: string
@@ -32,6 +36,47 @@ function isDateValue(value: unknown): value is DateValue {
   return Boolean(value) && typeof (value as DateValue).start === 'string'
 }
 
+function clampClass(limit: WrapLimit) {
+  if (limit === 1) return 'truncate'
+  if (limit === 2) return 'line-clamp-2'
+  if (limit === 3) return 'line-clamp-3'
+  return undefined
+}
+
+function ChipList({
+  children,
+  lineLimit,
+  title,
+  className,
+  defaultClassName,
+}: {
+  children: ReactNode
+  lineLimit?: WrapLimit
+  title?: string
+  className?: string
+  defaultClassName: string
+}) {
+  if (lineLimit === undefined) {
+    return <span className={cn(defaultClassName, className)}>{children}</span>
+  }
+  // Keep the chips in an inline formatting context inside the multiline clamp.
+  return (
+    <span
+      title={title}
+      className={cn('min-w-0 leading-5', lineLimit !== 1 && clampClass(lineLimit), className)}
+    >
+      <span
+        className={cn(
+          'block [&>*]:max-w-full [&>*]:align-middle [&>*:not(:last-child)]:me-1',
+          lineLimit === 1 && 'truncate',
+        )}
+      >
+        {children}
+      </span>
+    </span>
+  )
+}
+
 /** How a cell reads, for every property type. Editing happens elsewhere. A value that does not
  * fit its type arrives empty and reads as empty. */
 export const CellDisplay = memo(function CellDisplay({
@@ -39,16 +84,26 @@ export const CellDisplay = memo(function CellDisplay({
   value,
   ctx,
   wrap = false,
+  lineLimit,
   onOpenRelation,
   className,
 }: CellDisplayProps) {
   const { t } = useTranslation('databases')
   const line = wrap ? 'whitespace-pre-wrap break-words' : 'truncate'
+  const tableLine =
+    lineLimit === undefined
+      ? line
+      : cn(clampClass(lineLimit), lineLimit !== 1 && 'wrap-anywhere whitespace-pre-wrap')
   switch (prop.type) {
     case 'title':
     case 'text':
       return typeof value === 'string' && value ? (
-        <span className={cn('min-w-0', line, className)}>{value}</span>
+        <span
+          className={cn('min-w-0', tableLine, className)}
+          title={lineLimit !== undefined ? value : undefined}
+        >
+          {value}
+        </span>
       ) : null
     case 'number':
     case 'unique_id':
@@ -62,9 +117,19 @@ export const CellDisplay = memo(function CellDisplay({
     case 'select':
     case 'status': {
       const option = optionById(prop, value)
-      return option ? (
-        <OptionPill option={option} status={prop.type === 'status'} className={className} />
-      ) : null
+      if (!option) return null
+      if (lineLimit !== undefined) {
+        const multiline = lineLimit !== 1
+        return (
+          <OptionPill
+            option={option}
+            title={option.name}
+            className={cn(multiline && 'h-auto min-h-5 py-0.5 leading-4', className)}
+            labelClassName={multiline ? tableLine : undefined}
+          />
+        )
+      }
+      return <OptionPill option={option} status={prop.type === 'status'} className={className} />
     }
     case 'multi_select': {
       if (!Array.isArray(value)) return null
@@ -72,17 +137,18 @@ export const CellDisplay = memo(function CellDisplay({
         .map((id) => optionById(prop, id))
         .filter((option): option is SelectOption => option !== undefined)
       return (
-        <span
-          className={cn(
-            'flex min-w-0 gap-1',
-            wrap ? 'flex-wrap py-1' : 'overflow-hidden',
-            className,
-          )}
+        <ChipList
+          lineLimit={lineLimit}
+          title={
+            lineLimit !== undefined ? options.map((option) => option.name).join(', ') : undefined
+          }
+          defaultClassName={cn('flex min-w-0 gap-1', wrap ? 'flex-wrap py-1' : 'overflow-hidden')}
+          className={className}
         >
           {options.map((option) => (
             <OptionPill key={option.id} option={option} className="shrink-0" />
           ))}
-        </span>
+        </ChipList>
       )
     }
     case 'checkbox':
@@ -129,12 +195,14 @@ export const CellDisplay = memo(function CellDisplay({
       return (
         <a
           href={href}
+          title={lineLimit !== undefined ? value : undefined}
           target={prop.type === 'url' ? '_blank' : undefined}
           rel="noreferrer noopener"
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           className={cn(
-            'min-w-0 truncate text-fg underline decoration-border-strong underline-offset-2 hover:decoration-fg',
+            'min-w-0 text-fg underline decoration-border-strong underline-offset-2 hover:decoration-fg',
+            lineLimit !== undefined ? tableLine : 'truncate',
             className,
           )}
         >
@@ -151,18 +219,23 @@ export const CellDisplay = memo(function CellDisplay({
           ? [value]
           : []
       if (!ids.length) return null
+      const people = ids.map((id) => ({ id, name: ctx.userName(id) ?? t('cell.someone') }))
       return (
-        <span className={cn('flex min-w-0 items-center gap-2', wrap && 'flex-wrap', className)}>
-          {ids.map((id) => {
-            const name = ctx.userName(id) ?? t('cell.someone')
-            return (
-              <span key={id} className="inline-flex min-w-0 items-center gap-1.5 text-fg-muted">
-                <Avatar name={name} userId={id} size="xs" decorative />
-                <span className="truncate">{name}</span>
-              </span>
-            )
-          })}
-        </span>
+        <ChipList
+          lineLimit={lineLimit}
+          title={
+            lineLimit !== undefined ? people.map((person) => person.name).join(', ') : undefined
+          }
+          defaultClassName={cn('flex min-w-0 items-center gap-2', wrap && 'flex-wrap')}
+          className={className}
+        >
+          {people.map(({ id, name }) => (
+            <span key={id} className="inline-flex min-w-0 items-center gap-1.5 text-fg-muted">
+              <Avatar name={name} userId={id} size="xs" decorative />
+              <span className="truncate">{name}</span>
+            </span>
+          ))}
+        </ChipList>
       )
     }
     case 'files': {
@@ -192,8 +265,15 @@ export const CellDisplay = memo(function CellDisplay({
       const rows = Array.isArray(value) ? (value as RelationValue[]) : []
       if (!rows.length) return null
       return (
-        <span
-          className={cn('flex min-w-0 gap-1.5', wrap ? 'flex-wrap' : 'overflow-hidden', className)}
+        <ChipList
+          lineLimit={lineLimit}
+          title={
+            lineLimit !== undefined
+              ? rows.map((row) => row.title || t('untitled')).join(', ')
+              : undefined
+          }
+          defaultClassName={cn('flex min-w-0 gap-1.5', wrap ? 'flex-wrap' : 'overflow-hidden')}
+          className={className}
         >
           {rows.map((row) => (
             <button
@@ -204,19 +284,22 @@ export const CellDisplay = memo(function CellDisplay({
                 event.stopPropagation()
                 onOpenRelation?.(row)
               }}
-              className="inline-flex max-w-48 shrink-0 cursor-pointer items-center gap-1 text-sm font-medium text-fg underline decoration-border-strong underline-offset-2 hover:decoration-fg"
+              className={cn(
+                'inline-flex shrink-0 cursor-pointer items-center gap-1 text-sm font-medium text-fg underline decoration-border-strong underline-offset-2 hover:decoration-fg',
+                lineLimit === undefined && 'max-w-48',
+              )}
             >
               {row.icon ? (
                 <span aria-hidden className="text-xs">
                   {row.icon}
                 </span>
               ) : (
-                <FileText aria-hidden className="size-3.5 text-fg-subtle" />
+                <FileText aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
               )}
               <span className="truncate">{row.title || t('untitled')}</span>
             </button>
           ))}
-        </span>
+        </ChipList>
       )
     }
     case 'formula':

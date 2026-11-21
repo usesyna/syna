@@ -1,5 +1,13 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ChevronDown, ChevronRight, GripVertical, Maximize2, PanelRight, Plus } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
+  Maximize2,
+  PanelRight,
+  Plus,
+  WrapText,
+} from 'lucide-react'
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
@@ -36,8 +44,8 @@ import { keyAction, parseTsv, pasteTargets, toTsv } from '../model/grid'
 import type { CellPos } from '../model/grid'
 import { groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
-import { isEditable } from '../model/types'
-import type { GroupKey, Property, PropertyType, Row } from '../model/types'
+import { columnWrapLimit, isEditable } from '../model/types'
+import type { GroupKey, Property, PropertyType, Row, WrapLimit } from '../model/types'
 import { cellText, cellValue, parseCellText } from '../model/values'
 import { moveVisible, orderGroups } from '../model/viewState'
 import { AddProperty } from '../properties/AddProperty'
@@ -89,6 +97,8 @@ interface Column {
   prop: Property
   width: number
   left: number
+  wraps: boolean
+  lineLimit: WrapLimit | undefined
 }
 
 /** What the rows ask of the table, kept stable so that rows only re-render when they change. */
@@ -97,7 +107,7 @@ interface TableApi {
   columns: Column[]
   template: string
   canEdit: boolean
-  wrap: boolean
+  variableHeight: boolean
   onCellDown: (event: MouseEvent, row: number, col: number) => void
   onCellEnter: (event: MouseEvent, row: number, col: number) => void
   onCellDouble: (row: number, col: number) => void
@@ -135,6 +145,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
 
   const flat = useRows(database.id, spec, { pageSize: PAGE_SIZE, enabled: !grouped })
   const groupsQuery = useRows(database.id, spec, { pageSize: 1, enabled: grouped })
+  const loading = grouped ? groupsQuery.isPending : flat.isPending
   const flatRows = useMemo(() => flattenRows(flat.data), [flat.data])
   const total = grouped
     ? (groupsQuery.data?.pages[0]?.total ?? 0)
@@ -196,11 +207,15 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     const widths = { ...config.property_widths, ...liveWidths }
     let left = GUTTER
     return visible.map((prop) => {
-      const column = { prop, width: widthOf(prop, widths), left }
+      const lineLimit = columnWrapLimit(config, prop)
+      const wraps = lineLimit === undefined ? config.wrap_cells : lineLimit !== 1
+      const column = { prop, width: widthOf(prop, widths), left, wraps, lineLimit }
       left += column.width
       return column
     })
-  }, [visible, config.property_widths, liveWidths])
+  }, [visible, config, liveWidths])
+  const wrappedColumns = columns.filter((column) => column.wraps)
+  const variableHeight = wrappedColumns.length > 0
   const columnsRef = useRef(columns)
   columnsRef.current = columns
   const contentWidth =
@@ -252,18 +267,35 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     const observer = new ResizeObserver(measure)
     observer.observe(scroller.firstElementChild ?? scroller)
     return () => observer.disconnect()
-  }, [scroller, grouped])
+  }, [scroller, grouped, loading])
 
   const rowCount = grouped ? 0 : Math.max(total, flatRows.length)
+  const getItemKey = useCallback((index: number) => flatRows[index]?.id ?? index, [flatRows])
   // eslint-disable-next-line react-hooks/incompatible-library -- rows re-render on scroll anyway
-  const virtualizer = useVirtualizer({
+  const virtualizer = useVirtualizer<HTMLElement, HTMLDivElement>({
     count: rowCount,
     getScrollElement: () => scroller,
+    getItemKey,
     estimateSize: () => ROW_HEIGHT,
     overscan: 10,
     scrollMargin,
     enabled: !grouped,
   })
+  // Mounted rows resize automatically. When a saved column layout changes, discard heights
+  // from offscreen rows and immediately remeasure the mounted ones in the new layout.
+  const rowLayout = wrappedColumns
+    .map(({ prop, lineLimit }) => `${prop.id}:${widthOf(prop, saved.property_widths)}:${lineLimit}`)
+    .join(',')
+  useLayoutEffect(() => {
+    if (grouped) return
+    virtualizer.measure()
+    // Rebuild the estimates before replacing them with the current DOM heights.
+    virtualizer.getTotalSize()
+    bodyRef.current
+      ?.querySelectorAll<HTMLDivElement>('[data-index]')
+      .forEach((row) => virtualizer.resizeItem(Number(row.dataset.index), row.offsetHeight))
+  }, [virtualizer, grouped, rowLayout, controls.view.id])
+
   const items = virtualizer.getVirtualItems()
   const lastIndex = items.at(-1)?.index ?? 0
   useEffect(() => {
@@ -447,7 +479,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       columns,
       template,
       canEdit,
-      wrap: config.wrap_cells,
+      variableHeight,
       onCellDown: (event, row, col) => {
         if (event.button !== 0) return
         // A press in a picker (a portal bubbles here too) or in the open editor is no selection.
@@ -491,7 +523,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       columns,
       template,
       canEdit,
-      config.wrap_cells,
+      variableHeight,
       focusGrid,
       startEdit,
       commit,
@@ -879,7 +911,6 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
 
   // --- Render -----------------------------------------------------------------
 
-  const loading = grouped ? groupsQuery.isPending : flat.isPending
   const selectedRows = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected])
   const allSelected = rows.length > 0 && selectedRows.length === rows.length
   const gridStyle = { '--cols': template, width: contentWidth + 'px' } as CSSProperties
@@ -1030,6 +1061,20 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                               ) : null}
                             </span>
                             <span className="min-w-0 truncate">{column.prop.name}</span>
+                            {column.lineLimit !== undefined && column.lineLimit !== 1 ? (
+                              <span
+                                aria-hidden
+                                title={
+                                  column.lineLimit === 'all'
+                                    ? t('property.wrapIndicatorAll')
+                                    : t('property.wrapIndicator', { limit: column.lineLimit })
+                                }
+                                className="ml-auto flex shrink-0 items-center gap-0.5 text-2xs text-fg-subtle"
+                              >
+                                <WrapText className="size-3" />
+                                {column.lineLimit === 'all' ? null : column.lineLimit}
+                              </span>
+                            ) : null}
                             {sorted ? (
                               <span className="ml-auto text-2xs text-secondary-text" aria-hidden>
                                 {sorted === 'ascending' ? '↑' : '↓'}
@@ -1195,6 +1240,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                       selected={selected.has(row.id)}
                       top={top}
                       width={contentWidth}
+                      measureRow={virtualizer.measureElement}
                     />
                   ) : (
                     <PlaceholderRow
@@ -1376,6 +1422,7 @@ const TableRow = memo(function TableRow({
   selected,
   top,
   width,
+  measureRow,
 }: {
   api: TableApi
   row: Row
@@ -1384,20 +1431,25 @@ const TableRow = memo(function TableRow({
   /** Offset of a virtual row; rows of groups flow in place. */
   top?: number
   width: number
+  measureRow?: (row: HTMLDivElement | null) => void
 }) {
   const { t } = useTranslation('databases')
   const { database, cells, openRow } = useDatabaseContext()
   const slice = parseSlice(useRowSlice(api.store, index))
   const { columns, template, canEdit } = api
+  const editingOverflow = slice.editing !== null && columns[slice.editing]?.lineLimit !== undefined
   return (
     <div
+      ref={measureRow}
       role="row"
       aria-rowindex={index + 2}
       aria-selected={selected || undefined}
       data-row-id={row.id}
+      data-index={measureRow ? index : undefined}
       className={cn(
         'group/row grid border-b border-border bg-surface transition-colors duration-(--duration-fast)',
-        api.wrap ? 'min-h-9' : 'h-9',
+        editingOverflow && 'relative z-20',
+        api.variableHeight ? 'min-h-9' : 'h-9',
         selected ? 'bg-secondary-soft' : 'hover:bg-subtle',
       )}
       style={{
@@ -1477,8 +1529,9 @@ const TableRow = memo(function TableRow({
                 api.toggleCheckbox(index, col)
             }}
             className={cn(
-              'relative flex min-w-0 items-center gap-1.5 border-r border-border px-2',
-              api.wrap ? 'py-2' : 'overflow-hidden',
+              'relative flex min-w-0 gap-1.5 border-r border-border px-2',
+              column.wraps ? 'items-start py-1.5 leading-5' : 'items-center',
+              !column.wraps && !(isEditing && editingOverflow) && 'overflow-hidden',
               pinned && 'sticky z-10 font-medium shadow-[1px_0_0_var(--color-border)]',
               pinned && (selected ? 'bg-secondary-soft' : 'bg-surface group-hover/row:bg-subtle'),
               inRange && 'bg-secondary-soft/70',
@@ -1498,7 +1551,8 @@ const TableRow = memo(function TableRow({
               prop={prop}
               value={value}
               ctx={cells}
-              wrap={api.wrap}
+              wrap={column.wraps && column.lineLimit === undefined}
+              lineLimit={column.lineLimit}
               onOpenRelation={(target) => openRow(target, 'page')}
               className={pinned && !row.title ? 'text-fg-subtle' : undefined}
             />

@@ -138,9 +138,23 @@ export const CHART_DIMENSIONS = new Set<PropertyType>([
 ])
 export const CHART_MEASURES = new Set<PropertyType>(['number', 'formula', 'rollup'])
 
+export const WRAP_LIMITS = [1, 2, 3, 'all'] as const
+export type WrapLimit = (typeof WRAP_LIMITS)[number]
+
+export const WRAPPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'title',
+  'text',
+  'url',
+  'select',
+  'multi_select',
+  'relation',
+  'person',
+])
+
 export interface ViewConfig {
   visible_properties: string[] | null
   property_widths: Record<string, number>
+  property_wrap_limits: Partial<Record<string, WrapLimit>>
   filter: FilterNode | null
   sorts: Sort[]
   group_by: string | null
@@ -159,6 +173,7 @@ export interface ViewConfig {
 export const DEFAULT_CONFIG: ViewConfig = {
   visible_properties: null,
   property_widths: {},
+  property_wrap_limits: {},
   filter: null,
   sorts: [],
   group_by: null,
@@ -175,6 +190,12 @@ export const DEFAULT_CONFIG: ViewConfig = {
 /** The configuration of a view with every key present. */
 export function viewConfig(view: View | undefined): ViewConfig {
   return { ...DEFAULT_CONFIG, ...((view?.config ?? {}) as Partial<ViewConfig>) }
+}
+
+/** Supported columns inherit the view's wrap setting until given an explicit limit. */
+export function columnWrapLimit(config: ViewConfig, prop: Property): WrapLimit | undefined {
+  if (!WRAPPABLE_TYPES.has(prop.type)) return undefined
+  return config.property_wrap_limits[prop.id] ?? (config.wrap_cells ? 'all' : 1)
 }
 
 /** Types whose value people write; the others are computed or kept by the server. */

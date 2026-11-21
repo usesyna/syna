@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CONFIG } from './types'
+import { columnWrapLimit, DEFAULT_CONFIG } from './types'
 import type { Property } from './types'
 import {
   decodeAdhoc,
@@ -220,6 +220,17 @@ describe('unsaved view changes', () => {
 })
 
 describe('properties of a view', () => {
+  it('lets a column override either setting of the view-wide wrap option', () => {
+    const [title] = props
+    expect(columnWrapLimit(DEFAULT_CONFIG, title!)).toBe(1)
+    const wrapAll = { ...DEFAULT_CONFIG, wrap_cells: true }
+    expect(columnWrapLimit(wrapAll, title!)).toBe('all')
+    expect(columnWrapLimit({ ...wrapAll, property_wrap_limits: { title: 1 } }, title!)).toBe(1)
+    expect(columnWrapLimit({ ...DEFAULT_CONFIG, property_wrap_limits: { title: 2 } }, title!)).toBe(
+      2,
+    )
+  })
+
   it('show the title first, then the order of the view', () => {
     const config = { ...DEFAULT_CONFIG, visible_properties: ['c', 'a'] }
     expect(visibleProperties(props, config).map((prop) => prop.id)).toEqual(['title', 'c', 'a'])

@@ -946,3 +946,139 @@ test('several thousand rows scroll without the page growing', async () => {
     )
     .toBe(0)
 })
+
+test('wrap columns independently and keep variable-height rows aligned while scrolling', async () => {
+  const database = await json<{ id: string; properties: { id: string; name: string }[] }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    {
+      title: 'Column wrapping',
+      properties: [
+        { name: 'Notes', type: 'text' },
+        {
+          name: 'Labels',
+          type: 'multi_select',
+          config: {
+            options: ['First long tag', 'Second long tag', 'Third long tag'].map((name) => ({
+              name,
+            })),
+          },
+        },
+      ],
+    },
+  )
+  const view = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${database.id}/views`,
+    {
+      name: 'Planning',
+      layout: 'table',
+      config: {
+        property_widths: {
+          title: 150,
+          [database.properties.find((prop) => prop.name === 'Labels')!.id]: 120,
+        },
+      },
+    },
+  )
+  const long = 'A long task with context for the team to review before the next planning session'
+  const title = `Task 1 ${long}`
+  const notes = `${long} ${long}`
+  const labels = 'First long tag, Second long tag, Third long tag'
+  await json(adaContext.request, 'post', `/api/v1/databases/${database.id}/import`, {
+    csv: [
+      'Name,Notes,Labels',
+      ...Array.from(
+        { length: 90 },
+        (_, i) => `Task ${i + 1}${i % 2 ? '' : ` ${long}`},${notes},"${labels}"`,
+      ),
+    ].join('\n'),
+    mapping: {},
+    create_missing: false,
+    dry_run: false,
+  })
+
+  await page.goto(`${projectPath}/pages/${database.id}?v=${view.id}`)
+  const titleText = cell(page, title, 0).getByTitle(title, { exact: true })
+  const notesText = cell(page, title, 1).getByTitle(notes, { exact: true })
+  const rows = grid(page).locator('[data-row-id]')
+  const rowHeights = () =>
+    rows.evaluateAll((elements) =>
+      elements.slice(0, 2).map((row) => row.getBoundingClientRect().height),
+    )
+  async function saveSetting(action: () => Promise<void>) {
+    const stored = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/database-views/${view.id}`) &&
+        response.request().method() === 'PATCH',
+    )
+    await action()
+    expect((await stored).ok()).toBe(true)
+  }
+  async function chooseLimit(name: string, column = 'Name') {
+    await grid(page)
+      .getByRole('columnheader', { name: column, exact: true })
+      .getByRole('button')
+      .click()
+    const choice = page.getByRole('menuitemradio', { name, exact: true })
+    await saveSetting(() => choice.click())
+    await expect(choice).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Escape')
+  }
+
+  await expect(titleText).toHaveCSS('white-space', 'nowrap')
+  await chooseLimit('2')
+  await expect(titleText).toHaveCSS('-webkit-line-clamp', '2')
+  await expect(notesText).toHaveCSS('white-space', 'nowrap')
+  const [two, short] = await rowHeights()
+  expect(two!).toBeGreaterThan(short!)
+  await chooseLimit('3')
+  await expect(titleText).toHaveCSS('-webkit-line-clamp', '3')
+  await expect.poll(async () => (await rowHeights())[0]!).toBeGreaterThan(two!)
+  await expect
+    .poll(() =>
+      rows.evaluateAll(([first, second]) =>
+        Math.abs(first!.getBoundingClientRect().bottom - second!.getBoundingClientRect().top),
+      ),
+    )
+    .toBeLessThan(1)
+  await titleText.dblclick()
+  await expect(grid(page).getByRole('textbox', { name: 'Name' })).toHaveValue(title)
+  await page.keyboard.press('Escape')
+
+  const scroller = page.locator('[data-database-scroller]')
+  await expect
+    .poll(async () => {
+      await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight))
+      return rows.filter({ hasText: 'Task 90' }).count()
+    })
+    .toBe(1)
+  await expect(rows.filter({ hasText: 'Task 90' })).toBeInViewport()
+  expect(await rows.count()).toBeLessThan(60)
+  await scroller.evaluate((element) => element.scrollTo(0, 0))
+  await expect(titleText).toBeInViewport()
+
+  await chooseLimit('All')
+  await expect(titleText).toHaveCSS('-webkit-line-clamp', 'none')
+  await chooseLimit('1')
+  const chips = cell(page, title, 2).getByTitle(labels, { exact: true })
+  const chipHeight = () => chips.evaluate((element) => element.getBoundingClientRect().height)
+  const oneLine = await chipHeight()
+  await chooseLimit('2', 'Labels')
+  await expect.poll(chipHeight).toBeGreaterThan(oneLine)
+  const twoLines = await chipHeight()
+  await chooseLimit('All', 'Labels')
+  await expect.poll(chipHeight).toBeGreaterThan(twoLines)
+  await page.getByRole('button', { name: 'View settings' }).click()
+  await saveSetting(() =>
+    page.getByRole('switch', { name: 'Wrap cell text in all columns' }).click(),
+  )
+  await page.reload()
+  await expect(titleText).toHaveCSS('white-space', 'nowrap')
+  await expect(notesText).toHaveCSS('white-space', 'pre-wrap')
+  await expect(titleText).toHaveCSS('text-overflow', 'ellipsis')
+  await page.getByRole('tab', { name: 'Table', exact: true }).click()
+  await expect(notesText).toHaveCSS('white-space', 'nowrap')
+})

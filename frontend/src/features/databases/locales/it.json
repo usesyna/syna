@@ -147,7 +147,7 @@
       "medium": "Medie",
       "large": "Grandi"
     },
-    "wrap": "Testo delle celle a capo",
+    "wrap": "Testo a capo in tutte le colonne",
     "hideEmpty": "Nascondi i gruppi vuoti"
   },
   "adhoc": {
@@ -348,6 +348,12 @@
     "deletedHelp": "I suoi valori si possono ripristinare per 30 giorni.",
     "restored": "«{{name}}» ripristinata con i suoi valori",
     "resize": "Ridimensiona {{name}}",
+    "wrap": "Testo a capo",
+    "wrapLines": "Righe al massimo",
+    "wrapAll": "Tutte",
+    "wrapHelp": "Righe al massimo, solo in questa vista. Oltre il limite il testo finisce con …",
+    "wrapIndicator": "Testo a capo · massimo {{limit}} righe",
+    "wrapIndicatorAll": "Testo a capo · tutte le righe",
     "numberFormat": "Formato",
     "decimals": "Cifre decimali",
     "decimalsAuto": "Come digitato",

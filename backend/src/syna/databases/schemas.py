@@ -416,7 +416,11 @@ class DatabaseViewUpdate(BaseModel):
     name: Name | None = None
     layout: DatabaseViewLayout | None = None
     config: dict[str, Any] | None = Field(
-        default=None, description="Only the keys given are replaced."
+        default=None,
+        description=(
+            "Only the keys given are replaced. Set property_wrap_limits to a map of property "
+            'ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells.'
+        ),
     )
     filter_revision: int | None = Field(
         default=None, ge=0, strict=True, description="The revision the filter change is based on."

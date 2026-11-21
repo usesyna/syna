@@ -98,15 +98,20 @@ export function OptionPill({
   option,
   status = false,
   className,
+  labelClassName,
+  title,
   children,
 }: {
   option: Pick<SelectOption, 'name' | 'color' | 'group'>
   status?: boolean
   className?: string
+  labelClassName?: string
+  title?: string
   children?: ReactNode
 }) {
   return (
     <span
+      title={title}
       className={cn(
         'inline-flex h-5 max-w-full min-w-0 items-center gap-1.5 rounded-xs px-1.5 text-xs leading-none font-medium whitespace-nowrap',
         status && 'rounded-full pr-2 pl-1.5',
@@ -120,7 +125,7 @@ export function OptionPill({
           className={cn('size-2 shrink-0 rounded-full', STATUS_DOT[option.group ?? 'to_do'])}
         />
       ) : null}
-      <span className="min-w-0 truncate">{option.name}</span>
+      <span className={cn('min-w-0', labelClassName ?? 'truncate')}>{option.name}</span>
       {children}
     </span>
   )

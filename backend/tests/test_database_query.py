@@ -471,6 +471,51 @@ async def test_view_management(world: World, catalog: dict) -> None:
     assert foreign.status_code == 404
 
 
+async def test_view_wrap_limits_are_saved_per_view(world: World) -> None:
+    database = await create_database(world.owner, world.general, "Wrapped table", level_rank=0)
+    notes = await add_property(world.editor, database, "Notes", "text")
+    kind = await add_property(world.editor, database, "Kind", "select")
+    url = f"/databases/{database['id']}/views"
+    client = world.editor.client
+    [original] = (await client.get(url)).json()
+    assert original["config"]["property_wrap_limits"] == {}
+    limits = {"title": 2, notes["id"]: 1, kind["id"]: "all"}
+    created = await client.post(
+        url, json={"name": "Wrapped", "config": {"property_wrap_limits": limits}}
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["config"]["property_wrap_limits"] == limits
+
+    view_url = f"/database-views/{created.json()['id']}"
+    response = await client.patch(
+        view_url, json={"config": {"property_wrap_limits": {**limits, "title": 3}}}
+    )
+    assert response.status_code == 200, response.text
+    toggled = await client.patch(view_url, json={"config": {"wrap_cells": True}})
+    assert toggled.status_code == 200, toggled.text
+    read = await world.viewer.client.get(url)
+    assert read.status_code == 200, read.text
+    original_after, saved = read.json()
+    assert original_after == original
+    assert saved["config"]["wrap_cells"] is True
+    assert saved["config"]["property_wrap_limits"] == {**limits, "title": 3}
+    assert (
+        await world.viewer.client.patch(
+            view_url, json={"config": {"property_wrap_limits": {"title": 1}}}
+        )
+    ).status_code == 403
+
+
+async def test_view_wrap_limits_are_validated(world: World, catalog: dict) -> None:
+    view = catalog["database"]["views"][0]
+    url = f"/database-views/{view['id']}"
+    for limits in ([], None, {"missing": 2}, *({"title": v} for v in (0, 4, True, 2.0, "2"))):
+        response = await world.editor.client.patch(
+            url, json={"config": {"property_wrap_limits": limits}}
+        )
+        assert response.status_code == 422, response.text
+
+
 async def test_a_deleted_property_no_longer_filters(world: World, catalog: dict) -> None:
     database, price = catalog["database"], catalog["props"]["Price"]
     view = (
@@ -532,6 +577,7 @@ async def test_delete_and_restore_properties_updates_every_saved_view(
                 "sorts": [{"property": kind}, {"property": price}],
                 "visible_properties": [kind, "title", price],
                 "property_widths": {kind: 150, price: 120},
+                "property_wrap_limits": {kind: 2, "title": 3},
                 "calculations": {kind: "count_values", price: "sum"},
             },
         },
@@ -560,6 +606,7 @@ async def test_delete_and_restore_properties_updates_every_saved_view(
         "sorts": [{"property": price, "direction": "ascending"}],
         "visible_properties": ["title", price],
         "property_widths": {price: 120},
+        "property_wrap_limits": {"title": 3},
         "calculations": {price: "sum"},
     }
     result = await run_query(world.editor, database, view_id=board["id"])
@@ -577,6 +624,7 @@ async def test_delete_and_restore_properties_updates_every_saved_view(
     assert table["config"]["visible_properties"] == [kind]
     assert regrouped["config"]["group_by"] == kind
     assert regrouped["config"]["visible_properties"] == [kind, "title"]
+    assert regrouped["config"]["property_wrap_limits"] == {kind: 2, "title": 3}
     assert regrouped["has_missing_properties"] is False
 
     assert (await client.post(f"{url}/properties/{price}/restore")).status_code == 200
