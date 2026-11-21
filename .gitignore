@@ -3,7 +3,9 @@
 .env.*
 !.env.example
 !.env.production.example
-.claude/
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
 
 # documentation: only README files are tracked
 *.md
