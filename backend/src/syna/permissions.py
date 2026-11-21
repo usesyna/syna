@@ -212,6 +212,7 @@ __all__ = [
     "require_workspace_role",
     "requires_two_step",
     "workspace_access_overview",
+    "workspace_members_with_access",
     "workspace_scope",
     "workspaces_requiring_two_step",
 ]
@@ -582,6 +583,14 @@ async def is_instance_admin(session: AsyncSession, principal: Principal) -> bool
 # --- Reverse lookups --------------------------------------------------------
 
 
+def workspace_members_with_access(workspace_id: uuid.UUID, *, guests: bool = False) -> Select:
+    """``SELECT user_id, role`` for active workspace members with active accounts."""
+    stmt = select(WorkspaceMember.user_id, WorkspaceMember.role).where(
+        _HAS_ACCESS, WorkspaceMember.workspace_id == workspace_id
+    )
+    return stmt if guests else stmt.where(_NOT_GUEST)
+
+
 async def members_with_access(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -595,13 +604,9 @@ async def members_with_access(
     """
     if not user_ids:
         return set()
-    stmt = select(WorkspaceMember.user_id).where(
-        _HAS_ACCESS,
-        WorkspaceMember.workspace_id == workspace_id,
+    stmt = workspace_members_with_access(workspace_id, guests=guests).where(
         WorkspaceMember.user_id.in_(user_ids),
     )
-    if not guests:
-        stmt = stmt.where(_NOT_GUEST)
     return set(await session.scalars(stmt))
 
 

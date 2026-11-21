@@ -483,6 +483,51 @@ async def test_create_rows_adds_a_batch_or_nothing(api: Api, world: World, tasks
     assert event["metadata"]["row_ids"] == [row["id"] for row in added.data["rows"]]
 
 
+async def test_assign_people_to_empty_person_properties(api: Api, world: World) -> None:
+    duplicate = await api.join(world.owner, world.acme, "viewer@elsewhere.example")
+    database = await create_database(world.editor, world.general, "Assignments")
+    owner = await add_property(world.editor, database, "Owner", "person")
+    row = await create_row(world.editor, database, "Unassigned")
+
+    async with connect(await token(api, world.editor)) as client:
+        roster = await ok(client, "list_members", workspace_id=world.acme)
+        viewer = next(
+            member for member in roster.data["members"] if member["id"] == str(duplicate.id)
+        )
+        for name, message in [
+            ("  VIEWER  ", "more than one person"),
+            ("Outsider", "unknown person"),
+        ]:
+            refused = await call(
+                client, "update_row", row_id=row["id"], base_version=0, values={"Owner": [name]}
+            )
+            assert refused.error["code"] == "database.invalid"
+            assert message in refused.error["message"]
+        updated = await ok(
+            client,
+            "update_row",
+            row_id=row["id"],
+            base_version=0,
+            values={"Owner": ["  aDmIn  ", viewer["id"]]},
+        )
+        created = await ok(
+            client,
+            "create_rows",
+            database_id=database["id"],
+            rows=[{"title": "New assignment", "values": {owner["id"]: ["Editor"]}}],
+        )
+        [new] = created.data["rows"]
+        read = await ok(client, "get_row", row_id=new["id"])
+
+    assert updated.data["row"]["values"][owner["id"]]["value"] == [
+        {"id": str(world.admin.id), "name": "Admin"},
+        {"id": viewer["id"], "name": "Viewer"},
+    ]
+    assert read.data["row"]["values"][owner["id"]]["value"] == [
+        {"id": str(world.editor.id), "name": "Editor"}
+    ]
+
+
 async def test_update_row_checks_the_version_it_read(api: Api, world: World, tasks: dict) -> None:
     internal = await create_row(world.editor, tasks["database"], "Internal", level_rank=10)
     spec = tasks["spec"]["id"]

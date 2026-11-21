@@ -260,6 +260,7 @@ INTERNAL_TOOLS = {
     "ask",
     "list_workspaces",
     "list_projects",
+    "list_members",
     "search",
     "get_memory_item",
     "list_pages",

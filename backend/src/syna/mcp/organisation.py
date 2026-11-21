@@ -1,6 +1,6 @@
-"""The workspace and project tools of the MCP server: icons, creating and renaming projects.
+"""The workspace and project tools of the MCP server.
 
-Each tool does what the workspaces API lets the same token do, through
+Each write does what the workspaces API lets the same token do, through
 ``syna.workspaces.service`` and its checks: a read-write token and the role that
 manages what it changes (an admin of the workspace for its icon and for a new project,
 an admin of the project for its icon and its name). Nothing about who can read anything
@@ -8,12 +8,17 @@ is offered: a new project gets the visibility, the default level and the fact re
 mode a person gets when they create one without choosing, and no tool changes them.
 """
 
+import uuid
 from typing import Annotated
 
+from fastapi import status
 from pydantic import Field, StringConstraints
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.auth.models import User
+from syna.errors import ApiError
 from syna.mcp.tools import (
     Arguments,
     Call,
@@ -22,6 +27,7 @@ from syna.mcp.tools import (
     Outcome,
     PageIcon,
     _audit_write,
+    _lines,
     _with_icon,
     tool,
 )
@@ -31,6 +37,73 @@ from syna.workspaces.models import FactReviewMode, Project, ProjectVisibility
 from syna.workspaces.schemas import ProjectOut
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+async def pickable_members(
+    session: AsyncSession, workspace_id: uuid.UUID, *, project_id: uuid.UUID | None = None
+) -> list[tuple[uuid.UUID, str, Role]]:
+    """The active, non-guest roster of a workspace or project the caller has checked."""
+    scope = (
+        permissions.workspace_members_with_access(workspace_id)
+        if project_id is None
+        else permissions.workspace_access_overview(workspace_id).where(Project.id == project_id)
+    ).subquery()
+    rows = await session.execute(
+        select(User.id, User.name, scope.c.role)
+        .join(scope, scope.c.user_id == User.id)
+        .order_by(User.name, User.id)
+    )
+    return [(user_id, name, role) for user_id, name, role in rows]
+
+
+class ListMembers(Arguments):
+    workspace_id: Id | None = None
+    project_id: Id | None = None
+
+
+@tool(
+    "list_members",
+    ListMembers,
+    target="workspace",
+    description=(
+        "Give exactly one workspace_id or project_id to list active members by user id, display "
+        "name and role. A project lists the people who can access it and their effective project "
+        "roles. Use the user ids in person properties when creating or updating database rows."
+    ),
+)
+async def list_members(call: Call, args: ListMembers) -> Outcome:
+    if (args.workspace_id is None) == (args.project_id is None):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "request.invalid",
+            "Give exactly one workspace_id or project_id",
+        )
+    if args.project_id is not None:
+        access = await permissions.require_project_access(
+            call.session, call.principal, args.project_id
+        )
+        members = await pickable_members(
+            call.session, access.workspace_id, project_id=access.project_id
+        )
+    else:
+        assert args.workspace_id is not None
+        access = await permissions.require_workspace_access(
+            call.session, call.principal, args.workspace_id
+        )
+        members = await pickable_members(call.session, access.workspace_id)
+    return Outcome(
+        {
+            "members": [
+                {"id": user_id, "name": name, "role": role} for user_id, name, role in members
+            ]
+        },
+        _lines(
+            "Members:",
+            [f"- {name} id={user_id} role={role}" for user_id, name, role in members],
+            "No members are available.",
+        ),
+    )
+
 
 # --- Icons -------------------------------------------------------------------
 

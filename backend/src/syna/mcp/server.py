@@ -86,6 +86,7 @@ move, reorder, trash and restore pages and set their icon (list_trash lists the 
 Databases: list_databases, get_database for the properties and views, query_database for \
 the rows; with a read-write token you also change rows, properties and views. The body of a \
 row is a page: get_page reads it, update_page writes it.
+Use list_members to find user ids for person properties.
 Pages are Markdown; toggle lists, callouts and columns are :::toggle, :::callout and \
 ::::columns blocks with :::column blocks inside, each closed by a line of colons: keep them \
 when you write a page back.

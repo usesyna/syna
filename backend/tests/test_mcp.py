@@ -75,6 +75,7 @@ READ_TOOLS = {
     "ask",
     "list_workspaces",
     "list_projects",
+    "list_members",
     "search",
     "get_memory_item",
     "list_pages",
@@ -169,6 +170,55 @@ async def test_bots_and_guests_never_open_the_server(api: Api, world: World) -> 
         assert refused.json()["code"] == "auth.invalid_token"
     # A member who is a guest elsewhere still is a member.
     assert (await post(await token(api, world.editor))).status_code == 200
+
+
+async def test_list_members_applies_workspace_and_project_access(api: Api, world: World) -> None:
+    channel = await create_channel(world.editor, world.general, "partners")
+    await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    suspended = await api.join(world.owner, world.acme, "suspended@example.com")
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{suspended.id}", json={"status": "suspended"}
+    )
+    assert response.status_code == 200, response.text
+    response = await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.editor.id), "role": "viewer"},
+    )
+    assert response.status_code == 201, response.text
+    credential = await token(
+        api, world.editor, workspace_id=world.acme, read_only=True, include_conversations=True
+    )
+    async with connect(credential) as client:
+        workspace = await ok(client, "list_members", workspace_id=world.acme)
+        general = await ok(client, "list_members", project_id=world.general)
+        secret = await ok(client, "list_members", project_id=world.secret)
+        hidden_workspace = await call(client, "list_members", workspace_id=world.other)
+        missing_scope = await call(client, "list_members")
+        both_scopes = await call(
+            client, "list_members", workspace_id=world.acme, project_id=world.general
+        )
+    async with connect(await token(api, world.editor, project_ids=[world.general])) as client:
+        hidden_project = await call(client, "list_members", project_id=world.secret)
+
+    assert general.data == workspace.data
+    assert {member["id"]: member["role"] for member in workspace.data["members"]} == {
+        str(world.owner.id): "owner",
+        str(world.admin.id): "admin",
+        str(world.editor.id): "editor",
+        str(world.viewer.id): "viewer",
+    }
+    assert {member["id"]: member["role"] for member in secret.data["members"]} == {
+        str(world.owner.id): "owner",
+        str(world.admin.id): "admin",
+        str(world.editor.id): "viewer",
+    }
+    for result in (workspace, general, secret):
+        assert all(set(member) == {"id", "name", "role"} for member in result.data["members"])
+        assert "Gina" not in result.dump()
+        assert "@example.com" not in result.dump()
+    assert hidden_workspace.error["code"] == "workspace.not_found"
+    assert hidden_project.error["code"] == "project.not_found"
+    assert missing_scope.error["code"] == both_scopes.error["code"] == "request.invalid"
 
 
 async def test_requests_need_a_valid_token(api: Api, world: World) -> None:
@@ -326,6 +376,7 @@ async def test_no_tool_reaches_a_privilege_path(
         calls = {
             "list_workspaces": {},
             "list_projects": {"workspace_id": world.acme},
+            "list_members": {"workspace_id": world.acme},
             "search": {"query": "pump"},
             "get_memory_item": {"id": str(item.id)},
             "list_pages": {"project_id": world.general},

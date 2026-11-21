@@ -30,11 +30,19 @@ from syna.databases.access import DatabaseAccess, Reader, get_database, load_dat
 from syna.databases.access import get_row as get_row_access
 from syna.databases.compute import Used
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
-from syna.databases.properties import OPTION_TYPES, Property, PropertyType, Schema
+from syna.databases.properties import (
+    MAX_LIST,
+    OPTION_TYPES,
+    Property,
+    PropertyType,
+    Schema,
+    invalid,
+)
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
 from syna.db import after_outer_commit
 from syna.mcp import content
 from syna.mcp.authorization import Refusal
+from syna.mcp.organisation import pickable_members
 from syna.mcp.tools import (
     Arguments,
     Call,
@@ -105,8 +113,44 @@ def _property_id(schema: Schema, key: Any) -> Any:
     return prop.id if prop is not None else key
 
 
-def _values(schema: Schema, values: Mapping[str, Any]) -> dict[str, Any]:
-    return {_property_id(schema, key): value for key, value in values.items()}
+async def _row_values(
+    call: Call, schema: Schema, workspace_id: uuid.UUID, entries: Iterable[Mapping[str, Any]]
+) -> list[Json]:
+    values = [
+        {_property_id(schema, key): value for key, value in entry.items()} for entry in entries
+    ]
+    by_name: dict[str, list[str]] | None = None
+    for entry in values:
+        for key, value in entry.items():
+            prop = schema.get(key)
+            if (
+                prop is None
+                or prop.type is not T.PERSON
+                or not isinstance(value, list)
+                or len(value) > MAX_LIST
+                or not all(isinstance(item, str) for item in value)
+            ):
+                continue
+            resolved = []
+            for item in value:
+                with contextlib.suppress(ValueError):
+                    uuid.UUID(item)
+                    resolved.append(item)
+                    continue
+                if by_name is None:
+                    by_name = {}
+                    for user_id, name, _ in await pickable_members(call.session, workspace_id):
+                        by_name.setdefault(name.strip().casefold(), []).append(str(user_id))
+                matches = by_name.get(item.strip().casefold(), [])
+                if not matches:
+                    raise invalid(f"{prop.name}: unknown person {item!r}")
+                if len(matches) > 1:
+                    raise invalid(
+                        f"{prop.name}: more than one person named {item!r}. Use a user id."
+                    )
+                resolved.append(matches[0])
+            entry[key] = resolved
+    return values
 
 
 def _filter(node: Any, schema: Schema, depth: int = 0) -> Any:
@@ -784,7 +828,8 @@ async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
 VALUES_HELP = (
     "{property id or name: value}. Text, url, email, phone: a string; number: a number; "
     "checkbox: true or false; select and status: an option name or id; multi_select: a list "
-    "of them; date: an ISO date or date-time, or {start, end}; person: a list of user ids; "
+    "of them; date: an ISO date or date-time, or {start, end}; person: a list of user ids "
+    "(from list_members) or unambiguous display names in the workspace; "
     "relation: a list of row ids of the related database. null empties a value. The title "
     "is the property named in get_database (type title)."
 )
@@ -820,7 +865,10 @@ class CreateRows(Arguments):
 async def create_rows(call: Call, args: CreateRows) -> Outcome:
     found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
     schema = Schema(found.database.properties)
-    entries = [(entry.title, _values(schema, entry.values)) for entry in args.rows]
+    values = await _row_values(
+        call, schema, found.page.workspace_id, (entry.values for entry in args.rows)
+    )
+    entries = [(entry.title, value) for entry, value in zip(args.rows, values, strict=True)]
     row_ids = await rows.create_rows(call.session, call.principal, found, entries)
     for row_id, entry in zip(row_ids, args.rows, strict=True):
         if entry.body.strip():
@@ -885,7 +933,7 @@ class UpdateRow(Arguments):
 async def update_row(call: Call, args: UpdateRow) -> Outcome:
     found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
     schema = Schema((await load_database(call.session, found.database_id)).properties)
-    values = _values(schema, args.values)
+    [values] = await _row_values(call, schema, found.page.workspace_id, [args.values])
     await rows.update_row(
         call.session,
         call.principal,
