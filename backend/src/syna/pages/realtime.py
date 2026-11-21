@@ -68,7 +68,14 @@ from syna.db import SessionLocal, after_outer_commit
 from syna.errors import ApiError
 from syna.events import Event
 from syna.pages import document, reading, service
-from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision, PageRevisionAgent
+from syna.pages.models import (
+    DOCUMENT_KINDS,
+    Page,
+    PageAnswerProvenance,
+    PageKind,
+    PageRevision,
+    PageRevisionAgent,
+)
 from syna.workspaces.models import Role
 
 log = logging.getLogger(__name__)
@@ -399,9 +406,6 @@ class Room:
         from syna.pages import writing
 
         async with SessionLocal() as session:
-            if answer:
-                # Resolve readers, tokens and sources against one snapshot through commit.
-                await session.connection(execution_options={"isolation_level": "SERIALIZABLE"})
             cookie = connection.websocket.cookies.get(SESSION_COOKIE)
             principal = await principal_from_session_token(session, cookie) if cookie else None
             if principal is None or principal.user_id != connection.user_id:
@@ -434,10 +438,8 @@ class Room:
                         document.to_json(self.doc),
                         document.to_json(draft),
                     )
-                before_guards = draft.get_state()
                 for guard in document_guards:
                     await guard(session, self.page_id, draft)
-                server_update = draft.get_update(before_guards)
                 update = draft.get_update(self.doc.get_state())
                 state = draft.get_update()
                 self.within_limit(state)
@@ -452,6 +454,15 @@ class Room:
                 )
                 if version is None:
                     raise writing.changed()
+                if answer:
+                    session.add(
+                        PageAnswerProvenance(
+                            id=proposal.answer_id,
+                            page_id=self.page_id,
+                            workspace_id=found.page.workspace_id,
+                            source_ids=proposal.context.item_ids,
+                        )
+                    )
                 await service.keep_writing_version(
                     session,
                     self.page_id,
@@ -461,10 +472,8 @@ class Room:
                 )
                 await session.commit()
                 self._apply_stored_edit(connection, update, state, version)
-                if server_update != _EMPTY_UPDATE:
-                    connection.send(create_update_message(server_update))
         await announce_stored(self.page_id)
-        return update if answer else b""
+        return update
 
     def _apply_stored_edit(
         self, connection: Connection, update: bytes, state: bytes, version: int
@@ -1298,7 +1307,10 @@ async def _receive(connection: Connection, room: Room) -> None:
                             )
                             result = 1
                     except ApiError as error:
-                        result = 2 if error.code == "page.writing_audience" else 0
+                        result = {
+                            "page.writing_audience": 2,
+                            "page.writing_public": 3,
+                        }.get(error.code, 0)
                     except SQLAlchemyError as error:
                         if getattr(getattr(error, "orig", None), "sqlstate", None) != "40001":
                             raise

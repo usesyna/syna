@@ -3,14 +3,18 @@ import { yUndoPluginKey } from 'y-prosemirror'
 import type { UndoManager } from 'yjs'
 import type { PageEditor } from './schema'
 
-export function isolateUndo(editor: PageEditor, edit: () => void) {
+export function isolateUndo(editor: PageEditor, edit: () => void, origin?: object) {
   const state = yUndoPluginKey.getState(editor.prosemirrorState) as
     { undoManager?: UndoManager } | undefined
-  state?.undoManager?.stopCapturing()
+  const manager = state?.undoManager
+  const track = origin && manager && !manager.trackedOrigins.has(origin)
+  if (track) manager.addTrackedOrigin(origin)
+  manager?.stopCapturing()
   try {
     edit()
   } finally {
-    state?.undoManager?.stopCapturing()
+    manager?.stopCapturing()
+    if (track) manager.removeTrackedOrigin(origin)
   }
 }
 

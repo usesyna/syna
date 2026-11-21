@@ -30,7 +30,7 @@ from syna.config import get_settings
 from syna.llm.models import LlmUsage
 from syna.mcp import content as mcp_content
 from syna.pages import document, mirror, revisions, writing, writing_edits
-from syna.pages.models import Page
+from syna.pages.models import Page, PageAnswerProvenance
 from syna.pages.schemas import RevisionChangeAuthor
 from syna.sharing import service as sharing
 from syna.templates.models import PageTemplate
@@ -46,7 +46,7 @@ from .test_page_memory import mirror_of
 from .test_pages import create, write
 from .test_pages_realtime import Server
 from .test_pages_realtime import server as server
-from .test_sharing import allow, cite, link_to, paragraph, publish, read, t
+from .test_sharing import allow, cite, link_to, paragraph, preview, publish, read, scope_of, t
 
 
 @pytest.fixture
@@ -225,6 +225,8 @@ async def submit(
         while True:
             message = await socket.recv()
             if message[0] == 5:
+                if message[1] == 1:
+                    doc.apply_update(message[2:])
                 return bool(message[1])
 
 
@@ -465,13 +467,79 @@ async def test_publication_serializes_with_cited_answer_insertion(
             await asyncio.sleep(0.01)
         commit_publication.set()
 
-    assert insertion.result() == 2
+    assert insertion.result() == 3
     token = publication.result()["link"]["token"]
     path = f"/pages/{page['id']}" if include_subpages else ""
     public = await read(api.client(), token, path)
     assert public.status_code == 200, public.text
     assert "The ordinary page text." in public.text
     assert "Derived answer marker" not in public.text
+
+
+@pytest.mark.parametrize("include_memory", [False, True])
+async def test_inserted_answer_without_citations_blocks_publication(
+    world: World,
+    db: AsyncSession,
+    api: Api,
+    model: FakeChat,
+    server: Server,
+    include_memory: bool,
+) -> None:
+    await allow(world, "editors")
+    owner = world.owner
+    parent = await create(owner, world.general, "Parent", level_rank=0) if include_memory else None
+    page = await create(
+        owner,
+        world.general,
+        "Falcon plan",
+        level_rank=0,
+        parent_id=parent["id"] if parent else None,
+    )
+    await write(owner, page, "The ordinary page text.")
+    if include_memory:
+        source = await note(
+            db, owner, world.general, "Falcon source", "Falcon in March.", level_rank=0
+        )
+        await run_jobs()
+    public_root = parent or page
+    scope = scope_of(await preview(owner, public_root["id"], include_subpages=include_memory))
+    model.reply = "Uncited answer marker."
+    url = f"/pages/{page['id']}"
+    response = await owner.client.post(
+        f"{url}/question", json={"question": "falcon", "include_memory": include_memory}
+    )
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["sources"] == []
+
+    async with connected(server, owner, page) as (socket, doc):
+        assert await insert(socket, doc, answer["proposal"]) == 1
+    record = await db.get(PageAnswerProvenance, uuid.UUID(answer["block_id"]))
+    assert record.page_id == uuid.UUID(page["id"])
+    assert record.source_ids == ([source.id] if include_memory else [])
+    refused = await publish(
+        owner, public_root["id"], expect=409, include_subpages=include_memory, **scope
+    )
+    assert refused["code"] == "public_link.answer_blocks"
+    assert (await preview(owner, public_root["id"], expect=409, include_subpages=include_memory))[
+        "code"
+    ] == "public_link.answer_blocks"
+
+    # Removing the answer permits publication. A later revision restore still cannot
+    # send the restored block to anonymous readers of the already active link.
+    [inserted, *_] = (await owner.client.get(f"{url}/revisions")).json()
+    await write(owner, page, "The ordinary page text.")
+    token = (await publish(owner, public_root["id"], include_subpages=include_memory))["link"][
+        "token"
+    ]
+    restored = await owner.client.post(f"{url}/revisions/{inserted['id']}/restore")
+    assert restored.status_code == 201, restored.text
+    assert "Uncited answer marker." in (await owner.client.get(f"{url}/content")).json()["text"]
+    path = f"/pages/{page['id']}" if include_memory else ""
+    public = await read(api.client(), token, path)
+    assert public.status_code == 200, public.text
+    assert "The ordinary page text." in public.text
+    assert "Uncited answer marker." not in public.text
 
 
 async def test_committed_answer_is_authored_page_content_across_reads_and_round_trips(
@@ -703,13 +771,23 @@ def test_partial_table_selection_offers_only_insert_below():
     assert below["content"][0]["content"][0] == blocks[0]
 
 
-async def test_private_project_requires_every_reader_and_credential(world, db, api, server, model):
+@pytest.mark.parametrize("restricted_source", ["audience", "conversation"])
+async def test_insert_refuses_restricted_sources_regardless_of_credentials(
+    world, db, api, server, model, restricted_source
+):
     page = await create(world.owner, world.secret, "Private draft", level_rank=0)
     await write(world.owner, page, "Ordinary")
     audience = await audiences.create_audience(
         db, uuid.UUID(world.acme), [world.owner.id, world.admin.id]
     )
-    await imported(db, world.secret, "Private falcon", "Falcon.", audience_id=audience.id)
+    await imported(
+        db,
+        world.secret,
+        "Restricted falcon",
+        "Falcon.",
+        audience_id=audience.id if restricted_source == "audience" else None,
+        source_type="messaging" if restricted_source == "conversation" else "github",
+    )
     await run_jobs()
     model.reply = "Falcon [2]."
     answer = (
@@ -718,12 +796,13 @@ async def test_private_project_requires_every_reader_and_credential(world, db, a
         )
     ).json()
     assert answer["context"]["item_ids"]
-    _, pat = await api.token(world.admin, project_ids=[world.secret], read_only=True)
     async with connected(server, world.owner, page) as (socket, doc):
         assert await insert(socket, doc, answer["proposal"]) == 2
+        await api.token(world.admin, project_ids=[world.secret], read_only=True)
+        assert await insert(socket, doc, answer["proposal"]) == 2
         assert document.plain_text(doc) == "Ordinary"
-        assert (await world.admin.client.delete(f"/auth/tokens/{pat['id']}")).status_code == 204
-        assert await insert(socket, doc, answer["proposal"]) == 1
+    assert answer["text"] == "Falcon [2]."
+    assert await db.get(PageAnswerProvenance, uuid.UUID(answer["block_id"])) is None
 
 
 @pytest.mark.parametrize("operation", ["question", "writing"])

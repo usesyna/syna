@@ -1,5 +1,4 @@
 import { WebsocketProvider } from 'y-websocket'
-import { ySyncPluginKey } from 'y-prosemirror'
 import * as Y from 'yjs'
 
 /** The shared document of one page or whiteboard and its connection to the server. */
@@ -13,8 +12,6 @@ interface Entry {
   users: number
   timer: ReturnType<typeof setTimeout> | null
 }
-
-const writingUpdates = new WeakMap<WebSocket, { proposal: Uint8Array; sent: boolean }>()
 
 function lengthBytes(length: number) {
   const bytes: number[] = []
@@ -38,119 +35,79 @@ class PageSocket extends WebSocket {
       )
     })
   }
-
-  override send(data: Parameters<WebSocket['send']>[0]) {
-    const writing = writingUpdates.get(this)
-    if (writing && data instanceof Uint8Array && data[0] === 0 && data[1] === 2) {
-      const header = [4, 2, ...lengthBytes(writing.proposal.length)]
-      const message = new Uint8Array(header.length + writing.proposal.length + data.length - 2)
-      message.set(header)
-      message.set(writing.proposal, header.length)
-      message.set(data.subarray(2), header.length + writing.proposal.length)
-      super.send(message)
-      writing.sent = true
-    } else {
-      super.send(data)
-    }
-  }
 }
 
-const inserting = new WeakSet<WebSocket>()
+const pendingEdits = new WeakSet<WebSocket>()
 
-/** The server inserts the paragraph after checking its readers. Only a committed edit
- * enters this document and its local undo history. */
-export async function sendAnswerInsertion(
+type EditError = 'offline' | 'changed' | 'audience' | 'published'
+type CaptureEdit = (edit: () => void, origin: WebsocketProvider) => void
+
+/** Wait for the committed update before changing the shared document or its undo history. */
+function sendPageEdit(
   provider: WebsocketProvider,
+  kind: 'writing' | 'answer',
   proposal: string,
-  anchor: string,
-  capture: (edit: () => void) => void,
-): Promise<'offline' | 'changed' | 'audience' | undefined> {
+  body: Uint8Array,
+  capture: CaptureEdit,
+): Promise<EditError | undefined> {
   const socket = provider.ws
-  if (!provider.synced || socket?.readyState !== WebSocket.OPEN) return 'offline'
-  if (inserting.has(socket)) return 'changed'
-  inserting.add(socket)
-  const encoder = new TextEncoder()
-  const token = encoder.encode(proposal)
-  const id = encoder.encode(anchor)
+  if (!provider.synced || socket?.readyState !== WebSocket.OPEN) return Promise.resolve('offline')
+  if (pendingEdits.has(socket)) return Promise.resolve('changed')
+  pendingEdits.add(socket)
+  const reply = kind === 'answer' ? 'answer-result' : 'writing-result'
+  const token = new TextEncoder().encode(proposal)
+  const header = [kind === 'answer' ? 6 : 4, 2, ...lengthBytes(token.length)]
+  const size = lengthBytes(body.length)
+  const frame = new Uint8Array(header.length + token.length + size.length + body.length)
+  frame.set(header)
+  frame.set(token, header.length)
+  frame.set(size, header.length + token.length)
+  frame.set(body, header.length + token.length + size.length)
+
   return new Promise((resolve) => {
     const closed = () => finish('offline')
     const timeout = setTimeout(() => socket.close(), 10_000)
-    function finish(error?: 'offline' | 'changed' | 'audience') {
+    function finish(error?: EditError) {
       clearTimeout(timeout)
       socket!.removeEventListener('close', closed)
-      socket!.removeEventListener('answer-result', received)
-      inserting.delete(socket!)
+      socket!.removeEventListener(reply, received)
+      pendingEdits.delete(socket!)
       resolve(error)
     }
     function received(event: Event) {
       const data = (event as CustomEvent<Uint8Array>).detail
-      if (data[1] !== 1) return finish(data[1] === 2 ? 'audience' : 'changed')
-      capture(() => Y.applyUpdate(provider.doc, data.subarray(2), ySyncPluginKey))
+      if (data[1] === 2) return finish('audience')
+      if (data[1] === 3) return finish('published')
+      if (data[1] !== 1) return finish('changed')
+      capture(() => Y.applyUpdate(provider.doc, data.subarray(2), provider), provider)
       finish()
     }
     socket.addEventListener('close', closed)
-    socket.addEventListener('answer-result', received)
-    const header = [6, 2, ...lengthBytes(token.length)]
-    const size = lengthBytes(id.length)
-    const frame = new Uint8Array(header.length + token.length + size.length + id.length)
-    frame.set(header)
-    frame.set(token, header.length)
-    frame.set(size, header.length + token.length)
-    frame.set(id, header.length + token.length + size.length)
-    socket.send(frame)
+    socket.addEventListener(reply, received)
+    try {
+      socket.send(frame)
+    } catch {
+      finish('offline')
+    }
   })
 }
 
-/** Send one local transaction with its proposal and wait for the server to store it. */
+export function sendAnswerInsertion(
+  provider: WebsocketProvider,
+  proposal: string,
+  anchor: string,
+  capture: CaptureEdit,
+) {
+  return sendPageEdit(provider, 'answer', proposal, new TextEncoder().encode(anchor), capture)
+}
+
 export function sendWritingEdit(
   provider: WebsocketProvider,
   proposal: string,
-  edit: () => void,
-  revert: () => void,
-): Promise<boolean> | null {
-  const socket = provider.ws
-  if (!provider.synced || socket?.readyState !== WebSocket.OPEN) return null
-  const writing = { proposal: new TextEncoder().encode(proposal), sent: false }
-  const before = Y.encodeStateVector(provider.doc)
-  return new Promise((resolve, reject) => {
-    function finish(accepted: boolean) {
-      clearTimeout(timeout)
-      socket!.removeEventListener('writing-result', result)
-      socket!.removeEventListener('close', closed)
-      if (!accepted && writing.sent) {
-        revert()
-        syncRevertedEdit(provider, before)
-      }
-      resolve(accepted)
-    }
-    const result = (event: Event) => finish((event as CustomEvent<Uint8Array>).detail[1] === 1)
-    const closed = () => finish(false)
-    const timeout = setTimeout(closed, 10_000)
-    socket.addEventListener('writing-result', result)
-    socket.addEventListener('close', closed)
-    writingUpdates.set(socket, writing)
-    try {
-      edit()
-      if (!writing.sent) finish(false)
-    } catch (cause) {
-      reject(cause)
-      finish(false)
-    } finally {
-      writingUpdates.delete(socket)
-    }
-  })
-}
-
-/** Send the reverted state after a rejected edit so later edits have its Yjs clocks. */
-function syncRevertedEdit(provider: WebsocketProvider, before: Uint8Array) {
-  const socket = provider.ws
-  if (socket?.readyState !== WebSocket.OPEN) return
-  const update = Y.encodeStateAsUpdate(provider.doc, before)
-  const header = [0, 1, ...lengthBytes(update.length)]
-  const message = new Uint8Array(header.length + update.length)
-  message.set(header)
-  message.set(update, header.length)
-  socket.send(message)
+  update: Uint8Array,
+  capture: CaptureEdit,
+) {
+  return sendPageEdit(provider, 'writing', proposal, update, capture)
 }
 
 // A session outlives a quick unmount and mount of its editor (React's strict

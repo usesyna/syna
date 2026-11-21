@@ -455,7 +455,8 @@
     "skipped_other": "{{count}} items were left out of the copy: whiteboards, and databases that lead to other databases, are not copied."
   },
   "writing": {
-    "audience": "Every page reader must be able to read every source before you can insert this answer.",
+    "audience": "To insert an answer, use unrestricted sources from this project at or below the page’s confidentiality level. Conversation sources are excluded. You can still copy this answer.",
+    "published": "Published pages cannot accept inserted answers. You can still copy the answer.",
     "title": "Assistant",
     "ask": "Ask about this page",
     "search": "Find an action",

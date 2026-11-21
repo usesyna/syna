@@ -243,6 +243,7 @@
     "mappingTooManyValues": "La mappatura produce troppi valori per una cella. Scegli meno destinazioni.",
     "conversionUndoConflict": "Non puoi più annullare questa conversione. La proprietà o i suoi valori potrebbero essere cambiati.",
     "adminRuleOwner": "Per attivare questa regola, un amministratore dello spazio deve diventarne il proprietario.",
+    "publicLinkAnswerBlocks": "Rimuovi le risposte inserite dalle pagine che vuoi pubblicare.",
     "databaseConflict": "Syna era impegnata con un'altra modifica nello stesso momento. Riprova.",
     "filterRevisionConflict": "Il filtro salvato o la struttura del database sono cambiati. Controlla il filtro attuale e riprova.",
     "factRevisionConflict": "Il fatto è cambiato. Rileggilo prima di approvarlo.",

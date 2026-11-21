@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.automations import actions, engine
-from syna.automations.models import AutomationMeetingTask
+from syna.automations.models import AutomationMeetingTask, AutomationOnboardingProject
 from syna.automations.schemas import RuleDefinition, RuleRowScope, RuleTrigger
 from syna.databases.access import DatabaseAccess, get_database
 from syna.databases.models import DatabaseRow
@@ -115,7 +115,8 @@ async def execute(ctx: actions.RunContext, row_id: uuid.UUID | None) -> None:
                 if len(start) == 10
                 else datetime.fromisoformat(start).astimezone(zone).date()
             )
-            if day != today - timedelta(days=action.offset_days):
+            cutoff = today - timedelta(days=action.offset_days)
+            if day > cutoff or (day < cutoff and action.operation != "create_tasks_from_actions"):
                 continue
         item = await ctx.session.scalar(
             readable_items(ctx.principal, workspace_id=ctx.workspace.id).where(
@@ -215,8 +216,14 @@ async def _create_project(ctx: actions.RunContext, page: Page) -> None:
     if access is None or not access.role.at_least(Role.ADMIN):
         ctx.skip("no_access")
         return
+    if await ctx.session.scalar(
+        select(AutomationOnboardingProject.id).where(
+            AutomationOnboardingProject.deal_row_id == page.id
+        )
+    ):
+        return
     if not ctx.dry_run:
-        await workspaces.create_project(
+        project = await workspaces.create_project(
             ctx.session,
             access,
             name="Onboarding",
@@ -225,4 +232,5 @@ async def _create_project(ctx: actions.RunContext, page: Page) -> None:
             default_level_rank=page.level_rank,
             fact_review_mode=FactReviewMode.QUEUE,
         )
+        ctx.session.add(AutomationOnboardingProject(deal_row_id=page.id, project_id=project.id))
     ctx.written += 1

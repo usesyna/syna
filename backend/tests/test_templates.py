@@ -13,10 +13,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events
 from syna.audit.models import AuditEvent
 from syna.automations import engine
-from syna.automations.models import AutomationMeetingTask, AutomationPageBlock, AutomationRule
+from syna.automations.models import (
+    AutomationMeetingTask,
+    AutomationOnboardingProject,
+    AutomationPageBlock,
+    AutomationRule,
+)
 from syna.notifications.models import Notification
 from syna.pages.markdown import markdown_blocks
 from syna.templates.models import PageTemplate
+from syna.workspaces.models import Project
 
 from .conftest import BACKEND_DIR, Actor, Api, World
 from .database_support import create_row, run_query, update_row
@@ -447,7 +453,8 @@ async def test_moving_preset_database_rebinds_rules_and_flags_old_digest_destina
     assert resumed.json()["state"] == "active"
 
 
-async def test_meeting_tasks_are_unique_across_completed_manual_runs(world, db):
+@pytest.mark.parametrize("days_ago", [1, 4])
+async def test_due_meeting_tasks_are_unique_across_completed_manual_runs(world, db, days_ago):
     editor = world.editor
     database = await make_preset(editor, world.general, "meeting-notes")
     rule = await db.scalar(
@@ -455,11 +462,15 @@ async def test_meeting_tasks_are_unique_across_completed_manual_runs(world, db):
             AutomationRule.action["operation"].astext == "create_tasks_from_actions"
         )
     )
-    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
-    meeting = await create_row(editor, database, values={rule.action["date_property"]: yesterday})
+    prop = rule.action["date_property"]
+    day = datetime.now(UTC).date()
+    occurred = (day - timedelta(days=days_ago)).isoformat()
+    meeting = await create_row(editor, database, values={prop: occurred})
+    upcoming = await create_row(editor, database, values={prop: day.isoformat()})
     action = paragraph(t("Send the minutes "), person(editor))
     action["content"][0]["type"] = "checkListItem"
     await store(meeting["id"], action)
+    await store(upcoming["id"], action)
     url = f"/automation-rules/{rule.id}"
     assert (await editor.client.patch(url, json={"enabled": True})).status_code == 200
     for _ in range(2):
@@ -592,6 +603,31 @@ async def test_crm_needs_admin_ownership_to_enable(world, db):
     enabled = await world.editor.client.patch(url, json={"enabled": True})
     assert enabled.status_code == 200
     assert enabled.json()["enabled"]
+
+
+async def test_won_deal_keeps_its_onboarding_project_across_runs(world, db):
+    admin = world.admin
+    database = await make_preset(admin, world.general, "crm")
+    rule = await db.scalar(
+        select(AutomationRule).where(
+            AutomationRule.action["operation"].astext == "create_onboarding_project"
+        )
+    )
+    deal = await create_row(admin, database, "New deal")
+    await run_jobs()
+    url = f"/automation-rules/{rule.id}"
+    assert (await admin.client.patch(url, json={"enabled": True})).status_code == 200
+    await update_row(admin, deal, {rule.trigger["property"]: rule.trigger["to"]})
+    await run_jobs()
+    [mapping] = await db.scalars(select(AutomationOnboardingProject))
+    assert str(mapping.deal_row_id) == deal["id"]
+
+    queued = await admin.client.post(f"{url}/run")
+    assert queued.status_code == 202, queued.text
+    await run_jobs()
+    projects = await db.scalars(select(Project.id).where(Project.name == "Onboarding"))
+    assert list(projects) == [mapping.project_id]
+    assert list(await db.scalars(select(AutomationOnboardingProject.id))) == [mapping.id]
 
 
 async def test_confidential_preset_rule_audit_follows_database(world, api, db):

@@ -41,7 +41,7 @@ import {
   writingPageContent,
 } from './writingApi'
 import type { WritingError } from './writingApi'
-import { applyProposal, checkedProposal, proposalBlocks, writingSnapshot } from './writingEditor'
+import { checkedProposal, proposalBlocks, proposalUpdate, writingSnapshot } from './writingEditor'
 import type { WritingAction, WritingSnapshot } from './writingEditor'
 
 const WritingControls = createContext<{
@@ -208,26 +208,6 @@ export function WritingTools({
     }
   }
 
-  async function apply(proposal: string, edit: () => void): Promise<WritingError | undefined> {
-    const pending = sendWritingEdit(
-      provider,
-      proposal,
-      () => isolateUndo(editor, edit),
-      () => editor.undo(),
-    )
-    if (!pending) return 'offline'
-    // Keep a rejected transaction at the top of this editor's undo stack.
-    const view = editor.prosemirrorView
-    const editorEditable = view?.props.editable
-    view?.setProps({ editable: () => false })
-    try {
-      if (!(await pending)) return 'changed'
-    } finally {
-      view?.setProps({ editable: editorEditable })
-    }
-    void client.invalidateQueries({ queryKey: pageKeys.revisions(pageId), refetchType: 'none' })
-  }
-
   const blocks =
     panel?.action && panel.result ? proposalBlocks(panel.action, panel.result.text) : []
 
@@ -243,8 +223,13 @@ export function WritingTools({
       const { result } = panel
       const plan = replace ? result.replace : result.insert
       if (!plan) return failed('changed')
-      const error = await apply(result.proposal, () => applyProposal(editor, plan))
+      const update = proposalUpdate(editor, provider.doc, plan)
+      const error = await sendWritingEdit(provider, result.proposal, update, (edit, origin) =>
+        isolateUndo(editor, edit, origin),
+      )
+      if (request !== revision.current) return
       if (error) return failed(error)
+      void client.invalidateQueries({ queryKey: pageKeys.revisions(pageId), refetchType: 'none' })
       dismiss()
       editor.focus()
     } catch (cause) {
@@ -394,8 +379,8 @@ export function WritingTools({
             editor.focus()
           }}
           apply={async (proposal, anchor) => {
-            const error = await sendAnswerInsertion(provider, proposal, anchor, (edit) =>
-              isolateUndo(editor, edit),
+            const error = await sendAnswerInsertion(provider, proposal, anchor, (edit, origin) =>
+              isolateUndo(editor, edit, origin),
             )
             if (error) return error
             void client.invalidateQueries({

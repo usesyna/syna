@@ -301,7 +301,7 @@ async def _lock_context(
     await session.execute(
         select(Project.id).where(Project.id == context.project_id).with_for_update(read=True)
     )
-    if inserting and context.item_ids:
+    if inserting:
         await lock_audience(session, found.page.id, publishing=False)
     if context.item_ids:
         await session.execute(
@@ -310,8 +310,11 @@ async def _lock_context(
             .order_by(MemoryItem.id)
             .with_for_update(read=True)
         )
-    if inserting and not await writing_scope.fits_page(session, found.page, context.item_ids):
-        raise audience_error()
+    if inserting:
+        if (await share_state(session, found.page.id)).published:
+            raise ApiError(409, "page.writing_public", "A published page cannot accept answers.")
+        if not await writing_scope.fits_page(session, found.page, context.item_ids):
+            raise audience_error()
     return await _checked_context(session, found, context, editing=editing)
 
 
@@ -393,7 +396,9 @@ def audience_error() -> ApiError:
     return ApiError(
         409,
         "page.writing_audience",
-        "Every page reader must be able to read every source before inserting this answer.",
+        "To insert an answer, use unrestricted sources from this project at or below the "
+        "page's confidentiality level. Conversation sources are excluded. "
+        "You can still copy this answer.",
     )
 
 

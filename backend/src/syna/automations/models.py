@@ -195,6 +195,18 @@ class AutomationMeetingTask(Base):
     )
 
 
+class AutomationOnboardingProject(Base):
+    """A won deal produces at most one onboarding project across rules and runs."""
+
+    __tablename__ = "automation_onboarding_projects"
+    __table_args__ = (UniqueConstraint("deal_row_id"),)
+
+    deal_row_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), index=True
+    )
+
+
 class AutomationOutboundWrite(Base):
     """What a rule wrote in a source through a connection, by its address there.
 

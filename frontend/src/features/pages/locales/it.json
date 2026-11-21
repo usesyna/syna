@@ -455,7 +455,8 @@
     "skipped_other": "{{count}} elementi non sono stati copiati: le lavagne, e i database collegati ad altri database, non vengono copiati."
   },
   "writing": {
-    "audience": "Per inserire questa risposta, chiunque possa leggere la pagina deve poter leggere tutte le fonti.",
+    "audience": "Per inserire una risposta, usa fonti di questo progetto senza restrizioni di accesso e con un livello di riservatezza pari o inferiore a quello della pagina. Le conversazioni sono escluse. Puoi comunque copiare questa risposta.",
+    "published": "Non puoi inserire risposte nelle pagine pubblicate. Puoi comunque copiare la risposta.",
     "title": "Assistente",
     "ask": "Chiedi su questa pagina",
     "search": "Cerca un’azione",

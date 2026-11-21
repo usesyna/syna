@@ -1,11 +1,14 @@
 import { BlockNoteEditor } from '@blocknote/core'
 import { describe, expect, it } from 'vitest'
+import { prosemirrorToYDoc, yDocToProsemirrorJSON } from 'y-prosemirror'
+import * as Y from 'yjs'
 import { pageSchema } from './schema'
 import {
-  applyProposal,
+  PAGE_FRAGMENT,
   checkedProposal,
   answerAnchor,
   proposalBlocks,
+  proposalUpdate,
   writingSnapshot,
 } from './writingEditor'
 
@@ -45,10 +48,21 @@ describe('writing proposals', () => {
     const json = snapshot.doc.toJSON()
     const body = json.content[0].content[0]
     body.content[0].content[0].text = 'Rewritten'
-    applyProposal(editor, json)
-    expect(editor.document.map((block) => block.id)).toEqual(['text', 'image', 'living'])
-    expect(writingSnapshot(editor).text).toBe('Rewritten')
-    expect(editor.getBlock('living')?.children).toHaveLength(1)
+    const shared = prosemirrorToYDoc(snapshot.doc, PAGE_FRAGMENT)
+    const update = proposalUpdate(editor, shared, json)
+    expect(
+      checkedProposal(editor, yDocToProsemirrorJSON(shared, PAGE_FRAGMENT)).eq(snapshot.doc),
+    ).toBe(true)
+    Y.applyUpdate(shared, update)
+    const rewritten = checkedProposal(editor, yDocToProsemirrorJSON(shared, PAGE_FRAGMENT))
+    expect(rewritten.textContent).toContain('Rewritten')
+    const blocks = rewritten.firstChild!
+    expect(Array.from({ length: blocks.childCount }, (_, i) => blocks.child(i).attrs.id)).toEqual([
+      'text',
+      'image',
+      'living',
+    ])
+    expect(blocks.lastChild?.childCount).toBe(2)
   })
 
   it('rejects a preview with an empty column and accepts a retained paragraph', () => {

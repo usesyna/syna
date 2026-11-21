@@ -1,3 +1,5 @@
+import { updateYFragment } from 'y-prosemirror'
+import * as Y from 'yjs'
 import type { Schemas } from '@/api/client'
 import type { PageBlock, PageEditor } from './schema'
 
@@ -77,11 +79,22 @@ export function checkedProposal(editor: PageEditor, snapshot: Record<string, unk
   return next
 }
 
-export function applyProposal(editor: PageEditor, snapshot: Record<string, unknown>) {
+// The XML fragment of the document read by the page server.
+export const PAGE_FRAGMENT = 'document-store'
+
+export function proposalUpdate(editor: PageEditor, doc: Y.Doc, snapshot: Record<string, unknown>) {
   const next = checkedProposal(editor, snapshot)
-  editor.transact((tr) => {
-    tr.replaceWith(0, tr.doc.content.size, next.content)
-  })
+  const draft = new Y.Doc()
+  try {
+    Y.applyUpdate(draft, Y.encodeStateAsUpdate(doc))
+    updateYFragment(draft, draft.getXmlFragment(PAGE_FRAGMENT), next, {
+      mapping: new Map(),
+      isOMark: new Map(),
+    })
+    return Y.encodeStateAsUpdate(draft, Y.encodeStateVector(doc))
+  } finally {
+    draft.destroy()
+  }
 }
 
 export function answerAnchor(editor: PageEditor, position: number): string {

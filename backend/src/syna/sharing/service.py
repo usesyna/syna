@@ -346,7 +346,7 @@ async def share_state(session: AsyncSession, page_id: uuid.UUID) -> ShareState:
 
 
 async def lock_audience(session: AsyncSession, page_id: uuid.UUID, *, publishing: bool) -> None:
-    """Serialize publication with cited inserts, including through an ancestor's link.
+    """Serialize publication with answer inserts, including through an ancestor's link.
 
     Call under the project lock so the ancestor chain stays fixed. The lock is separate
     from the page row so a realtime room can flush pending edits before the insert.
@@ -526,6 +526,18 @@ async def _eligible(
     return served, rendered
 
 
+async def _publishable_snapshots(
+    session: AsyncSession, page_ids: set[uuid.UUID]
+) -> list[document.Json | None]:
+    stored = await content.snapshots(session, page_ids)
+    if await content.answer_blocks(session, stored.values()):
+        raise _conflict(
+            "public_link.answer_blocks",
+            "Remove inserted answers from the pages you want to publish.",
+        )
+    return list(stored.values())
+
+
 async def preview(
     session: AsyncSession,
     found: PageAccess,
@@ -552,9 +564,7 @@ async def preview(
     for body in rendered.values():
         for name, count in content.placeholders(body).items():
             counts[name] += count
-    snapshots = list(
-        await session.scalars(select(Page.content_json).where(Page.id.in_(served.page_ids)))
-    )
+    snapshots = await _publishable_snapshots(session, served.page_ids)
     return PublicLinkPreview(
         title=served.root.title,
         project_id=page.project_id,
@@ -585,7 +595,7 @@ async def preview(
 
 async def lock_page(session: AsyncSession, found: PageAccess) -> PageAccess:
     """Before confirming: wait for level, tree and trash changes in the page's project,
-    and hold them off until the transaction ends, along with cited inserts."""
+    and hold them off until the transaction ends, along with answer inserts."""
     project_id = found.page.project_id
     await session.execute(
         select(Project.id).where(Project.id == project_id).with_for_update(read=True)
@@ -746,6 +756,8 @@ async def update_link(
         link.confirmed_page_ids = pages
         link.confirmed_attachment_ids = files
         counts = {"subpages": len(pages) - 1, "attachments": len(files)}
+    elif widening:
+        await _publishable_snapshots(session, set(link.confirmed_page_ids))
     before = {"include_subpages": link.include_subpages, "expires_at": link.expires_at}
     for name, value in changes.items():
         setattr(link, name, value)

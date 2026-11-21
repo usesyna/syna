@@ -1,13 +1,13 @@
 import { BlockNoteEditor } from '@blocknote/core'
 import { withCollaboration } from '@blocknote/core/yjs'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { pageSchema } from './schema'
 import type { WebsocketProvider } from 'y-websocket'
-import { sendAnswerInsertion } from './realtimeSession'
+import { sendAnswerInsertion, sendWritingEdit } from './realtimeSession'
 import { collaborativeUndo, isolateUndo } from './undo'
 
-const FRAGMENT = 'document-store'
+import { PAGE_FRAGMENT, proposalUpdate } from './writingEditor'
 const mounted: HTMLElement[] = []
 
 afterEach(() => {
@@ -20,7 +20,7 @@ function editorOn(doc: Y.Doc) {
       schema: pageSchema,
       extensions: [collaborativeUndo()],
       collaboration: {
-        fragment: doc.getXmlFragment(FRAGMENT),
+        fragment: doc.getXmlFragment(PAGE_FRAGMENT),
         user: { name: 'Ada', color: '#000' },
       },
     }),
@@ -39,7 +39,7 @@ function type(editor: BlockNoteEditor<never, never, never>, text: string) {
   view.dispatch(view.state.tr.insertText(text, end))
 }
 
-const text = (doc: Y.Doc) => doc.getXmlFragment(FRAGMENT).toDOM().textContent
+const text = (doc: Y.Doc) => doc.getXmlFragment(PAGE_FRAGMENT).toDOM().textContent
 
 /** A document as the server hands it over: written by someone else, before this editor opens it. */
 function pageWith(content: string): Y.Doc {
@@ -107,8 +107,8 @@ it('keeps a refused answer out of undo history and undoes a committed insertion 
   const socket = Object.assign(new EventTarget(), { readyState: WebSocket.OPEN, send: () => {} })
   const provider = { ws: socket, synced: true, doc } as unknown as WebsocketProvider
   const insert = () =>
-    sendAnswerInsertion(provider, 'signed proposal', editor.document[0]!.id, (edit) =>
-      isolateUndo(editor, edit),
+    sendAnswerInsertion(provider, 'signed proposal', editor.document[0]!.id, (edit, origin) =>
+      isolateUndo(editor, edit, origin),
     )
   const refused = insert()
   socket.dispatchEvent(new CustomEvent('answer-result', { detail: new Uint8Array([7, 2]) }))
@@ -122,4 +122,46 @@ it('keeps a refused answer out of undo history and undoes a committed insertion 
   expect(text(doc)).toBe('BaseAccepted')
   editor.undo()
   expect(text(doc)).toBe('Base')
+})
+
+it.each([false, true])('applies a detached rewrite only when committed (%s)', async (committed) => {
+  const doc = pageWith('Base')
+  const { editor } = editorOn(doc)
+  const peer = new Y.Doc()
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc))
+  const other = editorOn(peer).editor
+  peer.on('update', (update: Uint8Array) => Y.applyUpdate(doc, update, 'peer'))
+  const plan = editor.prosemirrorState.doc.toJSON()
+  plan.content[0].content[0].content[0] = {
+    type: 'bulletListItem',
+    content: [{ type: 'text', text: 'Rewritten' }],
+  }
+  const socket = Object.assign(new EventTarget(), { readyState: WebSocket.OPEN, send: vi.fn() })
+  const provider = { ws: socket, synced: true, doc } as unknown as WebsocketProvider
+  const updates = vi.fn()
+  doc.on('update', updates)
+
+  const update = proposalUpdate(editor, doc, plan)
+  const result = sendWritingEdit(provider, 'proposal', update, (edit, origin) =>
+    isolateUndo(editor, edit, origin),
+  )
+  expect(text(doc)).toBe('Base')
+  expect(updates).not.toHaveBeenCalled()
+  if (committed) {
+    socket.dispatchEvent(
+      new CustomEvent('writing-result', { detail: new Uint8Array([5, 1, ...update]) }),
+    )
+    expect(await result).toBeUndefined()
+    expect(editor.document[0]?.type).toBe('bulletListItem')
+    expect(text(doc)).toBe('Rewritten')
+  } else {
+    type(other as never, ' with a peer edit')
+    socket.dispatchEvent(new CustomEvent('writing-result', { detail: new Uint8Array([5, 0]) }))
+    expect(await result).toBe('changed')
+    expect(text(doc)).toBe('Base with a peer edit')
+  }
+  expect(socket.send).toHaveBeenCalledTimes(1)
+  expect(updates).toHaveBeenCalledTimes(1)
+  editor.undo()
+  expect(text(doc)).toBe(committed ? 'Base' : 'Base with a peer edit')
 })

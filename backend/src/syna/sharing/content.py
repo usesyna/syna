@@ -49,7 +49,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import Uuid, any_, func, literal, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -60,7 +61,7 @@ from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.pages import document
 from syna.pages.display import inherited_value
 from syna.pages.markdown import CALLOUT, CALLOUT_TONES
-from syna.pages.models import Page, PageKind
+from syna.pages.models import Page, PageAnswerProvenance, PageKind
 from syna.storage.models import Attachment
 from syna.workspaces.models import Project, Workspace
 
@@ -598,6 +599,45 @@ async def snapshots(
     return {row.id: row.content_json for row in rows}
 
 
+def _block_id(node: Json) -> uuid.UUID | None:
+    attrs = node.get("attrs")
+    if node.get("type") == "blockContainer" and isinstance(attrs, dict):
+        return _uuid(attrs.get("id"))
+    return None
+
+
+async def answer_blocks(session: AsyncSession, stored: Collection[Json | None]) -> set[uuid.UUID]:
+    """Find recorded answer blocks that still occur in these stored snapshots."""
+    ids = {
+        block_id
+        for snapshot in stored
+        for node in document.nodes(snapshot)
+        if (block_id := _block_id(node)) is not None
+    }
+    if not ids:
+        return set()
+    return set(
+        await session.scalars(
+            select(PageAnswerProvenance.id).where(
+                PageAnswerProvenance.id == any_(literal(list(ids), type_=ARRAY(Uuid)))
+            )
+        )
+    )
+
+
+def _without_answers(node: Json, answers: set[uuid.UUID]) -> Json:
+    if "content" not in node:
+        return node
+    return {
+        **node,
+        "content": [
+            _without_answers(child, answers)
+            for child in node["content"]
+            if _block_id(child) not in answers
+        ],
+    }
+
+
 def cover_images(pages: Collection[SharedPage], page_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
     """The images of the covers of some pages: files a link shows, like the ones in the content."""
     return {
@@ -688,6 +728,11 @@ async def render(
     Also fills ``publication.attachments`` with the attachments these pages may show.
     """
     stored = await snapshots(session, page_ids)
+    if answers := await answer_blocks(session, stored.values()):
+        stored = {
+            page_id: _without_answers(snapshot, answers) if snapshot else None
+            for page_id, snapshot in stored.items()
+        }
     allowed = await _allowed_attachments(
         session, publication, stored, workspace_id=workspace_id, project_id=project_id
     )

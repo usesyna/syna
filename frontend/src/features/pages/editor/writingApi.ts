@@ -28,7 +28,14 @@ export function checkWriting(pageId: string, body: Schemas['WritingContext']) {
 }
 
 export type WritingError =
-  'audience' | 'changed' | 'ceiling' | 'modelRequired' | 'tooLong' | 'failed' | 'offline'
+  | 'audience'
+  | 'published'
+  | 'changed'
+  | 'ceiling'
+  | 'modelRequired'
+  | 'tooLong'
+  | 'failed'
+  | 'offline'
 
 export function writingError(error: unknown): WritingError {
   if (error instanceof ApiError) {

@@ -66,6 +66,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'database_property.conversion_undo_conflict': 'conversionUndoConflict',
   'database_view.filter_revision_conflict': 'filterRevisionConflict',
   'automation_rule.admin_owner_required': 'adminRuleOwner',
+  'public_link.answer_blocks': 'publicLinkAnswerBlocks',
   'database.conflict': 'databaseConflict',
   'fact.revision_conflict': 'factRevisionConflict',
   'status.expiry_in_past': 'expiryInPast',
@@ -139,6 +140,7 @@ type ErrorKey =
   | 'conversionUndoConflict'
   | 'filterRevisionConflict'
   | 'adminRuleOwner'
+  | 'publicLinkAnswerBlocks'
   | 'databaseConflict'
   | 'factRevisionConflict'
   | 'withDetail'

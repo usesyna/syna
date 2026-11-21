@@ -34,9 +34,7 @@ import type { CollaborativeEditorProps, PagePerson } from './types'
 import { collaborativeUndo } from './undo'
 import { useCreateSubPage } from './useCreateSubPage'
 import { useWritingControls, WritingTools } from './WritingTools'
-
-// The XML fragment of the Yjs document the server reads (backend pages/document.py).
-const FRAGMENT = 'document-store'
+import { PAGE_FRAGMENT } from './writingEditor'
 
 const EXTENSIONS = [...pageExtensions, collaborativeUndo()]
 
@@ -145,7 +143,7 @@ function BoundEditor({
       uploadFile,
       collaboration: {
         provider,
-        fragment: doc.getXmlFragment(FRAGMENT),
+        fragment: doc.getXmlFragment(PAGE_FRAGMENT),
         user: { id: user.id, name: user.name, color: cursorColor(user.name), canEdit },
         showCursorLabels: 'always',
       },
