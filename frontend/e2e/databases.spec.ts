@@ -1019,6 +1019,89 @@ test('several thousand rows scroll without the page growing', async () => {
     .toBe(0)
 })
 
+test('changing column wrap keeps the top visible row and its offset deep in the table', async () => {
+  const database = await json<{ id: string; views: { id: string }[] }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    { title: 'Scroll anchor', properties: [{ name: 'Empty', type: 'text' }] },
+  )
+  const viewId = database.views[0]!.id
+  await json(adaContext.request, 'patch', `/api/v1/database-views/${viewId}`, {
+    config: { property_widths: { title: 150 }, property_wrap_limits: { title: 3 } },
+  })
+  await json(adaContext.request, 'post', `/api/v1/databases/${database.id}/import`, {
+    csv: [
+      'Name',
+      ...Array.from(
+        { length: 900 },
+        (_, index) => `Task ${index + 1} with a long title spanning three lines in the table`,
+      ),
+    ].join('\n'),
+    dry_run: false,
+  })
+
+  await page.goto(`${projectPath}/pages/${database.id}`)
+  const table = grid(page)
+  const scroller = page.locator('[data-database-scroller]')
+  const rows = table.locator('[data-row-id]')
+  await expect(rows.first()).toBeVisible()
+  // Scroll in overlapping steps so earlier rows are mounted and measured.
+  await expect
+    .poll(
+      () =>
+        scroller.evaluate(async (element) => {
+          for (let step = 0; step < 120; step++) {
+            const header = element.querySelector('[data-database-grid] [aria-rowindex="1"]')!
+            const viewportTop = header.getBoundingClientRect().bottom
+            const visible = Array.from(
+              element.querySelectorAll<HTMLElement>('[data-row-id]'),
+            ).filter((row) => row.getBoundingClientRect().bottom > viewportTop)
+            const first = visible[0]
+            if (first && Number(first.getAttribute('aria-rowindex')) >= 550) {
+              // Leave the first row partially clipped to test the pixel offset.
+              element.scrollTop += first.getBoundingClientRect().top - viewportTop + 12
+              return true
+            }
+            if (
+              first &&
+              visible.at(-1)!.getBoundingClientRect().bottom >=
+                element.getBoundingClientRect().bottom
+            ) {
+              element.scrollTop += element.clientHeight / 2
+            }
+            await new Promise(requestAnimationFrame)
+            await new Promise(requestAnimationFrame)
+          }
+          return false
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(true)
+
+  const topRow = () =>
+    table.evaluate((element) => {
+      const viewportTop = element
+        .querySelector('[aria-rowindex="1"]')!
+        .getBoundingClientRect().bottom
+      const first = Array.from(element.querySelectorAll<HTMLElement>('[data-row-id]')).find(
+        (row) => row.getBoundingClientRect().bottom > viewportTop,
+      )
+      return first
+        ? { id: first.dataset.rowId, offset: first.getBoundingClientRect().top - viewportTop }
+        : null
+    })
+  await expect.poll(async () => (await topRow())?.offset).toBeCloseTo(-12, 0)
+  const anchor = (await topRow())!
+  await table.getByRole('columnheader').getByRole('button', { name: 'Empty', exact: true }).click()
+  const limit = page.getByRole('menuitemradio', { name: '2', exact: true })
+  await limit.click()
+  await expect(limit).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
+  await expect.poll(async () => (await topRow())?.id).toBe(anchor.id)
+  await expect.poll(async () => (await topRow())?.offset).toBeCloseTo(anchor.offset, 0)
+})
+
 test('wrap columns independently and keep variable-height rows aligned while scrolling', async () => {
   const database = await json<{ id: string; properties: { id: string; name: string }[] }>(
     adaContext.request,
@@ -1091,13 +1174,14 @@ test('wrap columns independently and keep variable-height rows aligned while scr
   }
   async function chooseLimit(name: string, column = 'Name') {
     await grid(page)
-      .getByRole('columnheader', { name: column, exact: true })
-      .getByRole('button')
+      .getByRole('columnheader')
+      .getByRole('button', { name: column, exact: true })
       .click()
     const choice = page.getByRole('menuitemradio', { name, exact: true })
     await saveSetting(() => choice.click())
     await expect(choice).toHaveAttribute('aria-checked', 'true')
     await page.keyboard.press('Escape')
+    await expect(page.locator('[role="menuitemradio"]')).toHaveCount(0)
   }
 
   await expect(titleText).toHaveCSS('white-space', 'nowrap')

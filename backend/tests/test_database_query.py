@@ -542,6 +542,51 @@ async def test_view_wrap_limits_are_validated(world: World, catalog: dict) -> No
             url, json={"config": {"property_wrap_limits": limits}}
         )
         assert response.status_code == 422, response.text
+    for value in (0, 4, True, 2.0, "2"):
+        response = await world.editor.client.patch(
+            url, json={"set_property_wrap_limit": {"property_id": "title", "limit": value}}
+        )
+        assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize("replace_active_limits", [False, True])
+async def test_updating_view_wrap_preserves_deleted_property_limits(
+    world: World, replace_active_limits: bool
+) -> None:
+    client = world.editor.client
+    database = await create_database(world.editor, world.general, level_rank=0)
+    first, deleted = [
+        (await add_property(world.editor, database, name, "text"))["id"]
+        for name in ("First", "Deleted")
+    ]
+    url = f"/databases/{database['id']}"
+    view_url = f"/database-views/{database['views'][0]['id']}"
+    initial = await client.patch(
+        view_url, json={"config": {"property_wrap_limits": {"title": "all", deleted: 3}}}
+    )
+    assert initial.status_code == 200, initial.text
+
+    property_url = f"{url}/properties/{deleted}"
+    assert (await client.delete(property_url)).status_code == 200
+    refused = await client.patch(
+        view_url, json={"set_property_wrap_limit": {"property_id": deleted, "limit": 1}}
+    )
+    assert refused.status_code == 422, refused.text
+
+    update = (
+        {"config": {"property_wrap_limits": {first: 2}}}
+        if replace_active_limits
+        else {"set_property_wrap_limit": {"property_id": first, "limit": 2}}
+    )
+    assert (await world.viewer.client.patch(view_url, json=update)).status_code == 403
+    changed = await client.patch(view_url, json=update)
+    assert changed.status_code == 200, changed.text
+    active = {first: 2} if replace_active_limits else {first: 2, "title": "all"}
+    assert changed.json()["config"]["property_wrap_limits"] == active
+
+    assert (await client.post(f"{property_url}/restore")).status_code == 200
+    [restored] = (await client.get(f"{url}/views")).json()
+    assert restored["config"]["property_wrap_limits"] == {**active, deleted: 3}
 
 
 async def test_a_deleted_property_no_longer_filters(world: World, catalog: dict) -> None:

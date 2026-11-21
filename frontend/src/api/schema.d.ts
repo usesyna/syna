@@ -12132,11 +12132,18 @@ export interface components {
       /** Property Id */
       property_id: string
     }
+    /** DatabaseViewPropertyWrap */
+    DatabaseViewPropertyWrap: {
+      /** Limit */
+      limit: number | 'all'
+      /** Property Id */
+      property_id: string
+    }
     /** DatabaseViewUpdate */
     DatabaseViewUpdate: {
       /**
        * Config
-       * @description Only the keys given are replaced. Set property_wrap_limits to a map of property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells.
+       * @description Only the keys given are replaced. Set property_wrap_limits to a map of active property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells.
        */
       config?: {
         [key: string]: unknown
@@ -12161,6 +12168,8 @@ export interface components {
        * @description The schema version the filter change is based on.
        */
       schema_version?: number | null
+      /** @description Set the wrap limit of one active property in the saved view. */
+      set_property_wrap_limit?: components['schemas']['DatabaseViewPropertyWrap'] | null
     }
     /** DayUsage */
     DayUsage: {

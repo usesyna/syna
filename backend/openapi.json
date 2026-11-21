@@ -10768,6 +10768,34 @@
         "title": "DatabaseViewPropertyMove",
         "type": "object"
       },
+      "DatabaseViewPropertyWrap": {
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 3.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "const": "all",
+                "type": "string"
+              }
+            ],
+            "title": "Limit"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property_id",
+          "limit"
+        ],
+        "title": "DatabaseViewPropertyWrap",
+        "type": "object"
+      },
       "DatabaseViewUpdate": {
         "properties": {
           "config": {
@@ -10780,7 +10808,7 @@
                 "type": "null"
               }
             ],
-            "description": "Only the keys given are replaced. Set property_wrap_limits to a map of property ids to 1, 2, 3 or \"all\". Properties without a limit inherit wrap_cells.",
+            "description": "Only the keys given are replaced. Set property_wrap_limits to a map of active property ids to 1, 2, 3 or \"all\". Properties without a limit inherit wrap_cells.",
             "title": "Config"
           },
           "filter_revision": {
@@ -10847,6 +10875,17 @@
             ],
             "description": "The schema version the filter change is based on.",
             "title": "Schema Version"
+          },
+          "set_property_wrap_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseViewPropertyWrap"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set the wrap limit of one active property in the saved view."
           }
         },
         "title": "DatabaseViewUpdate",

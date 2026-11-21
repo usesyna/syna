@@ -207,8 +207,8 @@ export function PropertyMenu({
                     onSelect={(event) => {
                       event.preventDefault()
                       if (config.property_wrap_limits[prop.id] === limit) return
-                      controls.saveConfig({
-                        property_wrap_limits: { ...config.property_wrap_limits, [prop.id]: limit },
+                      void actions.updateView(controls.view.id, {
+                        set_property_wrap_limit: { property_id: prop.id, limit },
                       })
                     }}
                     className="grid h-6 min-w-7 cursor-pointer place-items-center rounded-xs px-1.5 text-xs font-semibold text-fg-muted outline-none hover:text-fg data-[state=checked]:bg-raised data-[state=checked]:text-fg data-[state=checked]:shadow-control data-highlighted:shadow-focus"

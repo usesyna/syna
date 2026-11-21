@@ -263,6 +263,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const store = useMemo(() => new GridStore(), [])
   const drag = useCellDrag(store)
   const gridRef = useRef<HTMLDivElement>(null)
+  const headerRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const lastSelected = useRef<number | null>(null)
@@ -328,15 +329,44 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const rowLayout = wrappedColumns
     .map(({ prop, lineLimit }) => `${prop.id}:${widthOf(prop, saved.property_widths)}:${lineLimit}`)
     .join(',')
+  const indexOfRow = useEffectEvent((id: string, index: number) =>
+    flatRows[index]?.id === id ? index : flatRows.findIndex((row) => row.id === id),
+  )
   useLayoutEffect(() => {
-    if (grouped) return
+    const body = bodyRef.current
+    if (grouped || !body || !scroller) return
+    const headerHeight = headerRef.current?.offsetHeight ?? 0
+    const viewportTop = scroller.scrollTop + headerHeight
+    const first = virtualizer.getVirtualItemForOffset(viewportTop)
+    const anchorIndex =
+      first &&
+      typeof first.key === 'string' &&
+      first.start <= viewportTop &&
+      viewportTop < first.end
+        ? indexOfRow(first.key, first.index)
+        : -1
+
+    // Restore the anchor once, after all mounted rows have their new measurements.
+    const adjust = virtualizer.shouldAdjustScrollPositionOnItemSizeChange
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false
     virtualizer.measure()
     // Rebuild the estimates before replacing them with the current DOM heights.
     virtualizer.getTotalSize()
-    bodyRef.current
-      ?.querySelectorAll<HTMLDivElement>('[data-index]')
+    body
+      .querySelectorAll<HTMLDivElement>('[data-index]')
       .forEach((row) => virtualizer.resizeItem(Number(row.dataset.index), row.offsetHeight))
-  }, [virtualizer, grouped, rowLayout, controls.view.id])
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjust
+
+    if (first && anchorIndex >= 0) {
+      // Update the scrollable extent before the browser clamps the restored offset.
+      body.style.height = `${virtualizer.getTotalSize()}px`
+      const anchor = virtualizer.measurementsCache[anchorIndex]
+      if (anchor) {
+        const inset = Math.min(viewportTop - first.start, anchor.size - 1)
+        virtualizer.scrollToOffset(anchor.start + inset - headerHeight)
+      }
+    }
+  }, [virtualizer, scroller, grouped, rowLayout, controls.view.id])
 
   useLayoutEffect(() => {
     if (!grouped && scroller && revealIndex >= 0) {
@@ -1320,7 +1350,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
             style={{ minWidth: '100%', width: `max(100%, ${contentWidth}px)` }}
           >
             {/* Column headers */}
-            <div role="rowgroup" className="sticky top-0 z-30">
+            <div ref={headerRef} role="rowgroup" className="sticky top-0 z-30">
               <div
                 role="row"
                 aria-rowindex={1}
@@ -1582,7 +1612,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
               <div
                 ref={bodyRef}
                 role="rowgroup"
-                className="relative"
+                className="relative [overflow-anchor:none]"
                 style={{ height: virtualizer.getTotalSize() }}
               >
                 {items.map((item) => {

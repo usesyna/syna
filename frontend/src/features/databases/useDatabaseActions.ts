@@ -374,7 +374,8 @@ export function useDatabaseActions(database: Database) {
         before &&
         !savesFilter &&
         !body.repair_missing_properties &&
-        !body.move_visible_property
+        !body.move_visible_property &&
+        !body.set_property_wrap_limit
       ) {
         setView({
           ...before,

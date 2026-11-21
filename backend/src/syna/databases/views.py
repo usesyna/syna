@@ -439,7 +439,8 @@ async def update_view(
         view.layout = DatabaseViewLayout(changes["layout"])
     repair = changes.get("repair_missing_properties", False)
     move = changes.get("move_visible_property")
-    if repair or patch is not None or move is not None:
+    wrap = changes.get("set_property_wrap_limit")
+    if repair or patch is not None or move is not None or wrap is not None:
         schema = Schema(database.properties)
         config, detached_ids = _restorable_config(view)
         if repair:
@@ -449,9 +450,24 @@ async def update_view(
         if patch is not None:
             if "group_by" in patch and config.get("group_by") in detached_ids:
                 config.update(group_order=[], hidden_groups=[])
-            config = clean_config(patch, schema, config)
+            next_config = clean_config(patch, schema, config)
+            if "property_wrap_limits" in patch:
+                next_config["property_wrap_limits"].update(
+                    (prop, limit)
+                    for prop, limit in config.get("property_wrap_limits", {}).items()
+                    if prop in detached_ids
+                )
+            config = next_config
         if move is not None:
             _move_visible_property(config, detached_ids, schema, move)
+        if wrap is not None:
+            property_id = wrap["property_id"]
+            if schema.get(property_id) is None:
+                raise invalid("The wrap limit must refer to an active property of this database")
+            config["property_wrap_limits"] = {
+                **config.get("property_wrap_limits", {}),
+                property_id: wrap["limit"],
+            }
         _save_config(view, config, detached_ids, bump=patch is None or "filter" not in patch)
     await session.flush()
     await _record(session, found, "database_view.update", view, audit=repair)

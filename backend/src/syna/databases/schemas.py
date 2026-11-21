@@ -417,14 +417,19 @@ class DatabaseViewPropertyMove(DatabasePropertyMove):
     property_id: str
 
 
+class DatabaseViewPropertyWrap(BaseModel):
+    property_id: str
+    limit: Annotated[int, Field(strict=True, ge=1, le=3)] | Literal["all"]
+
+
 class DatabaseViewUpdate(BaseModel):
     name: Name | None = None
     layout: DatabaseViewLayout | None = None
     config: dict[str, Any] | None = Field(
         default=None,
         description=(
-            "Only the keys given are replaced. Set property_wrap_limits to a map of property "
-            'ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells.'
+            "Only the keys given are replaced. Set property_wrap_limits to a map of active "
+            'property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells.'
         ),
     )
     filter_revision: int | None = Field(
@@ -441,6 +446,9 @@ class DatabaseViewUpdate(BaseModel):
     )
     move_visible_property: DatabaseViewPropertyMove | None = Field(
         default=None, description="Move a visible property within the saved view."
+    )
+    set_property_wrap_limit: DatabaseViewPropertyWrap | None = Field(
+        default=None, description="Set the wrap limit of one active property in the saved view."
     )
 
 
