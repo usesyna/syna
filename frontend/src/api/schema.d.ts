@@ -5707,6 +5707,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/question': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Ask About Page */
+    post: operations['ask_about_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/references': {
     parameters: {
       query?: never
@@ -5899,6 +5916,41 @@ export interface paths {
      * @description Verify a page from a browser session as its owner or an editor.
      */
     post: operations['verify_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/writing': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Page Writing */
+    get: operations['get_page_writing']
+    put?: never
+    /** Rewrite Page */
+    post: operations['rewrite_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/writing/check': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Check Page Writing */
+    post: operations['check_page_writing']
     delete?: never
     options?: never
     head?: never
@@ -16023,6 +16075,27 @@ export interface components {
      * @enum {string}
      */
     NotifyLevel: 'all' | 'mentions' | 'nothing'
+    /** PageAnswer */
+    PageAnswer: {
+      context: components['schemas']['WritingContext']
+      /** Material Left Out */
+      material_left_out: boolean
+      /** Sources */
+      sources: components['schemas']['PageAnswerSource'][]
+      /** Text */
+      text: string
+    }
+    /** PageAnswerSource */
+    PageAnswerSource: {
+      /** Item Id */
+      item_id: string | null
+      /** Level Rank */
+      level_rank: number
+      /** Number */
+      number: number
+      /** Title */
+      title: string | null
+    }
     /** PageAudienceMember */
     PageAudienceMember: {
       /** Name */
@@ -16720,6 +16793,20 @@ export interface components {
     PageOwnerUpdate: {
       /** Owner Id */
       owner_id: string | null
+    }
+    /** PageQuestion */
+    PageQuestion: {
+      /** Include Memory */
+      include_memory?: boolean
+      /**
+       * Language
+       * @enum {string}
+       */
+      language?: 'en' | 'it'
+      /** Previous Question */
+      previous_question?: string | null
+      /** Question */
+      question: string
     }
     /** PageReferences */
     PageReferences: {
@@ -21263,6 +21350,68 @@ export interface components {
        */
       since: string
       total: components['schemas']['UsageTotals']
+    }
+    /** WritingAvailability */
+    WritingAvailability: {
+      /** Blocked */
+      blocked: boolean
+      /** Ceiling Rank */
+      ceiling_rank: number | null
+      /** Slot */
+      slot: ('fast' | 'chat') | null
+    }
+    /** WritingContext */
+    WritingContext: {
+      /** Item Ids */
+      item_ids: string[]
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+    }
+    /** WritingContext */
+    WritingContextInput: {
+      /** Item Ids */
+      item_ids?: string[]
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+    }
+    /** WritingRequest */
+    WritingRequest: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action:
+        | 'summarise'
+        | 'continue'
+        | 'shorter'
+        | 'longer'
+        | 'clearer'
+        | 'formal'
+        | 'correct'
+        | 'english'
+        | 'italian'
+        | 'list'
+        | 'table'
+        | 'checklist'
+        | 'actions'
+      /** Text */
+      text: string
+    }
+    /** WritingResult */
+    WritingResult: {
+      context: components['schemas']['WritingContext']
+      /** Text */
+      text: string
     }
   }
   responses: never
@@ -39486,6 +39635,86 @@ export interface operations {
       }
     }
   }
+  ask_about_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageQuestion']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageAnswer']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_page_references: {
     parameters: {
       query?: never
@@ -39998,6 +40227,213 @@ export interface operations {
         content: {
           'application/json': components['schemas']['PageOut']
         }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_page_writing: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WritingAvailability']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rewrite_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WritingRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WritingResult']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  check_page_writing: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WritingContextInput']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {

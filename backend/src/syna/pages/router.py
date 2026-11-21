@@ -21,6 +21,7 @@ from syna.pages import (
     revisions,
     service,
     verification,
+    writing,
 )
 from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision
 from syna.pages.realtime import rooms
@@ -375,6 +376,42 @@ async def get_page_content(found: Readable, session: SessionDep) -> PageContent:
     """The content as stored, including what connected editors typed until now."""
     await rooms.flush(found.page.id)
     return await _content(session, found.page.id)
+
+
+@router.get("/pages/{page_id}/writing", responses=errors.responses(404, 409))
+async def get_page_writing(found: Readable, session: SessionDep) -> writing.WritingAvailability:
+    return await writing.availability(session, found)
+
+
+@router.post(
+    "/pages/{page_id}/writing",
+    responses={**errors.responses(403, 404, 409), 502: {"model": errors.ErrorResponse}},
+)
+async def rewrite_page(
+    payload: writing.WritingRequest, found: Editable, session: SessionDep
+) -> writing.WritingResult:
+    return await writing.rewrite(session, found, payload)
+
+
+@router.post(
+    "/pages/{page_id}/question",
+    responses={**errors.responses(403, 404, 409), 502: {"model": errors.ErrorResponse}},
+)
+async def ask_about_page(
+    payload: writing.PageQuestion, found: Readable, session: SessionDep
+) -> writing.PageAnswer:
+    return await writing.ask(session, found, payload)
+
+
+@router.post(
+    "/pages/{page_id}/writing/check",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=errors.responses(403, 404, 409),
+)
+async def check_page_writing(
+    payload: writing.WritingContext, found: Editable, session: SessionDep
+) -> None:
+    await writing.check_context(session, found, payload, editing=True)
 
 
 @router.put("/pages/{page_id}/content", responses=errors.responses(409))

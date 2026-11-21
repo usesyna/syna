@@ -1,6 +1,7 @@
 import { filterSuggestionItems } from '@blocknote/core'
 import { en, it } from '@blocknote/core/locales'
 import { withCollaboration } from '@blocknote/core/yjs'
+import { MessageCircle, Sparkles } from 'lucide-react'
 import { BlockNoteView } from '@blocknote/mantine'
 import '@blocknote/mantine/style.css'
 import {
@@ -32,6 +33,7 @@ import { editorTheme } from './theme'
 import type { CollaborativeEditorProps, PagePerson } from './types'
 import { collaborativeUndo } from './undo'
 import { useCreateSubPage } from './useCreateSubPage'
+import { useWritingControls, WritingTools } from './WritingTools'
 
 // The XML fragment of the Yjs document the server reads (backend pages/document.py).
 const FRAGMENT = 'document-store'
@@ -119,6 +121,7 @@ function BoundEditor({
   session,
   offlineUpdates,
   pageId,
+  writing,
   user,
   canEdit,
   editable,
@@ -128,7 +131,7 @@ function BoundEditor({
   onReady,
   uploadFile,
 }: CollaborativeEditorProps & { session: RealtimeSession }) {
-  const { t, i18n } = useTranslation('pages')
+  const { i18n } = useTranslation('pages')
   const language = (i18n.resolvedLanguage ?? i18n.language)?.split('-')[0] === 'it' ? 'it' : 'en'
   const { doc, provider } = session
 
@@ -208,6 +211,14 @@ function BoundEditor({
     canEdit,
   ])
 
+  const toolbars = (
+    <>
+      <CommentsInEditor />
+      <SelectionToolbar />
+      <EditorSlashMenu editor={editor} pageId={pageId} createSubPage={createSubPage} />
+    </>
+  )
+
   return (
     <BlockNoteView
       editor={editor}
@@ -222,15 +233,20 @@ function BoundEditor({
       <BlockSideMenu />
       <ColumnsInEditor />
       <PortalElementOverride target={document.body}>
-        <CommentsInEditor />
-        <SelectionToolbar />
-        <SuggestionMenuController
-          triggerCharacter="/"
-          getItems={async (query) =>
-            filterSuggestionItems(slashMenuItems(editor, t, pageId, createSubPage), query)
-          }
-          suggestionMenuComponent={SlashMenu}
-        />
+        {writing ? (
+          <WritingTools
+            {...writing}
+            editor={editor}
+            provider={provider}
+            pageId={pageId}
+            editable={editable}
+            language={language}
+          >
+            {toolbars}
+          </WritingTools>
+        ) : (
+          toolbars
+        )}
         <ReferenceMenu />
         <LivingBlockHost />
         <EmbedHost />
@@ -244,5 +260,44 @@ function BoundEditor({
         ))}
       </PortalElementOverride>
     </BlockNoteView>
+  )
+}
+
+function EditorSlashMenu({
+  editor,
+  pageId,
+  createSubPage,
+}: {
+  editor: PageEditor
+  pageId: string
+  createSubPage: () => void
+}) {
+  const { t } = useTranslation('pages')
+  const writing = useWritingControls()
+  return (
+    <SuggestionMenuController
+      triggerCharacter="/"
+      getItems={async (query) => {
+        const items = slashMenuItems(editor, t, pageId, createSubPage)
+        if (writing?.enabled && writing.editable) {
+          items.push(
+            {
+              title: t('writing.title'),
+              group: t('writing.title'),
+              icon: <Sparkles aria-hidden />,
+              onItemClick: () => requestAnimationFrame(() => writing.open()),
+            },
+            {
+              title: t('writing.ask'),
+              group: t('writing.title'),
+              icon: <MessageCircle aria-hidden />,
+              onItemClick: () => requestAnimationFrame(() => writing.open(true)),
+            },
+          )
+        }
+        return filterSuggestionItems(items, query)
+      }}
+      suggestionMenuComponent={SlashMenu}
+    />
   )
 }

@@ -182,6 +182,10 @@ class SearchFilters:
     parent_id: uuid.UUID | None = None
     # Exactly this confidentiality level.
     level_rank: int | None = None
+    min_level_rank: int | None = None
+    max_level_rank: int | None = None
+    exclude_page_id: uuid.UUID | None = None
+    unrestricted_audience: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +344,19 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.parent_id == filters.parent_id)
     if filters.level_rank is not None:
         stmt = stmt.where(MemoryItem.level_rank == filters.level_rank)
+    if filters.min_level_rank is not None:
+        stmt = stmt.where(MemoryItem.level_rank >= filters.min_level_rank)
+    if filters.max_level_rank is not None:
+        stmt = stmt.where(MemoryItem.level_rank <= filters.max_level_rank)
+    if filters.exclude_page_id is not None:
+        stmt = stmt.where(
+            or_(
+                MemoryItem.kind != MemoryKind.PAGE,
+                MemoryItem.external_id.is_distinct_from(str(filters.exclude_page_id)),
+            )
+        )
+    if filters.unrestricted_audience:
+        stmt = stmt.where(MemoryItem.audience_id.is_(None))
     return stmt
 
 
@@ -729,6 +746,8 @@ async def _ranked_chunks(
     within_ceiling: bool,
     match: Match,
     rewritten: Rewritten | None = None,
+    *,
+    lexical_only: bool = False,
 ) -> tuple[list[_Scored], Mode, Notice | None]:
     """Every candidate chunk with its fused score, best first."""
     base = _readable_chunks(
@@ -739,7 +758,11 @@ async def _ranked_chunks(
         lists = [await _any_word_candidates(session, base, question)]
     else:
         lists = [await _text_candidates(session, base, query)]
-    query_vectors, notice = await _query_vectors(session, user_id, query, workspaces, rewritten)
+    query_vectors, notice = (
+        ([], None)
+        if lexical_only
+        else await _query_vectors(session, user_id, query, workspaces, rewritten)
+    )
     for query_vector in query_vectors:
         lists.append(await _vector_candidates(session, base, query_vector))
     current = await _still_readable(
@@ -1039,6 +1062,7 @@ async def retrieve(
     match: Match = "any",
     rewritten: Rewritten | None = None,
     rank_verified: bool = False,
+    lexical_only: bool = False,
 ) -> list[RetrievedChunk]:
     """The ``k`` passages that best match ``query`` among what the caller can read.
 
@@ -1055,7 +1079,7 @@ async def retrieve(
     dropped. The vectors, when there are any, are fused with this ranking.
 
     Pass ``rewritten`` when a model wrote ``query`` from earlier answers (see
-    :class:`Rewritten`).
+    :class:`Rewritten`). With ``lexical_only`` the search skips query embedding.
     """
     query = _clean(query)
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -1074,6 +1098,7 @@ async def retrieve(
         match=match,
         rewritten=rewritten,
         rank_verified=rank_verified,
+        lexical_only=lexical_only,
     )
 
 
@@ -1180,6 +1205,7 @@ async def _passages(
     match: Match,
     rewritten: Rewritten | None = None,
     rank_verified: bool = False,
+    lexical_only: bool = False,
 ) -> list[RetrievedChunk]:
     scored, _, _ = await _ranked_chunks(
         session,
@@ -1192,6 +1218,7 @@ async def _passages(
         within_ceiling,
         match,
         rewritten,
+        lexical_only=lexical_only,
     )
     if not scored:
         return []

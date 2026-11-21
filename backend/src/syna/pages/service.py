@@ -1756,6 +1756,31 @@ def _revision_visible(
     )
 
 
+async def keep_writing_version(
+    session: AsyncSession, page_id: uuid.UUID, version: int, user_id: uuid.UUID
+) -> None:
+    """Keep the result of a confirmed writing edit in the transaction that stores it."""
+    page = (
+        await session.execute(
+            select(Page.workspace_id, Page.title, Page.state, Page.level_rank).where(
+                Page.id == page_id, Page.version == version
+            )
+        )
+    ).one()
+    await _add_revision(
+        session,
+        workspace_id=page.workspace_id,
+        page_id=page_id,
+        kind=PageRevisionKind.MANUAL,
+        title=page.title,
+        state=page.state,
+        page_version=version,
+        level_rank=page.level_rank,
+        user_id=user_id,
+        agent=PageRevisionAgent.ASSISTANT,
+    )
+
+
 def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
     """The revisions the caller may read, with the names of the saver and content author.
 

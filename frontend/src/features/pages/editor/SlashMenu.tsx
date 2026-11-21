@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Kbd } from '@/components/ui/Kbd'
 import { cn } from '@/lib/cn'
+import { useWritingControls, WritingSlashNotice } from './WritingTools'
 
 const APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
 
@@ -26,6 +27,7 @@ export function SlashMenu({
 }: SuggestionMenuProps<DefaultReactSuggestionItem>) {
   const { t } = useTranslation('pages')
   const dictionary = useDictionary()
+  const writing = useWritingControls()
   const listRef = useRef<HTMLDivElement>(null)
 
   // The chosen row stays in view as the arrows move, scrolling the list alone, never the page.
@@ -85,6 +87,7 @@ export function SlashMenu({
           </div>
         ) : null}
       </div>
+      {writing?.noModel ? <WritingSlashNotice workspaceSlug={writing.workspaceSlug} /> : null}
     </div>
   )
 }

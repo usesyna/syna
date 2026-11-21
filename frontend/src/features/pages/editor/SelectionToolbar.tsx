@@ -13,6 +13,7 @@ import {
 import { useEffect, useState } from 'react'
 import { CommentButton } from '@/features/comments/CommentsInEditor'
 import type { PageEditor } from './schema'
+import { WritingToolbarButton } from './WritingTools'
 
 const OWN_BLOCKS = new Set(['livingBlock', 'databaseView', 'whiteboard'])
 
@@ -25,6 +26,7 @@ function Toolbar() {
     <FormattingToolbar>
       {getFormattingToolbarItems()}
       <CommentButton key="comment" />
+      <WritingToolbarButton key="writing" />
     </FormattingToolbar>
   )
 }

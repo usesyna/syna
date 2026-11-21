@@ -13,6 +13,34 @@ interface Entry {
   timer: ReturnType<typeof setTimeout> | null
 }
 
+const writingSockets = new WeakSet<WebSocket>()
+
+class PageSocket extends WebSocket {
+  override send(data: Parameters<WebSocket['send']>[0]) {
+    if (writingSockets.has(this) && data instanceof Uint8Array && data[0] === 0 && data[1] === 2) {
+      // Keep the Yjs update payload and use the page protocol's writing message type.
+      const message = data.slice()
+      message[0] = 4
+      super.send(message)
+    } else {
+      super.send(data)
+    }
+  }
+}
+
+/** Tag the update from one local transaction so the server can keep its attributed version. */
+export function sendWritingEdit(provider: WebsocketProvider, edit: () => void): boolean {
+  const socket = provider.ws
+  if (!provider.synced || socket?.readyState !== WebSocket.OPEN) return false
+  writingSockets.add(socket)
+  try {
+    edit()
+  } finally {
+    writingSockets.delete(socket)
+  }
+  return true
+}
+
 // A session outlives a quick unmount and mount of its editor (React's strict
 // mode, or leaving the page and coming back at once) without reconnecting.
 const IDLE_MS = 1000
@@ -36,6 +64,7 @@ export function realtimeSessions(endpoint: string) {
         connect: false,
         disableBc: true,
         params: endpoint === 'pages' ? { ack: '1' } : undefined,
+        ...(endpoint === 'pages' ? { WebSocketPolyfill: PageSocket } : {}),
       })
       entry = { session: { doc, provider }, users: 0, timer: null }
       entries.set(id, entry)

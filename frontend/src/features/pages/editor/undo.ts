@@ -1,6 +1,18 @@
 import { createExtension } from '@blocknote/core'
 import { yUndoPluginKey } from 'y-prosemirror'
 import type { UndoManager } from 'yjs'
+import type { PageEditor } from './schema'
+
+export function isolateUndo(editor: PageEditor, edit: () => void) {
+  const state = yUndoPluginKey.getState(editor.prosemirrorState) as
+    { undoManager?: UndoManager } | undefined
+  state?.undoManager?.stopCapturing()
+  try {
+    edit()
+  } finally {
+    state?.undoManager?.stopCapturing()
+  }
+}
 
 /**
  * Makes an undo manager listen to its document again after a view let it go.

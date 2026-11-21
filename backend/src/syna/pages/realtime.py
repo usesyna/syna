@@ -106,6 +106,7 @@ COLORS = (
 
 _QUERY_AWARENESS = 3
 _STORED_SNAPSHOT = b"\x04"
+_WRITING_UPDATE = 4
 _EMPTY_UPDATE = b"\x00\x00"
 
 # Before a document is stored, each guard may put back what the server owns in it (the
@@ -387,6 +388,25 @@ class Room:
 
     async def validate_client_update(self, update: bytes) -> None:
         """Check domain-specific rules before applying and broadcasting a client update."""
+
+    async def apply_writing(self, connection: Connection, update: bytes) -> None:
+        async with self.lock:
+            while self.dirty:
+                await self.store()
+            await connection.checked.wait()
+            if not connection.can_write:
+                return
+            await self.apply_client_update(connection, update)
+            if not self.dirty:
+                return
+
+            async def record(session: AsyncSession, version: int) -> None:
+                await service.keep_writing_version(
+                    session, self.page_id, version, connection.user_id
+                )
+
+            await self.store(record=record)
+        await announce_stored(self.page_id)
 
     def _check_size(self, update: bytes) -> None:
         """Refuse an update that is too large, or that would make the document too large.
@@ -1184,10 +1204,16 @@ async def _receive(connection: Connection, room: Room) -> None:
             await connection.checked.wait()
             await room.client_updates_allowed.wait()
         try:
-            await room.receive(connection, data)
+            if data[0] == _WRITING_UPDATE and room.kind in DOCUMENT_KINDS:
+                if connection.can_write and data[1] == YSyncMessageType.SYNC_UPDATE:
+                    await room.apply_writing(connection, read_message(data[2:]))
+            else:
+                await room.receive(connection, data)
         except UpdateRejected as rejected:
             connection.close(rejected.code, rejected.reason)
             return
+        except (SQLAlchemyError, OSError):
+            log.exception("Could not store page %s; trying again", room.page_id)
         except Exception:
             log.warning("Malformed message on page %s", room.page_id, exc_info=True)
             connection.close(status.WS_1007_INVALID_FRAME_PAYLOAD_DATA)

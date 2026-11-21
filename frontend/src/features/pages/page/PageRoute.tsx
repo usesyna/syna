@@ -602,6 +602,12 @@ function PageView({
           }
           offlineUpdates={offlineUpdates}
           pageId={page.id}
+          writing={{
+            workspaceId: workspace.id,
+            workspaceSlug: workspace.slug,
+            levelRank: page.level_rank,
+            active: !trashed && !closed,
+          }}
           user={{ id: me.user.id, name: me.user.name }}
           canEdit={canEdit}
           editable={canEdit && !closed}
