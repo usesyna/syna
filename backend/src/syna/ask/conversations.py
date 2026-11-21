@@ -478,6 +478,7 @@ async def turns_out(
         clearance = clearances.get(turn.workspace_id)
         shows_processing = readable and turn.model and clearance is not None
         sources, sources_unavailable = _sources(turn.sources, references)
+        sources_unavailable = sources_unavailable or not readable
         answer = None if withheld else turn.answer
         if sources_unavailable:
             numbers = {

@@ -44,12 +44,6 @@ export function scopeRequest(
   return { workspace_id: workspace.id }
 }
 
-/** A project link may be rendered before its slug can be resolved. */
-export function starterTopicScope(params: URLSearchParams, scope: Scope, workspace: Workspace) {
-  if (params.get('project') && scope.kind === 'workspace') return undefined
-  return scopeRequest(scope, workspace)
-}
-
 /**
  * Whether a question that ends unanswered is logged for knowledge health: never
  * for questions asked of every workspace, and never when the person turned it off.

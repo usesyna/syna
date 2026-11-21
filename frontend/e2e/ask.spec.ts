@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
+import type { APIRequestContext, Browser, BrowserContext, Page, Request } from '@playwright/test'
 import { startFakeModel } from './fakeModel'
 import type { FakeModel } from './fakeModel'
 
@@ -543,4 +543,74 @@ test('agent mode is off for questions of every workspace, and says why', async (
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
   await expect(toggle).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByText(/Agent mode works in one workspace or project/)).toBeVisible()
+})
+
+test('a generic starter keeps the selected project when retried', async () => {
+  const workspaces = await json<{ id: string; slug: string }[]>(
+    adaContext.request.get('/api/v1/workspaces'),
+  )
+  const workspace = workspaces.find(({ slug }) => slug === WORKSPACE)!
+  const projects = await json<{ id: string; slug: string }[]>(
+    adaContext.request.get(`/api/v1/workspaces/${workspace.id}/projects`),
+  )
+  const project = projects.find(({ slug }) => slug === 'atlas')!
+  const question = 'What changed recently?'
+  const updated = 'The deployment window changed recently to Friday.'
+  await json(
+    adaContext.request.post('/api/v1/memory/items', {
+      data: { kind: 'note', project_id: project.id, title: 'Recent changes', body: updated },
+    }),
+  )
+  const topic = await json<{ id: string; title: string }>(
+    adaContext.request.post(`/api/v1/projects/${project.id}/pages`, {
+      data: { title: 'Warehouse inventory' },
+    }),
+  )
+  await page.route('**/api/v1/ask/starter-topic*', (route) =>
+    route.fulfill({ json: { page_id: topic.id, title: topic.title } }),
+  )
+  const requested = (request: Request) =>
+    request.method() === 'POST' && request.url().endsWith('/api/v1/ask/stream')
+
+  await page.goto(`/w/${WORKSPACE}/ask?project=${project.slug}`)
+  await expect(page.getByRole('button', { name: 'Search in: Atlas. Change' })).toBeVisible()
+  const toggle = page.getByRole('switch', { name: 'Agent' })
+  if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click()
+  const starter = page.getByRole('button', { name: `What changed ${question}`, exact: true })
+  await starter.click()
+  const composer = page.getByRole('textbox', { name: 'Your question' })
+  await expect(composer).toHaveValue(question)
+  await expect(page.getByText(topic.title, { exact: false })).toHaveCount(0)
+
+  fake.mode = 'fail'
+  const initial = page.waitForRequest(requested)
+  try {
+    await composer.press('Enter')
+    await expect(
+      page.getByRole('article', { name: question }).getByRole('button', { name: 'Try again' }),
+    ).toBeVisible()
+  } finally {
+    fake.mode = 'answer'
+  }
+  expect((await initial).postDataJSON()).toEqual({
+    question,
+    mode: 'answer',
+    workspace_id: workspace.id,
+    project_id: project.id,
+  })
+
+  const [retry] = await Promise.all([
+    page.waitForRequest(requested),
+    page.getByRole('button', { name: 'Try again' }).click(),
+  ])
+  const conversationId = page.url().split('/ask/')[1]!
+  expect(retry.postDataJSON()).toEqual({
+    question,
+    mode: 'answer',
+    conversation_id: conversationId,
+  })
+  await expect(page.getByRole('article', { name: question }).last()).toContainText(
+    updated.slice(0, -1),
+  )
+  await page.unroute('**/api/v1/ask/starter-topic*')
 })

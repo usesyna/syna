@@ -59,7 +59,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import errors, events, permissions
-from syna.ask import agent, conversations, health, proposals, service, starters
+from syna.ask import agent, conversations, health, proposals, service
 from syna.ask.models import AskConversation
 from syna.ask.schemas import (
     AskAnswerAction,
@@ -77,7 +77,6 @@ from syna.ask.schemas import (
     AskRequest,
     AskSourceEvent,
     AskSourceOut,
-    AskStarterTopic,
     AskStartEvent,
     AskStreamError,
     AskSuggestionOut,
@@ -216,7 +215,6 @@ def _events(
         filters=payload.filters.search_filters(),
         history=ask.history,
         mode=payload.answer_mode(),
-        starter_page_id=payload.starter_page_id,
     )
 
 
@@ -398,7 +396,6 @@ async def ask_question_stream(
                     conversation_id=ask.conversation_id or uuid.uuid4(),
                     conversation_exists=ask.conversation_id is not None,
                     history=ask.history,
-                    starter_page_id=payload.starter_page_id,
                 )
                 events: AsyncIterator[object] = turn.run()
             else:
@@ -779,29 +776,6 @@ async def review_ask_unanswered(
 
 
 # --- Suggestions ----------------------------------------------------------------------
-
-
-@router.get("/ask/starter-topic", responses=errors.responses(403, 404, 422))
-async def get_ask_starter_topic(
-    principal: PrincipalDep,
-    session: SessionDep,
-    workspace_id: uuid.UUID | None = None,
-    project_id: uuid.UUID | None = None,
-) -> AskStarterTopic | None:
-    """The latest readable page in scope, when its title is within the processing ceiling."""
-    if project_id is not None:
-        project = await permissions.require_project_access(session, principal, project_id)
-        if workspace_id is not None and workspace_id != project.workspace_id:
-            raise _scope_mismatch()
-    elif workspace_id is not None:
-        await permissions.require_workspace_access(session, principal, workspace_id)
-    topic = await starters.topic(
-        session,
-        principal,
-        workspace_ids=[workspace_id] if workspace_id else None,
-        project_ids=[project_id] if project_id else None,
-    )
-    return AskStarterTopic(page_id=topic[0], title=topic[1]) if topic else None
 
 
 def suggested_question(title: str) -> str:

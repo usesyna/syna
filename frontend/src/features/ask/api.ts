@@ -1,10 +1,4 @@
-import {
-  keepPreviousData,
-  skipToken,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -13,7 +7,6 @@ import { useToast } from '@/lib/toast'
 export type AskTurn = Schemas['AskTurnOut']
 export type AskSource = Schemas['AskSourceOut']
 export type AskRequest = Schemas['AskRequest']
-export type StarterTopic = Schemas['AskStarterTopic']
 export type Conversation = Schemas['AskConversationOut']
 export type ConversationDetail = Schemas['AskConversationDetail']
 export type Unanswered = Schemas['AskUnansweredOut']
@@ -30,8 +23,6 @@ export const askKeys = {
   conversations: ['ask', 'conversations'] as const,
   conversation: (id: string) => ['ask', 'conversation', id] as const,
   preferences: ['ask', 'preferences'] as const,
-  starterTopic: (scope?: Pick<AskRequest, 'workspace_id' | 'project_id'>) =>
-    ['ask', 'starter-topic', scope] as const,
   unanswered: (workspaceId: string) => ['ask', 'unanswered', workspaceId] as const,
 }
 
@@ -252,25 +243,6 @@ export function useSetPreferences() {
 export function useClaimIntro() {
   return useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/ask/intro')),
-  })
-}
-
-export function useStarterTopic(scope?: Pick<AskRequest, 'workspace_id' | 'project_id'>) {
-  return useQuery({
-    queryKey: askKeys.starterTopic(scope),
-    queryFn: scope
-      ? () =>
-          unwrap(
-            api.GET('/api/v1/ask/starter-topic', {
-              params: {
-                query: {
-                  workspace_id: scope.workspace_id ?? undefined,
-                  project_id: scope.project_id ?? undefined,
-                },
-              },
-            }),
-          )
-      : skipToken,
   })
 }
 

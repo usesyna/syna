@@ -41,9 +41,6 @@ Notice = Literal["agent_unavailable", "agent_disabled"]
 
 class AskRequest(BaseModel):
     question: Question
-    starter_page_id: uuid.UUID | None = Field(
-        default=None, description="Use this page as context when it is readable and sendable."
-    )
     workspace_id: uuid.UUID | None = Field(
         default=None, description="Ask one workspace. Without it and `project_id`: every workspace."
     )
@@ -213,7 +210,7 @@ class AskTurnOut(BaseModel):
     )
     sources: list[AskSourceOut]
     sources_unavailable: bool = Field(
-        default=False, description="Some of the saved sources are no longer available."
+        default=False, description="Some sources the turn used are no longer available."
     )
     ceiling_limited: bool = Field(
         description="Some readable sources could not be used because of their "
@@ -341,11 +338,6 @@ class AskPreferences(BaseModel):
 
 class AskIntro(BaseModel):
     show_intro: bool
-
-
-class AskStarterTopic(BaseModel):
-    page_id: uuid.UUID
-    title: str
 
 
 UnansweredKind = Literal["not_covered", "answered_badly"]

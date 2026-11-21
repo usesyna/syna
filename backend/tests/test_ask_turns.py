@@ -209,65 +209,25 @@ async def test_only_one_session_claims_the_intro_without_changing_preferences(wo
     assert (await world.owner.client.post(path)).json() == {"show_intro": False}
 
 
-async def test_starter_topic_only_uses_readable_pages_in_scope(
-    world: World, fake: FakeChat
+async def test_a_generic_starter_uses_the_selected_project(
+    db: AsyncSession, world: World, fake: FakeChat
 ) -> None:
-    pages = {}
-    for title, rank in (("Release checklist", 0), ("Restricted planning", 20)):
-        page = await world.owner.client.post(
-            f"/projects/{world.general}/pages", json={"title": title, "level_rank": rank}
-        )
-        assert page.status_code == 201, page.text
-        pages[title] = page.json()["id"]
-    path = "/ask/starter-topic"
-    viewer = await world.viewer.client.get(path, params={"project_id": world.general})
-    expected = {"title": "Release checklist", "page_id": pages["Release checklist"]}
-    assert viewer.json() == expected
-    assert (await world.viewer.client.get(path)).json() == expected
-    assert (
-        await world.viewer.client.get(path, params={"project_id": world.secret})
-    ).status_code == 404
-    assert (await world.owner.client.get(path, params={"workspace_id": world.other})).json() is None
-
-    # The newer page can be read by the owner but cannot be sent to the model.
-    ceiling = await world.admin.client.patch(
-        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
-    )
-    assert ceiling.status_code == 200, ceiling.text
-    assert (await world.owner.client.get(path, params={"workspace_id": world.acme})).json() is None
-
-
-async def test_a_starter_uses_page_passages_without_copying_the_title_into_the_question(
-    world: World, fake: FakeChat
-) -> None:
-    title = "Operations checklist"
-    page = await world.owner.client.post(
-        f"/projects/{world.general}/pages", json={"title": title, "level_rank": 10}
-    )
-    assert page.status_code == 201, page.text
-    page_id = page.json()["id"]
-    await run_jobs()
-    fake.reply = "Check the operations checklist [1]."
     question = "What changed recently?"
+    matching = await note(
+        db, world.owner, world.general, "Operations changelog", question, level_rank=0
+    )
+    outside = await note(db, world.owner, world.secret, "Design changelog", question, level_rank=0)
+    await run_jobs()
+    fake.embeddings.inputs.clear()
 
-    turn = await ask(world.owner.client, question, starter_page_id=page_id)
+    turn = await ask(world.owner.client, question, project_id=world.general)
 
     assert turn["outcome"] == "answered"
-    assert turn["model_workspace_id"] == world.acme
-    assert turn["model_level_rank"] == 10
     assert turn["question"] == turn["query"] == turn["conversation_title"] == question
-    assert [source["page_id"] for source in turn["sources"]] == [page_id]
+    assert [source["item_id"] for source in turn["sources"]] == [str(matching.id)]
     [request] = fake.title_requests
     assert request["messages"][-1]["content"] == question
-    assert [title] == [title for _, title, _ in FakeChat.sources_of(fake.prompts()[0])]
-
-    # A submitted ID does not bypass the current reader's clearance.
-    fake.requests.clear()
-    fake.title_requests.clear()
-    fake.embeddings.inputs.clear()
-    hidden = await ask(world.viewer.client, question, starter_page_id=page_id)
-    assert hidden["question"] == question
-    assert not fake.sent(title)
+    assert not fake.sent(outside.title)
 
 
 @pytest.mark.parametrize("how", ["closed", "cancelled"])

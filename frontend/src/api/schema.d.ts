@@ -235,26 +235,6 @@ export interface paths {
     patch?: never
     trace?: never
   }
-  '/api/v1/ask/starter-topic': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get Ask Starter Topic
-     * @description The latest readable page in scope, when its title is within the processing ceiling.
-     */
-    get: operations['get_ask_starter_topic']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   '/api/v1/ask/stream': {
     parameters: {
       query?: never
@@ -7974,11 +7954,6 @@ export interface components {
       /** Question */
       question: string
       /**
-       * Starter Page Id
-       * @description Use this page as context when it is readable and sendable.
-       */
-      starter_page_id?: string | null
-      /**
        * Workspace Id
        * @description Ask one workspace. Without it and `project_id`: every workspace.
        */
@@ -8044,16 +8019,6 @@ export interface components {
       whiteboard_id: string | null
       /** Workspace Id */
       workspace_id: string | null
-    }
-    /** AskStarterTopic */
-    AskStarterTopic: {
-      /**
-       * Page Id
-       * Format: uuid
-       */
-      page_id: string
-      /** Title */
-      title: string
     }
     /**
      * AskStepOut
@@ -8188,7 +8153,7 @@ export interface components {
       sources: components['schemas']['AskSourceOut'][]
       /**
        * Sources Unavailable
-       * @description Some of the saved sources are no longer available.
+       * @description Some sources the turn used are no longer available.
        * @default false
        */
       sources_unavailable: boolean
@@ -20141,65 +20106,6 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The request is not valid. */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-    }
-  }
-  get_ask_starter_topic: {
-    parameters: {
-      query?: {
-        workspace_id?: string | null
-        project_id?: string | null
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['AskStarterTopic'] | null
-        }
-      }
-      /** @description Not signed in, or the credential is invalid or expired. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The caller is not allowed to do this. */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description Not found, or out of the caller's reach. */
-      404: {
         headers: {
           [name: string]: unknown
         }

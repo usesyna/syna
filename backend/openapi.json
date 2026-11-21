@@ -1231,19 +1231,6 @@
             "title": "Question",
             "type": "string"
           },
-          "starter_page_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Use this page as context when it is readable and sendable.",
-            "title": "Starter Page Id"
-          },
           "workspace_id": {
             "anyOf": [
               {
@@ -1497,25 +1484,6 @@
           "excerpt"
         ],
         "title": "AskSourceOut",
-        "type": "object"
-      },
-      "AskStarterTopic": {
-        "properties": {
-          "page_id": {
-            "format": "uuid",
-            "title": "Page Id",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "page_id",
-          "title"
-        ],
-        "title": "AskStarterTopic",
         "type": "object"
       },
       "AskStepOut": {
@@ -1801,7 +1769,7 @@
           },
           "sources_unavailable": {
             "default": false,
-            "description": "Some of the saved sources are no longer available.",
+            "description": "Some sources the turn used are no longer available.",
             "title": "Sources Unavailable",
             "type": "boolean"
           },
@@ -29228,120 +29196,6 @@
           }
         ],
         "summary": "Update Ask Preferences",
-        "tags": [
-          "ask"
-        ]
-      }
-    },
-    "/api/v1/ask/starter-topic": {
-      "get": {
-        "description": "The latest readable page in scope, when its title is within the processing ceiling.",
-        "operationId": "get_ask_starter_topic",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "workspace_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Workspace Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Project Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/AskStarterTopic"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Get Ask Starter Topic"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The caller is not allowed to do this."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found, or out of the caller's reach."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Get Ask Starter Topic",
         "tags": [
           "ask"
         ]

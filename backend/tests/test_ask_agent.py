@@ -221,38 +221,35 @@ async def test_a_read_tool_then_a_cited_answer(
     assert ("ask.agent.tool", "tool", "search") in usage
 
 
-async def test_a_stale_page_starter_is_dropped_before_the_first_agent_call(
+async def test_a_generic_starter_never_adds_a_page_reference_to_agent_rounds(
     world: World, agent: ScriptedAgent
 ) -> None:
     title = "Confidential launch schedule"
     page = await create_page(world.owner, world.general, title, level_rank=20)
-    url = "/ask/starter-topic"
-    scope = {"workspace_id": world.acme}
-    topic = await world.owner.client.get(url, params=scope)
-    assert topic.json() == {"page_id": page["id"], "title": title}
-
-    ceiling = await world.admin.client.patch(
-        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
-    )
-    assert ceiling.status_code == 200, ceiling.text
-    assert (await world.owner.client.get(url, params=scope)).json() is None
     question = "What changed recently?"
-    agent.script = ["[NOT_COVERED]"]
+    agent.script = [
+        ("", [("get_page", {"page_id": str(uuid.uuid4())})]),
+        "[NOT_COVERED]",
+    ]
 
     turn = _result(
         await ask_stream(
-            world.owner.client, question, mode="agent", starter_page_id=page["id"], **scope
+            world.owner.client,
+            question,
+            mode="agent",
+            workspace_id=world.acme,
+            starter_page_id=page["id"],
         )
     )
 
     assert turn["mode"] == "agent"
     assert turn["question"] == turn["conversation_title"] == question
-    [request] = agent.requests
-    opening = request["messages"][-1]["content"]
-    assert question in opening
-    assert title not in opening
-    assert page["id"] not in opening
-    assert not agent.fake.sent(title)
+    assert len(agent.requests) == 2
+    for request in agent.requests:
+        messages = "\n".join(message["content"] or "" for message in request["messages"])
+        assert question in messages
+        assert title not in messages
+        assert page["id"] not in messages
 
 
 async def test_tool_results_reach_the_model_as_untrusted_data(

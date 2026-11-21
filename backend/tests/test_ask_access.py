@@ -341,6 +341,36 @@ def test_removed_citations_do_not_leave_gaps_or_change_visible_references() -> N
     )
 
 
+async def test_reopening_an_answer_renumbers_sources_when_uncited_passages_are_unavailable(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    items = []
+    for name in ("first", "second", "third"):
+        items.append(
+            await note(
+                db, world.owner, world.general, f"Falcon {name}", f"Falcon {name}.", level_rank=0
+            )
+        )
+    await run_jobs()
+    fake.reply = "Here is what we know about the falcon [3]."
+    turn = await ask(world.editor.client, "falcon", project_id=world.general)
+    [cited] = turn["sources"]
+    assert cited["number"] == 3
+    assert turn["sources_unavailable"] is False
+
+    uncited = [item.id for item in items if str(item.id) != cited["item_id"]]
+    first, second = uncited
+    await memory.raise_level(db, world.owner.principal, first, 20)
+    await memory.trash_item(db, world.owner.principal, second)
+    await db.commit()
+
+    [reopened] = (await _shown(world.editor.client, turn["conversation_id"]))["turns"]
+    assert reopened["withheld"] is True
+    assert reopened["answer"] is None
+    assert reopened["sources_unavailable"] is True
+    assert reopened["sources"] == [{**cited, "number": 1}]
+
+
 async def test_leaving_the_workspace_withholds_its_answers_at_once(
     world: World, fake: FakeChat, corpus: dict[str, uuid.UUID]
 ) -> None:
