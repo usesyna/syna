@@ -1,4 +1,5 @@
 import { useRealtime } from '@/api/RealtimeProvider'
+import { statusKeys } from '@/features/account/status/api'
 import { notificationKeys } from '@/features/notifications/api'
 import { type QueryKey, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
@@ -115,11 +116,10 @@ function useSidebarSection(
 ) {
   return useQuery({
     queryKey: ['sidebar', 'contents', section, me, solo, current],
-    queryFn: ({ signal }) =>
+    queryFn: () =>
       unwrap(
         api.GET('/api/v1/me/sidebar/contents', {
           params: { query: { workspace_id: solo, conversation_id: current, section } },
-          signal,
         }),
       ),
     staleTime: 30_000,
@@ -140,11 +140,7 @@ export function useSidebarContents(
 ) {
   const client = useQueryClient()
   const hasConnected = useRef(false)
-  function refreshAccess(
-    workspaceId?: string,
-    projectScopeChanged = true,
-    initialConnection = false,
-  ) {
+  function refreshAccess(workspaceId?: string, projectScopeChanged = true) {
     for (const queryKey of [
       ['home'],
       ['inbox'],
@@ -161,12 +157,7 @@ export function useSidebarContents(
     ]
     if (projectScopeChanged)
       scoped.push(workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'])
-    for (const queryKey of scoped) {
-      // These routes just loaded their scoped data over HTTP. Refresh it in place on
-      // the first connection so a form or editor someone already opened stays mounted.
-      if (initialConnection) void client.invalidateQueries({ queryKey })
-      else void client.resetQueries({ queryKey })
-    }
+    for (const queryKey of scoped) void client.resetQueries({ queryKey })
     void client.invalidateQueries({ queryKey: queryKeys.me })
   }
   useRealtime<{ workspace_id: string; project_scope_changed?: boolean }>(
@@ -174,8 +165,12 @@ export function useSidebarContents(
     (event) => refreshAccess(event.workspace_id, event.project_scope_changed),
   )
   // Access changes can be ephemeral, even when the server successfully replays the stream.
-  useRealtime('hello', () => {
-    refreshAccess(undefined, true, !hasConnected.current)
+  useRealtime<{ resumed: boolean }>('hello', ({ resumed }) => {
+    if (hasConnected.current) {
+      refreshAccess()
+      if (resumed) void client.invalidateQueries({ queryKey: ['messaging', 'presence'] })
+      void client.invalidateQueries({ queryKey: statusKeys.mine })
+    }
     hasConnected.current = true
   })
   const refresh = () => client.invalidateQueries({ queryKey: ['sidebar', 'contents'] })

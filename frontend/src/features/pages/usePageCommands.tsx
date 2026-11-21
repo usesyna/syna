@@ -22,13 +22,14 @@ export function usePageCommands(
   workspace: Workspace | undefined,
   pathname: string,
   openGallery: OpenGallery,
+  paletteOpen: boolean,
 ): PaletteCommand[] {
   const { t } = useTranslation('pages')
   const { t: tDb } = useTranslation('databases')
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const projects = useProjects(workspace?.id).data ?? []
-  const ids = workspace ? recentPageIds(workspace.id) : []
+  const ids = paletteOpen && workspace ? recentPageIds(workspace.id) : []
   const recents = useQueries({
     queries: ids.map((id) => ({
       queryKey: pageKeys.page(id),
@@ -52,7 +53,7 @@ export function usePageCommands(
   const phone = useMediaQuery(PHONE)
   const notify = useToast()
   const update = useUpdatePage()
-  const viewed = usePage(pageIdIn(pathname) ?? undefined).data
+  const viewed = usePage(paletteOpen ? (pageIdIn(pathname) ?? undefined) : undefined).data
 
   const slug = /\/p\/([^/]+)/.exec(pathname)?.[1]
   const here =
@@ -123,7 +124,7 @@ export function usePageCommands(
   for (const recent of recents) {
     const page = recent.data
     const project = page && projects.find((item) => item.id === page.project_id)
-    if (!page || !project || page.trashed_at) continue
+    if (!recent.isSuccess || !page || !project || page.trashed_at) continue
     commands.push({
       id: `page-${page.id}`,
       label: page.title || t('untitled'),

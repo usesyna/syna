@@ -17,7 +17,6 @@ import { canEditIn } from '@/features/pages/roles'
 import { FavouriteMenuItem, useFavouriteControls } from '@/features/sidebar/FavouriteControls'
 import { cn } from '@/lib/cn'
 import { startDragging, stopDragging } from '@/features/pages/tree/ProjectPageTree'
-import { useWhiteboards } from '../api'
 import type { Whiteboard } from '../api'
 import { BoardIcon } from '../BoardIcon'
 import { MoveWhiteboardDialog } from '../MoveWhiteboardDialog'
@@ -33,22 +32,21 @@ export function WhiteboardRows({
   workspace,
   project,
   pathname,
+  boards,
 }: {
   workspace: Workspace
   project: Project
   pathname: string
+  boards: Whiteboard[]
 }) {
   const { t } = useTranslation('whiteboards')
-  const boards = useWhiteboards(project.id)
   const actions = useWhiteboardActions(workspace, project)
   const [moving, setMoving] = useState<Whiteboard | null>(null)
   const activeId = whiteboardIdIn(pathname)
   const canEdit = canEditIn(project)
-  // Those nested under a page are listed in the tree under their page.
-  const topLevel = boards.data?.filter((board) => !board.parent_page_id)
-  if (!topLevel?.length) return null
+  if (!boards.length) return null
   // In the order they were made: rows do not jump around while someone draws.
-  const sorted = [...topLevel].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const sorted = [...boards].sort((a, b) => a.created_at.localeCompare(b.created_at))
   return (
     <div role="group" aria-label={t('tree.label', { project: project.name })}>
       {sorted.map((board) => (

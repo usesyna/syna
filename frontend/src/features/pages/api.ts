@@ -76,6 +76,7 @@ export function usePage(pageId: string | undefined, options: { refetchInterval?:
     queryFn: () =>
       unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId! } } })),
     enabled: Boolean(pageId),
+    staleTime: 10_000,
     refetchInterval: options.refetchInterval,
   })
 }

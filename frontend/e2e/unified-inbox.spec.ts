@@ -26,25 +26,29 @@ test('triages personal captures inline and scopes the queue and count together',
   const link = sidebar.getByRole('link', { name: /^Inbox/ })
   await link.click()
   await expect(page).toHaveURL(/\/inbox$/)
-  // The realtime handshake refreshes the inbox on a new page load.
-  const refreshed = page
-    .waitForEvent('websocket', (socket) => new URL(socket.url()).pathname === '/api/v1/realtime')
-    .then((socket) =>
-      socket.waitForEvent(
-        'framereceived',
-        ({ payload }) => JSON.parse(String(payload)).type === 'hello',
-      ),
-    )
-    .then(() =>
-      page.waitForResponse(
-        (response) => new URL(response.url()).pathname === '/api/v1/me/inbox' && response.ok(),
-      ),
-    )
-  await page.goto('/w/inbox-studio/inbox/')
-  await refreshed
+  await expect(link).toContainText('2')
   const main = page.getByRole('main')
   const selected = main.locator('button[data-entry][aria-current=true]')
-  await expect(selected).toContainText('Second clipping')
+  let releaseCounts!: () => void
+  const countsReady = new Promise<void>((resolve) => {
+    releaseCounts = resolve
+  })
+  const countsUrl = '**/api/v1/me/inbox/counts?*'
+  await page.route(
+    countsUrl,
+    async (route) => {
+      await countsReady
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  try {
+    await page.goto('/w/inbox-studio/inbox/')
+    await expect(selected).toContainText('Second clipping')
+  } finally {
+    releaseCounts()
+  }
+  await expect(link).toContainText('2')
   await page.keyboard.press('j')
   await expect(selected).toContainText('First clipping')
   await page.keyboard.press('s')

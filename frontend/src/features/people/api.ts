@@ -20,6 +20,7 @@ export function useMembers(workspaceId: string, enabled = true) {
         }),
       ),
     enabled,
+    staleTime: 30_000,
   })
 }
 

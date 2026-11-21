@@ -15,7 +15,6 @@ import {
   UserRound,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -69,8 +68,6 @@ import { isCurrentTool, usePlaceEntries, useToolEntries } from '@/features/sideb
 import { SourceAttention } from '@/features/sources/SourceAttention'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
-import { useWhiteboards } from '@/features/whiteboards/api'
-import { WhiteboardRows } from '@/features/whiteboards/tree/WhiteboardRows'
 import { useWhiteboardCreator } from '@/features/whiteboards/useWhiteboardActions'
 import { useWhiteboardCommands } from '@/features/whiteboards/useWhiteboardCommands'
 import { paths, rememberWorkspace } from '@/lib/paths'
@@ -281,12 +278,13 @@ export function ShellLayout() {
   const projects = useProjects(workspace?.id)
   // What waits for review across the workspace, on the "All projects" row, for those who review.
   const reviews =
-    Boolean(workspace) && workspaceTabs(workspace!, projects.data ?? []).includes('review')
+    solo && Boolean(workspace) && workspaceTabs(workspace!, projects.data ?? []).includes('review')
   const reviewCount = useReviewCount(workspace?.id ?? '', undefined, reviews).data
   const instance = useInstance()
-  const pageCommands = usePageCommands(workspace, pathname, openGallery)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const pageCommands = usePageCommands(workspace, pathname, openGallery, paletteOpen)
   const sourceShell = useSourceShell(workspace, pathname)
-  const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
+  const whiteboardCommands = useWhiteboardCommands(workspace, pathname, paletteOpen)
   const whiteboards = useWhiteboardCreator(workspace)
   const importCommands = useImportCommands(workspace, pathname)
   useAskShortcut(navigationWorkspace?.slug, !solo)
@@ -398,7 +396,7 @@ export function ShellLayout() {
         // Opens like in a single workspace: its pages and boards unfold under it, with the
         // project's own icon.
         node: (
-          <ProjectNode
+          <ProjectPageTree
             workspace={home}
             project={project}
             pathname={pathname}
@@ -407,9 +405,7 @@ export function ShellLayout() {
                 <SourceAttention workspace={home.slug} project={project} />
               ) : null
             }
-          >
-            <WhiteboardRows workspace={home} project={project} pathname={pathname} />
-          </ProjectNode>
+          />
         ),
       }
 
@@ -422,7 +418,7 @@ export function ShellLayout() {
       href,
       current: pathname === href,
       node: (
-        <ProjectNode
+        <ProjectPageTree
           workspace={workspace}
           project={project}
           pathname={pathname}
@@ -439,9 +435,7 @@ export function ShellLayout() {
               onSelect: () => whiteboards.start(project),
             },
           ]}
-        >
-          <WhiteboardRows workspace={workspace} project={project} pathname={pathname} />
-        </ProjectNode>
+        />
       ),
     }
   })
@@ -602,6 +596,7 @@ export function ShellLayout() {
         >
           <AppShell
             commands={guest ? commands.filter((item) => GUEST_COMMANDS.test(item.id)) : commands}
+            onPaletteOpenChange={setPaletteOpen}
             paletteSearch={guest ? GuestPaletteSearch : ShellPaletteSearch}
             sidebarCollapsed={sidebarCollapsed}
             onSidebarCollapsedChange={setSidebarCollapsed}
@@ -761,17 +756,6 @@ export function ShellLayout() {
         <TemplateGallery workspace={workspace} request={gallery} onClose={() => setGallery(null)} />
       ) : null}
     </ShellPageContext.Provider>
-  )
-}
-
-/** A project in the sidebar: its pages, then its whiteboards. */
-function ProjectNode(props: Omit<ComponentProps<typeof ProjectPageTree>, 'hasOtherRows'>) {
-  const boards = useWhiteboards(props.project.id)
-  return (
-    <ProjectPageTree
-      {...props}
-      hasOtherRows={Boolean(boards.data?.some((board) => !board.parent_page_id))}
-    />
   )
 }
 

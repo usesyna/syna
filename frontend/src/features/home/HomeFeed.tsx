@@ -150,10 +150,8 @@ export function HomeFeed({
   const client = useQueryClient()
   const query = useQuery({
     queryKey: ['home', userId, workspaceId ?? 'all'],
-    queryFn: ({ signal }) =>
-      unwrap(
-        api.GET('/api/v1/me/home', { params: { query: { workspace_id: workspaceId } }, signal }),
-      ),
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/me/home', { params: { query: { workspace_id: workspaceId } } })),
   })
   const refreshHome = () => void client.invalidateQueries({ queryKey: ['home', userId] })
   useRealtime('notification.created', refreshHome)

@@ -132,7 +132,7 @@ export function useSearchStatus(workspaceId: string, poll: boolean) {
           params: { path: { workspace_id: workspaceId } },
         }),
       ),
-    refetchInterval: poll ? 5_000 : false,
+    refetchInterval: poll ? 60_000 : false,
   })
 }
 

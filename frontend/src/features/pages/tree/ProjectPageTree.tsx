@@ -34,11 +34,17 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { importPaths } from '@/features/imports/paths'
-import { previewWhiteboardMove, useMoveWhiteboard, useWhiteboard } from '@/features/whiteboards/api'
+import {
+  previewWhiteboardMove,
+  useMoveWhiteboard,
+  useWhiteboard,
+  useWhiteboards,
+} from '@/features/whiteboards/api'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { MoveWhiteboardDialog } from '@/features/whiteboards/MoveWhiteboardDialog'
 import { whiteboardIdIn, whiteboardPaths } from '@/features/whiteboards/paths'
 import { BoardRenameField } from '@/features/whiteboards/tree/BoardRenameField'
+import { WhiteboardRows } from '@/features/whiteboards/tree/WhiteboardRows'
 import { useWhiteboardActions } from '@/features/whiteboards/useWhiteboardActions'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
@@ -158,8 +164,6 @@ export function ProjectPageTree({
   project,
   pathname,
   newItems = [],
-  children,
-  hasOtherRows = false,
   marker,
 }: {
   workspace: Workspace
@@ -169,10 +173,6 @@ export function ProjectPageTree({
   marker?: ReactNode
   /** More things to create in the project: the "+" then opens a menu. */
   newItems?: NewItem[]
-  /** More rows of the project, under its pages, while it is open. */
-  children?: ReactNode
-  /** Whether `children` shows any row: the "no pages" hint is left out then. */
-  hasOtherRows?: boolean
 }) {
   const { t } = useTranslation('pages')
   const { t: tImports } = useTranslation('imports')
@@ -207,6 +207,8 @@ export function ProjectPageTree({
     if (activeId) setExpanded(true)
   }
   const projectOpen = expanded ?? inside
+  const whiteboards = useWhiteboards(project.id, projectOpen || inside)
+  const topLevelBoards = whiteboards.data?.filter((board) => !board.parent_page_id) ?? []
 
   const breadcrumbs = active.data?.breadcrumbs ?? activeBoard.data?.breadcrumbs ?? []
   const ancestors = new Set(breadcrumbs.map((crumb) => crumb.id))
@@ -245,7 +247,7 @@ export function ProjectPageTree({
     openMoveDialog: setMoving,
     openBoardMoveDialog: setMovingBoard,
     boards,
-    hasOtherRows,
+    hasOtherRows: whiteboards.isPending || topLevelBoards.length > 0,
   }
 
   const branchId = `project-${project.id}-pages`
@@ -366,7 +368,12 @@ export function ProjectPageTree({
       {projectOpen ? (
         <div id={branchId}>
           <PageList context={context} parentId={null} depth={0} ancestorIds={[]} />
-          {children}
+          <WhiteboardRows
+            workspace={workspace}
+            project={project}
+            pathname={pathname}
+            boards={topLevelBoards}
+          />
         </div>
       ) : null}
       <ConfirmDialog

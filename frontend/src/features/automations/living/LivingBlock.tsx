@@ -50,8 +50,6 @@ export function blockPhase(state: State, status: Status): Exclude<State, ''> {
   return status === 'pending' ? 'preparing' : status
 }
 
-/** Polls while the first run is on its way, then waits for changes to arrive live. */
-const PENDING_POLL = 3_000
 /** A first write that went to a copy moved elsewhere is asked for again after this. */
 const LOST_WRITE_MS = 5_000
 /** How long a refresh shows as on its way when the rule finds nothing new. */
@@ -116,7 +114,7 @@ function LivingBlockView({
   const pageId = references?.pageId ?? ''
   const workspace = references?.workspace
   const canEdit = references?.canEdit ?? false
-  const { data: blocks, refetch } = useLivingBlocks(pageId, updatedAt)
+  const { data: blocks } = useLivingBlocks(pageId, updatedAt, status === 'pending' && canEdit)
   const info = blocks?.find((item) => item.rule_id === ruleId)
   const { mutate: runRule } = useRunNow()
   const [ui, setUi] = useBlockUi(ruleId)
@@ -129,12 +127,6 @@ function LivingBlockView({
     (asked.from === updatedAt || (asked.from === '' && (Date.parse(updatedAt) || 0) < asked.at))
 
   const phase = blockPhase(state, status)
-  useEffect(() => {
-    if (status !== 'pending' || !canEdit) return
-    const timer = setInterval(() => void refetch(), PENDING_POLL)
-    return () => clearInterval(timer)
-  }, [status, canEdit, refetch])
-
   // The rule wrote, but not here (the block moved while it was writing): ask once more.
   const generatedAt = info?.generated_at
   const healed = ui.healed

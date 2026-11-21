@@ -273,13 +273,16 @@ it('restores each reply draft after the reconnect clears the Inbox feed', async 
     fireEvent.click(screen.getByRole('button', { name: /Grace/ }))
     expect(field()).toHaveValue('')
     fireEvent.change(field(), { target: { value: 'Draft for Grace' } })
+    const hello = subscription.mock.calls.find(([name]) => name === 'hello')![1]
+    const handshake = () =>
+      hello({}, { type: 'hello', data: {}, workspace_id: null, seq: null, at: null })
+    act(handshake)
 
     let release!: (value: Response) => void
     deferred = new Promise((resolve) => {
       release = resolve
     })
-    const hello = subscription.mock.calls.find(([name]) => name === 'hello')![1]
-    act(() => hello({}, { type: 'hello', data: {}, workspace_id: null, seq: null, at: null }))
+    act(handshake)
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull())
     await act(async () => release(response()))
     await screen.findByRole('button', { name: /Grace/ })

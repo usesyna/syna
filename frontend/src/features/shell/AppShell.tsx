@@ -35,6 +35,7 @@ interface AppShellProps {
   defaultPanelOpen?: boolean
   /** Commands listed in the palette (⌘K / Ctrl+K). */
   commands?: PaletteCommand[]
+  onPaletteOpenChange?: (open: boolean) => void
   /** Looks up what is typed in the palette, such as pages and memories. */
   paletteSearch?: ComponentType<PaletteSearchProps>
 }
@@ -55,6 +56,7 @@ export function AppShell({
   panelLabel = '',
   defaultPanelOpen = true,
   commands = [],
+  onPaletteOpenChange,
   paletteSearch,
 }: AppShellProps) {
   const { t } = useTranslation()
@@ -78,10 +80,17 @@ export function AppShell({
   const panelMode: PanelMode = panelDocked ? 'docked' : phone ? 'sheet' : 'overlay'
   const panelOpen = panelDocked ? dockedPanelOpen : overlayPanelOpen
   const setPanelOpen = panelDocked ? setDockedPanelOpen : setOverlayPanelOpen
+  const changePalette = useCallback(
+    (open: boolean) => {
+      setPaletteOpen(open)
+      onPaletteOpenChange?.(open)
+    },
+    [onPaletteOpenChange],
+  )
   const openCommandPalette = useCallback(() => {
     setDrawerOpen(false)
-    setPaletteOpen(true)
-  }, [])
+    changePalette(true)
+  }, [changePalette])
   const claimDock = useCallback(() => {
     setDocked((count) => count + 1)
     return () => setDocked((count) => count - 1)
@@ -262,7 +271,7 @@ export function AppShell({
 
       <CommandPalette
         open={paletteOpen}
-        onOpenChange={setPaletteOpen}
+        onOpenChange={changePalette}
         commands={commands}
         search={paletteSearch}
       />

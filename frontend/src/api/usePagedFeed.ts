@@ -8,19 +8,24 @@ interface FeedPage {
   next_cursor?: string | null
 }
 
-/** Poll the first page. Load older cursors on demand within that revision. */
+/** Refresh the first page and load older cursors on demand within that revision. */
 export function usePagedFeed<T extends FeedPage>(
   key: readonly unknown[],
-  fetchPage: (cursor: string | undefined, signal: AbortSignal) => Promise<T>,
-  enabled = true,
+  fetchPage: (cursor: string | undefined, signal?: AbortSignal) => Promise<T>,
+  {
+    enabled = true,
+    refetchInterval = 60_000,
+    refetchOnWindowFocus = false,
+  }: { enabled?: boolean; refetchInterval?: number | false; refetchOnWindowFocus?: boolean } = {},
 ) {
   const client = useQueryClient()
   const firstKey = [...key, 0]
   const first = useQuery({
     queryKey: firstKey,
-    queryFn: ({ signal }) => fetchPage(undefined, signal),
+    queryFn: () => fetchPage(undefined),
     enabled,
-    refetchInterval: 60_000,
+    refetchInterval,
+    refetchOnWindowFocus,
   })
   const start = hashKey([...key, enabled ? first.data?.revision : undefined])
   const [older, setOlder] = useState<{ start: string; cursors: string[] }>({ start, cursors: [] })

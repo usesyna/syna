@@ -18,6 +18,7 @@ export function createQueryClient(): QueryClient {
         retry: (failureCount, error) =>
           failureCount < 2 && !(isApiError(error) && error.status >= 400 && error.status < 500),
         refetchOnWindowFocus: false,
+        refetchIntervalInBackground: false,
       },
     },
   })

@@ -220,7 +220,7 @@ it('refreshes conversations independently and drops access-dependent data before
   }
 })
 
-it('clears cached shell titles on a successful WebSocket resume', async () => {
+it('keeps the first HTTP load and clears cached shell titles on a WebSocket resume', async () => {
   await i18n.changeLanguage('en')
   class Socket {
     static instances: Socket[] = []
@@ -276,12 +276,12 @@ it('clears cached shell titles on a successful WebSocket resume', async () => {
     for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
     for (const key of activeRouteKeys) client.setQueryData(key, { title: 'Just loaded' })
     act(() => Socket.instances[0]!.hello(false))
-    for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+    for (const key of keys)
+      expect(client.getQueryData(key)).toEqual({ title: 'Previously visible' })
     for (const key of activeRouteKeys) {
       expect(client.getQueryData(key)).toEqual({ title: 'Just loaded' })
-      expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false)
     }
-    for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
     act(() => {
       Socket.instances[0]!.onclose?.({ code: 1006 })
       window.dispatchEvent(new Event('online'))

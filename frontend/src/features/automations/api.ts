@@ -79,7 +79,7 @@ export function useOverview(workspaceId: string, enabled = true, projectId?: str
         }),
       ),
     enabled,
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 }
 
@@ -293,7 +293,7 @@ export function useMatches(
 
 // --- Living blocks --------------------------------------------------------------
 
-export function useLivingBlocks(pageId: string, refreshKey?: string) {
+export function useLivingBlocks(pageId: string, refreshKey?: string, poll = false) {
   return useQuery({
     queryKey: [...automationKeys.blocks(pageId), refreshKey ?? ''],
     queryFn: () =>
@@ -304,6 +304,7 @@ export function useLivingBlocks(pageId: string, refreshKey?: string) {
       ),
     placeholderData: (previous) => previous,
     staleTime: 10_000,
+    refetchInterval: poll ? 3_000 : false,
   })
 }
 

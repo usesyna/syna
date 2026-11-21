@@ -13,6 +13,7 @@ import { useWhiteboardCreator } from './useWhiteboardActions'
 export function useWhiteboardCommands(
   workspace: Workspace | undefined,
   pathname: string,
+  paletteOpen: boolean,
 ): PaletteCommand[] {
   const { t } = useTranslation('whiteboards')
   const navigate = useNavigate()
@@ -22,7 +23,7 @@ export function useWhiteboardCommands(
   const here =
     projects.find((project) => project.slug === slug) ??
     projects.find((project) => project.is_default)
-  const boards = useWhiteboards(here?.id ?? '', Boolean(here)).data ?? []
+  const boards = useWhiteboards(here?.id ?? '', paletteOpen && Boolean(here)).data ?? []
 
   const commands: PaletteCommand[] = []
   if (!workspace || !here) return commands

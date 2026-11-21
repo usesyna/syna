@@ -26,7 +26,7 @@ export function SearchIndexSection() {
   const { t, i18n } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const notify = useToast()
-  // Followed closely while items wait, and for a minute after a rebuild was asked for.
+  // Keep checking while items wait, and allow a poll after a rebuild was asked for.
   const [watching, setWatching] = useState(false)
   const [busy, setBusy] = useState(false)
   const status = useSearchStatus(workspace.id, busy || watching)
@@ -37,7 +37,7 @@ export function SearchIndexSection() {
   if (waiting !== busy) setBusy(waiting)
   useEffect(() => {
     if (!watching) return
-    const timer = setTimeout(() => setWatching(false), 60_000)
+    const timer = setTimeout(() => setWatching(false), 120_000)
     return () => clearTimeout(timer)
   }, [watching])
   const number = (value: number) => formatNumber(value, i18n.language)

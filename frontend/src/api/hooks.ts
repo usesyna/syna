@@ -83,6 +83,7 @@ const DEFAULT_PROJECT_NAME = 'General'
 export function projectQuery(workspaceId: string) {
   return {
     queryKey: queryKeys.projects(workspaceId),
+    staleTime: 30_000,
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/projects', {

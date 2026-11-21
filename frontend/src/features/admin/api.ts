@@ -39,7 +39,7 @@ export function useInstanceStatus() {
     queryKey: adminKeys.status,
     queryFn: () => unwrap(api.GET('/api/v1/instance/status')),
     // An operator keeps this page open: keep it current.
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 }
 

@@ -179,8 +179,8 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
   const remove = useCallback(
     (ref: FavouriteRef, name: string) => {
       if (!workspaceId) return
-      const previous = queryClient.getQueryData<Favourite[]>(favouriteKeys.list(workspaceId)) ?? []
-      setList(queryClient, workspaceId, (current) => withRemoved(current, ref))
+      const key = favouriteKeys.list(workspaceId)
+      const previous = queryClient.getQueryData<Favourite[]>(key) ?? []
       const undo = () =>
         post(ref).then(
           (item) => {
@@ -200,15 +200,16 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
           },
         }),
       ).then(
-        () =>
+        () => {
+          // The sidebar reloads its projection after a cache write. Wait for the delete to commit.
+          void queryClient.cancelQueries({ queryKey: key })
+          setList(queryClient, workspaceId, (current) => withRemoved(current, ref))
           notify({
             title: t('favourites.removed', { name }),
             action: { label: t('toast.undo'), onClick: () => void undo() },
-          }),
-        (error: unknown) => {
-          setList(queryClient, workspaceId, () => previous)
-          failed(t('favourites.removeFailed', { name }), error)
+          })
         },
+        (error: unknown) => failed(t('favourites.removeFailed', { name }), error),
       )
     },
     [workspaceId, queryClient, post, saveOrder, notify, failed, t],

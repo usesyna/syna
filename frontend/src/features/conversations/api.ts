@@ -8,7 +8,9 @@ import {
 import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { useRealtimeStatus } from '@/api/RealtimeProvider'
 import { postForm } from '@/api/upload'
+import { useMembers as useWorkspaceMembers } from '@/features/people/api'
 
 export type Conversation = Schemas['ConversationOut']
 export type Membership = Schemas['MembershipOut']
@@ -41,7 +43,6 @@ export const conversationKeys = {
   saved: (workspaceId: string) => ['messaging', 'saved', workspaceId] as const,
   revisions: (messageId: string) => ['messaging', 'revisions', messageId] as const,
   presence: (workspaceId: string) => ['messaging', 'presence', workspaceId] as const,
-  people: (workspaceId: string) => ['messaging', 'people', workspaceId] as const,
   search: (workspaceId: string, q: string, conversationId: string | null) =>
     ['messaging', 'search', workspaceId, q, conversationId] as const,
   notifications: (workspaceId: string) => ['messaging', 'notifications', workspaceId] as const,
@@ -175,17 +176,7 @@ export function useMembers(conversationId: string | undefined) {
 
 /** The people of the workspace, for names, mentions and new conversations. */
 export function usePeople(workspaceId: string | undefined) {
-  return useQuery({
-    queryKey: conversationKeys.people(workspaceId ?? ''),
-    queryFn: () =>
-      unwrap(
-        api.GET('/api/v1/workspaces/{workspace_id}/members', {
-          params: { path: { workspace_id: workspaceId! } },
-        }),
-      ),
-    enabled: Boolean(workspaceId),
-    staleTime: 5 * 60_000,
-  })
+  return useWorkspaceMembers(workspaceId ?? '', Boolean(workspaceId))
 }
 
 /** Replaces one conversation wherever it is cached. */
@@ -633,6 +624,7 @@ export function useNotifications(workspaceId: string, enabled = true) {
 // --- Presence ---------------------------------------------------------------
 
 export function usePresence(workspaceId: string | undefined) {
+  const realtime = useRealtimeStatus()
   return useQuery({
     queryKey: conversationKeys.presence(workspaceId ?? ''),
     queryFn: () =>
@@ -642,8 +634,12 @@ export function usePresence(workspaceId: string | undefined) {
         }),
       ),
     enabled: Boolean(workspaceId),
-    // Events keep it current; a slow refresh catches statuses that expired.
+    // Realtime covers presence changes, but expiry of a status or pause has no event.
     staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: ({ state }) =>
+      realtime !== 'open' ||
+      state.data?.some((entry) => entry.status?.expires_at || entry.notifications_paused_until)
+        ? 5 * 60_000
+        : false,
   })
 }

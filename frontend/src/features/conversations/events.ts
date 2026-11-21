@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { RESYNC } from '@/api/realtime'
-import { refreshMyStatus } from '@/features/account/status/api'
+import { refreshMyStatus, statusKeys } from '@/features/account/status/api'
+import type { MyStatus } from '@/features/account/status/api'
 import type { Contact } from '@/features/guests/api'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { addLine, settleInvocation } from './commands/ephemeral'
@@ -400,7 +401,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
 
   useRealtime<{ user_id: string; presence: PresenceEntry['presence'] }>(
     'presence.changed',
-    (data) => {
+    (data, event) => {
       patchPresence(queryClient, data.user_id, (entry) =>
         data.presence === 'offline' && !entry?.status && !entry?.notifications_paused_until
           ? undefined
@@ -413,7 +414,13 @@ export function useMessagingEvents(workspaceId: string, me: string) {
       )
       patchContact(queryClient, data.user_id, { presence: data.presence })
       // Set as away or active from another tab.
-      if (data.user_id === me) refreshMyStatus(queryClient)
+      if (data.user_id !== me || event.workspace_id !== workspaceId) return
+      // Online implies the manual away flag is clear. Away can also mean an idle tab.
+      if (data.presence === 'online')
+        queryClient.setQueryData<MyStatus>(statusKeys.mine, (status) =>
+          status?.away ? { ...status, away: false } : status,
+        )
+      else if (data.presence === 'away') refreshMyStatus(queryClient)
     },
   )
 
