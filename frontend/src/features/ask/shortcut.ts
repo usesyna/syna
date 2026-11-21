@@ -40,11 +40,11 @@ export function useAskShortcut(workspaceSlug: string | undefined, allWorkspaces 
     function onKeyDown(event: KeyboardEvent) {
       if (!isAskShortcut(event)) return
       event.preventDefault()
-      const destination = allWorkspaces ? home + '?scope=all' : home
-      if (matchPath(home, pathname) && pathname + search === destination)
+      const scope = allWorkspaces ? '?scope=all' : ''
+      if (matchPath(home, pathname) && search === scope)
         document.getElementById('ask-question')?.focus()
       else if (matchPath(conversation, pathname)) document.getElementById(NEW_QUESTION_ID)?.click()
-      else void navigate(destination)
+      else void navigate(home + scope)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)

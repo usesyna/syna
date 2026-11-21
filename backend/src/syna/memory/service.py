@@ -1301,13 +1301,14 @@ async def review_fact(
                 "You cannot approve this fact with your token.",
             )
     if decision is ReviewDecision.APPROVE:
-        if review_revision is None:
+        # The inbox binds an approval to the version it listed instead.
+        if review_revision is None and expected_updated_at is None:
             raise ApiError(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "fact.revision_required",
                 "A review revision is required to approve a fact.",
             )
-        if review_revision != fact.review_revision:
+        if review_revision is not None and review_revision != fact.review_revision:
             raise ApiError(
                 status.HTTP_409_CONFLICT,
                 "fact.revision_conflict",

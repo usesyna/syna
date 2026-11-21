@@ -80,6 +80,11 @@ ALLOWED = {
     ("GET", "/workspaces/{workspace_id}/sidebar"),
     ("PUT", "/workspaces/{workspace_id}/sidebar"),
     ("DELETE", "/workspaces/{workspace_id}/sidebar"),
+    # The unified sidebar is the guest's own, with what the guest may open.
+    ("GET", "/me/sidebar"),
+    ("PUT", "/me/sidebar"),
+    ("DELETE", "/me/sidebar"),
+    ("GET", "/me/sidebar/contents"),
     # Favourites are the guest's own, resolved with what the guest may open.
     ("GET", "/workspaces/{workspace_id}/favourites"),
     ("POST", "/workspaces/{workspace_id}/favourites"),
