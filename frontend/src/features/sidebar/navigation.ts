@@ -156,7 +156,9 @@ export function useSidebarContents(
       notificationKeys.counts,
     ])
       void client.resetQueries({ queryKey })
-    const scoped: QueryKey[] = [workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list']]
+    const scoped: QueryKey[] = [
+      workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list'],
+    ]
     if (projectScopeChanged)
       scoped.push(workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'])
     for (const queryKey of scoped) {
