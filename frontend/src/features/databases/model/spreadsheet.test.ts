@@ -21,15 +21,32 @@ describe('spreadsheet clipboard', () => {
       types: [...formats.keys()],
     }
     expect(formats.get('text/html')).toContain('&lt;img')
-    expect(readClipboard(clipboard)).toEqual(data)
+    expect(readClipboard(clipboard)?.data).toEqual(data)
     formats.delete('text/html')
-    expect(readClipboard(clipboard)).toEqual(data)
+    expect(readClipboard(clipboard)?.data).toEqual(data)
+  })
+
+  it('carries source versions and clearance through an internal clipboard round trip', () => {
+    const formats = new Map<string, string>()
+    const sources = [
+      {
+        row_id: 'row',
+        property_id: 'notes',
+        expected_value: 'text',
+        expected_version: 3,
+        level_rank: 20,
+      },
+    ]
+    writeClipboard({ setData: (type, value) => void formats.set(type, value) }, [['text']], sources)
+    expect(
+      readClipboard({ getData: (type) => formats.get(type) ?? '', types: [...formats.keys()] }),
+    ).toEqual({ data: [['text']], sources })
   })
 
   it('reads external table rows, keeping blank columns and ignoring embedded markup', () => {
     const html =
       '<table><tr><td colspan="2">North<br>East</td><td>42<script>ignored</script></td></tr></table>'
-    expect(readClipboard({ getData: () => html, types: ['text/html'] })).toEqual([
+    expect(readClipboard({ getData: () => html, types: ['text/html'] })?.data).toEqual([
       ['North\nEast', '', '42'],
     ])
   })
@@ -155,13 +172,33 @@ describe('fill handle', () => {
     expect(result.preview.get(3)?.has(0)).toBe(false)
     expect(result.preview.get(2)?.get(1)?.display).toEqual(day('2026-10-24'))
     expect(result.preview.get(3)?.get(1)?.display).toEqual(day('2026-10-24'))
-    expect(result.changes).toEqual([{ row: shared, prop: props[1], display: day('2026-10-24') }])
+    expect(result.changes).toMatchObject([
+      { row: shared, prop: props[1], display: day('2026-10-24') },
+    ])
     expect(result.conflicts.map(({ row, col, reason }) => [row, col, reason])).toEqual([
       [2, 0, 'conflict'],
       [3, 0, 'conflict'],
     ])
     expect(result.skipped).toBe(2)
     expect(result.series).toBe(false)
+  })
+
+  it('protects every source cell when a grouped row appears again in the destination', () => {
+    const first = row({ points: 1 })
+    const second = row({ points: 3 })
+    const range = { top: 0, bottom: 1, left: 0, right: 0 }
+    const result = planFill(
+      range,
+      fillRange(range, { row: 3, col: 0 }),
+      [first, second, first, row({})],
+      [props[0]!],
+      false,
+      ctx,
+    )
+    expect(result.conflicts).toMatchObject([{ row: 2, col: 0, reason: 'conflict' }])
+    expect(result.preview.has(2)).toBe(false)
+    expect(result.changes).toMatchObject([{ display: 7, sources: [0, 1] }])
+    expect(result.inputs.map((source) => source.row_id)).toEqual([first.id, second.id])
   })
 
   it('fills rightward, skipping computed targets', () => {

@@ -942,3 +942,164 @@ async def test_formula_check(world: World) -> None:
         )
     ).json()
     assert itself["error"] == "A formula cannot read its own property"
+
+
+async def test_spreadsheet_checks_locked_sources_destinations_and_conflicts(world: World) -> None:
+    actor = world.owner
+    database = await create_database(actor, world.general)
+    number = (await add_property(actor, database, "Points", "number"))["id"]
+    source, lowered, safe = [
+        await create_row(actor, database, title, level_rank=20, values={number: value})
+        for title, value in [("Source", 1), ("Lowered", 2), ("Safe", 3)]
+    ]
+    url = f"/databases/{database['id']}/rows/spreadsheet"
+    origin = {
+        "row_id": source["id"],
+        "property_id": number,
+        "expected_version": 0,
+        "expected_value": 1,
+        "level_rank": 20,
+    }
+
+    def cell(row, key, value):
+        return {
+            "row_id": row["id"],
+            "property_id": key,
+            "expected_version": 0,
+            "expected_value": row["title"] if key == "title" else row["values"][key],
+            "value": value,
+            "sources": [0],
+        }
+
+    async def fill():
+        return await actor.client.post(
+            url,
+            json={
+                "sources": [origin],
+                "cells": [
+                    cell(lowered, number, 5),
+                    cell(source, number, 5),
+                    cell(safe, number, 5),
+                    cell(safe, "title", "First"),
+                    cell(safe, "title", "Second"),
+                    {"append_index": 0, "property_id": number, "value": 5, "sources": [0]},
+                ],
+            },
+        )
+
+    changed = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def hold_level(_: AsyncSession, event: Event) -> None:
+        if str(event.target_id) == lowered["id"]:
+            changed.set()
+            await finish.wait()
+
+    events.subscribe(hold_level, actions={"page.change_level"})
+    lowering = asyncio.create_task(
+        actor.client.put(
+            f"/pages/{lowered['id']}/level", json={"level_rank": 10, "confirm_lowering": True}
+        )
+    )
+    try:
+        await asyncio.wait_for(changed.wait(), timeout=5)
+        filling = asyncio.create_task(fill())
+        await wait_until_blocked(filling)
+        assert not filling.done()
+    finally:
+        finish.set()
+        events.unsubscribe(hold_level)
+        changed_level = await lowering
+    assert changed_level.status_code == 200, changed_level.text
+    result = await filling
+    assert result.status_code == 200, result.text
+    assert result.json()["skipped"] == [0, 1, 3, 4, 5]
+    assert result.json()["created"] == []
+    [saved] = result.json()["updated"]
+    assert saved["previous_values"] == {number: 3}
+    assert saved["row"]["values"][number] == 5
+    assert (await get_row(actor, lowered))["values"][number] == 2
+    assert (await get_row(actor, source))["values"][number] == 1
+
+    await update_row(actor, source, {number: 9})
+    stale = await actor.client.post(
+        url,
+        json={
+            "sources": [origin],
+            "cells": [
+                {**cell(saved["row"], number, 8), "expected_version": 1},
+                {**cell(safe, number, 99), "sources": []},
+            ],
+        },
+    )
+    assert stale.json() == {"updated": [], "created": [], "skipped": [0, 1]}
+
+
+async def test_spreadsheet_confirms_history_and_applies_only_valid_cells(world: World) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    number = (await add_property(actor, database, "Points", "number"))["id"]
+    row = await create_row(actor, database, values={number: 1})
+    await update_row(actor, row, {number: 2})
+    url = f"/databases/{database['id']}/rows/spreadsheet"
+    change = {"row_id": row["id"], "property_id": number, "value": 3}
+    result = await actor.client.post(
+        url,
+        json={
+            "cells": [
+                {**change, "expected_version": 0, "expected_value": 1},
+                {"append_index": 0, "property_id": number, "value": "invalid"},
+                {"append_index": 0, "property_id": "title", "value": "Appended"},
+            ]
+        },
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["skipped"] == [0, 1]
+    assert result.json()["updated"] == []
+    assert [r["title"] for r in result.json()["created"]] == ["Appended"]
+    confirmed = await actor.client.post(
+        url, json={"cells": [{**change, "expected_version": 1, "expected_value": 2}]}
+    )
+    [saved] = confirmed.json()["updated"]
+    assert saved["previous_values"] == {number: 2}
+    assert saved["row"]["values"][number] == 3
+
+
+async def test_spreadsheet_checks_clipboard_sources_from_other_databases(world: World) -> None:
+    actor = world.owner
+    source_db = await create_database(actor, world.general)
+    destination_db = await create_database(actor, world.general)
+    source = await create_row(actor, source_db, "Internal", level_rank=20)
+    public = await create_row(actor, destination_db, "Public")
+    internal = await create_row(actor, destination_db, "Internal destination", level_rank=20)
+
+    def copy(row):
+        return {
+            "row_id": row["id"],
+            "property_id": "title",
+            "expected_version": 0,
+            "expected_value": row["title"],
+            "value": source["title"],
+            "sources": [0],
+        }
+
+    body = {
+        "sources": [
+            {
+                "row_id": source["id"],
+                "property_id": "title",
+                "expected_version": 0,
+                "expected_value": source["title"],
+                "level_rank": 20,
+            }
+        ],
+        "cells": [copy(public), copy(internal), copy(source)],
+    }
+    url = f"/databases/{destination_db['id']}/rows/spreadsheet"
+    result = await actor.client.post(url, json=body)
+    assert result.status_code == 200, result.text
+    assert result.json()["skipped"] == [0, 2]
+    assert result.json()["updated"][0]["previous_values"] == {"title": internal["title"]}
+    refused = await world.editor.client.post(url, json=body)
+    assert refused.status_code == 200, refused.text
+    assert refused.json() == {"updated": [], "created": [], "skipped": [0, 1, 2]}

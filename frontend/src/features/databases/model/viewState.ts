@@ -267,17 +267,3 @@ export function visibleProperties(properties: Property[], config: ViewConfig): P
     .filter((prop): prop is Property => prop !== undefined)
   return title ? [title, ...shown] : shown
 }
-
-/** The ids in display order after hiding or showing one property. */
-export function toggleVisible(
-  properties: Property[],
-  config: ViewConfig,
-  propertyId: string,
-  visible: boolean,
-): string[] {
-  const current = visibleProperties(properties, config)
-    .filter((prop) => prop.type !== 'title')
-    .map((prop) => prop.id)
-  if (visible) return current.includes(propertyId) ? current : [...current, propertyId]
-  return current.filter((id) => id !== propertyId)
-}

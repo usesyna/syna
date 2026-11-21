@@ -95,7 +95,12 @@ export function planHistory(
     const { prop, before, after } = entry
     const expected = direction === 'undo' ? after : before
     if (row && !row.trashed_at && sameCellValue(prop, cellValue(row, prop), expected)) {
-      apply.push({ row, prop, display: direction === 'undo' ? before : after })
+      apply.push({
+        row,
+        prop,
+        display: direction === 'undo' ? before : after,
+        minimumLevel: entry.row.level_rank,
+      })
     }
   }
   return apply

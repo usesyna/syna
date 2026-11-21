@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from syna.auth.principal import PrincipalDep
-from syna.databases import calculations, csvio, formula, rows, service, views
+from syna.databases import calculations, csvio, formula, rows, service, spreadsheet, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -62,6 +62,8 @@ from syna.databases.schemas import (
     DatabaseViewMove,
     DatabaseViewOut,
     DatabaseViewUpdate,
+    SpreadsheetResult,
+    SpreadsheetWrite,
 )
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
@@ -642,12 +644,7 @@ async def _row_out(
     session: SessionDep, principal: Principal, row_id: uuid.UUID
 ) -> DatabaseRowDetail:
     found = await get_row(session, principal, row_id, in_trash=None)
-    row, users = await rows.read_row(session, principal, found)
-    return DatabaseRowDetail(
-        **row,
-        role=found.access.role,
-        users=[{"id": user, "name": name} for user, name in users.items()],
-    )
+    return await rows.row_detail(session, found)
 
 
 @router.post("/databases/{database_id}/rows", status_code=status.HTTP_201_CREATED)
@@ -781,6 +778,15 @@ async def get_database_row_text(
 ) -> DatabaseRowText:
     """The row as plain text: the title, then ``Property: value`` lines."""
     return DatabaseRowText(text=await rows.row_text(session, found.id, principal=principal))
+
+
+@router.post("/databases/{database_id}/rows/spreadsheet")
+async def write_spreadsheet(
+    payload: SpreadsheetWrite, found: EditableDatabase, session: SessionDep
+) -> SpreadsheetResult:
+    result = await spreadsheet.apply(session, found, payload)
+    await session.commit()
+    return result
 
 
 @router.post("/databases/{database_id}/rows/bulk-update")

@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/Button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
 import { cn } from '@/lib/cn'
 import { CellDisplay } from '../components/CellDisplay'
-import type { PasteCell, PasteIssue } from '../model/spreadsheet'
+import type { CellSource, PasteCell, PasteIssue } from '../model/spreadsheet'
 import type { Property, Row } from '../model/types'
 import type { PasteContext } from '../model/values'
 
 export interface PastePlan {
+  inputs: CellSource[]
   rows: Row[]
   props: Property[]
   accepted: PasteCell[]

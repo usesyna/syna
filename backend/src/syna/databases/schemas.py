@@ -292,6 +292,49 @@ class DatabaseRowMove(BaseModel):
     after_id: uuid.UUID | None = None
 
 
+class SpreadsheetSource(BaseModel):
+    """A copied cell as the caller read it, including its original confidentiality level."""
+
+    row_id: uuid.UUID
+    property_id: str
+    expected_version: int
+    level_rank: int
+    expected_value: Any
+
+
+class SpreadsheetCell(BaseModel):
+    """Use the expected row version and cell value, or an append index for a new row."""
+
+    row_id: uuid.UUID | None = None
+    append_index: int | None = Field(default=None, ge=0)
+    property_id: str
+    expected_version: int | None = None
+    expected_value: Any = None
+    minimum_level: int = 0
+    value: Any
+    sources: list[int] = Field(
+        default=[], description="Indices of the inputs used to derive this value."
+    )
+
+
+class SpreadsheetWrite(BaseModel):
+    cells: list[SpreadsheetCell]
+    sources: list[SpreadsheetSource] = []
+    defaults: dict[str, Any] = {}
+
+
+class SpreadsheetUpdatedRow(BaseModel):
+    row: DatabaseRowDetail
+    previous: DatabaseRowRevision
+    previous_values: dict[str, Any]
+
+
+class SpreadsheetResult(BaseModel):
+    updated: list[SpreadsheetUpdatedRow]
+    created: list[DatabaseRowDetail]
+    skipped: list[int] = Field(description="Indices of rejected cells in the request.")
+
+
 class DatabaseBulkUpdate(BaseModel):
     row_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
     values: dict[str, Any]
@@ -440,7 +483,20 @@ class DatabaseViewPropertyWrap(BaseModel):
     limit: Annotated[int, Field(strict=True, ge=1, le=3)] | Literal["all"]
 
 
+class DatabaseViewPropertyVisibility(BaseModel):
+    property_id: str
+    visible: bool
+    before_id: str | None = None
+
+
+class DatabaseViewPropertyWidth(BaseModel):
+    property_id: str
+    width: int = Field(strict=True, ge=40, le=2000)
+
+
 class DatabaseViewUpdate(BaseModel):
+    set_property_visibility: DatabaseViewPropertyVisibility | None = None
+    set_property_width: DatabaseViewPropertyWidth | None = None
     name: Name | None = None
     layout: DatabaseViewLayout | None = None
     config: dict[str, Any] | None = Field(

@@ -133,7 +133,12 @@ def _save_config(
 
 
 def _move_visible_property(
-    config: dict[str, Any], detached_ids: set[str], schema: Schema, move: Mapping[str, Any]
+    config: dict[str, Any],
+    detached_ids: set[str],
+    schema: Schema,
+    move: Mapping[str, Any],
+    *,
+    visibility: bool | None = None,
 ) -> None:
     active_ids = {prop.id for prop in schema.active if prop.type is not T.TITLE}
     order = config.get("visible_properties")
@@ -142,15 +147,21 @@ def _move_visible_property(
         order = [prop.id for prop in schema.all if prop.type is not T.TITLE]
         detached_ids.update(set(order) - active_ids)
     visible_ids = active_ids.intersection(order)
-    property_id, before_id = move["property_id"], move["before_id"]
-    if property_id not in visible_ids:
+    property_id, before_id = move["property_id"], move.get("before_id")
+    if property_id not in active_ids:
+        raise invalid("The column must be an active property other than the title")
+    if visibility and property_id in visible_ids:
+        # Showing an already visible column also leaves the implicit schema order implicit.
+        return
+    if visibility is None and property_id not in visible_ids:
         raise invalid("Only a visible property other than the title can be moved")
     if before_id is not None and (before_id == property_id or before_id not in visible_ids):
         raise invalid("The destination must be another visible property other than the title")
 
     reordered = [prop for prop in order if prop != property_id]
     index = reordered.index(before_id) if before_id is not None else len(reordered)
-    reordered.insert(index, property_id)
+    if visibility is not False:
+        reordered.insert(index, property_id)
     config["visible_properties"] = reordered
 
 
@@ -440,7 +451,9 @@ async def update_view(
     repair = changes.get("repair_missing_properties", False)
     move = changes.get("move_visible_property")
     wrap = changes.get("set_property_wrap_limit")
-    if repair or patch is not None or move is not None or wrap is not None:
+    width = changes.get("set_property_width")
+    visibility = changes.get("set_property_visibility")
+    if repair or any(item is not None for item in (patch, move, wrap, width, visibility)):
         schema = Schema(database.properties)
         config, detached_ids = _restorable_config(view)
         if repair:
@@ -451,23 +464,45 @@ async def update_view(
             if "group_by" in patch and config.get("group_by") in detached_ids:
                 config.update(group_order=[], hidden_groups=[])
             next_config = clean_config(patch, schema, config)
-            if "property_wrap_limits" in patch:
-                next_config["property_wrap_limits"].update(
-                    (prop, limit)
-                    for prop, limit in config.get("property_wrap_limits", {}).items()
-                    if prop in detached_ids
-                )
+            for key in ("property_widths", "property_wrap_limits", "calculations"):
+                if key in patch:
+                    next_config[key].update(
+                        (prop, value)
+                        for prop, value in config.get(key, {}).items()
+                        if prop in detached_ids
+                    )
+            if "visible_properties" in patch and next_config["visible_properties"] is not None:
+                # Legacy clients replace the active order. Keep detached columns before
+                # their next surviving neighbour, including columns from the default order.
+                old = config.get("visible_properties")
+                if old is None:
+                    old = [prop.id for prop in schema.all if prop.type is not T.TITLE]
+                    detached_ids.update(prop.id for prop in schema.all if prop.deleted_at)
+                order = next_config["visible_properties"]
+                anchor = len(order)
+                for prop in reversed(old):
+                    if prop in detached_ids:
+                        order.insert(anchor, prop)
+                    elif prop in order:
+                        anchor = order.index(prop)
             config = next_config
         if move is not None:
             _move_visible_property(config, detached_ids, schema, move)
-        if wrap is not None:
-            property_id = wrap["property_id"]
-            if schema.get(property_id) is None:
-                raise invalid("The wrap limit must refer to an active property of this database")
-            config["property_wrap_limits"] = {
-                **config.get("property_wrap_limits", {}),
-                property_id: wrap["limit"],
-            }
+        if visibility is not None:
+            _move_visible_property(
+                config, detached_ids, schema, visibility, visibility=visibility["visible"]
+            )
+        for operation, key, field in (
+            (width, "property_widths", "width"),
+            (wrap, "property_wrap_limits", "limit"),
+        ):
+            if operation is not None:
+                property_id = operation["property_id"]
+                if schema.get(property_id) is None:
+                    raise invalid(
+                        "Column settings must refer to an active property of this database"
+                    )
+                config[key] = {**config.get(key, {}), property_id: operation[field]}
         _save_config(view, config, detached_ids, bump=patch is None or "filter" not in patch)
     await session.flush()
     await _record(session, found, "database_view.update", view, audit=repair)

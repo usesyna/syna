@@ -10,17 +10,13 @@ import { NEEDS_SETUP } from './PropertyDialog'
 
 /** Where a property new in the database goes in a view that keeps its own order. */
 export function usePlaceInView() {
+  const { actions } = useDatabaseContext()
   const controls = useContext(ViewControlsContext)
   return (prop: Property, viewBeforeId: string | null) => {
-    const order = controls?.config.visible_properties
-    if (!controls || !order) return
-    const without = order.filter((id) => id !== prop.id)
-    const index = viewBeforeId ? without.indexOf(viewBeforeId) : -1
-    const next =
-      index === -1
-        ? [...without, prop.id]
-        : [...without.slice(0, index), prop.id, ...without.slice(index)]
-    controls.saveConfig({ visible_properties: next })
+    if (!controls) return
+    void actions.updateView(controls.view.id, {
+      set_property_visibility: { property_id: prop.id, visible: true, before_id: viewBeforeId },
+    })
   }
 }
 

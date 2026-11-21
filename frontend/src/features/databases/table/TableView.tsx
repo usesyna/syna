@@ -1,3 +1,4 @@
+import type { Schemas } from '@/api/client'
 import {
   OpenRowContext,
   RevealRowContext,
@@ -61,13 +62,13 @@ import { useDatabaseContext } from '../context'
 import { valuesForFilter, quickFilter } from '../model/filters'
 import { inRange, keyAction, pasteTargets } from '../model/grid'
 import {
-  cellKey,
+  cellSource,
   clipboardCell,
   planPaste,
   readClipboard,
   writeClipboard,
 } from '../model/spreadsheet'
-import type { CellChange, PasteCell, planFill } from '../model/spreadsheet'
+import type { CellChange, CellSource, planFill } from '../model/spreadsheet'
 import type { CellPos } from '../model/grid'
 import { groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
@@ -482,70 +483,37 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   )
 
   const write = useCallback(
-    async (changes: CellChange[], checkedVersion = false) => {
-      const byRow = new Map<
-        string,
-        {
-          row: Row
-          write: Record<string, unknown>
-          display: Record<string, unknown>
-          title?: string
-          entries: Map<string, HistoryEntry>
-        }
-      >()
-      for (const { row, prop, display } of changes) {
-        if (!isEditable(prop)) continue
-        const before = cellValue(row, prop)
-        if (sameCellValue(prop, before, display)) continue
-        let entry = byRow.get(row.id)
-        if (!entry) {
-          entry = { row, write: {}, display: {}, entries: new Map() }
-          byRow.set(row.id, entry)
-        }
-        if (prop.type === 'title') entry.title = typeof display === 'string' ? display : ''
-        else {
-          entry.write[prop.id] = writeValueOf(prop, display) ?? null
-          entry.display[prop.id] = display ?? null
-        }
-        entry.entries.set(prop.id, { row, prop, before, after: display })
-      }
-      const batches = [...byRow.values()]
-      const results = await Promise.allSettled(
-        batches.map(async (entry) => {
-          const hasValues = Object.keys(entry.write).length > 0
-          const title = entry.title === undefined ? {} : { title: entry.title }
-          return actions.updateRow(
-            entry.row,
-            { ...title, ...(hasValues ? { values: entry.write } : {}) },
-            { ...title, ...(hasValues ? { values: entry.display } : {}) },
-            checkedVersion ? entry.row.version : undefined,
-          )
-        }),
-      )
+    async (
+      changes: CellChange[],
+      sources: CellSource[] = [],
+      appended: Schemas['SpreadsheetCell'][] = [],
+      defaults: Record<string, unknown> = {},
+    ) => {
+      const cells = changes.map(({ row, prop, display, sources, minimumLevel }) => ({
+        row_id: row.id,
+        property_id: prop.id,
+        expected_version: row.version,
+        expected_value: cellValue(row, prop) ?? null,
+        minimum_level: minimumLevel ?? row.level_rank,
+        value: writeValueOf(prop, display) ?? null,
+        sources,
+      }))
+      const requested = [...cells, ...appended]
+      const result = requested.length
+        ? await actions.writeCells({ cells: requested, sources, defaults })
+        : null
+      const skipped = result?.skipped ?? requested.map((_, index) => index)
       const entries: HistoryEntry[] = []
-      const failed: HistoryEntry[] = []
       const revisions = new Map<string, RowTransition>()
-      results.forEach((result, index) => {
-        const saved = result.status === 'fulfilled' ? result.value : null
-        const start = entries.length
-        for (const entry of batches[index]!.entries.values()) {
-          if (!saved) {
-            failed.push(entry)
-            continue
-          }
-          const after = cellValue(saved, entry.prop)
-          if (checkedVersion && !sameCellValue(entry.prop, entry.after, after)) continue
-          if (!sameCellValue(entry.prop, entry.before, after)) entries.push({ ...entry, after })
+      const properties = new Map(changes.map(({ prop }) => [prop.id, prop]))
+      for (const { row, previous, previous_values } of result?.updated ?? []) {
+        for (const [id, before] of Object.entries(previous_values)) {
+          const prop = properties.get(id)!
+          entries.push({ row, prop, before, after: cellValue(row, prop) })
         }
-        if (saved && entries.length - start === batches[index]!.entries.size) {
-          const { version, updated_at, level_rank, position } = saved
-          revisions.set(saved.id, {
-            before: saved.previous,
-            after: { version, updated_at, level_rank, position },
-          })
-        }
-      })
-      return { entries, failed, revisions }
+        revisions.set(row.id, { before: previous, after: row })
+      }
+      return { entries, revisions, skipped, created: result?.created ?? [] }
     },
     [actions],
   )
@@ -553,17 +521,22 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const recordWrite = useCallback(
     (changes: CellChange[]) => {
       const at = Date.now()
-      const saving = write(changes)
-      // Optimistic edits start immediately, but history keeps the order they began in.
+      const saving = write(
+        changes.filter(
+          ({ row, prop, display }) => !sameCellValue(prop, cellValue(row, prop), display),
+        ),
+      )
+      // History follows the order edits began, even if their responses arrive out of order.
       pendingEdits.current = pendingEdits.current.then(async () => {
-        const { entries, revisions } = await saving
+        const { entries, revisions, skipped } = await saving
+        if (skipped.length) show({ title: t('spreadsheet.skipped', { count: skipped.length }) })
         if (entries.length) {
           remember(undoStack.current, { entries, revisions, at })
           redoStack.current = []
         }
       })
     },
-    [write],
+    [write, show, t],
   )
 
   const commit = useCallback(
@@ -748,7 +721,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         )
         const changes = planHistory(step, currentRows, direction)
         const [{ entries, revisions }, created] = await Promise.all([
-          write(changes, true),
+          write(changes),
           moveCreatedRows(step.created ?? [], !reverting),
         ])
         const confirmed = replayRevisions(stack, step, entries, revisions, direction)
@@ -778,12 +751,12 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   )
 
   const applyFill = useCallback(
-    async ({ changes, conflicts, skipped }: ReturnType<typeof planFill>) => {
+    async ({ changes, conflicts, skipped, inputs }: ReturnType<typeof planFill>) => {
       if (busy.current || (!changes.length && !skipped)) return
       busy.current = true
       try {
         await pendingEdits.current
-        const { entries, failed, revisions } = await write(changes)
+        const { entries, skipped: failed, revisions } = await write(changes, inputs)
         const history: HistoryStep | undefined = entries.length
           ? { entries, revisions, at: Date.now() }
           : undefined
@@ -1061,7 +1034,11 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       matrix.at(-1)!.push(clipboardCell(cell.prop, cellValue(cell.row, cell.prop), cells))
     }
     store.set({ copied: store.selection() })
-    writeClipboard(event.clipboardData, matrix)
+    writeClipboard(
+      event.clipboardData,
+      matrix,
+      targets.map(({ row, prop }) => cellSource(row, prop)),
+    )
     announce(t('announce.copied', { count: targets.length }))
   }
 
@@ -1072,52 +1049,34 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     busy.current = true
     try {
       await pendingEdits.current
-      const existing: CellChange[] = []
-      const existingTargets = new Map<string, PasteCell>()
-      const currentRows = new Map(rowsRef.current.map((row) => [row.id, row]))
-      const newRows = new Map(
-        (append ? plan.newRows : []).map((index) => [
-          index,
-          { title: '', values: { ...plan.defaults }, cells: [] as PasteCell[] },
-        ]),
+      const existing = plan.accepted.filter((cell) => plan.rows[cell.row])
+      const appended = append ? plan.accepted.filter((cell) => !plan.rows[cell.row]) : []
+      const { entries, revisions, created, skipped } = await write(
+        existing.map(({ row, prop, value, sources }) => ({
+          row: plan.rows[row]!,
+          prop,
+          display: value,
+          sources,
+        })),
+        plan.inputs,
+        appended.map(({ row, prop, value, sources }) => ({
+          append_index: row,
+          property_id: prop.id,
+          value: writeValueOf(prop, value) ?? null,
+          sources,
+        })),
+        plan.defaults,
       )
-      let applied = 0
-      for (const cell of plan.accepted) {
-        const { row: index, prop, value } = cell
-        const row = plan.rows[index]
-        if (row) {
-          existing.push({ row: currentRows.get(row.id) ?? row, prop, display: value })
-          existingTargets.set(cellKey(row, prop), cell)
-        } else {
-          const payload = newRows.get(index)
-          if (!payload) continue
-          if (prop.type === 'title') payload.title = String(value ?? '')
-          else payload.values[prop.id] = writeValueOf(prop, value)
-          payload.cells.push(cell)
-        }
-      }
-      const saving = write(existing)
       const issues = plan.issues.filter((cell) => append || cell.row < plan.rows.length)
-      const created: Row[] = []
-      let stopped = false
-      for (const { title, values, cells } of newRows.values()) {
-        const row = stopped ? null : await actions.createRow({ title, values })
-        if (row) {
-          created.push(row)
-          applied += cells.length
-        } else {
-          const reason = stopped ? 'notAttempted' : 'writeFailed'
-          for (const { row, col, prop } of cells) issues.push({ row, col, prop, reason })
-          // Preserve the order of the successfully created prefix.
-          stopped = true
-        }
+      const targets = [...existing, ...appended]
+      for (const index of skipped) {
+        const { row, col, prop } = targets[index]!
+        issues.push({ row, col, prop, reason: 'writeFailed' })
       }
-      const { entries, failed, revisions } = await saving
-      applied += entries.length
-      for (const { row, prop } of failed) {
-        const target = existingTargets.get(cellKey(row, prop))!
-        issues.push({ row: target.row, col: target.col, prop, reason: 'writeFailed' })
-      }
+      const applied =
+        entries.length +
+        appended.length -
+        skipped.filter((index) => index >= existing.length).length
       issues.sort((a, b) => a.row - b.row || a.col - b.col)
       const title = t('announce.pasted', { count: applied })
       const summary = [
@@ -1153,8 +1112,9 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
 
   async function pasteSelection(event: ClipboardEvent | globalThis.ClipboardEvent) {
     if (!canEdit || !event.clipboardData) return
-    const data = readClipboard(event.clipboardData)
-    if (!data?.length) return
+    const clipboard = readClipboard(event.clipboardData)
+    if (!clipboard?.data.length) return
+    const { data, sources: inputs } = clipboard
     event.preventDefault()
     event.stopPropagation()
     if (
@@ -1217,14 +1177,31 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         busy.current = false
       }
     }
+    const offsets: number[] = []
+    let offset = 0
+    for (const line of data) {
+      offsets.push(offset)
+      offset += line.length
+    }
+    const single = data.length === 1 && data[0]!.length === 1
     const planned = planPaste(
-      targets.filter((target) => target.row < end),
+      targets
+        .filter((target) => target.row < end)
+        .map((target) => ({
+          ...target,
+          source: inputs.length
+            ? single
+              ? 0
+              : offsets[target.row - cursor.row]! + target.col - cursor.col
+            : undefined,
+        })),
       destination,
       props,
       cells,
     )
     const plan: PastePlan = {
       ...planned,
+      inputs,
       rowCount: end - cursor.row,
       rows: destination,
       props,
@@ -1269,17 +1246,20 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       width = Math.max(80, Math.min(1000, Math.round(startWidth + move.clientX - startX)))
       setLiveWidths((current) => ({ ...current, [prop.id]: width }))
     }
-    const onUp = () => {
+    const onUp = async () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       document.body.style.cursor = ''
       if (width !== startWidth && canEdit) {
-        controls.saveConfig({ property_widths: { ...saved.property_widths, [prop.id]: width } })
+        await actions.updateView(controls.view.id, {
+          set_property_width: { property_id: prop.id, width },
+        })
       }
       setLiveWidths((current) => {
+        if (current[prop.id] !== width) return current
         const next = { ...current }
         delete next[prop.id]
-        return canEdit ? { ...next, [prop.id]: width } : next
+        return next
       })
     }
     document.body.style.cursor = 'col-resize'

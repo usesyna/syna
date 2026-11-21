@@ -114,6 +114,7 @@ function Grouped({
 }) {
   const { database } = useDatabaseContext()
   const { spec, config } = useViewControls()
+  const [collapsed, setCollapsed] = useState<Set<GroupKey>>(() => new Set())
   const groupsQuery = useRows(database.id, spec, { pageSize: 1 })
   const groups = orderGroups(groupsQuery.data?.pages[0]?.groups ?? [], config).filter(
     (group) =>
@@ -124,7 +125,7 @@ function Grouped({
   useReportEmptyView(
     !groupsQuery.isPending &&
       !groupsQuery.isPlaceholderData &&
-      (groupsQuery.isError || !groups.length),
+      (groupsQuery.isError || groups.every((group) => collapsed.has(group.key))),
   )
   if (groupsQuery.isPending) return <>{skeleton}</>
   return (
@@ -135,6 +136,15 @@ function Grouped({
           groupProp={groupProp}
           groupKey={group.key}
           order={index}
+          open={!collapsed.has(group.key)}
+          toggle={() =>
+            setCollapsed((current) => {
+              const next = new Set(current)
+              if (next.has(group.key)) next.delete(group.key)
+              else next.add(group.key)
+              return next
+            })
+          }
           count={group.count}
           render={render}
           skeleton={skeleton}
@@ -147,6 +157,8 @@ function Grouped({
 function Section({
   groupProp,
   groupKey,
+  open,
+  toggle,
   order,
   count,
   render,
@@ -154,6 +166,8 @@ function Section({
 }: {
   groupProp: Property
   groupKey: GroupKey
+  open: boolean
+  toggle: () => void
   order: number
   count: number
   render: (rows: Row[], key: string) => ReactNode
@@ -163,7 +177,6 @@ function Section({
   const { database, canEdit, learnUsers } = useDatabaseContext()
   const { spec } = useViewControls()
   const newRow = useNewRow()
-  const [open, setOpen] = useState(true)
   const query = useRows(database.id, spec, { group: groupKey, pageSize: 30, enabled: open })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
   useReportRows(
@@ -189,7 +202,7 @@ function Section({
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          onClick={toggle}
           className="flex h-7 cursor-pointer items-center gap-1.5 rounded-sm pr-2 pl-1 text-sm font-semibold hover:bg-muted"
         >
           <Chevron aria-hidden className="size-3.5 text-fg-subtle" />

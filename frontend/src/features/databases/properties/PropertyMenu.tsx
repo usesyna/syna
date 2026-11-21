@@ -29,7 +29,6 @@ import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import { columnWrapLimit, GROUPABLE_TYPES, NOT_SORTABLE, WRAP_LIMITS } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
-import { toggleVisible } from '../model/viewState'
 import { useViewControls } from '../viewContext'
 import { CONFIGURABLE } from './PropertyDialog'
 
@@ -230,13 +229,8 @@ export function PropertyMenu({
           <DropdownMenuItem
             icon={<EyeOff aria-hidden />}
             onSelect={() =>
-              controls.saveConfig({
-                visible_properties: toggleVisible(
-                  visible.length ? [...visible] : [],
-                  config,
-                  prop.id,
-                  false,
-                ),
+              void actions.updateView(controls.view.id, {
+                set_property_visibility: { property_id: prop.id, visible: false },
               })
             }
           >

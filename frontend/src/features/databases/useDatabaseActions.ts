@@ -19,7 +19,7 @@ import {
   writeRow,
 } from './api'
 import type { Database, Layout, Property, Row, SelectOption, View, ViewConfig } from './model/types'
-import { optionsOf, viewConfig } from './model/types'
+import { optionsOf } from './model/types'
 import { offerUndo, settleOffer } from './undoOffer'
 
 type NewProperty = Schemas['DatabasePropertyCreate']
@@ -124,10 +124,9 @@ export function useDatabaseActions(database: Database) {
           }),
         )
         setProperty(prop)
-        const config = view ? viewConfig(view) : null
-        if (view && config?.visible_properties) {
+        if (view) {
           void updateView(view.id, {
-            config: { visible_properties: [...config.visible_properties, prop.id] },
+            set_property_visibility: { property_id: prop.id, visible: true },
           })
         }
         void invalidateDatabase(queryClient, id)
@@ -233,7 +232,8 @@ export function useDatabaseActions(database: Database) {
         )
         setProperty(restored)
         void invalidateDatabase(queryClient, id)
-        void invalidateRows(queryClient, id)
+        if (restored.type === 'sub_pages') void invalidateSubpageValues(queryClient)
+        else void invalidateRows(queryClient, id)
         notify({ title: t('property.restored', { name: prop.name }) })
       } catch (error) {
         failed(t('errors.restoreProperty'))(error)
@@ -381,6 +381,8 @@ export function useDatabaseActions(database: Database) {
         !savesFilter &&
         !body.repair_missing_properties &&
         !body.move_visible_property &&
+        !body.set_property_visibility &&
+        !body.set_property_width &&
         !body.set_property_wrap_limit
       ) {
         setView({
@@ -492,6 +494,32 @@ export function useDatabaseActions(database: Database) {
       } catch (error) {
         notify({ tone: 'error', title: t('errors.createRow'), description: errorMessage(error) })
         return null
+      }
+    }
+
+    async function writeCells(body: Schemas['SpreadsheetWrite']) {
+      try {
+        const result = await unwrap(
+          api.POST('/api/v1/databases/{database_id}/rows/spreadsheet', {
+            params: { path: { database_id: id } },
+            body,
+          }),
+        )
+        for (const { row } of result.updated) {
+          patchRow(queryClient, id, row.id, () => row)
+          queryClient.setQueryData(databaseKeys.row(row.id), row)
+        }
+        for (const row of result.created) {
+          queryClient.setQueryData(databaseKeys.row(row.id), row)
+          insertRow(queryClient, id, row, null)
+        }
+        if (result.created.length) void invalidatePages(queryClient)
+        return result
+      } catch (error) {
+        notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
+        return null
+      } finally {
+        void invalidateRows(queryClient, id)
       }
     }
 
@@ -721,6 +749,7 @@ export function useDatabaseActions(database: Database) {
       isFilterSavePending,
       createRow,
       updateRow,
+      writeCells,
       trashRows,
       undoAppendedRows,
       restoreRows,

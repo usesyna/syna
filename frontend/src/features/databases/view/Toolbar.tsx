@@ -34,7 +34,7 @@ import { useDatabaseContext } from '../context'
 import { countLeaves } from '../model/filters'
 import { DATE_TYPES, GROUPABLE_TYPES, NOT_SORTABLE, ROW_OPEN_MODES } from '../model/types'
 import type { Property, RowOpenMode, Sort } from '../model/types'
-import { needsFilterReview, toggleVisible } from '../model/viewState'
+import { needsFilterReview } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { FilterBuilder } from './FilterBuilder'
@@ -395,7 +395,7 @@ function PropertiesMenu() {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions } = useDatabaseContext()
   const controls = useViewControls()
-  const { config, visible } = controls
+  const { visible } = controls
   if (!canEdit) return null
   const shownIds = new Set(visible.map((prop) => prop.id))
   const others = database.properties.filter((prop) => prop.type !== 'title')
@@ -453,13 +453,8 @@ function PropertiesMenu() {
                     aria-label={t('toolbar.showProperty', { name: prop.name })}
                     checked
                     onCheckedChange={() =>
-                      controls.saveConfig({
-                        visible_properties: toggleVisible(
-                          database.properties,
-                          config,
-                          prop.id,
-                          false,
-                        ),
+                      void actions.updateView(controls.view.id, {
+                        set_property_visibility: { property_id: prop.id, visible: false },
                       })
                     }
                   />
@@ -485,13 +480,8 @@ function PropertiesMenu() {
                     aria-label={t('toolbar.showProperty', { name: prop.name })}
                     checked={false}
                     onCheckedChange={() =>
-                      controls.saveConfig({
-                        visible_properties: toggleVisible(
-                          database.properties,
-                          config,
-                          prop.id,
-                          true,
-                        ),
+                      void actions.updateView(controls.view.id, {
+                        set_property_visibility: { property_id: prop.id, visible: true },
                       })
                     }
                   />

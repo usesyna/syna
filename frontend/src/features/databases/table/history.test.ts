@@ -6,7 +6,7 @@ import type { HistoryStep } from './history'
 
 const prop = { id: 'p1', name: 'Notes', type: 'text' } as unknown as Property
 const row = (value: unknown): Row =>
-  ({ id: 'r1', title: 'Row', values: { p1: value } }) as unknown as Row
+  ({ id: 'r1', level_rank: 10, title: 'Row', values: { p1: value } }) as unknown as Row
 
 const step = (before: unknown, after: unknown): HistoryStep => ({
   at: 1,
@@ -23,7 +23,7 @@ describe('history plan', () => {
     const current = row('b')
     const original = step('a', 'b')
     expect(planHistory(original, new Map([['r1', current]]), 'undo')).toEqual([
-      { row: current, prop, display: 'a' },
+      { row: current, prop, display: 'a', minimumLevel: 10 },
     ])
     expect(planHistory(original, new Map(), 'undo')).toEqual([])
     const changed = new Map([['r1', row('someone else')]])

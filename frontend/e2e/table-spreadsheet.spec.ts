@@ -288,7 +288,7 @@ test('an untouched number editor keeps full precision and sends no patch', async
 
   const patches: string[] = []
   page.on('request', (request) => {
-    if (request.method() === 'PATCH' && request.url().endsWith(`/database-rows/${row.id}`)) {
+    if (request.url().endsWith('/rows/spreadsheet')) {
       patches.push(request.url())
     }
   })
@@ -335,11 +335,13 @@ test('undo and redo reach filtered rows and preserve cells changed since the pas
 test('a failed row write in a fill is skipped and stays out of undo and redo', async ({ page }) => {
   const kept = await rowAt(page, 2)
   const rejected = await rowAt(page, 3)
-  let rejectedPatches = 0
-  await page.route(`**/api/v1/database-rows/${rejected.id}`, async (route) => {
-    if (route.request().method() !== 'PATCH') return route.continue()
-    rejectedPatches += 1
-    return route.fulfill({ status: 422, json: { detail: 'Rejected test write' } })
+  let fills = 0
+  await page.route('**/rows/spreadsheet', async (route) => {
+    if (route.request().postDataJSON().sources.length) {
+      fills++
+      await setValues(page, rejected, { Points: 19 })
+    }
+    await route.continue()
   })
   await cell(page, 1, 1).click()
   await page.keyboard.press('Escape')
@@ -347,7 +349,7 @@ test('a failed row write in a fill is skipped and stays out of undo and redo', a
   await expect(page.getByText('1 cell filled', { exact: true })).toBeVisible()
   await expect(page.getByText('1 cell skipped', { exact: true })).toBeVisible()
   await expect(cell(page, 2, 1)).toHaveText('2')
-  await expect(cell(page, 3, 1)).toBeEmpty()
+  await expect(cell(page, 3, 1)).toHaveText('19')
 
   await undo(page)
   await expect(announcer(page)).toHaveText('Change undone')
@@ -356,40 +358,62 @@ test('a failed row write in a fill is skipped and stays out of undo and redo', a
   await expect(announcer(page)).toHaveText('Change redone')
   await expect(cell(page, 2, 1)).toHaveText('2')
   expect((await getRow(page, kept.id)).values).not.toEqual(kept.values)
-  expect((await getRow(page, rejected.id)).values).toEqual(rejected.values)
-  expect(rejectedPatches).toBe(1)
+  await expect(cell(page, 3, 1)).toHaveText('19')
+  expect(fills).toBe(1)
 })
 
-test('partial append reports failed and unattempted rows and undoes the successful prefix', async ({
+test('one paste applies valid rows around a rejected append and undoes them together', async ({
   page,
 }) => {
   const row = await rowAt(page, 3)
-  let creates = 0
-  await page.route(`**/api/v1/databases/${row.database_id}/rows`, async (route) => {
-    if (route.request().method() !== 'POST' || ++creates !== 2) return route.continue()
-    return route.fulfill({ status: 422, json: { detail: 'Rejected test create' } })
+  await page.route(
+    '**/rows/spreadsheet',
+    (route) => {
+      const body = route.request().postDataJSON()
+      body.cells.find((cell: { value: unknown }) => cell.value === 'Rejected').value = 'x'.repeat(
+        256,
+      )
+      return route.continue({ postData: JSON.stringify(body) })
+    },
+    { times: 1 },
+  )
+  const writes: string[] = []
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && /\/rows(?:\/spreadsheet)?$/.test(req.url()))
+      writes.push(req.url())
   })
   await cell(page, 3, 0).click()
-  await spreadsheetPaste(page, { 'text/plain': 'Existing\nCreated\nRejected\nUnattempted' })
-  await expect(page.getByText('2 cells pasted', { exact: true })).toBeVisible()
-  await expect(page.getByText('1 row added · 2 cells skipped', { exact: true })).toBeVisible()
-  await expect(allRows(page)).toHaveCount(5)
-  expect((await rowAt(page, 4)).title).toBe('Created')
-  expect(creates).toBe(2)
-
-  await page.getByRole('button', { name: 'Show skipped cells' }).click()
-  const report = page.getByRole('dialog', { name: '2 cells skipped' })
-  await expect(report.getByRole('listitem').filter({ hasText: 'Row 6 · Name' })).toContainText(
-    'The value could not be saved.',
-  )
-  await expect(report.getByRole('listitem').filter({ hasText: 'Row 7 · Name' })).toContainText(
-    'An earlier row could not be added, so this row was skipped.',
-  )
-  await page.keyboard.press('Escape')
+  await spreadsheetPaste(page, {
+    'text/plain': ['Existing', 'Created', 'Rejected', 'Last'].join('\n'),
+  })
+  await expect(page.getByText('3 cells pasted', { exact: true })).toBeVisible()
+  await expect(page.getByText('2 rows added · 1 cell skipped', { exact: true })).toBeVisible()
+  await expect(allRows(page)).toHaveCount(6)
+  expect(writes).toEqual([expect.stringMatching(/\/rows\/spreadsheet$/)])
+  expect((await rowAt(page, 5)).title).toBe('Last')
   await undo(page)
   await expect(announcer(page)).toHaveText('Change undone')
   await expect(allRows(page)).toHaveCount(4)
   expect((await getRow(page, row.id)).title).toBe('Task 4')
+})
+
+test('a stale inline edit leaves the other tab’s value out of undo history', async ({ page }) => {
+  const row = await rowAt(page, 0)
+  const points = cell(page, 0, 1)
+  await points.click()
+  await points.getByRole('textbox').fill('3')
+  await page.route(
+    '**/rows/spreadsheet',
+    async (route) => {
+      await setValues(page, row, { Points: 2 })
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('1 cell skipped', { exact: true })).toBeVisible()
+  await undo(page)
+  await expect(points).toHaveText('2')
 })
 
 test('undoing local cell edits lets an earlier append be undone and redone', async ({ page }) => {
@@ -399,9 +423,7 @@ test('undoing local cell edits lets an earlier append be undone and redone', asy
   const appended = await rowAt(page, 4)
   const points = cell(page, 4, 1)
   const savedCell = () =>
-    page.waitForResponse(
-      (response) => response.url().endsWith(appended.id) && response.request().method() === 'PATCH',
-    )
+    page.waitForResponse((response) => response.url().endsWith('/rows/spreadsheet'))
   async function edit(value: string) {
     await points.click()
     await points.getByRole('textbox').fill(value)
@@ -542,7 +564,7 @@ test('grouped paste reports different inputs targeting the same underlying cell'
 test('a paste rejected in every row creates no rows', async ({ page }) => {
   const row = await rowAt(page, 3)
   let creates = 0
-  await page.route(`**/api/v1/databases/${row.database_id}/rows`, async (route) => {
+  await page.route(`**/api/v1/databases/${row.database_id}/rows/spreadsheet`, async (route) => {
     if (route.request().method() === 'POST') creates += 1
     await route.continue()
   })

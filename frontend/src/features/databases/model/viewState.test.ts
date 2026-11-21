@@ -9,7 +9,6 @@ import {
   needsFilterReview,
   orderGroups,
   querySpec,
-  toggleVisible,
   adhocPatch,
   updateAdhoc,
   visibleProperties,
@@ -239,13 +238,6 @@ describe('properties of a view', () => {
       'b',
       'c',
     ])
-  })
-
-  it('hides and shows properties', () => {
-    expect(toggleVisible(props, DEFAULT_CONFIG, 'b', false)).toEqual(['a', 'c'])
-    expect(
-      toggleVisible(props, { ...DEFAULT_CONFIG, visible_properties: ['a'] }, 'c', true),
-    ).toEqual(['a', 'c'])
   })
 })
 

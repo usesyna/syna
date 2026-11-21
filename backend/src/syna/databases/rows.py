@@ -84,7 +84,7 @@ from syna.databases.properties import (
     is_empty,
 )
 from syna.databases.query import row_json
-from syna.databases.schemas import DatabaseRowRevision
+from syna.databases.schemas import DatabaseRowDetail, DatabaseRowRevision
 from syna.errors import ApiError
 from syna.pages import document
 from syna.pages import mirror as page_mirror
@@ -340,7 +340,11 @@ def two_way_targets(schema: Schema) -> set[uuid.UUID]:
 
 
 async def lock_with_partners(
-    session: AsyncSession, database_id: uuid.UUID, *, exclusive: bool = False
+    session: AsyncSession,
+    database_id: uuid.UUID,
+    *,
+    exclusive: bool = False,
+    read_databases: Collection[uuid.UUID] = (),
 ) -> Database:
     """Lock a database and the databases its two-way relations write into, by id.
 
@@ -352,7 +356,7 @@ async def lock_with_partners(
     unlocked = Schema((await load_database(session, database_id)).properties)
     locked = await lock_databases(
         session,
-        {database_id, *two_way_targets(unlocked)},
+        {database_id, *read_databases, *two_way_targets(unlocked)},
         exclusive={database_id} if exclusive else (),
     )
     database = locked[database_id]
@@ -404,6 +408,11 @@ async def _lock_revision(session: AsyncSession, row: DatabaseRow) -> DatabaseRow
         level_rank=page.level_rank,
         position=row.position,
     )
+
+
+async def lock_row_snapshot(session: AsyncSession, row_id: uuid.UUID) -> None:
+    """Protect both cell values and the page title until a spreadsheet operation commits."""
+    await _lock_revision(session, await _lock_row(session, row_id))
 
 
 async def _touch(session: AsyncSession, row_ids: Sequence[uuid.UUID], user_id: uuid.UUID) -> None:
@@ -1223,6 +1232,15 @@ async def read_row(
     if used is not None:
         used.take(computer)
     return row_json(row, cells), {str(key): value for key, value in computer.users.items()}
+
+
+async def row_detail(session: AsyncSession, found: RowAccess) -> DatabaseRowDetail:
+    row, users = await read_row(session, found.principal, found)
+    return DatabaseRowDetail(
+        **row,
+        role=found.access.role,
+        users=[{"id": user, "name": name} for user, name in users.items()],
+    )
 
 
 def reads_other_content(schema: Schema, prop: Property, seen: frozenset[str] = frozenset()) -> bool:

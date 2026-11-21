@@ -1,3 +1,4 @@
+import type { Schemas } from '@/api/client'
 import { isDayString, toIsoInstant } from './dates'
 import { parseTsv, toTsv } from './grid'
 import type { CellPos, CellRange } from './grid'
@@ -8,31 +9,48 @@ import type { PasteContext } from './values'
 
 export function readClipboard(
   clipboard: Pick<DataTransfer, 'getData' | 'types'>,
-): string[][] | null {
+): { data: string[][]; sources: CellSource[] } | null {
   const html = clipboard.getData('text/html')
   if (html) {
-    // Template contents are inert. Only cell text leaves the template.
+    // Parse external HTML in an inert template.
     const template = document.createElement('template')
     template.innerHTML = html
     const table = template.content.querySelector('table')
     if (table?.rows.length) {
       for (const element of table.querySelectorAll('script, style')) element.remove()
       for (const br of table.querySelectorAll('br')) br.replaceWith('\n')
-      return Array.from(table.rows, (row) =>
+      const data = Array.from(table.rows, (row) =>
         Array.from(row.cells).flatMap((cell) => [
           cell.textContent ?? '',
           ...Array<string>(cell.colSpan - 1).fill(''),
         ]),
       )
+      const metadata = table.dataset.synaSources
+      if (!metadata) return { data, sources: [] }
+      try {
+        const sources: unknown = JSON.parse(metadata)
+        if (Array.isArray(sources) && sources.length === data.flat().length)
+          return { data, sources }
+      } catch {
+        // Malformed internal clipboard data must not fall back to an unscoped paste.
+      }
+      return null
     }
   }
   const plain = clipboard.getData('text/plain')
-  return plain || clipboard.types.includes('text/plain') ? parseTsv(plain) : null
+  return plain || clipboard.types.includes('text/plain')
+    ? { data: parseTsv(plain), sources: [] }
+    : null
 }
 
-export function writeClipboard(clipboard: Pick<DataTransfer, 'setData'>, data: string[][]) {
+export function writeClipboard(
+  clipboard: Pick<DataTransfer, 'setData'>,
+  data: string[][],
+  sources?: CellSource[],
+) {
   clipboard.setData('text/plain', toTsv(data))
   const table = document.createElement('table')
+  if (sources) table.dataset.synaSources = JSON.stringify(sources)
   for (const row of data) {
     const tr = table.insertRow()
     for (const text of row) {
@@ -66,12 +84,26 @@ export type PasteIssue = CellPos & {
     'readOnly' | 'unsupported' | 'invalid' | 'option' | 'conflict' | 'writeFailed' | 'notAttempted'
 }
 
-export type PasteCell = CellPos & { prop: Property; value: unknown }
+export type CellSource = Schemas['SpreadsheetSource']
+
+export function cellSource(row: Row, prop: Property): CellSource {
+  return {
+    row_id: row.id,
+    property_id: prop.id,
+    expected_version: row.version,
+    expected_value: cellValue(row, prop) ?? null,
+    level_rank: row.level_rank,
+  }
+}
+
+export type PasteCell = CellPos & { prop: Property; value: unknown; sources?: number[] }
 
 export interface CellChange {
   row: Row
   prop: Property
   display: unknown
+  sources?: number[]
+  minimumLevel?: number
 }
 
 export function cellKey(row: Row, prop: Property): string {
@@ -84,7 +116,7 @@ function conflicting<T>(matches: T[], prop: Property, value: (cell: T) => unknow
 }
 
 export function planPaste(
-  targets: { row: number; col: number; text: string }[],
+  targets: { row: number; col: number; text: string; source?: number }[],
   rows: Row[],
   props: Property[],
   ctx: PasteContext,
@@ -92,7 +124,7 @@ export function planPaste(
   const issues: PasteIssue[] = []
   const accepted: PasteCell[] = []
   const byCell = new Map<string, PasteCell[]>()
-  for (const { row, col, text } of targets) {
+  for (const { row, col, text, source } of targets) {
     const prop = props[col]!
     if (!isEditable(prop)) issues.push({ row, col, prop, reason: 'readOnly' })
     else if (prop.type === 'relation' || prop.type === 'files')
@@ -103,7 +135,13 @@ export function planPaste(
         issues.push({ row, col, prop, reason: parsed ? 'option' : 'invalid' })
         continue
       }
-      const cell = { row, col, prop, value: parsed.value }
+      const cell = {
+        row,
+        col,
+        prop,
+        value: parsed.value,
+        sources: source === undefined ? [] : [source],
+      }
       const existing = rows[row]
       if (existing) {
         const key = cellKey(existing, prop)
@@ -122,7 +160,7 @@ export function planPaste(
     if (conflicting(matches, first.prop, (cell) => cell.value)) {
       for (const { row, col, prop } of matches) issues.push({ row, col, prop, reason: 'conflict' })
     } else {
-      accepted.push(first)
+      accepted.push({ ...first, sources: matches.flatMap((cell) => cell.sources ?? []) })
       existingRows.add(rows[first.row]!.id)
     }
   }
@@ -197,9 +235,11 @@ export function planFill(
   const changes: CellChange[] = []
   const conflicts: PasteIssue[] = []
   const byCell = new Map<string, (CellChange & { index: number; col: number; series: boolean })[]>()
+  const inputs: CellSource[] = []
+  const sourceKeys = new Set<string>()
   let skipped = 0
   let series = false
-  if (!target) return { preview, changes, conflicts, skipped, series }
+  if (!target) return { preview, changes, conflicts, skipped, series, inputs }
   const down = target.top > source.bottom
   const first = down ? source.top : source.left
   const last = down ? source.bottom : source.right
@@ -209,7 +249,9 @@ export function planFill(
     const sources = Array.from({ length: last - first + 1 }, (_, offset) => {
       const row = rows[down ? first + offset : source.top + lane]!
       const prop = props[down ? source.left + lane : first + offset]!
-      return { row, prop, value: cellValue(row, prop) }
+      sourceKeys.add(cellKey(row, prop))
+      const ref = inputs.push(cellSource(row, prop)) - 1
+      return { row, prop, ref, value: cellValue(row, prop) }
     })
     const uniformType = sources.every(({ prop }) => prop.type === sources[0]!.prop.type)
     const next =
@@ -269,19 +311,32 @@ export function planFill(
       }
       const key = cellKey(row, prop)
       const matches = byCell.get(key) ?? []
-      matches.push({ row, prop, display, index, col, series: Boolean(extrapolate) })
+      matches.push({
+        row,
+        prop,
+        display,
+        index,
+        col,
+        sources: extrapolate ? sources.map((item) => item.ref) : [from.ref],
+        series: Boolean(extrapolate),
+      })
       byCell.set(key, matches)
     }
   }
   for (const matches of byCell.values()) {
     const { row, prop, display } = matches[0]!
-    if (conflicting(matches, prop, (cell) => cell.display)) {
+    if (sourceKeys.has(cellKey(row, prop)) || conflicting(matches, prop, (cell) => cell.display)) {
       for (const { index, col } of matches) {
         conflicts.push({ row: index, col, prop, reason: 'conflict' })
       }
       continue
     }
-    const change = { row, prop, display }
+    const change = {
+      row,
+      prop,
+      display,
+      sources: [...new Set(matches.flatMap((match) => match.sources ?? []))],
+    }
     changes.push(change)
     for (const match of matches) {
       const cells = preview.get(match.index) ?? new Map()
@@ -291,5 +346,5 @@ export function planFill(
     }
   }
   conflicts.sort((a, b) => a.row - b.row || a.col - b.col)
-  return { preview, changes, conflicts, skipped: skipped + conflicts.length, series }
+  return { preview, changes, conflicts, skipped: skipped + conflicts.length, series, inputs }
 }

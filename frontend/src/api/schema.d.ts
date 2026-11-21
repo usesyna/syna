@@ -3368,6 +3368,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/databases/{database_id}/rows/spreadsheet': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Write Spreadsheet */
+    post: operations['write_spreadsheet']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/templates': {
     parameters: {
       query?: never
@@ -12206,6 +12223,22 @@ export interface components {
       /** Property Id */
       property_id: string
     }
+    /** DatabaseViewPropertyVisibility */
+    DatabaseViewPropertyVisibility: {
+      /** Before Id */
+      before_id?: string | null
+      /** Property Id */
+      property_id: string
+      /** Visible */
+      visible: boolean
+    }
+    /** DatabaseViewPropertyWidth */
+    DatabaseViewPropertyWidth: {
+      /** Property Id */
+      property_id: string
+      /** Width */
+      width: number
+    }
     /** DatabaseViewPropertyWrap */
     DatabaseViewPropertyWrap: {
       /** Limit */
@@ -12242,6 +12275,8 @@ export interface components {
        * @description The schema version the filter change is based on.
        */
       schema_version?: number | null
+      set_property_visibility?: components['schemas']['DatabaseViewPropertyVisibility'] | null
+      set_property_width?: components['schemas']['DatabaseViewPropertyWidth'] | null
       /** @description Set the wrap limit of one active property in the saved view. */
       set_property_wrap_limit?: components['schemas']['DatabaseViewPropertyWrap'] | null
     }
@@ -18503,6 +18538,82 @@ export interface components {
       match: boolean
       /** Text */
       text: string
+    }
+    /**
+     * SpreadsheetCell
+     * @description Use the expected row version and cell value, or an append index for a new row.
+     */
+    SpreadsheetCell: {
+      /** Append Index */
+      append_index?: number | null
+      /** Expected Value */
+      expected_value?: unknown
+      /** Expected Version */
+      expected_version?: number | null
+      /** Minimum Level */
+      minimum_level?: number
+      /** Property Id */
+      property_id: string
+      /** Row Id */
+      row_id?: string | null
+      /**
+       * Sources
+       * @description Indices of the inputs used to derive this value.
+       */
+      sources?: number[]
+      /** Value */
+      value: unknown
+    }
+    /** SpreadsheetResult */
+    SpreadsheetResult: {
+      /** Created */
+      created: components['schemas']['DatabaseRowDetail'][]
+      /**
+       * Skipped
+       * @description Indices of rejected cells in the request.
+       */
+      skipped: number[]
+      /** Updated */
+      updated: components['schemas']['SpreadsheetUpdatedRow'][]
+    }
+    /**
+     * SpreadsheetSource
+     * @description A copied cell as the caller read it, including its original confidentiality level.
+     */
+    SpreadsheetSource: {
+      /** Expected Value */
+      expected_value: unknown
+      /** Expected Version */
+      expected_version: number
+      /** Level Rank */
+      level_rank: number
+      /** Property Id */
+      property_id: string
+      /**
+       * Row Id
+       * Format: uuid
+       */
+      row_id: string
+    }
+    /** SpreadsheetUpdatedRow */
+    SpreadsheetUpdatedRow: {
+      previous: components['schemas']['DatabaseRowRevision']
+      /** Previous Values */
+      previous_values: {
+        [key: string]: unknown
+      }
+      row: components['schemas']['DatabaseRowDetail']
+    }
+    /** SpreadsheetWrite */
+    SpreadsheetWrite: {
+      /** Cells */
+      cells: components['schemas']['SpreadsheetCell'][]
+      /** Defaults */
+      defaults?: {
+        [key: string]: unknown
+      }
+      /** Sources */
+      sources?: components['schemas']['SpreadsheetSource'][]
     }
     /** StalePageOut */
     StalePageOut: {
@@ -31137,6 +31248,59 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabaseBulkOutcome']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  write_spreadsheet: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SpreadsheetWrite']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SpreadsheetResult']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

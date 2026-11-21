@@ -10956,6 +10956,55 @@
         "title": "DatabaseViewPropertyMove",
         "type": "object"
       },
+      "DatabaseViewPropertyVisibility": {
+        "properties": {
+          "before_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Id"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "visible": {
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "property_id",
+          "visible"
+        ],
+        "title": "DatabaseViewPropertyVisibility",
+        "type": "object"
+      },
+      "DatabaseViewPropertyWidth": {
+        "properties": {
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "width": {
+            "maximum": 2000.0,
+            "minimum": 40.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "property_id",
+          "width"
+        ],
+        "title": "DatabaseViewPropertyWidth",
+        "type": "object"
+      },
       "DatabaseViewPropertyWrap": {
         "properties": {
           "limit": {
@@ -11063,6 +11112,26 @@
             ],
             "description": "The schema version the filter change is based on.",
             "title": "Schema Version"
+          },
+          "set_property_visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseViewPropertyVisibility"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "set_property_width": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseViewPropertyWidth"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "set_property_wrap_limit": {
             "anyOf": [
@@ -25919,6 +25988,191 @@
           "match"
         ],
         "title": "SnippetPartOut",
+        "type": "object"
+      },
+      "SpreadsheetCell": {
+        "description": "Use the expected row version and cell value, or an append index for a new row.",
+        "properties": {
+          "append_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Append Index"
+          },
+          "expected_value": {
+            "title": "Expected Value"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "minimum_level": {
+            "title": "Minimum Level",
+            "type": "integer"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Id"
+          },
+          "sources": {
+            "description": "Indices of the inputs used to derive this value.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "property_id",
+          "value"
+        ],
+        "title": "SpreadsheetCell",
+        "type": "object"
+      },
+      "SpreadsheetResult": {
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/DatabaseRowDetail"
+            },
+            "title": "Created",
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Indices of rejected cells in the request.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "updated": {
+            "items": {
+              "$ref": "#/components/schemas/SpreadsheetUpdatedRow"
+            },
+            "title": "Updated",
+            "type": "array"
+          }
+        },
+        "required": [
+          "updated",
+          "created",
+          "skipped"
+        ],
+        "title": "SpreadsheetResult",
+        "type": "object"
+      },
+      "SpreadsheetSource": {
+        "description": "A copied cell as the caller read it, including its original confidentiality level.",
+        "properties": {
+          "expected_value": {
+            "title": "Expected Value"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row_id",
+          "property_id",
+          "expected_version",
+          "level_rank",
+          "expected_value"
+        ],
+        "title": "SpreadsheetSource",
+        "type": "object"
+      },
+      "SpreadsheetUpdatedRow": {
+        "properties": {
+          "previous": {
+            "$ref": "#/components/schemas/DatabaseRowRevision"
+          },
+          "previous_values": {
+            "additionalProperties": true,
+            "title": "Previous Values",
+            "type": "object"
+          },
+          "row": {
+            "$ref": "#/components/schemas/DatabaseRowDetail"
+          }
+        },
+        "required": [
+          "row",
+          "previous",
+          "previous_values"
+        ],
+        "title": "SpreadsheetUpdatedRow",
+        "type": "object"
+      },
+      "SpreadsheetWrite": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/SpreadsheetCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "defaults": {
+            "additionalProperties": true,
+            "title": "Defaults",
+            "type": "object"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SpreadsheetSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "title": "SpreadsheetWrite",
         "type": "object"
       },
       "StalePageOut": {
@@ -45644,6 +45898,87 @@
           }
         ],
         "summary": "Bulk Update Database Rows",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/rows/spreadsheet": {
+      "post": {
+        "operationId": "write_spreadsheet",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpreadsheetWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpreadsheetResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Write Spreadsheet",
         "tags": [
           "databases"
         ]

@@ -77,8 +77,10 @@ function answer(body: unknown, status = 200) {
       })
 }
 
-function setup(current = database([property('p1', 'Notes')])) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function setup(
+  current = database([property('p1', 'Notes')]),
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   client.setQueryData(databaseKeys.detail(current.id), current)
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
@@ -168,6 +170,23 @@ describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
       expect(calls).toContain('POST /api/v1/databases/db/properties/p1/restore'),
     )
   })
+
+  it.each(['add', 'restore'] as const)(
+    'refreshes cached row details on Sub-pages %s',
+    async (action) => {
+      const client = new QueryClient()
+      const key = ['databases', 'row', 'parent']
+      client.setQueryData(key, row('parent', 'Parent'))
+      const prop = { ...property('children', 'Sub-pages'), type: 'sub_pages' as const }
+      fetchMock.mockResolvedValue(answer(prop))
+      const { result } = setup(undefined, client)
+      await act(async () => {
+        if (action === 'restore') await result.current.restoreProperty(prop)
+        else await result.current.addProperty({ name: prop.name, type: prop.type })
+      })
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    },
+  )
 
   it('dismisses the toast with its Undo button', async () => {
     fetchMock.mockImplementation(async () => answer({}))

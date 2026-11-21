@@ -1220,3 +1220,59 @@ async def test_replacing_the_filter_never_shows_rows_the_caller_cannot_read(
     assert everything == ["Alien", "Contact", "Emma"]
     result = await run_query(world.editor, database, view_id=view["id"], filter_mode="replace")
     assert result["total"] == 3
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_adding_and_resizing_preserve_deleted_column_settings(
+    world: World, legacy: bool
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    a, b, c = [(await add_property(actor, database, name, "text"))["id"] for name in "ABC"]
+    view = f"/database-views/{database['views'][0]['id']}"
+
+    async def patch(**change):
+        response = await actor.client.patch(view, json=change)
+        assert response.status_code == 200, response.text
+        return response.json()["config"]
+
+    await patch(config={"visible_properties": [a, b, c], "property_widths": {b: 245}})
+    property_url = f"/databases/{database['id']}/properties/{b}"
+    assert (await actor.client.delete(property_url)).status_code == 200
+    d = (await add_property(actor, database, "D", "text"))["id"]
+    if legacy:
+        active = await patch(config={"visible_properties": [a, c, d], "property_widths": {a: 120}})
+    else:
+        await patch(set_property_visibility={"property_id": d, "visible": True})
+        active = await patch(set_property_width={"property_id": a, "width": 120})
+    assert active["visible_properties"] == [a, c, d]
+    assert active["property_widths"] == {a: 120}
+    assert (await actor.client.post(f"{property_url}/restore")).status_code == 200
+    [restored] = (await actor.client.get(f"/databases/{database['id']}/views")).json()
+    assert restored["config"]["visible_properties"] == [a, b, c, d]
+    assert restored["config"]["property_widths"] == {a: 120, b: 245}
+
+
+async def test_column_visibility_patches_keep_implicit_order_and_restore_hidden_columns(
+    world: World,
+) -> None:
+    database = await create_database(world.editor, world.general)
+    a, b, c = [(await add_property(world.editor, database, name, "text"))["id"] for name in "ABC"]
+    client = world.editor.client
+    view = f"/database-views/{database['views'][0]['id']}"
+
+    async def visible(prop, show):
+        result = await client.patch(
+            view, json={"set_property_visibility": {"property_id": prop, "visible": show}}
+        )
+        assert result.status_code == 200, result.text
+        return result.json()["config"]["visible_properties"]
+
+    assert await visible(c, True) is None
+    url = f"/databases/{database['id']}/properties/{b}"
+    assert (await client.delete(url)).status_code == 200
+    assert await visible(a, False) == [c]
+    assert await visible(a, True) == [c, a]
+    assert (await client.post(f"{url}/restore")).status_code == 200
+    [restored] = (await client.get(f"/databases/{database['id']}/views")).json()
+    assert restored["config"]["visible_properties"] == [b, c, a]
