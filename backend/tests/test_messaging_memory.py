@@ -9,6 +9,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
+from syna.config import get_settings
 from syna.memory import service as memory
 from syna.memory.models import FactOrigin, MemoryItem
 from syna.messaging import mirror, tasks
@@ -89,12 +90,15 @@ async def test_rebuilding_a_transcript_strips_page_references_from_memory_and_se
 
     install_embeddings(monkeypatch)
     author, reader = world.editor, world.owner
-    draft = await create(author, world.general, "Draft", private=True)
+    draft = await create(author, world.general, "Nightjar", private=True)
     channel = await create_channel(author, world.general, "Launch")
     await post(
         author,
         channel,
-        f"the falcon waits [Nightjar](/pages/{draft['id']}) [[page:{draft['id']}]]",
+        f"the falcon waits [Nightjar][draft] [Plover](/pages/{draft['id']}) "
+        f"<{get_settings().public_base_url}/pages/{draft['id']}> [[page:{draft['id']}]]"
+        f' and [the site][site].\n\n[draft]: /pages/{draft["id"]} "hidden title"'
+        "\n[site]: https://example.org",
     )
     with monkeypatch.context() as legacy:
         legacy.setattr(mirror, "without_pages", lambda body: body)
@@ -114,10 +118,80 @@ async def test_rebuilding_a_transcript_strips_page_references_from_memory_and_se
     await run_jobs()
     rebuilt = (await items(db, channel))["day"]
     assert "the falcon waits" in rebuilt.body
-    assert "Nightjar" not in rebuilt.body
-    assert draft["id"] not in rebuilt.body
+    assert "[the site][site]" in rebuilt.body
+    assert "[site]: https://example.org" in rebuilt.body
+    for secret in ("Nightjar", "Plover", "[draft]", "hidden title", draft["id"]):
+        assert secret not in rebuilt.body
     assert await found(reader.client, "nightjar") == []
     assert await found(reader.client, "falcon") == ["#Launch"]
+
+
+async def test_legacy_transcript_withdrawal_purges_its_verified_fact(world, db, monkeypatch):
+    from .test_pages import create
+
+    author, reader = world.editor, world.owner
+    draft = await create(author, world.general, "Nightjar", private=True)
+    channel = await create_channel(author, world.general, "Launch")
+    await post(author, channel, f"The date is in [Nightjar](/pages/{draft['id']}).")
+    with monkeypatch.context() as legacy:
+        legacy.setattr(mirror, "without_pages", lambda body: body)
+        await mirror_now(channel)
+    old = (await items(db, channel))["day"]
+    fact = await memory.create_fact(
+        db, author.principal, body="Nightjar holds the date.", evidence_ids=[old.id]
+    )
+    await memory.set_verified(db, author.principal, fact.id, True)
+    await db.commit()
+    path = f"/memory/items/{fact.id}"
+    response = await reader.client.get(path)
+    assert response.status_code == 200, response.text
+    assert response.json()["verified"]
+    assert "Nightjar" in response.json()["body"]
+
+    await run_migration("4da178fc5270")
+
+    assert (await reader.client.get(path)).status_code == 404
+    assert not await db.scalar(select(MemoryItem.id).where(MemoryItem.id == fact.id))
+
+
+async def test_legacy_transcript_withdrawal_preserves_a_dependent_live_block(
+    world, db, monkeypatch
+):
+    from syna.automations.models import AutomationPageBlock
+    from syna.pages.models import Page
+
+    from .automation_support import install_model, only_defaults, run_due
+    from .test_automations_living import INSTRUCTION, add_block, content
+    from .test_pages import create, write
+
+    install_model(monkeypatch)
+    await only_defaults(world.acme)
+    author, reader = world.owner, world.editor
+    draft = await create(author, world.general, "Nightjar", private=True)
+    channel = await create_channel(author, world.general, "Launch")
+    await post(author, channel, f"{INSTRUCTION}: see [Nightjar](/pages/{draft['id']}).")
+    with monkeypatch.context() as legacy:
+        legacy.setattr(mirror, "without_pages", lambda body: body)
+        await mirror_now(channel)
+    old = (await items(db, channel))["day"]
+    page = await create(author, world.general, "Status")
+    await write(author, page, "Independent status")
+    rule = await add_block(author, page)
+    await run_due()
+    assert "Everything is on track." in (await content(reader, page))["text"]
+    inputs = await db.scalar(
+        select(AutomationPageBlock.input_ids).where(
+            AutomationPageBlock.rule_id == uuid.UUID(rule["id"])
+        )
+    )
+    assert old.id in inputs
+    state_query = select(Page.state).where(Page.id == uuid.UUID(page["id"]))
+    state = await db.scalar(state_query)
+
+    await run_migration("4da178fc5270")
+
+    assert await db.scalar(state_query) == state
+    assert (await reader.client.get(f"/pages/{page['id']}/content")).status_code == 404
 
 
 async def test_someone_removed_stops_finding_it_at_once(

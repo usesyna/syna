@@ -1,5 +1,6 @@
 """Push notifications: the Web Push protocol, subscriptions, and what is sent to whom."""
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -20,7 +21,7 @@ from syna.notifications import push, webpush
 from syna.notifications.models import Notification, PushSubscription
 from syna.realtime.models import RealtimeConnection
 
-from .conftest import PASSWORD, Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 from .messaging import add_member, create_channel, join, mention, post
 
 # RFC 8291, Appendix A.
@@ -254,6 +255,54 @@ async def test_push_skips_a_notification_withdrawn_after_the_access_check(
     assert checked
     assert not await db.scalar(select(Notification.id).where(Notification.user_id == reader.id))
     assert service.requests == []
+
+
+async def test_push_waits_for_email_to_release_the_unread_notification(
+    db: AsyncSession, world: World, service: PushService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.notifications import email
+
+    sending_email, release_email = asyncio.Event(), asyncio.Event()
+
+    async def pause_email(message):
+        sending_email.set()
+        await release_email.wait()
+
+    monkeypatch.setattr(email.mail, "configured", lambda: True)
+    monkeypatch.setattr(email.mail, "deliverable", lambda _: True)
+    monkeypatch.setattr(email.mail, "send", pause_email)
+    author, reader = world.editor, world.admin
+    subscription, _ = device()
+    await subscribe(reader, subscription)
+    channel = await create_channel(author, world.general, "launch")
+    await join(reader, channel)
+    await post(author, channel, f"{mention(reader)} Release tonight")
+    await db.execute(
+        update(Notification)
+        .where(Notification.user_id == reader.id)
+        .values(created_at=Notification.created_at - timedelta(days=1))
+    )
+    await db.commit()
+
+    email_task = asyncio.create_task(
+        email.send_email(reader.id, "conversation", uuid.UUID(channel["id"]))
+    )
+    try:
+        await asyncio.wait_for(sending_email.wait(), timeout=5)
+        push_task = asyncio.create_task(run_push(db, reader))
+        await wait_until_blocked(push_task)
+        waiting = not push_task.done()
+        assert service.requests == []
+    finally:
+        release_email.set()
+        await email_task
+    assert await push_task == 1
+    assert waiting
+    [request] = service.requests
+    assert str(request.url) == subscription["endpoint"]
+    row = await db.scalar(select(Notification).where(Notification.user_id == reader.id))
+    assert row.emailed_at is not None
+    assert row.read_at is None
 
 
 async def test_a_push_comes_in_the_language_of_the_person(

@@ -9,6 +9,26 @@ from .test_comments import note, page
 from .test_whiteboards import create as create_board
 
 
+def test_page_redaction_resolves_shortcut_collapsed_and_multiline_markdown_links():
+    from syna.messaging.references import page_ids, without_pages
+
+    draft = uuid.uuid4()
+    other = uuid.uuid4()
+    body = (
+        "> - Keep **this** [first\r\n"
+        ">   secret][link], [second secret][], [third secret], and [public].\r\n\r\n"
+        f"[link]: <syna:page/{draft}>\r\n"
+        '  "sensitive link title"\r\n'
+        f"[second secret]: /pages/{draft}\r\n"
+        f"[third secret]: /pages/{draft}\r\n"
+        f"[public]: /pages/{other}"
+    )
+    assert page_ids(body) == {draft, other}
+    assert without_pages(body, {draft}) == (
+        f"> - Keep **this** , , , and [public].\r\n\r\n[public]: /pages/{other}"
+    )
+
+
 async def test_the_pages_a_message_links_to_resolve_for_the_reader(world: World) -> None:
     open_page = await page(world.editor, world.general, "Roadmap")
     channel = await create_channel(world.editor, world.general, "launch")

@@ -15,6 +15,7 @@ their broadcasts (:func:`without_broadcasts`).
 
 import re
 import uuid
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from typing import Any
@@ -31,12 +32,12 @@ _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 _REFERENCE = re.compile(
     rf"\[\[(?:(user|channel|page|whiteboard|memory):({_UUID})|(everyone|here|syna))\]\]"
 )
-_PAGE_LINK = re.compile(
-    rf"(?P<token>\[\[page:(?P<id>{_UUID})\]\])"
-    rf"|(?P<markdown>!?\[[^\[\]\n]*\]\()?(?P<url>(?:https?://|(?<![\w/])/(?!/)|syna:page/)"
-    r"""[^\s<>()\[\]"'`]+)(?(markdown)\))""",
+_BARE_PAGE_LINK = re.compile(
+    rf"\[\[page:(?P<id>{_UUID})\]\]"
+    r"""|(?P<url>(?:https?://|(?<![\w/])/(?!/)|syna:page/)[^\s<>()\[\]"'`]+)""",
     re.IGNORECASE,
 )
+_NEWLINE = re.compile(r"\r\n?|\n")
 
 
 def _linked_page(url: str) -> uuid.UUID | None:
@@ -56,7 +57,7 @@ def _link_range(rule: Callable, attr: str, state: StateInline, silent: bool) -> 
     start, before = state.pos, len(state.tokens)
     if not rule(state, silent):
         return False
-    if not silent and state.src is state.env["body"]:
+    if not silent and state.src is state.env["inline_source"]:
         url = next((t.attrGet(attr) for t in state.tokens[before:] if t.attrGet(attr)), None)
         if isinstance(url, str) and (target := _linked_page(url)):
             state.env["page_links"].append((start, state.pos, target))
@@ -70,10 +71,9 @@ for _rule, _attr in ((link, "href"), (image, "src"), (autolink, "href")):
 
 def _page_ranges(body: str) -> list[tuple[int, int, uuid.UUID]]:
     ranges: list[tuple[int, int, uuid.UUID]] = []
-    # Keep the original Markdown, so redacting a link leaves surrounding formatting intact.
-    if "](" in body or "<" in body:
-        _markdown.inline.parse(body, _markdown, {"body": body, "page_links": ranges}, [])
-    for match in _PAGE_LINK.finditer(body):
+    if "](" in body or "]:" in body or "<" in body:
+        ranges.extend(_markdown_page_ranges(body))
+    for match in _BARE_PAGE_LINK.finditer(body):
         target = (
             uuid.UUID(match["id"])
             if match["id"]
@@ -82,6 +82,44 @@ def _page_ranges(body: str) -> list[tuple[int, int, uuid.UUID]]:
         if target:
             ranges.append((*match.span(), target))
     return ranges
+
+
+def _markdown_page_ranges(body: str) -> Iterable[tuple[int, int, uuid.UUID]]:
+    # Parse the blocks first so inline references use the same definitions as CommonMark.
+    lines = [line.replace("\0", "\ufffd") for line in _NEWLINE.split(body)]
+    offsets = [0, *(match.end() for match in _NEWLINE.finditer(body)), len(body)]
+    env: dict = {}
+    tokens = []
+    _markdown.block.parse("\n".join(lines), _markdown, env, tokens)
+    references = env.get("references", {})
+    for definition in [*references.values(), *env.get("duplicate_refs", ())]:
+        if target := _linked_page(definition["href"]):
+            start, end = definition["map"]
+            yield offsets[start], offsets[end], target
+
+    for token in tokens:
+        if token.type != "inline":
+            continue
+        found: list[tuple[int, int, uuid.UUID]] = []
+        env.update(inline_source=token.content, page_links=found)
+        _markdown.inline.parse(token.content, _markdown, env, [])
+        if not found:
+            continue
+        # Inline blocks strip quote/list prefixes and heading markers. Map their
+        # link ranges back to the original lines so the rest of the body is intact.
+        inline_offsets, shifts = [], []
+        offset = 0
+        for index, line in enumerate(token.content.split("\n"), token.map[0]):
+            content = line.lstrip(" ")
+            content_offset = offset + len(line) - len(content)
+            inline_offsets.append(offset)
+            shifts.append(offsets[index] + lines[index].rfind(content) - content_offset)
+            offset += len(line) + 1
+
+        for start, end, target in found:
+            start_line = bisect_right(inline_offsets, start) - 1
+            end_line = bisect_right(inline_offsets, end - 1) - 1
+            yield start + shifts[start_line], end + shifts[end_line], target
 
 
 def page_ids(body: str) -> set[uuid.UUID]:

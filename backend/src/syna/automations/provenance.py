@@ -92,6 +92,7 @@ async def _document(session: AsyncSession, page_id: uuid.UUID) -> document.Doc:
 async def blank(
     session: AsyncSession, binding: AutomationPageBlock, *, refresh: bool = True
 ) -> None:
+    inputs = binding.input_ids
     await dependencies.replace_block(session, binding, ())
     binding.input_ids = []
     binding.source_ids = []
@@ -99,6 +100,15 @@ async def blank(
     binding.generated_at = None
     binding.state = "pending"
     binding.suspended_content = None
+    if session.info.get("preserve_page_documents"):
+        from syna.pages import privacy
+
+        # A legacy withdrawal can reach a live block through its source.
+        # Preserve its document and restrict access to the host page.
+        page = await session.get_one(Page, binding.page_id)
+        await privacy.withdraw_records(session, [], [page])
+        await dependencies.record(session, page.workspace_id, "page", page.id, inputs)
+        return
     doc = await _document(session, binding.page_id)
     if document.blank_living_blocks(doc, {str(binding.rule_id)}):
         await _store(session, binding.page_id, doc)

@@ -346,14 +346,16 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
     shown = await service.recheck_delivery(session, user_id, rows, shown)
     if not shown:
         return 0
-    # A withdrawal may have removed a notification after its access check.
+    # Take grant locks before notification locks, in the same order as email and withdrawals.
     rows = list(
         await session.scalars(
             query.where(Notification.id.in_(shown))
-            .with_for_update(skip_locked=True)
+            .with_for_update()
             .execution_options(populate_existing=True)
         )
     )
+    shown = await service.render(session, await principal_of_user(session, user_id), rows)
+    rows = [row for row in rows if row.id in shown]
     if not rows:
         return 0
     # The devices of sessions that expired are forgotten, as if the session had ended.

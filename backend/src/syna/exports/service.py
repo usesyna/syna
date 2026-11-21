@@ -381,7 +381,7 @@ async def open_download(
 async def checked_chunks(
     principal: Principal, export_id: uuid.UUID, stream: AsyncGenerator[bytes]
 ) -> AsyncIterator[bytes]:
-    """Stop reading and close the archive when the download loses access."""
+    """Abort the response and close the archive when the download loses access."""
 
     async def allowed() -> bool:
         async with SessionLocal() as session:
@@ -400,13 +400,15 @@ async def checked_chunks(
             )
 
     async with aclosing(stream):
-        while await allowed():
+        while True:
+            if not await allowed():
+                raise PermissionError("Export download access was withdrawn")
             try:
                 chunk = await anext(stream)
             except StopAsyncIteration:
                 return
             if not await allowed():
-                return
+                raise PermissionError("Export download access was withdrawn")
             yield chunk
 
 

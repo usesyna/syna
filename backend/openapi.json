@@ -49331,14 +49331,7 @@
             "content": {
               "application/zip": {}
             },
-            "description": "The zip of the export.",
-            "headers": {
-              "Content-Length": {
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "description": "The zip of the export."
           },
           "401": {
             "content": {

@@ -869,8 +869,9 @@ async def test_withdrawing_a_copy_purges_its_owned_cover(world, monkeypatch, tmp
 
 
 @pytest.mark.usefixtures("tree_sharing_clearance")
-async def test_export_stops_reading_and_closes_stream_after_private_share_is_revoked(
-    world, db, monkeypatch, tmp_path
+@pytest.mark.parametrize("after_first_chunk", [False, True])
+async def test_export_aborts_the_response_after_private_share_is_revoked(
+    world, db, monkeypatch, tmp_path, after_first_chunk
 ):
     from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
     from syna.exports import router, service
@@ -881,8 +882,6 @@ async def test_export_stops_reading_and_closes_stream_after_private_share_is_rev
     await change(author, page, "members", members=[reader])
     archive = await exports.build(await exports.request(reader, world.acme))
     assert "Shared draft" in str((await exports.download(reader, archive)).namelist())
-    ready = await exports.status_of(reader, archive)
-
     reads = []
     closed = False
 
@@ -902,12 +901,26 @@ async def test_export_stops_reading_and_closes_stream_after_private_share_is_rev
     principal = await principal_from_session_token(db, reader.client.cookies[SESSION_COOKIE])
     monkeypatch.setattr(service, "get_storage", Storage)
     response = await router.download_export(uuid.UUID(archive["id"]), principal, db)
-    assert int(response.headers["content-length"]) == ready["size_bytes"] > len(b"first")
-    assert await anext(response.body_iterator) == b"first"
-    await change(author, page, "members")
-    assert [chunk async for chunk in response.body_iterator] == []
-    assert reads == [b"first"]
-    assert closed
+    assert "content-length" not in response.headers
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+        revoke_on = "http.response.body" if after_first_chunk else "http.response.start"
+        if message["type"] == revoke_on:
+            await change(author, page, "members")
+
+    with pytest.raises(PermissionError, match="Export download access was withdrawn"):
+        await response.stream_response(send)
+    assert sent[0]["status"] == 200
+    assert sent[1:] == (
+        [{"type": "http.response.body", "body": b"first", "more_body": True}]
+        if after_first_chunk
+        else []
+    )
+    assert reads == ([b"first"] if after_first_chunk else [])
+    if after_first_chunk:
+        assert closed
 
 
 def _dependencies_migration():
@@ -1008,6 +1021,7 @@ async def test_legacy_subtree_copy_tracks_all_same_path_sources(world, db):
     ]
     branch = await create(author, world.general, "Other branch", parent_id=root["id"])
     vanished = await create(author, world.general, "Missing source", parent_id=branch["id"])
+    await write(author, vanished, "Copied document")
     response = await author.client.post(
         f"/pages/{root['id']}/duplicate", json={"include_subpages": True}
     )
@@ -1039,25 +1053,75 @@ async def test_legacy_subtree_copy_tracks_all_same_path_sources(world, db):
         )
         assert {uuid.UUID(p["id"]) for p in sources} <= set().union(*recovered)
         assert (await reader.client.get(f"/pages/{copy_id}")).status_code == 200
-    assert (await reader.client.get(f"/pages/{unmatched['id']}")).status_code == 404
+    assert (await reader.client.get(f"/pages/{unmatched['id']}/content")).status_code == 404
+    unmatched_id = uuid.UUID(unmatched["id"])
+    assert await db.scalar(select(Page.content_text).where(Page.id == unmatched_id))
+    assert uuid.UUID(vanished["id"]) in await db.scalar(
+        select(ContentDependency.source_ids).where(
+            ContentDependency.target_id == unmatched_id,
+            ContentDependency.source_ids.contains([uuid.UUID(vanished["id"])]),
+        )
+    )
     await change(author, sources[0], "author")
     for copy_id in ambiguous:
         assert (await reader.client.get(f"/pages/{copy_id}")).status_code == 404
     assert (await reader.client.get(f"/pages/{copy['id']}")).status_code == 200
 
 
+@pytest.mark.parametrize("ineligible", ["trashed", "restored", "private", "higher_level"])
+async def test_legacy_copy_excludes_a_sibling_ineligible_at_duplication(world, db, ineligible):
+    from sqlalchemy import delete
+
+    from syna.pages.models import ContentDependency
+
+    from .migration_support import run_migration
+
+    author, reader = world.editor, world.admin
+    root = await create(author, world.general, "Source")
+    live = await create(author, world.general, "Same title", parent_id=root["id"])
+    sibling = await create(
+        world.owner,
+        world.general,
+        "Same title",
+        parent_id=root["id"],
+        private=ineligible == "private",
+        level_rank=20 if ineligible == "higher_level" else 10,
+    )
+    await write(author, live, "Actual copied content")
+    if ineligible in ("trashed", "restored"):
+        assert (await author.client.delete(f"/pages/{sibling['id']}")).status_code == 204
+    response = await author.client.post(
+        f"/pages/{root['id']}/duplicate", json={"include_subpages": True}
+    )
+    assert response.status_code == 201, response.text
+    [child_copy] = (await author.client.get(f"/pages/{response.json()['id']}/children")).json()
+    copy_id = uuid.UUID(child_copy["id"])
+    await db.execute(delete(ContentDependency).where(ContentDependency.target_id == copy_id))
+    await db.commit()
+    if ineligible == "restored":
+        assert (await author.client.post(f"/pages/{sibling['id']}/restore")).status_code == 200
+
+    await run_migration("4da178fc5270")
+
+    assert await db.scalar(
+        select(ContentDependency.source_ids).where(ContentDependency.target_id == copy_id)
+    ) == [uuid.UUID(live["id"])]
+    response = await reader.client.get(f"/pages/{copy_id}/content")
+    assert response.status_code == 200, response.text
+    assert "Actual copied content" in response.json()["text"]
+
+
 @pytest.mark.parametrize(
-    ("snapshot", "recorded_inputs"), [(True, False), (False, False), (False, True)]
+    ("discard_generated", "recorded_inputs"), [(True, False), (False, False), (False, True)]
 )
-async def test_legacy_detach_uses_run_history_to_recover_or_withdraw_generated_text(
-    world, db, monkeypatch, snapshot, recorded_inputs
+async def test_legacy_detach_restricts_access_and_preserves_documents_and_revisions(
+    world, db, monkeypatch, discard_generated, recorded_inputs
 ):
     from sqlalchemy import delete
 
     from syna import events
-    from syna.audit.models import AuditEvent
     from syna.automations.models import AutomationRun
-    from syna.pages.models import ContentDependency
+    from syna.pages.models import ContentDependency, PageRevision
 
     from .automation_support import install_model
     from .migration_support import run_migration
@@ -1084,35 +1148,40 @@ async def test_legacy_detach_uses_run_history_to_recover_or_withdraw_generated_t
     await run_due()
     generated = "Everything is on track."
     assert generated in (await content(reader, page))["text"]
-    if snapshot:
-        revision = await author.client.post(f"/pages/{page['id']}/revisions", json={})
-        assert revision.status_code == 201, revision.text
+    revision = await author.client.post(f"/pages/{page['id']}/revisions", json={})
+    assert revision.status_code == 201, revision.text
     detached = await author.client.post(f"/pages/{page['id']}/living-blocks/{rule['id']}/detach")
     assert detached.status_code == 204, detached.text
     assert not await db.scalar(
         select(AutomationRun.id).where(AutomationRun.rule_id == uuid.UUID(rule["id"]))
     )
-    await db.execute(
-        delete(ContentDependency).where(ContentDependency.target_id == uuid.UUID(page["id"]))
-    )
+    page_id = uuid.UUID(page["id"])
+    await db.execute(delete(ContentDependency).where(ContentDependency.target_id == page_id))
     await db.commit()
     assert generated in (await content(reader, page))["text"]
+    if discard_generated:
+        await write(author, page, "Independent status")
+    revision = await author.client.post(f"/pages/{page_id}/revisions", json={})
+    assert revision.status_code == 201, revision.text
+    state_query = select(Page.state).where(Page.id == page_id)
+    revision_query = select(PageRevision.id, PageRevision.state).where(
+        PageRevision.page_id == page_id
+    )
+    state = await db.scalar(state_query)
+    revisions = dict((await db.execute(revision_query)).all())
+    candidate = await mirror_of(db, source["id"])
 
     await run_migration("4da178fc5270")
 
-    recovered = await content(reader, page)
-    assert (generated in recovered["text"]) == recorded_inputs
-    assert ("Independent status" in recovered["text"]) == (snapshot or recorded_inputs)
-    withdrawal = await db.scalar(
-        select(AuditEvent.id).where(
-            AuditEvent.action == "page.withdraw_detached_block", AuditEvent.target_id == page["id"]
-        )
+    assert await db.scalar(state_query) == state
+    assert dict((await db.execute(revision_query)).all()) == revisions
+    assert candidate.id in await db.scalar(
+        select(ContentDependency.source_ids).where(ContentDependency.target_id == page_id)
     )
-    assert (withdrawal is None) == recorded_inputs
+    response = await reader.client.get(f"/pages/{page_id}/content")
+    assert response.status_code == (200 if recorded_inputs else 404), response.text
     await change(author, source, "author")
-    response = await reader.client.get(f"/pages/{page['id']}/content")
-    assert response.status_code == (404 if recorded_inputs else 200), response.text
-    assert generated not in response.text
+    assert (await reader.client.get(f"/pages/{page_id}/content")).status_code == 404
 
 
 @pytest.mark.usefixtures("tree_sharing_clearance")
