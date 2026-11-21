@@ -213,7 +213,7 @@ test('cite a memory and link a page with @, and each reader sees what they may',
   await editor.click()
   await page.keyboard.type('Ship after ')
   await page.keyboard.type('@payroll', { delay: 40 })
-  const picker = page.getByRole('listbox', { name: 'Insert a link or a citation' })
+  const picker = page.getByRole('listbox', { name: 'Mention a person or page, or cite a memory' })
   await expect(picker.getByRole('option', { name: /Payroll export runbook/ })).toBeVisible()
   await page.keyboard.press('Enter')
   await page.keyboard.type('and read ')
