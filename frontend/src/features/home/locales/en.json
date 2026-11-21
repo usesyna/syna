@@ -88,5 +88,58 @@
     "removeBusy": "The sample may still be finishing some background work. Wait a moment and try again.",
     "removeConfirm": "Remove the sample",
     "removed": "Sample workspace removed"
+  },
+  "feed": {
+    "brief": "Morning briefing",
+    "noBrief": "No recent activity here.",
+    "source": "Open source {{n}}",
+    "sources_one": "From sources you can read in {{count}} workspace.",
+    "sources_other": "From sources you can read in {{count}} workspaces.",
+    "refresh": "Refresh",
+    "favourites": "Favourites",
+    "noRecent": "No recent pages here.",
+    "noFavourites": "No favourites here yet.",
+    "failed": "Couldn’t update this item",
+    "untilTomorrow": "Snooze until tomorrow",
+    "overdue": "Overdue · {{date}}",
+    "today": "Due today",
+    "queue": "Do now",
+    "count": "{{shown}} of {{total}}",
+    "less": "Show less",
+    "allQueue": "Show whole queue",
+    "caughtUp": "You’re caught up",
+    "emptyQueue": "Mentions, reviews, captures and tasks due now will appear here.",
+    "move": "Move",
+    "otherDue": "Other tasks due",
+    "assigned_one": "Other assigned row ({{count}})",
+    "assigned_other": "Other assigned rows ({{count}})",
+    "filter": "Filter by workspace",
+    "all": "All",
+    "moreSpaces": "+{{count}}",
+    "only": "Only {{workspace}}",
+    "showAll": "Show all workspaces",
+    "new": "New",
+    "automatic": "Automatic summary"
+  },
+  "kind": {
+    "mention": "Mention",
+    "task": "Assigned row",
+    "review": "To review",
+    "capture": "Capture",
+    "page": "Page"
+  },
+  "brief": {
+    "mention": "In {{workspace}}, you were mentioned in “{{title}}”.",
+    "task": "“{{title}}” is assigned to you in {{workspace}}.",
+    "review": "“{{title}}” is ready for review in {{workspace}}.",
+    "capture": "“{{title}}” is waiting to be filed in {{workspace}}.",
+    "page": "“{{title}}” was updated in {{workspace}}."
+  },
+  "action": {
+    "done": "Done",
+    "snooze": "Snooze",
+    "approve": "Approve",
+    "file": "File",
+    "undo": "Undo"
   }
 }

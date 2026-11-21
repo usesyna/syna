@@ -447,7 +447,7 @@ export function MixedFavourites({ items }: { items: { item: Favourite; workspace
   )
 }
 
-function MixedFavourite({ item, workspace }: { item: Favourite; workspace: Workspace }) {
+export function MixedFavourite({ item, workspace }: { item: Favourite; workspace: Workspace }) {
   const drawn = useDrawn(item, workspace)
   const label = useWorkspaceLabel()(workspace)
   return (

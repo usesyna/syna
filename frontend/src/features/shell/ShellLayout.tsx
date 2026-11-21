@@ -143,17 +143,20 @@ export function ShellLayout() {
       return false
     }
   })
-  function selectMode(id: string, stay = false) {
-    const target = workspaces.find((w) => w.id === id)
-    if (id !== 'all' && !target) return
-    setSolo(Boolean(target))
-    try {
-      localStorage.setItem(modeKey, target ? 'solo' : 'all')
-    } catch {
-      /* Storage is optional. */
-    }
-    if (target && !stay) void navigate(paths.workspace(target.slug))
-  }
+  const selectMode = useCallback(
+    (id: string, stay = false) => {
+      const target = workspaces.find((w) => w.id === id)
+      if (id !== 'all' && !target) return
+      setSolo(Boolean(target))
+      try {
+        localStorage.setItem(modeKey, target ? 'solo' : 'all')
+      } catch {
+        /* Storage is optional. */
+      }
+      if (target && !stay) void navigate(paths.workspace(target.slug))
+    },
+    [workspaces, modeKey, navigate],
+  )
   const contents = useSidebarContents(workspaces, me.user.id, solo ? workspace?.id : undefined)
   const navigationWorkspace = solo
     ? workspace
@@ -218,12 +221,22 @@ export function ShellLayout() {
     () => ({ back: backSlot, level: levelSlot, presence: presenceSlot, actions: actionsSlot }),
     [backSlot, levelSlot, presenceSlot, actionsSlot],
   )
+  const firstCreateKind = allowedKinds[0]
+  const showAllWorkspaces = useCallback(() => selectMode('all'), [selectMode])
   const pageValue = useMemo<ShellPageValue | null>(
     () =>
       workspace
-        ? { workspace, setTitle, topBarSlots, allWorkspaces: !solo, requestCreate: setDestination }
+        ? {
+            workspace,
+            setTitle,
+            topBarSlots,
+            allWorkspaces: !solo,
+            requestCreate: setDestination,
+            firstCreateKind,
+            showAllWorkspaces,
+          }
         : null,
-    [workspace, setTitle, topBarSlots, solo, setDestination],
+    [workspace, setTitle, topBarSlots, solo, setDestination, firstCreateKind, showAllWorkspaces],
   )
 
   const projects = useProjects(workspace?.id)

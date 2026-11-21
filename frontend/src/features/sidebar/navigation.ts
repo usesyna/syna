@@ -78,9 +78,10 @@ export function useSidebarContents(workspaces: Workspace[], me: string, solo?: s
   function refreshAccess(workspaceId: string) {
     // Drop the previous scope's projections while the server recomputes them.
     for (const queryKey of [
+      ['home'],
       queryKeys.projects(workspaceId),
       conversationKeys.list(workspaceId),
-      favouriteKeys.list(workspaceId),
+      ['favourites'],
       ['sidebar', 'directory', workspaceId],
       notificationKeys.counts,
     ]) {
@@ -92,8 +93,10 @@ export function useSidebarContents(workspaces: Workspace[], me: string, solo?: s
     refreshAccess(event.workspace_id),
   )
   useRealtime(RESYNC, () => {
+    void client.resetQueries({ queryKey: ['home'] })
+    void client.resetQueries({ queryKey: ['favourites'] })
     void client.invalidateQueries({ queryKey: queryKeys.me })
-    for (const queryKey of [['workspaces'], ['sidebar', 'directory'], ['favourites']])
+    for (const queryKey of [['workspaces'], ['sidebar', 'directory']])
       void client.invalidateQueries({ queryKey })
   })
   const members = workspaces.filter((w) => w.role !== 'guest' && (!solo || w.id === solo))

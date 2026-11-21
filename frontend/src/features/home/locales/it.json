@@ -1,6 +1,6 @@
 {
   "title": "Home",
-  "welcome": "Ciao, {{name}}",
+  "welcome": "Buongiorno, {{name}}",
   "leadPersonal": "Questo è il tuo spazio personale: un secondo cervello che vedi solo tu.",
   "leadCompany": "Questo è {{workspace}}, condiviso con le persone che inviti.",
   "leadMember": "Questo è {{workspace}}. Ecco da dove cominciare.",
@@ -88,5 +88,58 @@
     "removeBusy": "L'esempio potrebbe star ancora finendo del lavoro in background. Aspetta un momento e riprova.",
     "removeConfirm": "Rimuovi l'esempio",
     "removed": "Spazio di esempio rimosso"
+  },
+  "feed": {
+    "brief": "Il punto di stamattina",
+    "noBrief": "Nessuna attività recente qui.",
+    "source": "Apri la fonte {{n}}",
+    "sources_one": "Da fonti che puoi leggere in {{count}} spazio.",
+    "sources_other": "Da fonti che puoi leggere in {{count}} spazi.",
+    "refresh": "Aggiorna",
+    "favourites": "Preferiti",
+    "noRecent": "Nessuna pagina recente qui.",
+    "noFavourites": "Ancora nessun preferito qui.",
+    "failed": "Impossibile aggiornare questo elemento",
+    "untilTomorrow": "Posticipa a domani",
+    "overdue": "Scaduta · {{date}}",
+    "today": "Scade oggi",
+    "queue": "Da fare adesso",
+    "count": "{{shown}} di {{total}}",
+    "less": "Mostra meno",
+    "allQueue": "Tutta la coda",
+    "caughtUp": "Sei in pari",
+    "emptyQueue": "Qui arrivano menzioni, elementi da rivedere, catture e attività in scadenza.",
+    "move": "Muovi",
+    "otherDue": "Altre attività in scadenza",
+    "assigned_one": "Altra riga assegnata ({{count}})",
+    "assigned_other": "Altre righe assegnate ({{count}})",
+    "filter": "Filtra per spazio",
+    "all": "Tutti",
+    "moreSpaces": "+{{count}}",
+    "only": "Solo {{workspace}}",
+    "showAll": "Mostra tutti gli spazi",
+    "new": "Nuovo",
+    "automatic": "Riassunto automatico"
+  },
+  "kind": {
+    "mention": "Menzione",
+    "task": "Riga assegnata",
+    "review": "Da rivedere",
+    "capture": "Cattura",
+    "page": "Pagina"
+  },
+  "brief": {
+    "mention": "In {{workspace}} hai ricevuto una menzione: «{{title}}».",
+    "task": "«{{title}}» è assegnata a te in {{workspace}}.",
+    "review": "«{{title}}» è da rivedere in {{workspace}}.",
+    "capture": "«{{title}}» è da archiviare in {{workspace}}.",
+    "page": "«{{title}}» è stata aggiornata in {{workspace}}."
+  },
+  "action": {
+    "done": "Fatto",
+    "snooze": "Posticipa",
+    "approve": "Approva",
+    "file": "Archivia",
+    "undo": "Annulla"
   }
 }

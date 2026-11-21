@@ -1,128 +1,160 @@
-import { useQueries } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
+import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
-import { isAdminRole, useDefaultProject, useLevels, useMe, useProjects } from '@/api/hooks'
+import { isAdminRole, useDefaultProject, useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
-import { LevelTag } from '@/components/LevelTag'
 import { Page } from '@/components/Page'
-import { Skeleton } from '@/components/ui/Skeleton'
-import { fetchChildren, isPageNode, pageKeys } from '@/features/pages/api'
-import { PageIcon } from '@/features/pages/PageIcon'
-import { pagePaths } from '@/features/pages/paths'
+import { Button } from '@/components/ui/Button'
 import { useHasPages } from '@/features/pages/ProjectPages'
-import { timeAgo } from '@/features/pages/time'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
-import { useConnections } from '@/features/sources/api'
+import {
+  ShellPageContext,
+  TopBarSlot,
+  useCurrentWorkspace,
+  usePageTitle,
+} from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { useConnections } from '@/features/sources/api'
 import { FirstRun } from './FirstRun'
+import { HomeFeed } from './HomeFeed'
+import { WorkspaceMark } from './WorkspaceMark'
 import { SampleBanner } from './SampleBanner'
 import { SetupChecklist } from './SetupChecklist'
 
-export function HomePage() {
+function WorkspaceSetup({ workspace }: { workspace: Workspace }) {
   const { t } = useTranslation('home')
-  const workspace = useCurrentWorkspace()
-  const label = useWorkspaceLabel()(workspace)
-  const me = useMe().data
-  const isPersonal = workspace.kind === 'personal'
-  const isAdmin = isAdminRole(workspace.role)
-  const canWrite = isAdmin || workspace.role === 'editor'
   const project = useDefaultProject(workspace.id)
   const hasPages = useHasPages(workspace.id)
   const connections = useConnections(workspace.id)
-  usePageTitle(t('title'))
-  const checklist = isAdmin && !workspace.is_sample
-
-  const firstName = me?.user.name.split(/\s+/)[0] ?? ''
-  // Brand new: nothing to read yet, so the home says what Syna is and how to begin.
-  const unknown = hasPages === undefined || connections.isPending
-  const fresh = !unknown && hasPages === false && (connections.data?.length ?? 0) === 0
-  const lead = fresh
-    ? `${isPersonal ? t('firstRun.introPersonal') : t('firstRun.introCompany')} ${t('firstRun.ask')}`
-    : isPersonal
-      ? t('leadPersonal')
-      : isAdmin
-        ? t('leadCompany', { workspace: label })
-        : t('leadMember', { workspace: label })
-
+  const fresh = hasPages === false && connections.isSuccess && connections.data.length === 0
+  const isAdmin = isAdminRole(workspace.role)
   return (
-    <Page title={t('welcome', { name: firstName })} lead={lead}>
-      <div className="grid gap-8">
-        {workspace.is_sample ? <SampleBanner workspace={workspace} /> : null}
-        {unknown ? (
-          <div aria-busy className="grid gap-3">
-            <Skeleton className="h-28 w-full rounded-lg" />
-          </div>
-        ) : fresh ? (
-          <FirstRun workspace={workspace} project={project} canWrite={canWrite} />
-        ) : null}
-        {checklist ? <SetupChecklist workspace={workspace} quiet={fresh} /> : null}
-        {/* What is left to set up comes first; what changed lately follows it. */}
-        {!unknown && !fresh ? <RecentlyUpdated workspace={workspace} /> : null}
-      </div>
-    </Page>
+    <>
+      {workspace.is_sample && <SampleBanner workspace={workspace} />}
+      {fresh && (
+        <>
+          <p className="max-w-(--measure) text-fg-muted">
+            {t(workspace.kind === 'personal' ? 'firstRun.introPersonal' : 'firstRun.introCompany')}{' '}
+            {t('firstRun.ask')}
+          </p>
+          <FirstRun
+            workspace={workspace}
+            project={project}
+            canWrite={isAdmin || workspace.role === 'editor'}
+          />
+        </>
+      )}
+      {isAdmin && !workspace.is_sample && <SetupChecklist workspace={workspace} quiet={fresh} />}
+    </>
   )
 }
 
-/** How many pages the home lists. */
-const RECENT = 8
+export function HomePage() {
+  const workspace = useCurrentWorkspace()
+  const all = useContext(ShellPageContext)?.allWorkspaces
+  return <Home key={all ? 'all' : workspace.id} />
+}
 
-/** The pages at the top of every project, most recently updated first: what moved lately. */
-function RecentlyUpdated({ workspace }: { workspace: Workspace }) {
+function Home() {
   const { t, i18n } = useTranslation('home')
-  const projects = useProjects(workspace.id)
-  const levels = useLevels(workspace.id)
-  const roots = useQueries({
-    queries: (projects.data ?? []).map((project) => ({
-      queryKey: pageKeys.children(project.id, null),
-      queryFn: () => fetchChildren(project.id, null),
-      staleTime: 30_000,
-    })),
-  })
-  const pages = (projects.data ?? [])
-    .flatMap((project, index) =>
-      (roots[index]?.data ?? []).filter(isPageNode).map((page) => ({ page, project })),
-    )
-    .sort((a, b) => b.page.updated_at.localeCompare(a.page.updated_at))
-    .slice(0, RECENT)
-  if (pages.length === 0) return null
-  const showLevels = workspace.kind !== 'personal'
-
+  const workspace = useCurrentWorkspace()
+  const shell = useContext(ShellPageContext)
+  const me = useMe().data
+  const label = useWorkspaceLabel()
+  const [filter, setFilter] = useState<string | null>(null)
+  const spaces = me?.workspaces ?? []
+  const all = shell?.allWorkspaces
+  const selected = all ? spaces.find((w) => w.id === filter) : workspace
+  const setup = selected ?? workspace
+  const [more, setMore] = useState(false)
+  usePageTitle(t('title'))
+  if (!me) return null
+  const chips = more ? spaces : spaces.slice(0, 5)
+  if (all && selected && !chips.includes(selected)) chips.push(selected)
   return (
-    <section aria-labelledby="recent-title" className="min-w-0">
-      <h2 id="recent-title" className="font-display text-xl font-semibold tracking-heading">
-        {t('recent.title')}
-      </h2>
-      <ul className="mt-3 border-y border-border">
-        {pages.map(({ page, project }) => {
-          const level = levels.data?.find((item) => item.rank === page.level_rank)
-          return (
-            <li key={page.id} className="border-t border-border first:border-t-0">
-              <Link
-                to={pagePaths.page(workspace.slug, project.slug, page.id)}
-                className="flex items-center gap-3 rounded-sm px-2 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
+    <Page
+      className="max-w-190 sm:px-12"
+      title={t('welcome', { name: me.user.name.split(/\s+/)[0] })}
+      eyebrow={new Intl.DateTimeFormat(i18n.language, {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+      }).format(new Date())}
+      below={
+        <div
+          role="group"
+          aria-label={t('feed.filter')}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {all ? (
+            <>
+              <Button
+                size="xs"
+                aria-pressed={!selected}
+                variant={selected ? 'secondary' : 'ghost'}
+                onClick={() => setFilter(null)}
               >
-                <PageIcon kind={page.kind} icon={page.icon} className="text-fg-subtle" />
-                <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
-                  <span
-                    className={
-                      page.title ? 'min-w-0 flex-1 truncate font-medium' : 'flex-1 text-fg-subtle'
-                    }
-                  >
-                    {page.title || t('recent.untitled')}
-                  </span>
-                  <span className="truncate text-xs text-fg-subtle sm:max-w-[40%] sm:text-sm">
-                    {project.name}
-                  </span>
-                </span>
-                {showLevels && level ? <LevelTag level={level} /> : null}
-                <span className="hidden text-xs whitespace-nowrap text-fg-subtle sm:inline">
-                  {timeAgo(page.updated_at, i18n.language)}
-                </span>
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
-    </section>
+                {t('feed.all')}
+              </Button>
+              {chips.map((w) => (
+                <Button
+                  key={w.id}
+                  variant={selected?.id === w.id ? 'ghost' : 'secondary'}
+                  size="xs"
+                  aria-pressed={selected?.id === w.id}
+                  onClick={() => setFilter(w.id)}
+                >
+                  <WorkspaceMark workspace={w} />
+                  {label(w)}
+                </Button>
+              ))}
+              {(more || chips.length < spaces.length) && (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  aria-expanded={more}
+                  onClick={() => setMore(!more)}
+                >
+                  {more
+                    ? t('feed.less')
+                    : t('feed.moreSpaces', { count: spaces.length - chips.length })}
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <span className="flex items-center gap-1 rounded-sm bg-secondary-soft px-2 py-1 text-xs font-semibold text-secondary-text">
+                <WorkspaceMark workspace={workspace} />
+                {t('feed.only', { workspace: label(workspace) })}
+              </span>
+              <Button size="xs" variant="ghost" onClick={shell?.showAllWorkspaces}>
+                {t('feed.showAll')}
+              </Button>
+            </>
+          )}
+        </div>
+      }
+    >
+      {shell?.firstCreateKind && (
+        <TopBarSlot slot="actions">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => shell.requestCreate?.(shell.firstCreateKind!)}
+          >
+            <Plus aria-hidden />
+            {t('feed.new')}
+          </Button>
+        </TopBarSlot>
+      )}
+      <div className="grid gap-7">
+        <HomeFeed
+          key={[me.user.id, selected?.id ?? 'all'].join('/')}
+          spaces={spaces}
+          workspaceId={selected?.id}
+          userId={me.user.id}
+        />
+        {setup.role !== 'guest' && <WorkspaceSetup key={setup.id} workspace={setup} />}
+      </div>
+    </Page>
   )
 }

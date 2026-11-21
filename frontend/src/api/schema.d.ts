@@ -4283,6 +4283,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/home': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Home */
+    get: operations['get_home']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/sidebar': {
     parameters: {
       query?: never
@@ -12990,6 +13007,99 @@ export interface components {
        * @constant
        */
       status: 'ok'
+    }
+    /** HomeAssignedRow */
+    HomeAssignedRow: {
+      /** Complete Status */
+      complete_status: string | null
+      /** Database Title */
+      database_title: string
+      /** Due */
+      due: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Previous Status */
+      previous_status: string | null
+      /** Project Name */
+      project_name: string
+      /** Project Slug */
+      project_slug: string
+      /** Status Property */
+      status_property: string | null
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Version */
+      version: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** HomeFeed */
+    HomeFeed: {
+      /** Assigned */
+      assigned: components['schemas']['HomeAssignedRow'][]
+      /** Mentions */
+      mentions: components['schemas']['NotificationItem'][]
+      /** Recent */
+      recent: components['schemas']['HomePageItem'][]
+      /** Reviews */
+      reviews: components['schemas']['HomeReview'][]
+    }
+    /** HomePageItem */
+    HomePageItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Project Name */
+      project_name: string
+      /** Project Slug */
+      project_slug: string
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** HomeReview */
+    HomeReview: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Pending */
+      pending: boolean
+      /**
+       * Raised At
+       * Format: date-time
+       */
+      raised_at: string
+      /** Title */
+      title: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** HookInput */
     HookInput: {
@@ -34009,6 +34119,46 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_home: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HomeFeed']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }
