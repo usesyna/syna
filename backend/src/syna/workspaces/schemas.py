@@ -199,6 +199,9 @@ class InviteBulkResult(BaseModel):
 # --- Projects ---------------------------------------------------------------
 
 
+VerificationDays = Literal[0, 30, 90, 180]
+
+
 class ProjectOut(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -208,6 +211,8 @@ class ProjectOut(BaseModel):
     visibility: ProjectVisibility
     default_level_rank: int
     fact_review_mode: FactReviewMode
+    verification_days: VerificationDays = Field(default=90, description="Zero means never expires.")
+    verification_reset_on_edit: bool = False
     is_default: bool
     page_display: ProjectPageDisplay
     role: Role = Field(description="Role of the caller in the project.")
@@ -231,6 +236,8 @@ class ProjectUpdate(BaseModel):
     default_level_rank: int | None = None
     fact_review_mode: FactReviewMode | None = None
     page_display: ProjectPageDisplay | None = None
+    verification_days: VerificationDays | None = None
+    verification_reset_on_edit: bool | None = None
     confirm_widening: bool = Field(
         default=False,
         description="Required to change the visibility from `private` to `workspace`: it "

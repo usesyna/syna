@@ -1,4 +1,38 @@
 {
+  "verification": {
+    "state": {
+      "verified": "Verified",
+      "expired": "Expired",
+      "unverified": "Unverified"
+    },
+    "verifiedUntil": "Verified by {{name}} until {{date}}",
+    "verifiedBy": "Verified by {{name}}",
+    "expiredOn": "Verification expired on {{date}}",
+    "unknownPerson": "a former member",
+    "details": "Verification",
+    "owner": "Owner",
+    "noOwner": "No owner",
+    "ownerLine": "Owner: {{name}}",
+    "you": "you",
+    "verifiedOn": "Verified on",
+    "expiry": "Expires on",
+    "never": "Never",
+    "whenOthersEdit": "When someone else edits",
+    "resets": "Verification resets",
+    "stays": "Stays verified",
+    "ranking": "Ask Syna prefers verified sources. Search uses verification to break ties.",
+    "verify": "Verify page",
+    "renew": "Verify again",
+    "assignOwner": "Assign owner",
+    "changeOwner": "Change owner",
+    "renewed": "Page verified",
+    "renewedUntil": "Verified until {{date}}",
+    "failed": "Could not verify the page",
+    "ownerFailed": "Could not change the owner",
+    "retryOwners": "Retry loading owners",
+    "expiredNotice": "Verification expired on {{date}}.",
+    "expiredAdvice": "If the page is still accurate, verify it again. If it needs changes, update it first."
+  },
   "untitled": "Untitled",
   "create": {
     "failed": "The page couldn't be created"

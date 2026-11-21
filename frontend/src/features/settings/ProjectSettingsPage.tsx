@@ -19,6 +19,7 @@ import { LoadError } from '@/components/LoadError'
 import { StackedItem, StackedList } from '@/components/StackedList'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
+import { Switch } from '@/components/ui/Checkbox'
 import {
   Dialog,
   DialogBody,
@@ -41,6 +42,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { visibilityChange } from './access'
+import { pageKeys } from '@/features/pages/api'
 import { ExportSection } from '@/features/exports/ExportSection'
 import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { settingsKeys, useAccess, useProjectMembers } from './api'
@@ -49,6 +51,8 @@ import type { ProjectMember } from './api'
 type Visibility = Schemas['ProjectVisibility']
 type VisibilityChange = Schemas['ProjectVisibilityChange']
 type ReviewMode = Schemas['FactReviewMode']
+type VerificationDays = NonNullable<Schemas['ProjectUpdate']['verification_days']>
+const VERIFICATION_DAYS: VerificationDays[] = [30, 90, 180, 0]
 type ProjectRole = 'admin' | 'editor' | 'viewer'
 
 const PROJECT_ROLES: ProjectRole[] = ['admin', 'editor', 'viewer']
@@ -134,6 +138,10 @@ function SettingsForm({ project }: { project: Project }) {
   const [visibility, setVisibility] = useState<Visibility>(project.visibility)
   const [level, setLevel] = useState(project.default_level_rank)
   const [review, setReview] = useState<ReviewMode>(project.fact_review_mode)
+  const currentDays = project.verification_days ?? 90
+  const currentReset = project.verification_reset_on_edit ?? false
+  const [verificationDays, setVerificationDays] = useState<VerificationDays>(currentDays)
+  const [resetVerification, setResetVerification] = useState(currentReset)
   const [confirming, setConfirming] = useState(false)
   // Opening a private project to the workspace: who gains access, as the server counts it.
   const [widening, setWidening] = useState<VisibilityChange | null>(null)
@@ -148,7 +156,9 @@ function SettingsForm({ project }: { project: Project }) {
     icon !== (project.icon ?? null) ||
     visibilityChanged ||
     level !== project.default_level_rank ||
-    review !== project.fact_review_mode
+    review !== project.fact_review_mode ||
+    verificationDays !== currentDays ||
+    resetVerification !== currentReset
 
   const opening = visibilityChanged && visibility === 'workspace'
 
@@ -177,6 +187,9 @@ function SettingsForm({ project }: { project: Project }) {
             visibility: visibilityChanged ? visibility : undefined,
             default_level_rank: level !== project.default_level_rank ? level : undefined,
             fact_review_mode: review !== project.fact_review_mode ? review : undefined,
+            verification_days: verificationDays !== currentDays ? verificationDays : undefined,
+            verification_reset_on_edit:
+              resetVerification !== currentReset ? resetVerification : undefined,
             // Widening is sent only after its audience was shown and confirmed.
             confirm_widening: opening && confirming ? true : undefined,
           },
@@ -187,6 +200,8 @@ function SettingsForm({ project }: { project: Project }) {
       setWidening(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspace.id) }),
+        (verificationDays !== currentDays || resetVerification !== currentReset) &&
+          queryClient.invalidateQueries({ queryKey: pageKeys.all }),
         canChangeVisibility &&
           queryClient.invalidateQueries({ queryKey: settingsKeys.access(workspace.id) }),
       ])
@@ -284,6 +299,27 @@ function SettingsForm({ project }: { project: Project }) {
             { value: 'auto', label: t('project.auto'), description: t('project.autoHelp') },
             { value: 'queue', label: t('project.queue'), description: t('project.queueHelp') },
           ]}
+        />
+        <FormField label={t('project.verificationInterval')} help={t('project.verificationHelp')}>
+          <Select
+            value={verificationDays}
+            onChange={(event) =>
+              setVerificationDays(Number(event.target.value) as VerificationDays)
+            }
+          >
+            {VERIFICATION_DAYS.map((days) => (
+              <option key={days} value={days}>
+                {days
+                  ? t('project.verificationDays', { count: days })
+                  : t('project.verificationNever')}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <Switch
+          label={t('project.verificationReset')}
+          checked={resetVerification}
+          onCheckedChange={setResetVerification}
         />
         <div>
           <Button

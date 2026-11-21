@@ -677,6 +677,7 @@ class Room:
             editor_id=self.last_editor_id,
             content_author_known=len(editors) == 1 and None not in editors,
             agent_revision=agent_revision,
+            editor_ids={editor for editor in editors if editor is not None},
         )
 
     @contextlib.contextmanager

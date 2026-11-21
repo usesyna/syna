@@ -133,6 +133,8 @@
     "unreadBody": "Nessuna notifica da leggere. Menzioni e risposte compariranno qui appena arrivano."
   },
   "kinds": {
+    "page_verification_expired": "La verifica della tua pagina è scaduta",
+    "page_verification_expired_place": "La verifica di «{{place}}» è scaduta",
     "mention": "ti ha menzionato",
     "mention_place": "ti ha menzionato in {{place}}",
     "direct_message": "ti ha scritto",

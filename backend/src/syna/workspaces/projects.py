@@ -214,6 +214,8 @@ async def update_project(
         visibility=payload.visibility,
         default_level_rank=payload.default_level_rank,
         fact_review_mode=payload.fact_review_mode,
+        verification_days=payload.verification_days,
+        verification_reset_on_edit=payload.verification_reset_on_edit,
         icon=payload.icon,
         icon_set="icon" in payload.model_fields_set,
         page_display=payload.page_display,

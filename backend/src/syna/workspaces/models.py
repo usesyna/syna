@@ -120,6 +120,7 @@ class Project(UpdatedAtMixin, Base):
     __tablename__ = "projects"
     __table_args__ = (
         UniqueConstraint("workspace_id", "slug"),
+        CheckConstraint("verification_days IN (0, 30, 90, 180)", name="verification_days_known"),
         # Target of project_members' composite foreign key.
         UniqueConstraint("workspace_id", "id"),
         ForeignKeyConstraint(
@@ -151,6 +152,8 @@ class Project(UpdatedAtMixin, Base):
     fact_review_mode: Mapped[FactReviewMode] = mapped_column(
         string_enum(FactReviewMode, "fact_review_mode"), server_default=FactReviewMode.AUTO.value
     )
+    verification_days: Mapped[int] = mapped_column(Integer, server_default=text("90"))
+    verification_reset_on_edit: Mapped[bool] = mapped_column(server_default=text("false"))
     is_default: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     was_default_when_trashed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))

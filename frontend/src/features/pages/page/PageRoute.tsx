@@ -53,6 +53,7 @@ import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
 import { PageSections } from './PageSections'
 import { PageBody } from './PageBody'
+import { PageVerification } from './PageVerification'
 import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
@@ -505,38 +506,40 @@ function PageView({
           />
         </div>
         {!isRow ? (
-          <p className="mt-3 text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
-            {editedBy ? (
-              <Trans
-                t={tCommon}
-                i18nKey="page.edited"
-                values={{ time: timeAgo(page.updated_at, i18n.language), name: editedBy }}
-                components={{ b: <b /> }}
-              />
-            ) : (
-              t('page.edited', { time: timeAgo(page.updated_at, i18n.language) })
-            )}
-            {createdBy && !isPersonal ? (
-              <>
-                <DotSeparator className="mx-1.5 align-middle" />
+          <PageVerification page={page} userId={me.user.id} canEdit={canEdit} closed={closed}>
+            <span className="text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
+              {editedBy ? (
                 <Trans
                   t={tCommon}
-                  i18nKey="page.created"
-                  values={{ name: createdBy, date: shortDate(page.created_at, i18n.language) }}
+                  i18nKey="page.edited"
+                  values={{ time: timeAgo(page.updated_at, i18n.language), name: editedBy }}
                   components={{ b: <b /> }}
                 />
-              </>
-            ) : null}
-            {page.kind === 'doc' && !trashed ? (
-              <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
-            ) : null}
-            <DotSeparator className="mx-1.5 align-middle" />
-            <SyncIndicator
-              status={shownStatus}
-              readOnly={!canEdit}
-              uploadProgress={uploadProgress}
-            />
-          </p>
+              ) : (
+                t('page.edited', { time: timeAgo(page.updated_at, i18n.language) })
+              )}
+              {createdBy && !isPersonal ? (
+                <>
+                  <DotSeparator className="mx-1.5 align-middle" />
+                  <Trans
+                    t={tCommon}
+                    i18nKey="page.created"
+                    values={{ name: createdBy, date: shortDate(page.created_at, i18n.language) }}
+                    components={{ b: <b /> }}
+                  />
+                </>
+              ) : null}
+              {page.kind === 'doc' && !trashed ? (
+                <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
+              ) : null}
+              <DotSeparator className="mx-1.5 align-middle" />
+              <SyncIndicator
+                status={shownStatus}
+                readOnly={!canEdit}
+                uploadProgress={uploadProgress}
+              />
+            </span>
+          </PageVerification>
         ) : null}
 
         {isRow ? (

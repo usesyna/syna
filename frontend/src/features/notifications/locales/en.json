@@ -133,6 +133,8 @@
     "unreadBody": "Nothing unread. Mentions and replies will appear here as they come."
   },
   "kinds": {
+    "page_verification_expired": "Your page verification expired",
+    "page_verification_expired_place": "Verification expired for “{{place}}”",
     "mention": "mentioned you",
     "mention_place": "mentioned you in {{place}}",
     "direct_message": "sent you a message",

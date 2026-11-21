@@ -96,14 +96,16 @@ from syna.ask.service import (
     HistoryTurn,
     _stable_end,
     clean_answer,
+    source_verification,
 )
 from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.mcp import content
-from syna.memory.models import MemoryItem
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
-from syna.pages.models import Page
+from syna.pages.models import Page, VerificationState
 from syna.permissions import Principal
+from syna.search.service import page_verifications
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Workspace
@@ -204,7 +206,8 @@ say that it is proposed and waits for their confirmation; never say that it was 
 exactly {NOT_COVERED_MARKER} and nothing else.
 6. Answer in the language of the question. Be concise. You may use Markdown (bold, lists, \
 tables, code), never links, images, URLs or HTML.
-7. Call the tools you need first and write your answer once you have what you need."""
+7. Call the tools you need first and write your answer once you have what you need.
+8. Prefer verified sources when they cover the question."""
 
 # Short labels of the tools, for the steps a person sees.
 _LABELS = {
@@ -676,16 +679,31 @@ class AgentTurn:
         assert invocation.outcome is not None
         new: list[AskSource] = []
         legend = []
+        verification = await page_verifications(
+            self.session,
+            self.principal,
+            {row.id for row in rows if isinstance(row, MemoryItem) and row.kind is MemoryKind.PAGE},
+        )
+        ranked = []
         for row in rows:
+            passage = conversations.tool_source(row, page_verification=verification.get(row.id))
+            trust = source_verification(
+                passage.page_verification, passage.memory_kind, passage.verified
+            )
+            ranked.append((row, passage, trust))
+        ranked.sort(key=lambda entry: entry[2] is not VerificationState.VERIFIED)
+        for row, passage, trust in ranked:
             source = result.sources[source_of(row).key]
             number = self.numbers.get(source.key)
             if number is None:
                 number = self.numbers[source.key] = len(self.sources) + 1
-                cited = AskSource(number, conversations.tool_source(row, await self._excerpt(row)))
+                cited = AskSource(
+                    number, dataclasses.replace(passage, text=await self._excerpt(row))
+                )
                 self.sources.append(cited)
                 new.append(cited)
-            title = self.sources[number - 1].passage.title or "(untitled)"
-            legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id}")
+            title = passage.title or "(untitled)"
+            legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id} ({trust.value})")
         text = invocation.outcome.text
         if legend:
             text = (

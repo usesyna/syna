@@ -19,6 +19,7 @@ const TYPING_MS = 90
 /** Pages and memories whose title matches what is typed in the palette, and the way to the search screen. */
 export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
   const { t } = useTranslation('search')
+  const { t: tPages } = useTranslation('pages')
   const { t: tCommon } = useTranslation()
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
@@ -78,7 +79,11 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
         ) : (
           <ItemIcon item={item} className={iconSm} />
         ),
-        hint: [page ? null : typeName(item), suggestionPlace(item, workspace.id)]
+        hint: [
+          page ? null : typeName(item),
+          suggestionPlace(item, workspace.id),
+          item.page_verification ? tPages(`verification.state.${item.page_verification}`) : null,
+        ]
           .filter(Boolean)
           .join(' · '),
         href,

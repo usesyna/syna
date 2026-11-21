@@ -273,6 +273,32 @@ async def test_two_editors_converge_and_the_server_derives_the_text(
     assert stored["updated_by_id"] in (str(world.editor.id), str(world.admin.id))
 
 
+async def test_verification_resets_if_a_collaborator_edits_before_the_owner(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "SAVE_DEBOUNCE_SECONDS", 30)
+    client = world.owner.client
+    policy = await client.patch(
+        f"/projects/{world.general}", json={"verification_reset_on_edit": True}
+    )
+    assert policy.is_success, policy.text
+    page = await create(world.owner, world.general, "Shared policy")
+    path = f"/pages/{page['id']}"
+    assert (await client.post(f"{path}/verification")).is_success
+    collaborator = await Collaborator.join(server, world.editor, page)
+    owner = await Collaborator.join(server, world.owner, page)
+    try:
+        await eventually(lambda: collaborator.synced.is_set() and owner.synced.is_set())
+        await collaborator.type("A collaborator edits.")
+        await owner.type("The owner edits last.")
+        await rooms.flush(uuid.UUID(page["id"]))
+        response = await client.get(path)
+        assert response.json()["verification"]["state"] == "unverified"
+    finally:
+        await collaborator.leave()
+        await owner.leave()
+
+
 async def test_awareness_is_relayed_and_removed_when_a_client_leaves(
     world: World, server: Server
 ) -> None:

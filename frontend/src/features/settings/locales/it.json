@@ -38,6 +38,12 @@
     "private": "Solo i suoi membri"
   },
   "project": {
+    "verificationInterval": "Intervallo di verifica delle pagine",
+    "verificationDays_one": "{{count}} giorno",
+    "verificationDays_other": "{{count}} giorni",
+    "verificationNever": "Non scade mai",
+    "verificationHelp": "Si applica alla prossima verifica di ogni pagina.",
+    "verificationReset": "Azzera la verifica se una pagina viene modificata da un’altra persona",
     "lead": "Decidi chi può aprire questo progetto e da che livello parte il suo contenuto. Proprietari e amministratori dello spazio di lavoro possono sempre aprirlo.",
     "personalLead": "Imposta il livello di riservatezza iniziale e scegli quando usare i fatti estratti.",
     "open": "Apri il progetto",

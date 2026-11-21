@@ -320,6 +320,7 @@
     "body": "The connection dropped before Syna finished, so nothing was saved. Ask again to get the full answer."
   },
   "notes": {
+    "unverified": "This answer relies only on unverified or expired sources.",
     "ceiling": "Some matching content wasn't used: its confidentiality level keeps it from being sent to the model provider.",
     "leftOut": "Content from your other workspaces was left out, because they use a different model provider."
   },

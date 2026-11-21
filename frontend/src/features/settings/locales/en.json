@@ -38,6 +38,12 @@
     "private": "Only its members"
   },
   "project": {
+    "verificationInterval": "Page verification interval",
+    "verificationDays_one": "{{count}} day",
+    "verificationDays_other": "{{count}} days",
+    "verificationNever": "Never expires",
+    "verificationHelp": "Applies the next time a page is verified.",
+    "verificationReset": "Reset verification when someone other than the owner edits a page",
     "lead": "Change who can open this project and how its content starts out. Owners and admins of the workspace can always open it.",
     "personalLead": "Set the default confidentiality level and choose when extracted facts are ready to use.",
     "open": "Open project",

@@ -1,4 +1,12 @@
-import { AlertTriangle, AtSign, Check, CornerDownRight, MessageSquare, Plus } from 'lucide-react'
+import {
+  AlertTriangle,
+  AtSign,
+  Check,
+  Clock3,
+  CornerDownRight,
+  MessageSquare,
+  Plus,
+} from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 /*
@@ -18,6 +26,7 @@ export const KNOWN = [
   'comment_thread_resolved',
   'claude_code_tasks',
   'scheduled_message_failed',
+  'page_verification_expired',
 ] as const
 
 export type KnownKind = (typeof KNOWN)[number]
@@ -38,6 +47,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   comment_thread_resolved: Check,
   claude_code_tasks: Plus,
   scheduled_message_failed: AlertTriangle,
+  page_verification_expired: Clock3,
   other: MessageSquare,
 }
 

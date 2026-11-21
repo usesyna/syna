@@ -4,8 +4,16 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
-from syna.ask.service import MAX_QUESTION_LENGTH, AskSource, Mode, Outcome, ToolSource
+from syna.ask.service import (
+    MAX_QUESTION_LENGTH,
+    AskSource,
+    Mode,
+    Outcome,
+    ToolSource,
+    source_verification,
+)
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.pages.models import VerificationState
 from syna.search.service import SearchFilters
 
 Question = Annotated[
@@ -90,6 +98,7 @@ class AskSourceOut(BaseModel):
     level_rank: int | None = None
     origin: FactOrigin | None = None
     verified: bool | None = None
+    verification_state: VerificationState | None = None
     occurred_at: datetime | None = None
     excerpt: str | None = Field(default=None, description="The passage the answer used.")
 
@@ -114,6 +123,9 @@ class AskSourceOut(BaseModel):
             level_rank=passage.level_rank,
             origin=passage.origin,
             verified=passage.verified,
+            verification_state=source_verification(
+                passage.page_verification, passage.kind, passage.verified
+            ),
             occurred_at=passage.occurred_at,
             excerpt=passage.text,
         )
@@ -137,6 +149,9 @@ class AskSourceOut(BaseModel):
             level_rank=passage.level_rank,
             origin=passage.origin,
             verified=passage.verified,
+            verification_state=source_verification(
+                passage.page_verification, passage.memory_kind, passage.verified
+            ),
             occurred_at=passage.occurred_at,
             excerpt=excerpt or None,
         )
@@ -151,6 +166,7 @@ class AskSourceOut(BaseModel):
         excerpt: str,
         page_id: uuid.UUID | None,
         whiteboard_id: uuid.UUID | None,
+        page_verification: VerificationState | None = None,
     ) -> Self:
         return cls(
             state="available",
@@ -168,6 +184,7 @@ class AskSourceOut(BaseModel):
             level_rank=item.level_rank,
             origin=item.origin,
             verified=item.verified,
+            verification_state=source_verification(page_verification, item.kind, item.verified),
             occurred_at=item.occurred_at,
             excerpt=excerpt,
         )

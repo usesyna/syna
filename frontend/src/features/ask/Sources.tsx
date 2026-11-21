@@ -7,10 +7,11 @@ import { LevelTag } from '@/components/LevelTag'
 import { Kbd } from '@/components/ui/Kbd'
 import { iconXs } from '@/components/ui/icon'
 import { plainText } from '@/features/memories/describe'
-import { ItemIcon, TrustMark, useSourceName } from '@/features/memories/marks'
+import { ItemIcon, useSourceName } from '@/features/memories/marks'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
 import { sourceTitle } from './answer'
+import { VerificationMark } from '@/features/pages/VerificationMark'
 import type { AskSource } from './api'
 import { useLeavingRows } from './leaving'
 import { useSourceTargets } from './sourceLinks'
@@ -238,12 +239,14 @@ function SourceRow({
       >
         <SourceNumber value={number} active={active} />
         <ItemIcon item={source} className={cn(iconXs, 'shrink-0')} />
-        <span className="flex min-h-(--row-height) min-w-0 items-center">{titleNode}</span>
+        <span className="min-w-0 self-center py-1.5">
+          <span className="flex min-w-0 items-center">{titleNode}</span>
+          <VerificationMark state={source.verification_state ?? 'unverified'} />
+        </span>
         <span className="flex min-w-0 items-center justify-end gap-1.5 text-xs text-fg-subtle max-sm:hidden">
           {/* The key that opens it, from the answer the keyboard is on. */}
           {active && number <= 9 ? <Kbd aria-hidden>{number}</Kbd> : null}
           <span className="truncate">{meta}</span>
-          <TrustMark item={source} />
           {source.url ? (
             <a
               href={source.url}

@@ -11,6 +11,7 @@ import {
   CirclePause,
   CloudOff,
   Layers,
+  CircleAlert,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -401,9 +402,27 @@ function QuietNotes({ turn }: { turn: AskTurn }) {
   const { t } = useTranslation('ask')
   const fellBack = turn.notice === 'agent_unavailable'
   const disabled = turn.notice === 'agent_disabled'
-  if (!turn.ceiling_limited && !turn.workspaces_left_out && !fellBack && !disabled) return null
+  const unverified =
+    turn.outcome === 'answered' &&
+    Boolean(turn.answer) &&
+    !turn.withheld &&
+    turn.sources.length > 0 &&
+    turn.sources.every(
+      (source) =>
+        source.state === 'available' &&
+        source.verification_state != null &&
+        source.verification_state !== 'verified',
+    )
+  if (!turn.ceiling_limited && !turn.workspaces_left_out && !fellBack && !disabled && !unverified)
+    return null
   return (
     <div className="mt-3 grid gap-1 text-xs text-fg-subtle">
+      {unverified ? (
+        <p className="flex gap-1.5 text-warning-text">
+          <CircleAlert aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
+          {t('notes.unverified')}
+        </p>
+      ) : null}
       {fellBack || disabled ? (
         <p className="flex gap-1.5">
           <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />

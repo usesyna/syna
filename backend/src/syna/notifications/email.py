@@ -58,6 +58,7 @@ PHRASES = {
         "comment_thread_opened": "opened a comment thread",
         "comment_thread_resolved": "resolved a comment thread",
         "claude_code_tasks": "reported new tasks from Claude Code",
+        "page_verification_expired": "needs to be verified again",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -70,12 +71,15 @@ PHRASES = {
         "comment_thread_opened": "ha aperto un thread di commenti",
         "comment_thread_resolved": "ha risolto un thread di commenti",
         "claude_code_tasks": "ha segnalato nuove attività da Claude Code",
+        "page_verification_expired": "va verificata di nuovo",
     },
 }
 
 _TEXT = {
     "en": {
         "someone": "Someone",
+        "page_verification": "Page verification expired",
+        "the_page": "The page",
         "default_phrase": "notified you",
         "in": " in {place}",
         "title_many": "{count} updates are waiting for you",
@@ -97,6 +101,8 @@ _TEXT = {
     },
     "it": {
         "someone": "Qualcuno",
+        "page_verification": "Verifica della pagina scaduta",
+        "the_page": "La pagina",
         "default_phrase": "ti ha notificato",
         "in": " in {place}",
         "title_many": "Ti aspettano {count} novità",
@@ -261,8 +267,7 @@ async def sweep(session: AsyncSession) -> int:
 def _subject(language: str, who: str, kind: str, place: str | None, count: int) -> str:
     """``Giulia ti ha menzionato in #lancio``, with ``, e altre 2 novità`` when there are more."""
     text = _TEXT[language]
-    where = text["in"].format(place=place) if place else ""
-    lead = f"{who.split()[0] if who.split() else who} {_phrase(language, kind)}{where}"
+    lead = headline(language, who.split()[0] if who.split() else who, kind, place)
     if count == 1:
         return lead
     more = "subject_more_one" if count == 2 else "subject_more"
@@ -277,6 +282,8 @@ def headline(language: str, who: str | None, kind: str, place: str | None) -> st
     """``Giulia Rossi ti ha menzionato in #lancio``: the title of a push notification."""
     text = _TEXT[language]
     where = text["in"].format(place=place) if place else ""
+    if kind == "page_verification_expired":
+        return text["page_verification"] + where
     return f"{who or text['someone']} {_phrase(language, kind)}{where}"
 
 
@@ -377,7 +384,12 @@ async def _send(
         )
         items.append(
             mail.Item(
-                mail.Person(names.get(row.actor_id, text["someone"]), str(row.actor_id or "")),
+                mail.Person(
+                    text["the_page"]
+                    if row.kind == "page_verification_expired"
+                    else names.get(row.actor_id, text["someone"]),
+                    str(row.actor_id or ""),
+                ),
                 _phrase(language, row.kind),
                 time=row.created_at.astimezone(zone).strftime("%H:%M"),
                 quote=shown[row.id].excerpt if full else None,

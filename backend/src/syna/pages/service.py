@@ -18,7 +18,7 @@ step, and deletes the ones a purge detached.
 """
 
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -55,7 +55,7 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
-from syna.pages import display, document
+from syna.pages import display, document, verification
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
@@ -360,6 +360,7 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
         display_defaults=defaults,
         display_overrides=overrides,
         cover=cover_out(page),
+        verification=await verification.details(session, found),
     )
 
 
@@ -913,6 +914,7 @@ async def update_page(session: AsyncSession, found: PageAccess, changes: dict[st
             },
         )
     if renamed:
+        await verification.reset_after_edit(session, page.id, (found.access.user_id,))
         await _record_rename(session, page.workspace_id, page.id, title)
 
 
@@ -1564,6 +1566,7 @@ async def store_content(
     content_author_known: bool = True,
     restored_from_id: uuid.UUID | None = None,
     agent_revision: AgentRevision | None = None,
+    editor_ids: Collection[uuid.UUID] | None = None,
 ) -> int | None:
     """Store the document of a page with what was derived from it; returns the new version.
 
@@ -1650,6 +1653,10 @@ async def store_content(
         )
         .execution_options(synchronize_session=False)
     )
+    if editor_ids is None:
+        editor_ids = (editor_id,) if editor_id is not None else ()
+    if editor_ids and state != page.state:
+        await verification.reset_after_edit(session, page_id, editor_ids)
     if restored_from_id is not None or agent_revision is not None:
         await _add_revision(
             session,

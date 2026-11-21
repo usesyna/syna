@@ -16,6 +16,7 @@ from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
 from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
 from syna.pages.service import PageAccess
+from syna.pages.verification import expired
 from syna.permissions import Principal
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings as workspace_settings
@@ -98,9 +99,7 @@ def _stale(
     scope = permissions.access_scope(
         principal, workspace_id=workspace_id, project_id=project_id
     ).cte("edit_scope")
-    last_activity = func.greatest(
-        Page.updated_at, func.coalesce(PageReview.reviewed_at, Page.updated_at)
-    )
+    last_activity = func.greatest(Page.updated_at, PageReview.reviewed_at, Page.verified_at)
     backlinks, citations = _usage(principal, workspace_id)
     stmt = (
         select(
@@ -123,7 +122,7 @@ def _stale(
             Page.workspace_id == workspace_id,
             Page.trashed_at.is_(None),
             Page.kind.in_(_LISTED_KINDS),
-            last_activity < cutoff,
+            or_(last_activity < cutoff, expired()),
         )
     )
     return stmt, backlinks + citations, last_activity
@@ -148,7 +147,9 @@ async def stale_pages(
     stmt, usage, last_activity = _stale(principal, workspace_id, project_id, cutoff)
     total = await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = await session.execute(
-        stmt.order_by(usage.desc(), last_activity, Page.id).limit(limit).offset(offset)
+        stmt.order_by(expired().is_(True).desc(), usage.desc(), last_activity, Page.id)
+        .limit(limit)
+        .offset(offset)
     )
     pages = [
         StalePage(

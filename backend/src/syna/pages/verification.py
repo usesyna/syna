@@ -1,0 +1,247 @@
+"""Ownership and verification of document pages."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Collection
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
+
+from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.auth.models import User, UserKind
+from syna.errors import ApiError
+from syna.pages.models import Page, PageKind, VerificationState
+from syna.pages.schemas import PageOwner, PageVerification
+from syna.permissions import Principal, Role
+from syna.workspaces.models import Project, WorkspaceMember
+
+if TYPE_CHECKING:
+    from syna.pages.service import PageAccess
+
+
+def expired():
+    return and_(Page.verified_at.is_not(None), Page.verification_expires_at <= func.now())
+
+
+def state_of(page: Page) -> VerificationState:
+    if page.verified_at is None:
+        return VerificationState.UNVERIFIED
+    if page.verification_expires_at and page.verification_expires_at <= datetime.now(UTC):
+        return VerificationState.EXPIRED
+    return VerificationState.VERIFIED
+
+
+def state_column():
+    return case(
+        (Page.verified_at.is_(None), VerificationState.UNVERIFIED.value),
+        (expired(), VerificationState.EXPIRED.value),
+        else_=VerificationState.VERIFIED.value,
+    )
+
+
+def can_verify(found: PageAccess) -> bool:
+    return found.access.role.at_least(Role.EDITOR) or (
+        found.page.owner_id == found.access.user_id and found.principal.token_id is None
+    )
+
+
+async def details(session: AsyncSession, found: PageAccess) -> PageVerification | None:
+    page = found.page
+    if page.kind is not PageKind.DOC or page.trashed_at is not None:
+        return None
+    project = await session.get_one(Project, page.project_id)
+    people = {person for person in (page.owner_id, page.verified_by_id) if person is not None}
+    names = (
+        dict((await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all())
+        if people
+        else {}
+    )
+    return PageVerification(
+        state=state_of(page),
+        owner_id=page.owner_id,
+        owner_name=names.get(page.owner_id),
+        verified_by_name=names.get(page.verified_by_id),
+        verified_by_id=page.verified_by_id,
+        verified_at=page.verified_at,
+        expires_at=page.verification_expires_at,
+        interval_days=project.verification_days,
+        reset_on_edit=project.verification_reset_on_edit,
+        can_verify=can_verify(found),
+    )
+
+
+async def _lock(session: AsyncSession, found: PageAccess) -> PageAccess:
+    from syna.pages import service
+
+    project_id = found.page.project_id
+    page_id = found.page.id
+    await session.execute(
+        select(Project.id).where(Project.id == project_id).with_for_update(read=True)
+    )
+    await session.execute(select(Page.id).where(Page.id == page_id).with_for_update())
+    current = await service.get_page(session, found.principal, page_id, in_trash=False)
+    if current.page.project_id != project_id:
+        raise ApiError(409, "page.moved", "The page moved. Try again.")
+    if current.page.kind is not PageKind.DOC:
+        raise ApiError(409, "page.verification_unsupported", "Only document pages can be verified.")
+    return current
+
+
+async def _record(session: AsyncSession, page: Page, action: str, **metadata) -> None:
+    await events.emit(
+        session,
+        action,
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+        metadata={"project_id": page.project_id, **metadata},
+    )
+
+
+async def eligible_owners(session: AsyncSession, found: PageAccess) -> list[PageOwner]:
+    page = found.page
+    if page.kind is not PageKind.DOC:
+        return []
+    people = list(
+        await session.execute(
+            select(User.id, User.name)
+            .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+            .where(
+                WorkspaceMember.workspace_id == page.workspace_id,
+                User.is_active,
+                User.kind == UserKind.PERSON,
+            )
+            .order_by(func.lower(User.name), User.id)
+        )
+    )
+    readers = await permissions.readers_of(
+        session,
+        page.workspace_id,
+        page.project_id,
+        page.level_rank,
+        {person.id for person in people},
+    )
+    return [PageOwner(id=person.id, name=person.name) for person in people if person.id in readers]
+
+
+async def set_owner(session: AsyncSession, found: PageAccess, owner_id: uuid.UUID | None) -> None:
+    from syna.pages import service
+
+    current = await _lock(session, found)
+    permissions.ensure_role(current.access, Role.EDITOR)
+    page = current.page
+    if page.owner_id == owner_id:
+        return
+    if owner_id is not None:
+        user = await session.get(User, owner_id)
+        owner = (
+            await service.find_page(
+                session, Principal(user_id=owner_id, two_step_verified=True), page.id
+            )
+            if user and user.is_active and user.kind is UserKind.PERSON
+            else None
+        )
+        if owner is None:
+            raise ApiError(422, "page.owner_unavailable", "Choose a person who can open this page.")
+    page.owner_id = owner_id
+    page.verification_notified_at = None
+    await _record(session, page, "page.change_owner", owner_id=owner_id)
+
+
+async def verify(session: AsyncSession, found: PageAccess) -> None:
+    current = await _lock(session, found)
+    if not can_verify(current):
+        permissions.ensure_role(current.access, Role.EDITOR)
+    page = current.page
+    actor = current.access.user_id
+    user = await session.get(User, actor)
+    if user is None or user.kind is not UserKind.PERSON:
+        raise ApiError(403, "page.verification_person_required", "A person must verify the page.")
+    project = await session.get_one(Project, page.project_id, populate_existing=True)
+    now = datetime.now(UTC)
+    page.owner_id = page.owner_id or actor
+    page.verified_by_id = actor
+    page.verified_at = now
+    days = project.verification_days
+    page.verification_expires_at = now + timedelta(days=days) if days else None
+    page.verification_notified_at = None
+    await _record(session, page, "page.verify", interval_days=days)
+
+
+async def reset_after_edit(
+    session: AsyncSession, page_id: uuid.UUID, editor_ids: Collection[uuid.UUID]
+) -> None:
+    editor_id = next(iter(editor_ids)) if len(editor_ids) == 1 else None
+    owner = func.coalesce(Page.owner_id, Page.verified_by_id)
+    edited_by_someone_else = len(editor_ids) > 1 or owner.is_distinct_from(editor_id)
+    reset = await session.execute(
+        update(Page)
+        .where(
+            Page.id == page_id,
+            Page.verified_at.is_not(None),
+            or_(Page.verification_expires_at.is_(None), Page.verification_expires_at > func.now()),
+            edited_by_someone_else,
+            select(Project.verification_reset_on_edit)
+            .where(Project.id == Page.project_id)
+            .scalar_subquery(),
+        )
+        .values(
+            verified_at=None,
+            verified_by_id=None,
+            verification_expires_at=None,
+            verification_notified_at=None,
+        )
+        .returning(Page.workspace_id, Page.project_id)
+    )
+    row = reset.one_or_none()
+    if row is not None:
+        await events.emit(
+            session,
+            "page.reset_verification",
+            workspace_id=row.workspace_id,
+            target_type="page",
+            target_id=page_id,
+            actor_user_id=editor_id,
+            metadata={"project_id": row.project_id},
+        )
+
+
+async def notify_expired(session: AsyncSession) -> int:
+    """Send one notice per expiry, in the same transaction as recording delivery."""
+    # Imported here: the notification centre imports the page service through its sources.
+    from syna.notifications import registry
+
+    pages = list(
+        await session.scalars(
+            select(Page)
+            .where(
+                expired(),
+                Page.trashed_at.is_(None),
+                Page.owner_id.is_not(None),
+                Page.verification_notified_at.is_(None),
+                permissions.active_project(Page.project_id),
+            )
+            .order_by(Page.verification_expires_at, Page.id)
+            .limit(100)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for page in pages:
+        notices = await registry.create(
+            session,
+            registry.Notice(
+                kind="page_verification_expired",
+                workspace_id=page.workspace_id,
+                user_ids=[page.owner_id],
+                source=registry.Ref("page", page.id),
+                target=registry.Ref(
+                    "page_verification", uuid.uuid5(page.id, page.verified_at.isoformat())
+                ),
+            ),
+        )
+        page.verification_notified_at = datetime.now(UTC)
+        await registry.publish(session, notices)
+    return len(pages)

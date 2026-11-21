@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Select } from '@/components/ui/Input'
+import { useVerifyPage } from '@/features/pages/api'
+import { VerificationMark } from '@/features/pages/VerificationMark'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit, canEditIn } from '@/features/pages/roles'
@@ -178,10 +180,13 @@ function StaleRow({
   projects: Project[]
 }) {
   const { t, i18n } = useTranslation('health')
+  const { t: tPages } = useTranslation('pages')
   const workspace = useCurrentWorkspace()
   const notify = useToast()
   const levels = useLevels(workspace.kind === 'personal' ? undefined : workspace.id).data
   const review = useMarkReviewed()
+  const verify = useVerifyPage()
+  const expired = item.verification_state === 'expired'
   const project = projects.find((candidate) => candidate.id === item.project_id)
   const level = levels?.find((candidate) => candidate.rank === item.level_rank)
   const title = item.title || t('untitled')
@@ -215,6 +220,16 @@ function StaleRow({
               <DotSeparator />
             </>
           ) : null}
+          {expired && item.verification_expires_at ? (
+            <>
+              <VerificationMark state="expired">
+                {tPages('verification.expiredOn', {
+                  date: formatDate(item.verification_expires_at, i18n.language),
+                })}
+              </VerificationMark>
+              <DotSeparator />
+            </>
+          ) : null}
           <span title={formatDate(item.updated_at, i18n.language)}>
             {t('pages.edited', { time: timeAgo(item.updated_at, i18n.language) })}
           </span>
@@ -242,28 +257,48 @@ function StaleRow({
         </p>
       </div>
       <div className="flex items-start sm:pt-0.5">
-        <Button
-          size="sm"
-          loading={review.isPending}
-          onClick={() =>
-            review.mutate(item.page_id, {
-              onSuccess: () =>
-                notify({
-                  title: t('pages.reviewed', { title }),
-                  description: t('pages.reviewedAgain', { count: days }),
-                }),
-              onError: (error) =>
-                notify({
-                  tone: 'error',
-                  title: t('pages.reviewFailed'),
-                  description: errorMessage(error),
-                }),
-            })
-          }
-        >
-          <Check aria-hidden />
-          {t('pages.stillAccurate')}
-        </Button>
+        {expired ? (
+          <Button
+            size="sm"
+            loading={verify.isPending}
+            onClick={() =>
+              verify.mutate(item.page_id, {
+                onSuccess: () => notify({ title: tPages('verification.renewed') }),
+                onError: (error) =>
+                  notify({
+                    tone: 'error',
+                    title: tPages('verification.failed'),
+                    description: errorMessage(error),
+                  }),
+              })
+            }
+          >
+            {tPages('verification.renew')}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            loading={review.isPending}
+            onClick={() =>
+              review.mutate(item.page_id, {
+                onSuccess: () =>
+                  notify({
+                    title: t('pages.reviewed', { title }),
+                    description: t('pages.reviewedAgain', { count: days }),
+                  }),
+                onError: (error) =>
+                  notify({
+                    tone: 'error',
+                    title: t('pages.reviewFailed'),
+                    description: errorMessage(error),
+                  }),
+              })
+            }
+          >
+            <Check aria-hidden />
+            {t('pages.stillAccurate')}
+          </Button>
+        )}
       </div>
     </li>
   )

@@ -320,6 +320,7 @@
     "body": "La connessione è caduta prima che Syna finisse, quindi non è stato salvato nulla. Chiedi di nuovo per avere la risposta completa."
   },
   "notes": {
+    "unverified": "La risposta si basa solo su fonti non verificate o scadute.",
     "ceiling": "Alcuni contenuti pertinenti non sono stati usati: il loro livello di riservatezza non permette di inviarli al fornitore del modello.",
     "leftOut": "I contenuti degli altri tuoi spazi sono stati esclusi, perché usano un fornitore di modelli diverso."
   },

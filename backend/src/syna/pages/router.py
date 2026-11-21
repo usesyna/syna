@@ -13,7 +13,7 @@ from syna import errors
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
-from syna.pages import document, duplicate, realtime, references, revisions, service
+from syna.pages import document, duplicate, realtime, references, revisions, service, verification
 from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
@@ -30,6 +30,8 @@ from syna.pages.schemas import (
     PageMoved,
     PageNode,
     PageOut,
+    PageOwner,
+    PageOwnerUpdate,
     PageReferences,
     PageRevisionBlockRestore,
     PageRevisionComparison,
@@ -135,6 +137,29 @@ async def create_page(
 
 @router.get("/pages/{page_id}")
 async def get_page(found: Readable, principal: PrincipalDep, session: SessionDep) -> PageOut:
+    return await service.page_out(session, principal, found.page.id)
+
+
+@router.get("/pages/{page_id}/eligible-owners")
+async def list_page_owners(found: Editable, session: SessionDep) -> list[PageOwner]:
+    return await verification.eligible_owners(session, found)
+
+
+@router.put("/pages/{page_id}/owner", responses=errors.responses(403, 404, 409, 422))
+async def assign_page_owner(
+    payload: PageOwnerUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> PageOut:
+    await verification.set_owner(session, found, payload.owner_id)
+    await session.commit()
+    return await service.page_out(session, principal, found.page.id)
+
+
+@router.post("/pages/{page_id}/verification", responses=errors.responses(403, 404, 409))
+async def verify_page(found: Readable, principal: PrincipalDep, session: SessionDep) -> PageOut:
+    if verification.can_verify(found) and found.page.trashed_at is None:
+        await rooms.flush(found.page.id)
+    await verification.verify(session, found)
+    await session.commit()
     return await service.page_out(session, principal, found.page.id)
 
 

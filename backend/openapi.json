@@ -1493,6 +1493,16 @@
             "description": "Link to the item in its source.",
             "title": "Url"
           },
+          "verification_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "verified": {
             "anyOf": [
               {
@@ -1547,6 +1557,7 @@
           "level_rank",
           "origin",
           "verified",
+          "verification_state",
           "occurred_at",
           "excerpt"
         ],
@@ -20017,6 +20028,16 @@
             ],
             "title": "Updated By Id"
           },
+          "verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageVerification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "description": "Version of the stored content.",
             "title": "Version",
@@ -20039,6 +20060,7 @@
           "level_rank",
           "has_children",
           "updated_at",
+          "verification",
           "workspace_id",
           "version",
           "created_by_id",
@@ -20458,6 +20480,16 @@
             ],
             "title": "Updated By Id"
           },
+          "verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageVerification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "description": "Version of the stored content.",
             "title": "Version",
@@ -20480,6 +20512,7 @@
           "level_rank",
           "has_children",
           "updated_at",
+          "verification",
           "workspace_id",
           "version",
           "created_by_id",
@@ -20732,6 +20765,16 @@
             ],
             "title": "Updated By Id"
           },
+          "verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageVerification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "description": "Version of the stored content.",
             "title": "Version",
@@ -20754,6 +20797,7 @@
           "level_rank",
           "has_children",
           "updated_at",
+          "verification",
           "workspace_id",
           "version",
           "created_by_id",
@@ -20770,6 +20814,46 @@
           "cover"
         ],
         "title": "PageOut",
+        "type": "object"
+      },
+      "PageOwner": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PageOwner",
+        "type": "object"
+      },
+      "PageOwnerUpdate": {
+        "properties": {
+          "owner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          }
+        },
+        "required": [
+          "owner_id"
+        ],
+        "title": "PageOwnerUpdate",
         "type": "object"
       },
       "PageReferences": {
@@ -21273,6 +21357,115 @@
           }
         },
         "title": "PageUpdate",
+        "type": "object"
+      },
+      "PageVerification": {
+        "properties": {
+          "can_verify": {
+            "title": "Can Verify",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "interval_days": {
+            "enum": [
+              0,
+              30,
+              90,
+              180
+            ],
+            "title": "Interval Days",
+            "type": "integer"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "reset_on_edit": {
+            "title": "Reset On Edit",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/VerificationState"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "verified_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified By Id"
+          },
+          "verified_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified By Name"
+          }
+        },
+        "required": [
+          "state",
+          "owner_id",
+          "owner_name",
+          "verified_by_name",
+          "verified_by_id",
+          "verified_at",
+          "expires_at",
+          "interval_days",
+          "reset_on_edit",
+          "can_verify"
+        ],
+        "title": "PageVerification",
         "type": "object"
       },
       "PageWhiteboard": {
@@ -21951,6 +22144,23 @@
             "title": "Slug",
             "type": "string"
           },
+          "verification_days": {
+            "default": 90,
+            "description": "Zero means never expires.",
+            "enum": [
+              0,
+              30,
+              90,
+              180
+            ],
+            "title": "Verification Days",
+            "type": "integer"
+          },
+          "verification_reset_on_edit": {
+            "default": false,
+            "title": "Verification Reset On Edit",
+            "type": "boolean"
+          },
           "visibility": {
             "$ref": "#/components/schemas/ProjectVisibility"
           },
@@ -21969,6 +22179,8 @@
           "visibility",
           "default_level_rank",
           "fact_review_mode",
+          "verification_days",
+          "verification_reset_on_edit",
           "is_default",
           "page_display",
           "role"
@@ -22160,6 +22372,34 @@
               }
             ]
           },
+          "verification_days": {
+            "anyOf": [
+              {
+                "enum": [
+                  0,
+                  30,
+                  90,
+                  180
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Days"
+          },
+          "verification_reset_on_edit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Reset On Edit"
+          },
           "visibility": {
             "anyOf": [
               {
@@ -22225,6 +22465,23 @@
             "title": "Slug",
             "type": "string"
           },
+          "verification_days": {
+            "default": 90,
+            "description": "Zero means never expires.",
+            "enum": [
+              0,
+              30,
+              90,
+              180
+            ],
+            "title": "Verification Days",
+            "type": "integer"
+          },
+          "verification_reset_on_edit": {
+            "default": false,
+            "title": "Verification Reset On Edit",
+            "type": "boolean"
+          },
           "visibility": {
             "$ref": "#/components/schemas/ProjectVisibility"
           },
@@ -22254,6 +22511,8 @@
           "visibility",
           "default_level_rank",
           "fact_review_mode",
+          "verification_days",
+          "verification_reset_on_edit",
           "is_default",
           "page_display",
           "role",
@@ -26084,6 +26343,16 @@
             "description": "Set when the item mirrors a page: open it.",
             "title": "Page Id"
           },
+          "page_verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "private": {
             "description": "Only the participants of a conversation the caller is part of can read it.",
             "title": "Private",
@@ -26184,6 +26453,7 @@
           "occurred_at",
           "origin",
           "verified",
+          "page_verification",
           "snippet",
           "score",
           "icon"
@@ -27278,6 +27548,22 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "verification_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Expires At"
+          },
+          "verification_state": {
+            "$ref": "#/components/schemas/VerificationState",
+            "default": "unverified"
           }
         },
         "required": [
@@ -27291,6 +27577,8 @@
           "reviewed_at",
           "reviewed_by_name",
           "backlinks",
+          "verification_state",
+          "verification_expires_at",
           "citations"
         ],
         "title": "StalePageOut",
@@ -27606,6 +27894,16 @@
             "description": "Set when the item mirrors a page: open it.",
             "title": "Page Id"
           },
+          "page_verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "private": {
             "title": "Private",
             "type": "boolean"
@@ -27682,6 +27980,7 @@
           "private",
           "origin",
           "verified",
+          "page_verification",
           "icon"
         ],
         "title": "SuggestionOut",
@@ -29051,6 +29350,15 @@
         ],
         "title": "UserOut",
         "type": "object"
+      },
+      "VerificationState": {
+        "enum": [
+          "verified",
+          "expired",
+          "unverified"
+        ],
+        "title": "VerificationState",
+        "type": "string"
       },
       "VerifiedUpdate": {
         "properties": {
@@ -57572,6 +57880,71 @@
         ]
       }
     },
+    "/api/v1/pages/{page_id}/eligible-owners": {
+      "get": {
+        "operationId": "list_page_owners",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PageOwner"
+                  },
+                  "title": "Response List Page Owners",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Page Owners",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
     "/api/v1/pages/{page_id}/level": {
       "put": {
         "description": "Change the confidentiality level, or preview the change with ``dry_run``.\n\nLowering lets more people open the page: it needs ``confirm_lowering`` and\nis recorded in the audit log with the number of people who gained access.",
@@ -57992,6 +58365,107 @@
           }
         ],
         "summary": "Move Page",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/owner": {
+      "put": {
+        "operationId": "assign_page_owner",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageOwnerUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Assign Page Owner",
         "tags": [
           "pages"
         ]
@@ -59263,6 +59737,97 @@
           }
         ],
         "summary": "Restore Page Revision Block",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/verification": {
+      "post": {
+        "operationId": "verify_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Verify Page",
         "tags": [
           "pages"
         ]

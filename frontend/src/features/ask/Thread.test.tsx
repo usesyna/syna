@@ -67,7 +67,7 @@ function view(index: number): TurnView {
   }
 }
 
-function renderThread() {
+function renderThread(views = [view(1), view(2), view(3)]) {
   const context: TurnContext = {
     conversationId: 'c1',
     canWiden: true,
@@ -85,7 +85,7 @@ function renderThread() {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <TooltipProvider>
-          <Thread views={[view(1), view(2), view(3)]} context={context} />
+          <Thread views={views} context={context} />
           <textarea aria-label="Composer" />
         </TooltipProvider>
       </MemoryRouter>
@@ -99,6 +99,24 @@ const answer = (index: number) => screen.getByRole('group', { name: `Answer ${in
 describe('Thread keyboard', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en')
+  })
+
+  it('warns when all cited sources are expired or unverified', () => {
+    const first = view(1)
+    const second = view(2)
+    first.turn!.sources = [
+      { ...source(1), verification_state: 'expired' },
+      { ...source(2), verification_state: 'unverified' },
+    ]
+    second.turn!.sources = [
+      { ...source(1), verification_state: 'expired' },
+      { ...source(2), verification_state: 'verified' },
+    ]
+    renderThread([first, second])
+
+    expect(
+      screen.getAllByText('This answer relies only on unverified or expired sources.'),
+    ).toHaveLength(1)
   })
 
   it('lets Tab reach one answer, the newest until another is chosen', () => {

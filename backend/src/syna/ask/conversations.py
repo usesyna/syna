@@ -54,8 +54,10 @@ from syna.memory import access
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.messaging.models import Conversation
-from syna.pages.models import Page
+from syna.pages.models import Page, PageKind, VerificationState
+from syna.pages.verification import state_of
 from syna.permissions import Principal
+from syna.search.service import page_verifications
 from syna.search.text import fold
 from syna.whiteboards.models import Whiteboard
 
@@ -296,7 +298,9 @@ def _stored_source(number: int, passage: Any) -> dict[str, Any]:
     }
 
 
-def tool_source(row: ContentRow, excerpt: str = "") -> ToolSource:
+def tool_source(
+    row: ContentRow, excerpt: str = "", page_verification: VerificationState | None = None
+) -> ToolSource:
     """A content row a tool gave the model, as an answer cites it."""
     match row:
         case MemoryItem():
@@ -317,6 +321,7 @@ def tool_source(row: ContentRow, excerpt: str = "") -> ToolSource:
                 origin=row.origin,
                 verified=row.verified,
                 occurred_at=row.occurred_at,
+                page_verification=page_verification,
             )
         case Page():
             return ToolSource(
@@ -329,6 +334,7 @@ def tool_source(row: ContentRow, excerpt: str = "") -> ToolSource:
                 excerpt,
                 memory_kind=MemoryKind.PAGE,
                 page_id=row.id,
+                page_verification=state_of(row) if row.kind is PageKind.DOC else None,
             )
         case Whiteboard():
             return ToolSource(
@@ -386,6 +392,7 @@ class _References:
 
     items: dict[uuid.UUID, access.Reference]
     rows: dict[uuid.UUID, ContentRow]
+    verification: dict[uuid.UUID, VerificationState]
 
     def readable(self, item_id: uuid.UUID) -> bool:
         return self.items[item_id].state is ReferenceState.AVAILABLE or item_id in self.rows
@@ -409,7 +416,16 @@ async def _references(
         if others
         else []
     )
-    return _References(items, {row.id: row for row in rows})
+    verification = await page_verifications(
+        session,
+        principal,
+        {
+            item_id
+            for item_id, ref in items.items()
+            if ref.state is ReferenceState.AVAILABLE and ref.item.kind is MemoryKind.PAGE
+        },
+    )
+    return _References(items, {row.id: row for row in rows}, verification)
 
 
 def _sources(
@@ -435,6 +451,7 @@ def _sources(
                 excerpt=source["excerpt"],
                 page_id=mirrored(reference.item).page_id,
                 whiteboard_id=mirrored(reference.item).whiteboard_id,
+                page_verification=references.verification.get(item_id),
             )
         )
     return shown, len(shown) < len(stored)

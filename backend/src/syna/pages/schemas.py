@@ -7,9 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryKind
 from syna.memory.schemas import RelatedItem
-from syna.pages.models import PageKind, PageRevisionAgent, PageRevisionKind, ReferenceTarget
+from syna.pages.models import (
+    PageKind,
+    PageRevisionAgent,
+    PageRevisionKind,
+    ReferenceTarget,
+    VerificationState,
+)
 from syna.workspaces.models import Role
-from syna.workspaces.schemas import ContentMoveChange, Icon, ProjectPageDisplay
+from syna.workspaces.schemas import ContentMoveChange, Icon, ProjectPageDisplay, VerificationDays
 
 CoverToken = Literal["pine", "rose", "ochre", "indigo", "clay", "slate"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
@@ -89,7 +95,30 @@ class PageDisplayDefaults(BaseModel):
     show_backlinks: PageDisplayDefault
 
 
+class PageVerification(BaseModel):
+    state: VerificationState
+    owner_id: uuid.UUID | None
+    owner_name: str | None
+    verified_by_name: str | None
+    verified_by_id: uuid.UUID | None
+    verified_at: datetime | None
+    expires_at: datetime | None
+    interval_days: VerificationDays
+    reset_on_edit: bool
+    can_verify: bool
+
+
+class PageOwner(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class PageOwnerUpdate(BaseModel):
+    owner_id: uuid.UUID | None
+
+
 class PageOut(PageNode):
+    verification: PageVerification | None = None
     workspace_id: uuid.UUID
     version: int = Field(description="Version of the stored content.")
     created_by_id: uuid.UUID | None

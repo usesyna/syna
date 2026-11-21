@@ -15,6 +15,7 @@ import {
   useTypeName,
 } from '@/features/memories/marks'
 import { PageIcon } from '@/features/pages/PageIcon'
+import { VerificationMark } from '@/features/pages/VerificationMark'
 import { cn } from '@/lib/cn'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import type { SearchHit } from './api'
@@ -189,7 +190,11 @@ function ResultRow({
                 {t('results.private')}
               </span>
             ) : null}
-            <TrustMark item={hit} />
+            {hit.page_verification ? (
+              <VerificationMark state={hit.page_verification} />
+            ) : (
+              <TrustMark item={hit} />
+            )}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1.5">

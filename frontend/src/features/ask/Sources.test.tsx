@@ -83,6 +83,21 @@ describe('Sources', () => {
     expect(document.getElementById('t1-source-1')).not.toBeNull()
   })
 
+  it('marks each available verification state', () => {
+    view({
+      defaultOpen: true,
+      sources: [
+        { ...sources[0]!, verification_state: 'verified' },
+        { ...sources[1]!, verification_state: 'expired' },
+        { ...sources[2]!, verification_state: 'unverified' },
+        sources[3]!,
+      ],
+    })
+    expect(screen.getByText('Verified', { exact: true })).toBeVisible()
+    expect(screen.getByText('Expired', { exact: true })).toBeVisible()
+    expect(screen.getByText('Unverified', { exact: true })).toBeVisible()
+  })
+
   it('opens the list, where a row opens its source', () => {
     const { onOpen } = view()
     fireEvent.click(screen.getByRole('button', { name: /3 sources/ }))

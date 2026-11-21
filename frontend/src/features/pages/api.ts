@@ -480,3 +480,48 @@ export function useRestoreRevision(pageId: string) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: pageKeys.revisions(pageId) }),
   })
 }
+
+export function usePageOwners(pageId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['pages', 'eligible-owners', pageId],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/pages/{page_id}/eligible-owners', {
+          params: { path: { page_id: pageId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+export function useSetPageOwner(pageId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ownerId: string | null) =>
+      unwrap(
+        api.PUT('/api/v1/pages/{page_id}/owner', {
+          params: { path: { page_id: pageId } },
+          body: { owner_id: ownerId },
+        }),
+      ),
+    onSuccess: (page) => queryClient.setQueryData(pageKeys.page(page.id), page),
+  })
+}
+
+export function useVerifyPage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (pageId: string) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/verification', {
+          params: { path: { page_id: pageId } },
+        }),
+      ),
+    onSuccess: (page) => {
+      queryClient.setQueryData(pageKeys.page(page.id), page)
+      void queryClient.invalidateQueries({ queryKey: ['health', 'stale'] })
+      void queryClient.invalidateQueries({ queryKey: ['search'] })
+      void queryClient.invalidateQueries({ queryKey: ['ask', 'conversation'] })
+    },
+  })
+}

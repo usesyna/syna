@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from syna.memory.models import FactOrigin, MemoryKind
+from syna.pages.models import VerificationState
 from syna.search import service
 from syna.search.service import MAX_QUERY_LENGTH, Mode, Notice, SearchFilters
 
@@ -79,6 +80,7 @@ class SearchHitOut(BaseModel):
     occurred_at: datetime
     origin: FactOrigin | None = Field(description="Facts only: auto-extracted or written by hand.")
     verified: bool
+    page_verification: VerificationState | None = None
     snippet: list[SnippetPartOut] = Field(description="The best matching passage.")
     score: float
 
@@ -182,6 +184,7 @@ class SuggestionOut(BaseModel):
     private: bool
     origin: FactOrigin | None
     verified: bool
+    page_verification: VerificationState | None = None
 
     icon: str | None = Field(
         default=None, description="The emoji of the page the item mirrors, when it has one."

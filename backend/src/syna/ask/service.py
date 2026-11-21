@@ -76,9 +76,10 @@ from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.llm.types import ModelConfig
 from syna.memory.models import FactOrigin, MemoryKind
+from syna.pages.models import VerificationState
 from syna.permissions import Principal
 from syna.search import service as search
-from syna.search.service import RRF_K, Readable, RetrievedChunk, SearchFilters
+from syna.search.service import Readable, RetrievedChunk, SearchFilters
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings
 
@@ -107,9 +108,9 @@ Mode = Literal["answer", "sources_only"]
 PASSAGES = 8
 NO_FILTERS = SearchFilters()
 # A passage must rank about as well as the 20th of one of the rankings fused by search ...
-MIN_SCORE = 1 / (RRF_K + 20)
+MIN_SCORE = search.ANSWER_MIN_SCORE
 # ... and score at least this share of the best passage.
-RELATIVE_FLOOR = 1 / 3
+RELATIVE_FLOOR = search.ANSWER_RELATIVE_FLOOR
 MAX_QUESTION_LENGTH = 2000
 MAX_HISTORY_TURNS = 6
 ANSWER_MAX_TOKENS = 1200
@@ -142,7 +143,8 @@ a few sentences or a short list.
 6. You may use Markdown for readability: **bold**, *italic*, headings, bullet and numbered lists, \
 tables, `inline code`, fenced code blocks and > quotes. Never write links, images or HTML. \
 Citations are the only bracketed numbers you write, and they go inside the text of lists and \
-tables like anywhere else."""
+tables like anywhere else.
+7. Prefer verified sources when they cover the question."""
 
 REWRITE_PROMPT = """You turn the last question of a conversation into one standalone question \
 that can be searched without the conversation. Keep the language of the last question. Reply \
@@ -199,6 +201,19 @@ class ToolSource:
     verified: bool | None = None
     occurred_at: datetime | None = None
     chunk_id: None = None
+    page_verification: VerificationState | None = None
+
+
+def source_verification(
+    page_verification: VerificationState | None, kind: MemoryKind | None, verified: bool | None
+) -> VerificationState:
+    if page_verification is not None:
+        return page_verification
+    return (
+        VerificationState.VERIFIED
+        if kind is MemoryKind.FACT and verified
+        else VerificationState.UNVERIFIED
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -416,7 +431,8 @@ async def _profile_answerer(
 
 async def _answerer(session: AsyncSession, passages: list[RetrievedChunk]) -> _Answerer:
     """The workspace whose model answers, and the passages that may be sent to it."""
-    workspace_ids = list(dict.fromkeys(passage.workspace_id for passage in passages))
+    by_score = sorted(passages, key=lambda passage: passage.score, reverse=True)
+    workspace_ids = list(dict.fromkeys(passage.workspace_id for passage in by_score))
     workspaces = {
         workspace.id: workspace
         for workspace in await session.scalars(
@@ -455,8 +471,8 @@ def _sources_block(sources: list[AskSource], nonce: str) -> str:
     for source in sources:
         passage = source.passage
         details = [f"Kind: {passage.kind.value}"]
-        if passage.verified:
-            details.append("verified by a person")
+        trust = source_verification(passage.page_verification, passage.kind, passage.verified)
+        details.append(f"Verification: {trust.value}")
         blocks.append(
             f'<source-{nonce} number="{source.number}">\n'
             f"Title: {passage.title or '(untitled)'}\n"
@@ -995,6 +1011,7 @@ async def stream(
             project_ids=project_ids,
             filters=filters,
             k=PASSAGES,
+            rank_verified=True,
             within_ceiling=within_ceiling,
             rewritten=rewritten,
         )
@@ -1087,6 +1104,7 @@ async def stream_shared(
             workspace_id=workspace_id,
             audience_id=audience_id,
             k=PASSAGES,
+            rank_verified=True,
             within_ceiling=within_ceiling,
             rewritten=rewritten,
         )

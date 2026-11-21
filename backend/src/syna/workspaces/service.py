@@ -714,6 +714,8 @@ def project_out(project: Project, role: Role) -> ProjectOut:
         visibility=project.visibility,
         default_level_rank=project.default_level_rank,
         fact_review_mode=project.fact_review_mode,
+        verification_days=project.verification_days,
+        verification_reset_on_edit=project.verification_reset_on_edit,
         is_default=project.is_default,
         page_display=ProjectPageDisplay(**page_display_defaults(project)),
         role=role,
@@ -889,6 +891,8 @@ async def update_project(
     icon: str | None = None,
     icon_set: bool = False,
     page_display: ProjectPageDisplay | None = None,
+    verification_days: int | None = None,
+    verification_reset_on_edit: bool | None = None,
     confirm_widening: bool = False,
     dry_run: bool = False,
     principal: Principal | None = None,
@@ -967,6 +971,25 @@ async def update_project(
         project.fact_review_mode = fact_review_mode
     if page_display is not None:
         await _update_page_display(session, project, page_display)
+    policy = {
+        field: value
+        for field, value in {
+            "verification_days": verification_days,
+            "verification_reset_on_edit": verification_reset_on_edit,
+        }.items()
+        if value is not None and value != getattr(project, field)
+    }
+    if policy:
+        await events.emit(
+            session,
+            "project.change_verification_policy",
+            workspace_id=actor.workspace_id,
+            target_type="project",
+            target_id=project.id,
+            metadata=policy,
+        )
+        for field, value in policy.items():
+            setattr(project, field, value)
     await session.flush()
     return project, change, True
 

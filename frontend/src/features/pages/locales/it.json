@@ -1,4 +1,38 @@
 {
+  "verification": {
+    "state": {
+      "verified": "Verificata",
+      "expired": "Scaduta",
+      "unverified": "Non verificata"
+    },
+    "verifiedUntil": "Verificata da {{name}} fino al {{date}}",
+    "verifiedBy": "Verificata da {{name}}",
+    "expiredOn": "Verifica scaduta il {{date}}",
+    "unknownPerson": "una persona che non fa più parte del team",
+    "details": "Verifica",
+    "owner": "Proprietario",
+    "noOwner": "Nessun proprietario",
+    "ownerLine": "Proprietario: {{name}}",
+    "you": "tu",
+    "verifiedOn": "Verificata il",
+    "expiry": "Scade il",
+    "never": "Mai",
+    "whenOthersEdit": "Se altri modificano",
+    "resets": "La verifica si azzera",
+    "stays": "Resta verificata",
+    "ranking": "Chiedi a Syna preferisce le fonti verificate. La ricerca le mette prima a parità di pertinenza.",
+    "verify": "Verifica pagina",
+    "renew": "Verifica di nuovo",
+    "assignOwner": "Assegna proprietario",
+    "changeOwner": "Cambia proprietario",
+    "renewed": "Pagina verificata",
+    "renewedUntil": "Verificata fino al {{date}}",
+    "failed": "Impossibile verificare la pagina",
+    "ownerFailed": "Impossibile cambiare il proprietario",
+    "retryOwners": "Riprova a caricare i proprietari",
+    "expiredNotice": "La verifica è scaduta il {{date}}.",
+    "expiredAdvice": "Se la pagina è ancora giusta, verificala di nuovo. Se serve, correggila prima."
+  },
   "untitled": "Senza titolo",
   "create": {
     "failed": "Non è stato possibile creare la pagina"

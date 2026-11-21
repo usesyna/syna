@@ -12,7 +12,8 @@ from syna.db import SessionDep
 from syna.errors import responses
 from syna.health import service
 from syna.pages import service as pages
-from syna.pages.models import PageKind
+from syna.pages.models import PageKind, VerificationState
+from syna.pages.verification import state_of
 from syna.permissions import (
     ProjectAccess,
     Role,
@@ -44,6 +45,8 @@ class StalePageOut(BaseModel):
     reviewed_at: datetime | None
     reviewed_by_name: str | None
     backlinks: int = Field(description="Pages you can read that link to it or cite it.")
+    verification_state: VerificationState = VerificationState.UNVERIFIED
+    verification_expires_at: datetime | None = None
     citations: int = Field(description="Facts you can read that were derived from it.")
 
 
@@ -74,6 +77,8 @@ def _out(threshold: int, total: int, rows: list[service.StalePage]) -> StalePage
                 reviewed_by_name=row.reviewed_by,
                 backlinks=row.backlinks,
                 citations=row.citations,
+                verification_state=state_of(row.page),
+                verification_expires_at=row.page.verification_expires_at,
             )
             for row in rows
         ],

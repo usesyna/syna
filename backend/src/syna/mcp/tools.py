@@ -1762,6 +1762,11 @@ async def ask(call: Call, args: Ask) -> Outcome:
     names = await Names.load(
         call.session, {depended[s.passage.item_id].workspace_id for s in shown}
     )
+    verification = await search_service.page_verifications(
+        call.session,
+        call.principal,
+        {source.passage.item_id for source in shown if source.passage.page_id},
+    )
     sources, lines = [], []
     for source in shown:
         item = depended[source.passage.item_id]
@@ -1771,6 +1776,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
             if passage.page_id
             else content.memory_link(passage.item_id)
         )
+        trust = ask_service.source_verification(verification.get(item.id), item.kind, item.verified)
         sources.append(
             {
                 "number": source.number,
@@ -1784,17 +1790,25 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "level": names.level(passage.workspace_id, passage.level_rank),
                 "link": link,
                 "excerpt": passage.text,
+                "verification_state": trust.value,
                 "untrusted": True,
             }
         )
         label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
-        line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link}"
+        line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link} ({trust.value})"
         if outcome == "no_model":
             line += f"\n    {' '.join(passage.text.split())}"
         lines.append(line)
     text = [_ASK_HEADERS[outcome] + (":" if outcome == "answered" else "")]
     if result.answer and outcome == "answered":
         text.append(result.answer)
+    unverified_only = (
+        outcome == "answered"
+        and bool(sources)
+        and all(source["verification_state"] != "verified" for source in sources)
+    )
+    if unverified_only:
+        text.append("This answer relies only on unverified or expired sources.")
     if outcome == "provider_error":
         text.append("Try again later." if result.retryable else "Asking again will not help.")
     if result.ceiling_limited:
@@ -1807,6 +1821,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
             "answer": result.answer if outcome == "answered" else None,
             "sources": sources,
             "ceiling_limited": result.ceiling_limited,
+            "unverified_sources_only": unverified_only,
             "retryable": result.retryable,
             "saved": False,
         },

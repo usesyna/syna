@@ -77,8 +77,9 @@ from syna import llm, permissions
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
-from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
-from syna.pages.models import Page
+from syna.memory.models import WHITEBOARD_SOURCE_TYPE, FactOrigin, MemoryItem, MemoryKind, mirrored
+from syna.pages.models import Page, PageKind, VerificationState
+from syna.pages.verification import state_column
 from syna.permissions import Principal, Role
 from syna.search.models import MemoryChunk, Vector
 from syna.search.text import (
@@ -120,6 +121,8 @@ __all__ = [
 ]
 
 RRF_K = 60
+ANSWER_MIN_SCORE = 1 / (RRF_K + 20)
+ANSWER_RELATIVE_FLOOR = 1 / 3
 TEXT_CANDIDATES = 200
 VECTOR_CANDIDATES = 200
 # Cosine distance beyond which a neighbour is noise rather than a match (with
@@ -210,6 +213,7 @@ class SearchHit:
     icon: str | None = None
     # The private audience it is restricted to, when ``private``.
     audience_id: uuid.UUID | None = None
+    page_verification: VerificationState | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,6 +264,7 @@ class RetrievedChunk:
     verified: bool
     occurred_at: datetime
     score: float
+    page_verification: VerificationState | None = None
 
 
 # --- Candidates -------------------------------------------------------------
@@ -355,11 +360,56 @@ class _Visibility:
 
     scope: CTE
     condition: ColumnElement[bool]
+    principals: tuple[Principal, ...]
 
 
 def _visibility(principal: Principal) -> _Visibility:
     scope = permissions.access_scope_cte(principal)
-    return _Visibility(scope, access.readable(principal, scope))
+    return _Visibility(scope, access.readable(principal, scope), (principal,))
+
+
+def _page_verification(visibility: _Visibility) -> ColumnElement:
+    """The current status of a document behind a readable mirror, if still accessible."""
+    scope = visibility.scope
+    return (
+        select(state_column())
+        .where(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+            Page.id
+            == case(
+                (
+                    func.pg_input_is_valid(MemoryItem.external_id, "uuid"),
+                    cast(MemoryItem.external_id, Uuid),
+                )
+            ),
+            Page.project_id == MemoryItem.project_id,
+            Page.workspace_id == MemoryItem.workspace_id,
+            Page.level_rank <= MemoryItem.level_rank,
+            Page.trashed_at.is_(None),
+            Page.kind == PageKind.DOC,
+            *(
+                permissions.content_visible(p, scope, Page.project_id, Page.level_rank)
+                for p in visibility.principals
+            ),
+        )
+        .correlate(MemoryItem, scope)
+        .scalar_subquery()
+    )
+
+
+async def page_verifications(
+    session: AsyncSession, principal: Principal, item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, VerificationState]:
+    if not item_ids:
+        return {}
+    visibility = _visibility(principal)
+    rows = await session.execute(
+        select(MemoryItem.id, _page_verification(visibility))
+        .join(visibility.scope, visibility.condition)
+        .where(MemoryItem.id.in_(item_ids), MemoryItem.kind == MemoryKind.PAGE)
+    )
+    return {item_id: VerificationState(state) for item_id, state in rows if state is not None}
 
 
 def _readable_chunks(
@@ -915,33 +965,28 @@ async def _surviving(
     if not ranked:
         return []
     positions = values(
-        column("chunk_id", Uuid), column("position", Integer), name="ranked_chunks"
-    ).data([(entry.candidate.chunk_id, position) for position, entry in enumerate(ranked)])
-    place = func.row_number().over(order_by=positions.c.position)
+        column("chunk_id", Uuid),
+        column("position", Integer),
+        column("score", Float),
+        name="ranked_chunks",
+    ).data(
+        [(entry.candidate.chunk_id, position, entry.score) for position, entry in enumerate(ranked)]
+    )
+    verification = _page_verification(visibility)
+    order = (
+        positions.c.score.desc(),
+        (verification == VerificationState.VERIFIED).is_(True).desc(),
+        positions.c.position,
+    )
+    place = func.row_number().over(order_by=order)
     body = case((place.between(offset + 1, offset + limit), MemoryChunk.body)).label("body")
-    columns = (*_HIT_COLUMNS, positions.c.position, body)
+    columns = (*_HIT_COLUMNS, positions.c.position, verification.label("page_verification"), body)
     stmt = (
         _readable_chunks(visibility, columns, workspaces, project_ids, filters, False)
         .join(positions, positions.c.chunk_id == MemoryChunk.id)
-        .order_by(positions.c.position)
+        .order_by(*order)
     )
     return list((await session.execute(stmt)).all())
-
-
-async def _load(
-    session: AsyncSession, visibility: _Visibility, chunk_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, tuple[MemoryItem, str]]:
-    """Items and chunk texts by chunk id, read again through the same visibility."""
-    if not chunk_ids:
-        return {}
-    rows = await session.execute(
-        select(MemoryChunk.id, MemoryChunk.body, MemoryItem)
-        .select_from(MemoryChunk)
-        .join(MemoryItem, MemoryItem.id == MemoryChunk.item_id)
-        .join(visibility.scope, visibility.condition)
-        .where(MemoryChunk.id.in_(chunk_ids))
-    )
-    return {chunk_id: (item, body) for chunk_id, body, item in rows}
 
 
 def _hit(
@@ -976,6 +1021,7 @@ def _hit(
         score=score,
         icon=icons.get(mirrored(row).page_id) if mirrored(row).page_id else None,
         audience_id=row.audience_id,
+        page_verification=row.page_verification,
     )
 
 
@@ -991,6 +1037,7 @@ async def retrieve(
     within_ceiling: bool = True,
     match: Match = "any",
     rewritten: Rewritten | None = None,
+    rank_verified: bool = False,
 ) -> list[RetrievedChunk]:
     """The ``k`` passages that best match ``query`` among what the caller can read.
 
@@ -1025,6 +1072,7 @@ async def retrieve(
         within_ceiling=within_ceiling,
         match=match,
         rewritten=rewritten,
+        rank_verified=rank_verified,
     )
 
 
@@ -1130,6 +1178,7 @@ async def _passages(
     within_ceiling: bool,
     match: Match,
     rewritten: Rewritten | None = None,
+    rank_verified: bool = False,
 ) -> list[RetrievedChunk]:
     scored, _, _ = await _ranked_chunks(
         session,
@@ -1143,13 +1192,37 @@ async def _passages(
         match,
         rewritten,
     )
-    top = scored[:k]
-    loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in top])
+    if not scored:
+        return []
+    if rank_verified:
+        floor = max(ANSWER_MIN_SCORE, scored[0].score * ANSWER_RELATIVE_FLOOR)
+        scored = [entry for entry in scored if entry.score >= floor]
+    else:
+        scored = scored[:k]
+    if not scored:
+        return []
+    positions = values(
+        column("chunk_id", Uuid), column("position", Integer), name="ranked_passages"
+    ).data([(entry.candidate.chunk_id, position) for position, entry in enumerate(scored)])
+    verification = _page_verification(visibility)
+    stmt = _readable_chunks(
+        visibility,
+        [MemoryItem, MemoryChunk.body, positions.c.position, verification],
+        workspaces,
+        project_ids,
+        filters,
+        within_ceiling,
+    ).join(positions, positions.c.chunk_id == MemoryChunk.id)
+    if rank_verified:
+        verified = or_(
+            verification == VerificationState.VERIFIED,
+            and_(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True)),
+        )
+        stmt = stmt.order_by(verified.is_(True).desc())
+    rows = await session.execute(stmt.order_by(positions.c.position).limit(k))
     passages = []
-    for entry in top:
-        if entry.candidate.chunk_id not in loaded:
-            continue
-        item, body = loaded[entry.candidate.chunk_id]
+    for item, body, position, state in rows:
+        entry = scored[position]
         passages.append(
             RetrievedChunk(
                 chunk_id=entry.candidate.chunk_id,
@@ -1169,6 +1242,7 @@ async def _passages(
                 verified=item.verified,
                 occurred_at=item.occurred_at,
                 score=entry.score,
+                page_verification=VerificationState(state) if state else None,
             )
         )
     return passages
@@ -1239,7 +1313,7 @@ async def _shared_visibility(
             predicate = policy(target)
             if predicate is not None:
                 predicates.append(predicate)
-    return _Visibility(scope, and_(*predicates))
+    return _Visibility(scope, and_(*predicates), tuple(principals))
 
 
 async def retrieve_shared(
@@ -1253,6 +1327,7 @@ async def retrieve_shared(
     within_ceiling: bool = True,
     match: Match = "any",
     rewritten: Rewritten | None = None,
+    rank_verified: bool = False,
 ) -> list[RetrievedChunk]:
     """Passages that every one of ``principals`` can read, for an answer they all see.
 
@@ -1282,6 +1357,7 @@ async def retrieve_shared(
         within_ceiling=within_ceiling,
         match=match,
         rewritten=rewritten,
+        rank_verified=rank_verified,
     )
 
 
@@ -1312,6 +1388,7 @@ class Suggestion:
     verified: bool
     # The emoji of the page the item mirrors.
     icon: str | None = None
+    page_verification: VerificationState | None = None
 
 
 async def suggest(
@@ -1338,9 +1415,11 @@ async def suggest(
     filters = SearchFilters(kinds=tuple(kinds or ()))
     tsquery = select(_tsquery(prefixes))
     title = func.lower(func.unaccent(MemoryItem.title))
-    rows = await session.scalars(
+    visibility = _visibility(principal)
+    verification = _page_verification(visibility)
+    rows = await session.execute(
         _readable_chunks(
-            _visibility(principal), [MemoryItem], workspaces, project_ids, filters, False
+            visibility, [MemoryItem, verification], workspaces, project_ids, filters, False
         )
         .where(
             MemoryChunk.ordinal == 0,
@@ -1350,19 +1429,20 @@ async def suggest(
         .order_by(
             func.starts_with(title, fold(" ".join(text.split()))).desc(),
             func.length(MemoryItem.title),
+            (verification == VerificationState.VERIFIED).is_(True).desc(),
             MemoryItem.occurred_at.desc(),
             MemoryItem.id,
         )
         .limit(min(limit, MAX_SUGGESTIONS))
     )
     items = list(rows)
-    icons = await _page_icons(session, principal, items)
+    icons = await _page_icons(session, principal, [item for item, _ in items])
     workspace_names = {workspace.id: workspace.name for workspace in workspaces}
     project_names = dict(
         (
             await session.execute(
                 select(Project.id, Project.name).where(
-                    Project.id.in_({item.project_id for item in items})
+                    Project.id.in_({item.project_id for item, _ in items})
                 )
             )
         ).all()
@@ -1386,6 +1466,7 @@ async def suggest(
             origin=item.origin,
             verified=item.verified,
             icon=icons.get(mirrored(item).page_id) if mirrored(item).page_id else None,
+            page_verification=state,
         )
-        for item in items
+        for item, state in items
     ]

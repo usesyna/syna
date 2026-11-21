@@ -5490,6 +5490,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/eligible-owners': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Page Owners */
+    get: operations['list_page_owners']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/level': {
     parameters: {
       query?: never
@@ -5582,6 +5599,23 @@ export interface paths {
      *     one whose readers already read it, needs nothing more.
      */
     post: operations['move_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/owner': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Assign Page Owner */
+    put: operations['assign_page_owner']
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -5842,6 +5876,23 @@ export interface paths {
      * @description Restore a block as a new version of the current document.
      */
     post: operations['restore_page_revision_block']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/verification': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Verify Page */
+    post: operations['verify_page']
     delete?: never
     options?: never
     head?: never
@@ -8686,6 +8737,7 @@ export interface components {
        * @description Link to the item in its source.
        */
       url: string | null
+      verification_state: components['schemas']['VerificationState'] | null
       /** Verified */
       verified: boolean | null
       /**
@@ -16290,6 +16342,7 @@ export interface components {
       updated_at: string
       /** Updated By Id */
       updated_by_id: string | null
+      verification: components['schemas']['PageVerification'] | null
       /**
        * Version
        * @description Version of the stored content.
@@ -16495,6 +16548,7 @@ export interface components {
       updated_at: string
       /** Updated By Id */
       updated_by_id: string | null
+      verification: components['schemas']['PageVerification'] | null
       /**
        * Version
        * @description Version of the stored content.
@@ -16629,6 +16683,7 @@ export interface components {
       updated_at: string
       /** Updated By Id */
       updated_by_id: string | null
+      verification: components['schemas']['PageVerification'] | null
       /**
        * Version
        * @description Version of the stored content.
@@ -16639,6 +16694,21 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** PageOwner */
+    PageOwner: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** PageOwnerUpdate */
+    PageOwnerUpdate: {
+      /** Owner Id */
+      owner_id: string | null
     }
     /** PageReferences */
     PageReferences: {
@@ -16817,6 +16887,31 @@ export interface components {
       show_subpages?: boolean | null
       /** Title */
       title?: string | null
+    }
+    /** PageVerification */
+    PageVerification: {
+      /** Can Verify */
+      can_verify: boolean
+      /** Expires At */
+      expires_at: string | null
+      /**
+       * Interval Days
+       * @enum {integer}
+       */
+      interval_days: 0 | 30 | 90 | 180
+      /** Owner Id */
+      owner_id: string | null
+      /** Owner Name */
+      owner_name: string | null
+      /** Reset On Edit */
+      reset_on_edit: boolean
+      state: components['schemas']['VerificationState']
+      /** Verified At */
+      verified_at: string | null
+      /** Verified By Id */
+      verified_by_id: string | null
+      /** Verified By Name */
+      verified_by_name: string | null
     }
     /**
      * PageWhiteboard
@@ -17114,6 +17209,18 @@ export interface components {
       role: components['schemas']['Role']
       /** Slug */
       slug: string
+      /**
+       * Verification Days
+       * @description Zero means never expires.
+       * @default 90
+       * @enum {integer}
+       */
+      verification_days: 0 | 30 | 90 | 180
+      /**
+       * Verification Reset On Edit
+       * @default false
+       */
+      verification_reset_on_edit: boolean
       visibility: components['schemas']['ProjectVisibility']
       /**
        * Workspace Id
@@ -17186,6 +17293,10 @@ export interface components {
       /** Name */
       name?: string | null
       page_display?: components['schemas']['ProjectPageDisplayInput'] | null
+      /** Verification Days */
+      verification_days?: (0 | 30 | 90 | 180) | null
+      /** Verification Reset On Edit */
+      verification_reset_on_edit?: boolean | null
       visibility?: components['schemas']['ProjectVisibility'] | null
     }
     /**
@@ -17220,6 +17331,18 @@ export interface components {
       role: components['schemas']['Role']
       /** Slug */
       slug: string
+      /**
+       * Verification Days
+       * @description Zero means never expires.
+       * @default 90
+       * @enum {integer}
+       */
+      verification_days: 0 | 30 | 90 | 180
+      /**
+       * Verification Reset On Edit
+       * @default false
+       */
+      verification_reset_on_edit: boolean
       visibility: components['schemas']['ProjectVisibility']
       /** @description Present when the body changes the visibility. */
       visibility_change: components['schemas']['ProjectVisibilityChange'] | null
@@ -18866,6 +18989,7 @@ export interface components {
        * @description Set when the item mirrors a page: open it.
        */
       page_id: string | null
+      page_verification: components['schemas']['VerificationState'] | null
       /**
        * Private
        * @description Only the participants of a conversation the caller is part of can read it.
@@ -19382,6 +19506,10 @@ export interface components {
        * @description Last edit of the title or the content.
        */
       updated_at: string
+      /** Verification Expires At */
+      verification_expires_at: string | null
+      /** @default unverified */
+      verification_state: components['schemas']['VerificationState']
     }
     /** StalePagesOut */
     StalePagesOut: {
@@ -19509,6 +19637,7 @@ export interface components {
        * @description Set when the item mirrors a page: open it.
        */
       page_id: string | null
+      page_verification: components['schemas']['VerificationState'] | null
       /** Private */
       private: boolean
       /**
@@ -20103,6 +20232,11 @@ export interface components {
       /** Two Step Enabled */
       two_step_enabled: boolean
     }
+    /**
+     * VerificationState
+     * @enum {string}
+     */
+    VerificationState: 'verified' | 'expired' | 'unverified'
     /** VerifiedUpdate */
     VerifiedUpdate: {
       /** Verified */
@@ -38582,6 +38716,46 @@ export interface operations {
       }
     }
   }
+  list_page_owners: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOwner'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   change_page_level: {
     parameters: {
       query?: never
@@ -38838,6 +39012,77 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  assign_page_owner: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageOwnerUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -39687,6 +39932,73 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  verify_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

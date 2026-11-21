@@ -36,6 +36,12 @@ class PageKind(enum.StrEnum):
 DOCUMENT_KINDS = frozenset({PageKind.DOC, PageKind.ROW})
 
 
+class VerificationState(enum.StrEnum):
+    VERIFIED = "verified"
+    EXPIRED = "expired"
+    UNVERIFIED = "unverified"
+
+
 class PageRevisionKind(enum.StrEnum):
     # Kept by the server while the page is edited.
     AUTO = "auto"
@@ -91,6 +97,11 @@ class Page(ChangeSequence, Base):
         CheckConstraint("cover_offset BETWEEN 0 AND 100", name="cover_offset_range"),
         Index(None, "project_id", "parent_id", "position"),
         Index(None, "project_id", "change_seq"),
+        Index(
+            None,
+            "verification_expires_at",
+            postgresql_where=text("verification_notified_at IS NULL AND trashed_at IS NULL"),
+        ),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
         Index(
             None,
@@ -142,6 +153,14 @@ class Page(ChangeSequence, Base):
     updated_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    verified_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verification_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verification_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # Last change of title, icon or content: set by the service, not on every
     # write, so that moving or reordering a page does not look like an edit.
     updated_at: Mapped[datetime] = mapped_column(
