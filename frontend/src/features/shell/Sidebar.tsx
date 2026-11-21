@@ -252,18 +252,6 @@ export function Sidebar({
     (p) =>
       !needle || [p.name, p.workspaceName].some((v) => v?.toLocaleLowerCase().includes(needle)),
   )
-  const sortProjects = (by: 'name' | 'workspace' | 'recent') => {
-    const ordered = [...projects].sort(
-      (a, b) =>
-        (by === 'workspace'
-          ? (a.workspaceName ?? '').localeCompare(b.workspaceName ?? '')
-          : by === 'recent'
-            ? (b.recent ?? 0) - (a.recent ?? 0)
-            : 0) || a.name.localeCompare(b.name),
-    )
-    arranging?.orderProjects(ordered.map((p) => p.id))
-  }
-
   // Dragging near the top or bottom edge scrolls the list.
   function scrollNearEdges(event: DragEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect()
@@ -375,7 +363,7 @@ export function Sidebar({
                   <DropdownMenuContent align="start">
                     <DropdownMenuLabel>{tSidebar('sort.title')}</DropdownMenuLabel>
                     {(['name', 'workspace', 'recent'] as const).map((k) => (
-                      <DropdownMenuItem key={k} onSelect={() => sortProjects(k)}>
+                      <DropdownMenuItem key={k} onSelect={() => arranging.orderProjects(k)}>
                         {tSidebar(`sort.${k}`)}
                       </DropdownMenuItem>
                     ))}

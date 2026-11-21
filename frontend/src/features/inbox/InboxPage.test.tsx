@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
-import { InboxContext } from './api'
+import { InboxContext, useInbox } from './api'
 import { entries } from './feed'
 import type { Entry } from './feed'
 import { InboxPage } from './InboxPage'
@@ -14,6 +14,8 @@ const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company
 const at = '2026-11-21T12:00:00Z'
 const items = entries(
   {
+    captures: [],
+    has_more: false,
     facts: [
       {
         id: 'fact',
@@ -99,7 +101,8 @@ async function show(queue: Entry[]) {
           <InboxContext.Provider
             value={{
               items: queue,
-              dueTasks: [],
+              counts: [],
+              loadMore: undefined,
               hide: () => {},
               loading: false,
               error: null,
@@ -161,4 +164,32 @@ it('writes the completion status with the row version and undoes against the new
       body: { base_version: 4, base_schema_version: 5, values: { stage: 'open' } },
     }),
   )
+})
+
+it('fetches badges alone in the shell and requests only the Solo feed when Inbox opens', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  const calls: URL[] = []
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    calls.push(url)
+    return Response.json(
+      url.pathname.endsWith('/counts')
+        ? []
+        : { facts: [], tasks: [], notices: [], captures: [], has_more: false },
+    )
+  })
+  const { rerender, unmount } = renderHook(({ open }) => useInbox(workspace.id, open), {
+    initialProps: { open: false },
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+  await waitFor(() => expect(calls.map((c) => c.pathname)).toEqual(['/api/v1/me/inbox/counts']))
+  rerender({ open: true })
+  await waitFor(() => expect(calls).toHaveLength(2))
+  expect(calls[1]?.searchParams.get('workspace_id')).toBe(workspace.id)
+  expect(calls[1]?.searchParams.get('limit')).toBe('50')
+  unmount()
+  client.clear()
 })

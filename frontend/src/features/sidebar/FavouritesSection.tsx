@@ -16,7 +16,8 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import type { Workspace } from '@/api/hooks'
-import { useWorkspaces } from '@/api/hooks'
+import { useMe, useWorkspaces } from '@/api/hooks'
+import type { PeopleDirectory } from '@/features/conversations/people'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
@@ -167,15 +168,18 @@ interface Drawn {
 }
 
 /** How a favourite is drawn: like its original row, from the freshest data at hand. */
-function useDrawn(item: Favourite, workspace: Workspace): Drawn {
+function useDrawn(
+  item: Favourite,
+  workspace: Workspace,
+  people: Pick<PeopleDirectory, 'me' | 'name'> & Partial<Pick<PeopleDirectory, 'presence'>>,
+  conversation?: Conversation,
+): Drawn {
   const { t } = useTranslation('sidebar')
   const { t: tPages } = useTranslation('pages')
   const { t: tBoards } = useTranslation('whiteboards')
   const { t: tConversations } = useTranslation('conversations')
   const { pathname } = useLocation()
-  const people = usePeopleDirectory()
   const workspaces = useWorkspaces()
-  const conversations = useConversations(item.kind === 'conversation' ? workspace.id : undefined)
   const ws = workspace.slug
   const project = item.project
   const trail = (title: string) => [project?.name, ...item.path, title].filter(Boolean).join(' / ')
@@ -221,10 +225,6 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
     }
   }
 
-  // A conversation: live from the list the sidebar keeps, when the person is in it.
-  const conversation: Conversation | undefined = conversations.data?.find(
-    (entry) => entry.id === item.target_id,
-  )
   // A conversation of another workspace opens there.
   const home = item.workspace_id
     ? workspaces.find((entry) => entry.id === item.workspace_id)
@@ -271,7 +271,7 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
       others.length === 1 ? (
         <span className="relative inline-flex">
           <Avatar name={name} userId={others[0]} size="xs" decorative />
-          {home ? null : (
+          {home || !people.presence ? null : (
             <PresenceDot
               presence={people.presence(others[0]!)}
               className="absolute -right-0.5 -bottom-0.5 size-1.75"
@@ -311,7 +311,14 @@ function FavouriteRow({
   const favourites = useFavouriteControls()!
   const arranging = useSidebarArrangement()
   const menu = useRowMenu()
-  const drawn = useDrawn(item, workspace)
+  const people = usePeopleDirectory()
+  const conversations = useConversations(item.kind === 'conversation' ? workspace.id : undefined)
+  const drawn = useDrawn(
+    item,
+    workspace,
+    people,
+    conversations.data?.find((c) => c.id === item.target_id),
+  )
   const key = favouriteKey(item)
   const sortable = useSortable({
     kind: 'favourite',
@@ -418,7 +425,11 @@ function FavouriteRow({
   )
 }
 
-export function MixedFavourites({ items }: { items: { item: Favourite; workspace: Workspace }[] }) {
+export function MixedFavourites({
+  items,
+}: {
+  items: { item: Favourite; workspace: Workspace; conversation?: Conversation }[]
+}) {
   const { t } = useTranslation('sidebar')
   const [collapsed, toggle] = useSectionCollapsed('all', 'favourites')
   const slot = useArrangeSlot()
@@ -437,9 +448,9 @@ export function MixedFavourites({ items }: { items: { item: Favourite; workspace
         {slot?.menu}
       </div>
       <nav hidden={collapsed} id="mixed-favourites" aria-label={t('favourites.title')}>
-        {items.map(({ item, workspace }) => (
+        {items.map(({ item, workspace, conversation }) => (
           <WorkspaceScope key={favouriteKey(item)} workspace={workspace}>
-            <MixedFavourite item={item} workspace={workspace} />
+            <MixedFavourite item={item} workspace={workspace} conversation={conversation} />
           </WorkspaceScope>
         ))}
       </nav>
@@ -447,8 +458,17 @@ export function MixedFavourites({ items }: { items: { item: Favourite; workspace
   )
 }
 
-export function MixedFavourite({ item, workspace }: { item: Favourite; workspace: Workspace }) {
-  const drawn = useDrawn(item, workspace)
+export function MixedFavourite({
+  item,
+  workspace,
+  conversation,
+}: {
+  item: Favourite
+  workspace: Workspace
+  conversation?: Conversation
+}) {
+  const me = useMe().data!.user.id
+  const drawn = useDrawn(item, workspace, { me, name: () => undefined }, conversation)
   const label = useWorkspaceLabel()(workspace)
   return (
     <Link

@@ -1,11 +1,11 @@
 """Personal assignments shared by My tasks, Home, Inbox and MCP."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel
-from sqlalchemy import CTE, func, or_, select
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import CTE, Date, DateTime, and_, case, cast, func, or_, select
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, load_only
 
@@ -42,9 +42,21 @@ class AssignedTask(HomeAssignedRow):
     status_name: str | None
 
 
-async def assigned_rows(
-    session: AsyncSession, principal: Principal, scope: CTE, *, database_id: uuid.UUID | None = None
-) -> list[AssignedTask]:
+def _first_property(kind: PropertyType):
+    return func.jsonb_path_query_first(
+        Database.properties,
+        cast(
+            f'$[*] ? (@.type == "{kind.value}" && (!exists(@.deleted_at) || @.deleted_at == null))',
+            JSONPATH,
+        ),
+        type_=JSONB,
+    )
+
+
+def assigned_query(
+    principal: Principal, scope: CTE, *, due_by: date | None = None, zone: str = "UTC"
+):
+    """Open assignments under current access, before pagination or badge aggregation."""
     parent = aliased(Page)
     # Match the caller only in live person properties, never in a relation, text or deleted field.
     prop = func.jsonb_array_elements(Database.properties).table_valued("value")
@@ -60,6 +72,46 @@ async def assigned_rows(
                 definition["id"].astext == Database.task_settings["assigned_property"].astext,
             ),
             DatabaseRow.values[definition["id"].astext].contains([str(principal.user_id)]),
+        )
+        .correlate(Database, DatabaseRow)
+        .exists()
+    )
+    configured = Database.task_settings["done_property"].astext
+    done_id = func.coalesce(configured, _first_property(PropertyType.STATUS)["id"].astext)
+    option = (
+        func.jsonb_array_elements(definition["config"]["options"])
+        .table_valued("value")
+        .alias("choice")
+    )
+    choice = option.c.value.cast(JSONB)
+    selected = DatabaseRow.values[definition["id"].astext]
+    status_complete = (
+        select(1)
+        .select_from(option)
+        .where(
+            choice["id"].astext == selected.astext,
+            or_(
+                and_(configured.is_(None), choice["group"].astext == "complete"),
+                choice["id"].astext == Database.task_settings["done_option"].astext,
+            ),
+        )
+        .correlate(prop, Database, DatabaseRow)
+        .exists()
+    )
+    completed = (
+        select(1)
+        .select_from(prop)
+        .where(
+            definition["id"].astext == done_id,
+            definition["deleted_at"].astext.is_(None),
+            or_(
+                and_(
+                    definition["type"].astext == "checkbox",
+                    Database.task_settings["done_option"].astext.is_(None),
+                    selected == func.to_jsonb(True),
+                ),
+                and_(definition["type"].astext == "status", status_complete),
+            ),
         )
         .correlate(Database, DatabaseRow)
         .exists()
@@ -80,6 +132,7 @@ async def assigned_rows(
             parent.trashed_at.is_(None),
             Page.trashed_at.is_(None),
             assigned,
+            ~completed,
         )
         .options(
             load_only(
@@ -100,11 +153,39 @@ async def assigned_rows(
         )
         .order_by(Page.updated_at.desc(), Page.id)
     )
+    if due_by is not None:
+        due = DatabaseRow.values[_first_property(PropertyType.DATE)["id"].astext]["start"].astext
+        day = case(
+            (func.length(due) == 10, due.cast(Date)),
+            else_=func.timezone(zone, due.cast(DateTime(timezone=True))).cast(Date),
+        )
+        stmt = stmt.where(day <= due_by)
+    return stmt
+
+
+async def assigned_rows(
+    session: AsyncSession,
+    principal: Principal,
+    scope: CTE,
+    *,
+    database_id: uuid.UUID | None = None,
+    ids: list[uuid.UUID] | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+    due_by: date | None = None,
+    zone: str = "UTC",
+) -> list[AssignedTask]:
+    stmt = assigned_query(principal, scope, due_by=due_by, zone=zone).limit(limit).offset(offset)
+    if ids is not None:
+        stmt = stmt.where(Page.id.in_(ids))
     if database_id is not None:
         stmt = stmt.where(Database.id == database_id)
+    schemas = {}
     items = []
     for page, project, parent_page, database, row, role in await session.execute(stmt):
-        schema = Schema(database.properties)
+        if database.id not in schemas:
+            schemas[database.id] = Schema(database.properties)
+        schema = schemas[database.id]
         active = schema.active
         date = next((p for p in active if p.type == PropertyType.DATE), None)
         due = (row.values.get(date.id) or {}).get("start") if date else None
@@ -122,8 +203,6 @@ async def assigned_rows(
         elif done and done.type is PropertyType.CHECKBOX and not settings.get("done_option"):
             complete = [True]
         previous = row.values.get(done.id) if done and complete else None
-        if previous in complete:
-            continue
         option = status.option(row.values.get(status.id)) if status else None
         items.append(
             AssignedTask(

@@ -176,6 +176,21 @@ class ConversationSource:
             Conversation.id
         )
 
+    def target_visible(self, principal: Principal):
+        from syna.messaging.messages import answer_visible
+
+        return or_(
+            Notification.target_type != "message",
+            select(1)
+            .where(
+                Message.id == Notification.target_id,
+                Message.deleted_at.is_(None),
+                answer_visible(principal),
+            )
+            .correlate(Notification)
+            .exists(),
+        )
+
     async def readers(
         self,
         session: AsyncSession,

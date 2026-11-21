@@ -399,6 +399,8 @@ def _review_inbox(
     principal: permissions.Principal,
     workspace_id: uuid.UUID | None,
     project_id: uuid.UUID | None,
+    *,
+    require_evidence: bool = False,
 ) -> tuple[Select[tuple[MemoryItem]], ColumnElement]:
     """The entries of the review inbox the caller manages, and when each was last raised."""
     scope = permissions.access_scope_cte(
@@ -417,6 +419,8 @@ def _review_inbox(
             or_(MemoryItem.review_status == ReviewStatus.PENDING, reported_at.is_not(None)),
         )
     )
+    if require_evidence:
+        stmt = stmt.where(access.evidence_readable(principal, scope))
     return stmt, func.coalesce(reported_at, MemoryItem.created_at)
 
 

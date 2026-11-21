@@ -67,3 +67,19 @@ async def test_only_readable_failing_sources_mark_the_project(
     await db.commit()
     assert (await directory(world.editor))[world.general]["sources_need_attention"]
     assert not (await directory(world.viewer))[world.general]["sources_need_attention"]
+
+
+async def test_directory_filters_precede_pagination(world, db):
+    await queue_reviews(world, world.general)
+    source = await imported(db, world.general, "Pending", level_rank=0)
+    await extracted(db, "Review", source)
+
+    async def select_page(**params):
+        response = await world.editor.client.get("/me/projects", params={"limit": 1, **params})
+        assert response.status_code == 200
+        return [p["id"] for p in response.json()]
+
+    assert await select_page(search="ACME", review=True, writable=True) == [world.general]
+    assert await select_page(search="ACME", attention=True) == []
+    assert await select_page(workspace_id=world.other, writable=True) == []
+    assert await select_page(review=True, offset=1) == []

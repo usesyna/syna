@@ -374,7 +374,7 @@ async def describe(session: AsyncSession, access: ConversationAccess) -> Convers
 
 
 async def _participants_elsewhere(
-    session: AsyncSession, workspace_id: uuid.UUID, found: list[Conversation]
+    session: AsyncSession, workspace_id: uuid.UUID | None, found: list[Conversation]
 ) -> dict[uuid.UUID, list[ConversationParticipantOut]]:
     """The people of the direct and group conversations of other workspaces, by
     conversation: the members of each, whom every reader of it already sees there."""
@@ -400,9 +400,10 @@ async def _participants_elsewhere(
 async def list_mine(
     session: AsyncSession,
     principal: Principal,
-    workspace_id: uuid.UUID,
+    workspace_id: uuid.UUID | None,
     *,
     include_archived: bool = False,
+    sidebar_ids: set[uuid.UUID] | None = None,
 ) -> list[ConversationOut]:
     """The conversations the caller is a member of, the most recently active first: those of
     the workspace, and those of their other workspaces that are shown everywhere
@@ -410,14 +411,18 @@ async def list_mine(
     stmt = (
         readable_conversations(principal)
         .add_columns(unread_count(), mention_count())
-        .where(ConversationMember.id.is_not(None), shown_in(workspace_id))
+        .where(ConversationMember.id.is_not(None))
         .order_by(
             func.coalesce(Conversation.last_message_at, Conversation.created_at).desc(),
             Conversation.id,
         )
     )
+    if workspace_id is not None:
+        stmt = stmt.where(shown_in(workspace_id))
     if not include_archived:
         stmt = stmt.where(Conversation.archived_at.is_(None))
+    if sidebar_ids is not None:
+        stmt = stmt.where(or_(Conversation.id.in_(sidebar_ids), unread_count() > 0))
     rows = (await session.execute(stmt)).all()
     people = await _participants_elsewhere(session, workspace_id, [row[0] for row in rows])
     return [

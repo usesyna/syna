@@ -4317,6 +4317,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/inbox/counts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Inbox Counts */
+    get: operations['inbox_counts']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/projects': {
     parameters: {
       query?: never
@@ -4351,6 +4368,23 @@ export interface paths {
     post?: never
     /** Reset Unified Sidebar */
     delete: operations['reset_unified_sidebar']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/sidebar/contents': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Sidebar Contents */
+    get: operations['sidebar_contents']
+    put?: never
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -12490,6 +12524,8 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+      /** Workspace Project Count */
+      workspace_project_count: number
     }
     /** DiscoveredResource */
     DiscoveredResource: {
@@ -13561,6 +13597,20 @@ export interface components {
       /** Parent Page Id */
       parent_page_id?: string | null
     }
+    /** InboxCount */
+    InboxCount: {
+      /** Captures */
+      captures: number
+      /** Count */
+      count: number
+      /** Tasks */
+      tasks: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
     /** InboxFact */
     InboxFact: {
       /**
@@ -13587,8 +13637,18 @@ export interface components {
     }
     /** InboxFeed */
     InboxFeed: {
+      /**
+       * Captures
+       * @default []
+       */
+      captures: components['schemas']['CaptureOut'][]
       /** Facts */
       facts: components['schemas']['InboxFact'][]
+      /**
+       * Has More
+       * @default false
+       */
+      has_more: boolean
       /** Notices */
       notices: components['schemas']['InboxNotice'][]
       /** Tasks */
@@ -16878,6 +16938,24 @@ export interface components {
       /** Show Subpages */
       show_subpages?: boolean | null
     }
+    /** ProjectPlacement */
+    ProjectPlacement: {
+      /**
+       * Anchor
+       * Format: uuid
+       */
+      anchor: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Side
+       * @enum {string}
+       */
+      side: 'before' | 'after'
+    }
     /**
      * ProjectUpdate
      * @description Only the fields present in the body change. A null icon removes it.
@@ -18752,6 +18830,17 @@ export interface components {
         [key: string]: unknown
       }
     }
+    /** SidebarContents */
+    SidebarContents: {
+      /** Conversations */
+      conversations: components['schemas']['ConversationOut'][]
+      /** Favourites */
+      favourites: components['schemas']['FavouriteOut'][]
+      /** Participants */
+      participants: components['schemas']['SidebarParticipant'][]
+      /** Projects */
+      projects: components['schemas']['ProjectOut'][]
+    }
     /**
      * SidebarLayoutData
      * @description The order and the hidden entries of a sidebar. An empty list keeps the default.
@@ -18797,6 +18886,10 @@ export interface components {
        * @description Hidden tool entries.
        */
       hidden_tools: string[]
+      /** Project Moves */
+      project_moves: components['schemas']['ProjectPlacement'][]
+      /** Project Sort */
+      project_sort: ('name' | 'workspace' | 'recent') | null
       /**
        * Projects
        * @description Projects in their order.
@@ -18858,6 +18951,10 @@ export interface components {
        * @description Hidden tool entries.
        */
       hidden_tools?: string[]
+      /** Project Moves */
+      project_moves?: components['schemas']['ProjectPlacement'][]
+      /** Project Sort */
+      project_sort?: ('name' | 'workspace' | 'recent') | null
       /**
        * Projects
        * @description Projects in their order.
@@ -18886,6 +18983,21 @@ export interface components {
     /** SidebarLayoutUpdate */
     SidebarLayoutUpdate: {
       layout: components['schemas']['SidebarLayoutDataInput']
+    }
+    /** SidebarParticipant */
+    SidebarParticipant: {
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /**
      * SnippetPartOut
@@ -34413,6 +34525,8 @@ export interface operations {
       query?: {
         workspace_id?: string | null
         time_zone?: string
+        limit?: number
+        offset?: number
       }
       header?: never
       path?: never
@@ -34449,10 +34563,62 @@ export interface operations {
       }
     }
   }
+  inbox_counts: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        time_zone?: string
+        hidden?: string[] | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InboxCount'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   project_directory: {
     parameters: {
       query?: {
         workspace_id?: string | null
+        search?: string
+        sort?: 'project' | 'workspace' | 'role' | 'review' | 'sources' | 'updated'
+        descending?: boolean
+        match_default?: boolean
+        match_workspace?: string | null
+        review?: boolean
+        attention?: boolean
+        writable?: boolean
+        limit?: number
+        offset?: number
       }
       header?: never
       path?: never
@@ -34605,10 +34771,62 @@ export interface operations {
       }
     }
   }
+  sidebar_contents: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        conversation_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SidebarContents']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_my_tasks: {
     parameters: {
       query?: {
         workspace_id?: string | null
+        limit?: number
+        offset?: number
       }
       header?: never
       path?: never

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 from fastapi import status
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, and_, func, or_, select, tuple_, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, true, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
@@ -83,7 +83,11 @@ def _not_found() -> ApiError:
 
 
 def visible(
-    principal: Principal, workspace_id: uuid.UUID | None = None, *, only: str | None = None
+    principal: Principal,
+    workspace_id: uuid.UUID | None = None,
+    *,
+    only: str | None = None,
+    targets: bool = False,
 ) -> list[ColumnElement[bool]]:
     """One condition per source (or the source named ``only``): the caller's notifications
     about a source of that kind they can read now. Each one is queried on its own (the
@@ -94,6 +98,9 @@ def visible(
     return [
         and_(
             *mine,
+            source.target_visible(principal)
+            if targets and hasattr(source, "target_visible")
+            else true(),
             Notification.source_type == source.name,
             Notification.source_id.in_(source.readable(principal, workspace_id).scalar_subquery()),
         )
@@ -199,7 +206,7 @@ async def list_notifications(
 
 async def counts(session: AsyncSession, principal: Principal) -> NotificationCounts:
     unread: dict[uuid.UUID, int] = {}
-    for condition in visible(principal):
+    for condition in visible(principal, targets=True):
         for workspace_id, count in await session.execute(
             select(Notification.workspace_id, func.count())
             .where(condition, Notification.read_at.is_(None))

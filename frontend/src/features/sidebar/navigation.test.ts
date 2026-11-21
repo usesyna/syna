@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { createElement, type PropsWithChildren } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import * as realtime from '@/api/RealtimeProvider'
+import { describe, expect, it, vi } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
 import type { Conversation } from '@/features/conversations/api'
 import { createWorkspaces } from './CreateDestination'
-import { sidebarThreads } from './navigation'
+import { sidebarThreads, useSidebarContents } from './navigation'
 
 const space = (id: string, role: Workspace['role'] = 'editor') =>
   ({ id, role, clearance_rank: 10, kind: 'company' }) as Workspace
@@ -60,4 +64,58 @@ describe('sidebar scope', () => {
     expect(createWorkspaces('channel', [a, b, guest, personal], projects)).toEqual([a])
     expect(createWorkspaces('project', [a, b, guest, personal], projects)).toEqual([a, personal])
   })
+})
+
+it('loads one batch for many workspaces and drops access-dependent data before the next response', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const calls: string[] = []
+  const subscription = vi.spyOn(realtime, 'useRealtime').mockImplementation(() => {})
+  const spaces = Array.from({ length: 20 }, (_, i) => space(String(i)))
+  vi.stubGlobal('fetch', async (request: Request) => {
+    calls.push(new URL(request.url).pathname)
+    if (calls.length > 1) return new Promise<Response>(() => {})
+    return Response.json({
+      projects: [],
+      favourites: [],
+      conversations: [direct('dm', '0', 1)],
+      participants: [],
+    })
+  })
+  const { result, unmount } = renderHook(() => useSidebarContents(spaces, 'me'), {
+    wrapper: ({ children }: PropsWithChildren) =>
+      createElement(QueryClientProvider, { client }, children),
+  })
+  try {
+    await waitFor(() => expect(result.current.threads).toHaveLength(1))
+    expect(calls).toEqual(['/api/v1/me/sidebar/contents'])
+    const keys = [
+      ['home', 'me'],
+      ['inbox', 'me', 'feed'],
+      ['tasks', 'me'],
+      ['inbox', 'me', 'counts'],
+      ['notifications', 'counts'],
+      ['project-directory', 'me'],
+    ]
+    for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
+    const signal = subscription.mock.calls.find(([name]) => name === 'access.changed')?.[1]
+    expect(signal).toBeDefined()
+    act(() =>
+      signal?.(
+        { workspace_id: '0' },
+        {
+          type: 'access.changed',
+          data: { workspace_id: '0' },
+          workspace_id: '0',
+          seq: null,
+          at: null,
+        },
+      ),
+    )
+    for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+  } finally {
+    unmount()
+    client.clear()
+    subscription.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })

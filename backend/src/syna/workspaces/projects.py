@@ -1,17 +1,16 @@
 """Projects and their explicit members."""
 
 import uuid
-from datetime import UTC, datetime
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from syna import permissions
 from syna.auth.principal import PrincipalDep
-from syna.connections.models import ConnectionState
-from syna.connections.service import list_connections
+from syna.connections.models import Connection, ConnectionScope, ConnectionState
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.memory.models import MemoryItem
@@ -23,7 +22,7 @@ from syna.permissions import (
     require_workspace_role,
 )
 from syna.workspaces import service
-from syna.workspaces.models import Project, Role
+from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.schemas import (
     ProjectCreate,
     ProjectMemberAdd,
@@ -51,21 +50,65 @@ class DirectoryProject(BaseModel):
     role: Role
     updated_at: datetime
     review_count: int
+    workspace_project_count: int
     sources_need_attention: bool
 
 
 @router.get("/me/projects")
 async def project_directory(
-    principal: PrincipalDep, session: SessionDep, workspace_id: uuid.UUID | None = None
+    principal: PrincipalDep,
+    session: SessionDep,
+    workspace_id: uuid.UUID | None = None,
+    search: str = "",
+    sort: Literal["project", "workspace", "role", "review", "sources", "updated"] = "project",
+    descending: bool = False,
+    match_default: bool = False,
+    match_workspace: uuid.UUID | None = None,
+    review: bool = False,
+    attention: bool = False,
+    writable: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[DirectoryProject]:
     """Reachable projects, with review and source indicators computed under the caller's access."""
-    reviews, _ = _review_inbox(principal, workspace_id, None)
+    reviews, _ = _review_inbox(principal, workspace_id, None, require_evidence=True)
     counts = (
         reviews.with_only_columns(MemoryItem.project_id, func.count().label("count"))
         .group_by(MemoryItem.project_id)
         .subquery()
     )
     scope = permissions.access_scope(principal, workspace_id=workspace_id).subquery()
+    editors = [role for role in Role if role.at_least(Role.EDITOR)]
+    source_attention = (
+        select(1)
+        .select_from(Connection)
+        .where(
+            permissions.content_visible(
+                principal,
+                scope,
+                Connection.project_id,
+                Connection.level_rank,
+                audience_id=Connection.audience_id,
+            ),
+            or_(
+                and_(
+                    Connection.scope == ConnectionScope.PERSONAL,
+                    Connection.owner_id == principal.user_id,
+                ),
+                and_(Connection.scope != ConnectionScope.PERSONAL, scope.c.role.in_(editors)),
+            ),
+            or_(
+                Connection.state == ConnectionState.ERROR,
+                and_(
+                    Connection.state == ConnectionState.ACTIVE,
+                    Connection.consecutive_failures > 0,
+                    or_(Connection.lease_until.is_(None), Connection.lease_until <= func.now()),
+                ),
+            ),
+        )
+        .correlate(scope)
+        .exists()
+    )
     projects = (
         select(
             Project.id,
@@ -74,28 +117,44 @@ async def project_directory(
             Project.name,
             Project.is_default,
             scope.c.role,
+            func.count().over(partition_by=Project.workspace_id).label("workspace_project_count"),
+            source_attention.label("sources_need_attention"),
             Project.updated_at,
             func.coalesce(counts.c.count, 0).label("review_count"),
         )
         .join_from(Project, scope, scope.c.project_id == Project.id)
         .outerjoin(counts, counts.c.project_id == Project.id)
-        .order_by(Project.name, Project.id)
+        .join(Workspace, Workspace.id == Project.workspace_id)
     )
-    connections = await list_connections(session, principal, workspace_id=workspace_id)
-    now = datetime.now(UTC)
-    attention = {
-        source.project_id
-        for source in connections
-        if source.state == ConnectionState.ERROR
-        or (
-            source.state == ConnectionState.ACTIVE
-            and source.consecutive_failures > 0
-            and (source.lease_until is None or source.lease_until <= now)
+    if search.strip():
+        projects = projects.where(
+            or_(
+                Project.name.icontains(search.strip(), autoescape=True),
+                Workspace.name.icontains(search.strip(), autoescape=True),
+                and_(match_default, Project.is_default, Project.name == "General"),
+                Project.workspace_id == match_workspace,
+            )
         )
-    }
+    if review:
+        projects = projects.where(counts.c.count > 0)
+    if attention:
+        projects = projects.where(source_attention)
+    if writable:
+        projects = projects.where(scope.c.role.in_(editors))
+    column = {
+        "project": func.lower(Project.name),
+        "workspace": func.lower(Workspace.name),
+        "review": func.coalesce(counts.c.count, 0),
+        "sources": source_attention,
+        "updated": Project.updated_at,
+        "role": scope.c.role,
+    }[sort]
+    projects = projects.order_by(
+        column.desc() if descending else column, func.lower(Project.name), Project.id
+    )
     return [
-        DirectoryProject(**row, sources_need_attention=row["id"] in attention)
-        for row in (await session.execute(projects)).mappings()
+        DirectoryProject(**row)
+        for row in (await session.execute(projects.offset(offset).limit(limit))).mappings()
     ]
 
 

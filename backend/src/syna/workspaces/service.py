@@ -721,7 +721,7 @@ def project_out(project: Project, role: Role) -> ProjectOut:
 
 
 async def list_projects(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None
 ) -> list[ProjectOut]:
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     rows = await session.execute(

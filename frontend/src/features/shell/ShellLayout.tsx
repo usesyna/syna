@@ -31,6 +31,9 @@ import { ConversationsRuntime } from '@/features/conversations/ConversationsRunt
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
 import { withConversations } from '@/features/conversations/PaletteConversations'
 import { useSidebarContents } from '@/features/sidebar/navigation'
+import { useConversations } from '@/features/conversations/api'
+import { showsConversations } from '@/features/conversations/sidebar/groups'
+import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
 import { SidebarMessages } from '@/features/sidebar/SidebarMessages'
 import { CreateDestination, createWorkspaces } from '@/features/sidebar/CreateDestination'
 import type { CreateKind } from '@/features/sidebar/CreateDestination'
@@ -166,7 +169,12 @@ export function ShellLayout() {
     },
     [workspaces, modeKey, navigate, workspace, pathname],
   )
-  const contents = useSidebarContents(workspaces, me.user.id, solo ? workspace?.id : undefined)
+  const contents = useSidebarContents(
+    workspaces,
+    me.user.id,
+    solo ? workspace?.id : undefined,
+    /\/c\/([0-9a-f-]{36})(?:\/|$)/i.exec(pathname)?.[1],
+  )
   const navigationWorkspace = solo
     ? workspace
     : (workspaces.find((w) => w.role !== 'guest' && w.kind === 'company') ??
@@ -272,10 +280,12 @@ export function ShellLayout() {
   useAskShortcut(navigationWorkspace?.slug, !solo)
   const automationShell = useAutomationShell(workspace, pathname)
   const captureShell = useCaptureShell()
-  const inbox = useInbox()
-  const inboxItems = solo
-    ? inbox.items.filter((item) => item.workspace.id === workspace?.id)
-    : inbox.items
+  const inbox = useInbox(
+    solo ? workspace?.id : undefined,
+    Boolean(workspace && pathname === paths.inbox(workspace.slug)),
+  )
+  const scopedCounts = inbox.counts.filter((row) => !solo || row.workspace_id === workspace?.id)
+  const inboxCount = scopedCounts.reduce((sum, row) => sum + row.count, 0)
   const notifications = useNotificationCounts()
   // A personal preference: the column the sidebar takes can be given back to the page.
   const phone = useMediaQuery(PHONE)
@@ -285,6 +295,9 @@ export function ShellLayout() {
     [sidebarCollapsed, setSidebarCollapsed],
   )
   useSidebarShortcut(!phone, toggleSidebar)
+  const personalConversations = useConversations(
+    solo && workspace?.kind === 'personal' ? workspace.id : undefined,
+  )
   const conversationCommands = useConversationCommands(workspace)
   const toolWorkspace =
     (solo || workspace?.role !== 'guest' ? workspace : navigationWorkspace)?.slug ?? ''
@@ -295,10 +308,10 @@ export function ShellLayout() {
       label: ts('inbox'),
       icon: <Inbox aria-hidden />,
       exact: true,
-      count: inboxItems.length || undefined,
+      count: inboxCount || undefined,
       countLabel: ts('inboxCount', {
-        count: inboxItems.length,
-        captures: inboxItems.filter((item) => item.kind === 'file').length,
+        count: inboxCount,
+        captures: scopedCounts.reduce((sum, row) => sum + row.captures, 0),
       }),
     },
     tasks: {
@@ -307,9 +320,7 @@ export function ShellLayout() {
       label: tTasks('title'),
       icon: <ListChecks aria-hidden />,
       exact: true,
-      count:
-        inbox.dueTasks.filter((row) => !solo || row.workspace_id === workspace?.id).length ||
-        undefined,
+      count: scopedCounts.reduce((sum, row) => sum + row.tasks, 0) || undefined,
     },
   })
   const placeEntries = usePlaceEntries(workspace, { automations: automationShell.navItem })
@@ -336,7 +347,7 @@ export function ShellLayout() {
   const isPersonal = workspace.kind === 'personal'
   const guest = isGuest(workspace)
   const withConversations = solo
-    ? workspace.kind !== 'personal' || contents.threads.length > 0
+    ? showsConversations(workspace, personalConversations.data)
     : workspaces.some((w) => w.kind === 'company')
   const guestSidebar = isGuest(navigationWorkspace)
   const navWs = navigationWorkspace?.slug ?? ws
@@ -550,6 +561,7 @@ export function ShellLayout() {
     <ShellPageContext.Provider value={pageValue}>
       <FavouritesProvider value={favourites}>
         <SidebarArrangementProvider
+          projectLabels={sidebarProjects}
           mixedProjects={
             solo ? undefined : { items: contents.projects, complete: contents.complete }
           }
@@ -590,13 +602,15 @@ export function ShellLayout() {
                           (w) => w.workspace_id === item.id && w.unread > 0,
                         ),
                       ) ||
-                      inbox.items.some((entry) => entry.workspace.id === item.id),
+                      inbox.counts.some((row) => row.count && row.workspace_id === item.id),
                   }))}
                   onWorkspaceSelect={selectMode}
                   onCreateWorkspace={() => setCreatingWorkspace(true)}
                   nav={nav}
                   conversations={
-                    withConversations ? (
+                    withConversations && solo ? (
+                      <ConversationsSection workspace={workspace} />
+                    ) : withConversations ? (
                       <SidebarMessages
                         contents={contents}
                         workspace={navigationWorkspace ?? workspace}

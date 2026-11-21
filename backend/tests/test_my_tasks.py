@@ -92,3 +92,42 @@ async def test_assignment_completion_and_schema_conflict(world: World) -> None:
     )
     assert (await world.editor.client.patch(row_url, json=body)).status_code == 200
     assert not await tasks(world.editor)
+
+
+async def test_open_rows_are_paged_before_schema_parsing(api, world, monkeypatch):
+    from syna.databases import assigned
+
+    table = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, table, "Owner", "person")
+    status = await add_property(world.owner, table, "State", "status")
+    mine = {person["id"]: [str(world.editor.id)]}
+    for title in ("First", "Second", "Third", "Fourth", "Fifth"):
+        await create_row(world.owner, table, title, values=mine)
+    done = next(o["id"] for o in status["config"]["options"] if o["group"] == "complete")
+    await create_row(world.owner, table, "Completed", values={**mine, status["id"]: done})
+    parsed = []
+    schema = assigned.Schema
+
+    def counting(properties):
+        parsed.append(properties)
+        return schema(properties)
+
+    monkeypatch.setattr(assigned, "Schema", counting)
+    materialized = []
+    task = assigned.AssignedTask
+
+    def record(**fields):
+        materialized.append(fields["title"])
+        return task(**fields)
+
+    monkeypatch.setattr(assigned, "AssignedTask", record)
+    assert [r["title"] for r in await tasks(world.editor, limit=2, offset=1)] == ["Fourth", "Third"]
+    assert materialized == ["Fourth", "Third"]
+    materialized.clear()
+    assert len(parsed) == 1
+    _, token = await api.token(world.editor, project_ids=[world.general], read_only=True)
+    async with connect(token["token"]) as client:
+        result = await ok(client, "list_my_tasks", limit=1, offset=1)
+        assert [r["title"] for r in result.data["tasks"]] == ["Fourth"]
+        assert materialized == ["Fourth", "Third"]
+        assert result.data["has_more"]

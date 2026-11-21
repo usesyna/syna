@@ -36,17 +36,24 @@ const icons = { people: AtSign, review: ShieldCheck, task: ListChecks, file: Fol
 export function InboxPage() {
   const inbox = useContext(InboxContext)!
   const shell = useContext(ShellPageContext)!
-  const { t } = useTranslation('inbox')
+  const { t } = useTranslation(['inbox', 'memories'])
   usePageTitle(t('title'))
   const scope = shell.allWorkspaces ? undefined : shell.workspace.id
   if (inbox.error) return <LoadError error={inbox.error} onRetry={inbox.retry} />
   if (inbox.loading) return <ListLoading className="px-6" />
   return (
-    <Queue
-      key={scope ?? 'all'}
-      items={inbox.items.filter((i) => !scope || i.workspace.id === scope)}
-      hide={inbox.hide}
-    />
+    <>
+      <Queue
+        key={scope ?? 'all'}
+        items={inbox.items.filter((i) => !scope || i.workspace.id === scope)}
+        hide={inbox.hide}
+      />
+      {inbox.loadMore && (
+        <Button className="mx-6" onClick={inbox.loadMore}>
+          {t('memories:list.loadMore')}
+        </Button>
+      )}
+    </>
   )
 }
 

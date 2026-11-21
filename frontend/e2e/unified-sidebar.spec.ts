@@ -88,3 +88,47 @@ test('counts and filters only projects the viewer can open in their own workspac
   await expect(page.getByRole('menuitemradio', { name: /Unlisted Lab/ })).toHaveCount(0)
   await context.close()
 })
+
+test('Solo keeps an unread hidden channel under More and respects saved shortcut order', async ({
+  browser,
+  request,
+}) => {
+  await signInAdmin(request)
+  const ws = await createWorkspace(request, 'Solo layouts', 'solo-layouts')
+  const person = { name: 'Sam Solo', email: 'sam.solo@example.com', password: 'solo-layouts-test' }
+  await addMember(request, browser, ws.id, person)
+  const context = await signedIn(browser, person)
+  const projects = await request.get(`/api/v1/workspaces/${ws.id}/projects`)
+  const [project] = await projects.json()
+  const created = await request.post(`/api/v1/projects/${project.id}/channels`, {
+    data: { name: 'offstage', level_rank: 0 },
+  })
+  const channel = await created.json()
+  expect((await context.request.post(`/api/v1/conversations/${channel.id}/join`)).ok()).toBeTruthy()
+  const layout = {
+    hidden_conversations: [channel.id],
+    conversation_views: ['saved', 'threads', 'scheduled'],
+  }
+  expect(
+    (await context.request.put(`/api/v1/workspaces/${ws.id}/sidebar`, { data: { layout } })).ok(),
+  ).toBeTruthy()
+  const page = await context.newPage()
+  await page.goto('/w/solo-layouts')
+  const sidebar = page.getByRole('complementary', { name: 'Workspace' })
+  await sidebar.getByRole('button', { name: /Switch workspace/ }).click()
+  await page.getByRole('menuitemradio', { name: /Only Solo layouts/ }).click()
+  expect(
+    (
+      await request.post(`/api/v1/conversations/${channel.id}/messages`, {
+        data: { body: 'Please review' },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  const conversations = sidebar.locator('#sidebar-section-conversations')
+  await expect(conversations.getByRole('link', { name: 'Saved', exact: true })).toBeVisible()
+  await expect(conversations.locator('a').first()).toHaveText('Saved')
+  await expect(conversations.getByRole('link', { name: /offstage/ })).toHaveCount(0)
+  await sidebar.getByRole('button', { name: /^More/ }).click()
+  await expect(page.getByRole('button', { name: 'Show offstage again' })).toBeVisible()
+  await context.close()
+})

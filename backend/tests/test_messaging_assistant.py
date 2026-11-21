@@ -453,3 +453,22 @@ async def test_an_answer_is_checked_again_right_before_it_is_posted(
     [reply] = await thread(world.admin.client, question)
     assert reply["body"] == assistant.REPLIES["sources_changed"]
     assert "Tuesday" not in str(await db.scalars(select(RealtimeEvent.payload)))
+
+
+async def test_unread_badge_drops_a_reply_when_one_source_becomes_unreadable(world, responder, db):
+    secret = await note(db, world.owner, world.general, "Schedule", "Dates", level_rank=0)
+    await db.commit()
+    responder.result = Result("answered", "On Tuesday [1].", [Source(1, secret.id)])
+    channel = await create_channel(world.editor, world.general, "schedule", level_rank=0)
+    await post(world.editor, channel, ASK)
+    [request] = await answer_all(db)
+    assert request.outcome == "answered"
+
+    async def counts():
+        return (await world.editor.client.get("/notifications/counts")).json()
+
+    assert (await counts())["total"] == 1
+    secret.level_rank = 20
+    await db.commit()
+    assert await counts() == {"total": 0, "workspaces": []}
+    assert (await world.editor.client.get("/me/inbox")).json()["notices"] == []

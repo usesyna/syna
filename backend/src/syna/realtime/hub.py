@@ -38,7 +38,7 @@ from syna.errors import ApiError
 from syna.ratelimit import RateLimiter
 from syna.realtime import presence
 from syna.realtime.models import RealtimeEvent
-from syna.realtime.publishing import CHANNEL, frame, notify, publish_ephemeral
+from syna.realtime.publishing import CHANNEL, frame, notify, publish, publish_ephemeral
 from syna.realtime.recipients import Recipients, resolve, to_users, to_workspace
 from syna.security import hash_token
 
@@ -696,18 +696,19 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
         return
     if event.workspace_id is None:
         return
-    if event.target_type == "user" and event.target_id:
+    if "access_user_ids" in event.payload:
+        if not event.payload["access_user_ids"]:
+            return
+        recipients = to_users(event.payload["access_user_ids"], workspace_id=event.workspace_id)
+    elif event.target_type == "user" and event.target_id:
         recipients = to_users([uuid.UUID(event.target_id)])
     elif "user_id" in event.metadata:
         recipients = to_users([uuid.UUID(event.metadata["user_id"])])
     else:
         recipients = to_workspace(event.workspace_id)
-    await publish_ephemeral(
-        session, "access.changed", {"workspace_id": event.workspace_id}, recipients
-    )
+    send = publish_ephemeral if event.action in _ACCESS_CHANGED else publish
+    await send(session, "access.changed", {"workspace_id": event.workspace_id}, recipients)
 
-
-events.subscribe(_on_event, actions=_SESSION_ENDED | _SESSION_CHANGED | _ACCESS_CHANGED)
 
 # Changes after which frames already queued for a slow client may no longer be its own: of
 # what a person reaches in the workspace, of a conversation, and of where content is (its
@@ -757,3 +758,9 @@ async def _on_revoking_event(session: AsyncSession, event: events.Event) -> None
 
 
 events.subscribe(_on_revoking_event, actions=_REVOKING)
+events.subscribe(
+    _on_event,
+    actions=_SESSION_ENDED
+    | _SESSION_CHANGED
+    | (_REVOKING - {"bot.deactivate", "bot_token.revoke", "token.revoke"}),
+)

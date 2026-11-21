@@ -1,9 +1,4 @@
-from datetime import date
-from zoneinfo import ZoneInfo
-
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from syna.inbox.router import _due_day
 
 from .conftest import Actor, World
 from .database_support import add_property, create_database, create_row
@@ -37,7 +32,7 @@ async def test_facts_require_current_access_to_fact_and_every_source(
     assert not (await inbox(world.editor))["facts"]
 
 
-async def test_only_due_assigned_readable_rows(world: World) -> None:
+async def test_only_due_assigned_readable_rows(world: World, monkeypatch) -> None:
     table = await create_database(world.owner, world.general)
     person = await add_property(world.owner, table, "Owner", "person")
     due = await add_property(world.owner, table, "Due", "date")
@@ -66,7 +61,25 @@ async def test_only_due_assigned_readable_rows(world: World) -> None:
     ]
     assert not (await inbox(world.viewer, world.other))["tasks"]
     assert not (await inbox(world.owner))["tasks"]
-    assert _due_day("2026-11-22T01:00:00Z", ZoneInfo("America/New_York")) == date(2026, 11, 21)
+
+    from datetime import datetime
+
+    from syna.inbox import router
+
+    class FixedDay(datetime):
+        @classmethod
+        def now(cls, zone):
+            return cls(2026, 11, 21, 12, tzinfo=zone)
+
+    monkeypatch.setattr(router, "datetime", FixedDay)
+    await create_row(
+        world.owner, table, "Late today", values={**mine, due["id"]: "2026-11-22T01:00:00Z"}
+    )
+    local = await world.editor.client.get(
+        "/me/inbox", params={"workspace_id": world.acme, "time_zone": "America/New_York"}
+    )
+    assert {row["title"] for row in local.json()["tasks"]} == {"Due", "Late today"}
+    assert [row["title"] for row in (await inbox(world.editor, world.acme))["tasks"]] == ["Due"]
 
 
 async def test_notifications_include_mentions_replies_and_comments_on_my_page(world: World) -> None:
@@ -82,3 +95,52 @@ async def test_notifications_include_mentions_replies_and_comments_on_my_page(wo
     assert not (await inbox(world.editor, world.other))["notices"]
     await world.editor.client.post("/notifications/read", json={})
     assert not (await inbox(world.editor))["notices"]
+
+
+async def test_mixed_channel_evidence_is_hidden_from_all_projections(api, world, db):
+    from .test_messaging_memory import items, mirror_now
+
+    await queue_reviews(world, world.general)
+    channel = await create_channel(world.editor, world.general, "notes", level_rank=0)
+    await post(world.editor, channel, "Design estimates")
+    await mirror_now(channel)
+    message = (await items(db, channel))["day"]
+    regular = await imported(db, world.general, "Design brief", level_rank=0)
+    fact = await extracted(db, "Combined estimates", regular, message)
+    assert str(fact.id) in str((await inbox(world.editor))["facts"])
+    token, _ = await api.token(world.editor, workspace_id=world.acme)
+    for endpoint, group in [("home", "reviews"), ("inbox", "facts")]:
+        response = await token.get("/me/" + endpoint)
+        assert response.status_code == 200
+        assert response.json()[group] == []
+    project = next(p for p in (await token.get("/me/projects")).json() if p["id"] == world.general)
+    assert project["review_count"] == 0
+
+
+async def test_inbox_pages_and_badges_apply_scope_before_rendering(world, db, monkeypatch):
+    from syna.notifications import service
+
+    for project in (world.general, world.other_general):
+        channel = await create_channel(world.owner, project, "mentions", level_rank=0)
+        await join(world.editor, channel)
+        for _ in range(3):
+            await post(world.owner, channel, mention(world.editor))
+
+    rendered = []
+    render = service.render
+
+    async def record(session, principal, rows):
+        rendered.append(len(rows))
+        return await render(session, principal, rows)
+
+    monkeypatch.setattr(service, "render", record)
+    params = {"workspace_id": world.acme, "limit": 1}
+    first = (await world.editor.client.get("/me/inbox", params=params)).json()
+    second = (await world.editor.client.get("/me/inbox", params={**params, "offset": 1})).json()
+    assert first["has_more"]
+    assert second["has_more"]
+    assert first["notices"][0]["id"] != second["notices"][0]["id"]
+    assert first["notices"][0]["workspace_id"] == second["notices"][0]["workspace_id"] == world.acme
+    badges = await world.editor.client.get("/me/inbox/counts", params={"workspace_id": world.acme})
+    assert badges.json() == [{"workspace_id": world.acme, "count": 3, "tasks": 0, "captures": 0}]
+    assert rendered == [1, 1]

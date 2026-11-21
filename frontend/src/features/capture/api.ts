@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -32,11 +33,18 @@ export function useCaptureInbox(options: { poll?: boolean } = {}) {
   })
 }
 
+function refreshInboxes(client: QueryClient) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: captureKeys.inbox }),
+    client.invalidateQueries({ queryKey: ['inbox'] }),
+  ])
+}
+
 export function useCreateCapture() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: CaptureDraft) => unwrap(api.POST('/api/v1/capture', { body })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: captureKeys.inbox }),
+    onSuccess: () => refreshInboxes(queryClient),
   })
 }
 
@@ -53,7 +61,7 @@ export function useUpdateCapture() {
           body,
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: captureKeys.inbox }),
+    onSuccess: () => refreshInboxes(queryClient),
   })
 }
 
@@ -77,7 +85,7 @@ export function useDiscardCapture() {
           params: { path: { capture_id: capture.id } },
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: captureKeys.inbox }),
+    onSuccess: () => refreshInboxes(queryClient),
   })
 }
 
@@ -88,7 +96,7 @@ export function useRetryFetch() {
       unwrap(
         api.POST('/api/v1/capture/{capture_id}/fetch', { params: { path: { capture_id: id } } }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: captureKeys.inbox }),
+    onSuccess: () => refreshInboxes(queryClient),
   })
 }
 
@@ -103,7 +111,7 @@ export function useFileCapture() {
         }),
       ),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: captureKeys.inbox })
+      void refreshInboxes(queryClient)
       // A new page or note appears in the trees and lists of the project.
       void queryClient.invalidateQueries({ queryKey: ['pages'] })
       void queryClient.invalidateQueries({ queryKey: ['memory'] })

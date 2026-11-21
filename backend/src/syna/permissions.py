@@ -397,10 +397,8 @@ def access_scope_cte(
     workspace_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
 ) -> CTE:
-    """The access scope as a CTE named ``access_scope``, to join content tables against."""
-    return access_scope(principal, workspace_id=workspace_id, project_id=project_id).cte(
-        "access_scope"
-    )
+    """An independent scope that can be composed with other domains in one query."""
+    return access_scope(principal, workspace_id=workspace_id, project_id=project_id).cte()
 
 
 def reaches_conversations(principal: Principal) -> bool:

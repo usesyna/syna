@@ -1031,3 +1031,13 @@ def test_every_change_that_can_end_access_to_an_event_rechecks_the_streams() -> 
         "bot_token.revoke",
         "token.revoke",
     } <= _REVOKING
+
+
+async def test_page_clearance_change_refreshes_an_open_session(streams, world):
+    from .test_favourites import page
+
+    target = await page(world.owner, world.general, "Previously readable", level_rank=0)
+    editor = await streams.connect(world.editor)
+    raised = await world.owner.client.put(f"/pages/{target['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200
+    assert (await editor.expect("access.changed"))["data"] == {"workspace_id": world.acme}

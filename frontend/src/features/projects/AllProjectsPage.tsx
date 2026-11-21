@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { CircleCheck, Pencil, Plus, TriangleAlert } from 'lucide-react'
 import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SearchField, Select } from '@/components/ui/Input'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
-import { canEditIn } from '@/features/pages/roles'
 import {
   ShellPageContext,
   useCurrentWorkspace,
@@ -21,7 +20,7 @@ import {
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { CreateProjectDialog } from './CreateProjectDialog'
 import { ProjectDirectoryTable } from './ProjectDirectoryTable'
-import type { DirectoryRow } from './ProjectDirectoryTable'
+import type { Column, DirectoryRow } from './ProjectDirectoryTable'
 
 const filterOptions = [
   ['review', CircleCheck],
@@ -37,48 +36,60 @@ export function AllProjectsPage() {
 }
 
 function ProjectDirectory({ all }: { all: boolean }) {
-  const { t, i18n } = useTranslation('projects')
+  const { t } = useTranslation(['projects', 'memories'])
   const workspace = useCurrentWorkspace()
   const shell = useContext(ShellPageContext)
   const me = useMe().data!
   const label = useWorkspaceLabel()
-  const workspaceId = all ? undefined : workspace.id
-  const query = useQuery({
-    queryKey: ['project-directory', me.user.id, workspaceId ?? 'all'],
-    queryFn: () =>
-      unwrap(api.GET('/api/v1/me/projects', { params: { query: { workspace_id: workspaceId } } })),
-    select: useProjectNames<Schemas['DirectoryProject']>(),
-    gcTime: 0,
-  })
   const [search, setSearch] = useState('')
   const [workspaceFilter, setWorkspaceFilter] = useState('')
   const [view, setView] = useState<'workspace' | 'flat'>('workspace')
   const [filters, setFilters] = useState(noFilters)
   const [creating, setCreating] = useState(false)
+  const [sort, setSort] = useState<{ column: Column; descending: boolean }>({
+    column: 'project',
+    descending: false,
+  })
+  const term = search.trim().toLocaleLowerCase()
+  const personal = me.workspaces.find((w) => w.kind === 'personal')
+  const params = {
+    sort: view === 'flat' ? sort.column : ('workspace' as const),
+    descending: view === 'flat' && sort.descending,
+    match_default: Boolean(term && t('defaultName').toLocaleLowerCase().includes(term)),
+    match_workspace:
+      personal && term && label(personal).toLocaleLowerCase().includes(term)
+        ? personal.id
+        : undefined,
+    workspace_id: all ? workspaceFilter || undefined : workspace.id,
+    search,
+    ...filters,
+  }
+  const names = useProjectNames<Schemas['DirectoryProject']>()
+  const query = useInfiniteQuery({
+    queryKey: ['project-directory', me.user.id, params],
+    initialPageParam: 0,
+    getNextPageParam: (page: Schemas['DirectoryProject'][], _, offset) =>
+      page.length === 50 ? offset + 50 : undefined,
+    queryFn: ({ signal, pageParam }) =>
+      unwrap(
+        api.GET('/api/v1/me/projects', {
+          params: { query: { ...params, offset: pageParam, limit: 50 } },
+          signal,
+        }),
+      ),
+    gcTime: 0,
+  })
   usePageTitle(t('all.title'))
 
   const spaces = all ? me.workspaces.filter((w) => w.role !== 'guest') : [workspace]
   const byId = new Map(spaces.map((w) => [w.id, w]))
-  const rows: DirectoryRow[] = (query.isSuccess ? query.data : []).flatMap((p) => {
+  const rows: DirectoryRow[] = names(query.data?.pages.flat() ?? []).flatMap((p) => {
     const ws = byId.get(p.workspace_id)
     return ws ? [{ ...p, workspace: ws, workspaceName: label(ws) }] : []
   })
-  const represented = new Set(rows.map((p) => p.workspace.id))
-  const term = search.trim().toLocaleLowerCase(i18n.language)
-  const filtered = rows.filter(
-    (p) =>
-      (!workspaceFilter || p.workspace_id === workspaceFilter) &&
-      (!filters.review || p.review_count > 0) &&
-      (!filters.attention || p.sources_need_attention) &&
-      (!filters.writable || canEditIn(p)) &&
-      (!term ||
-        [p.name, p.workspaceName].some((name) =>
-          name.toLocaleLowerCase(i18n.language).includes(term),
-        )),
-  )
   const canCreate = spaces.some((w) => isAdminRole(w.role))
   const lead = all
-    ? t('directory.leadAll', { count: represented.size })
+    ? t('directory.leadAll', { count: spaces.length })
     : t('directory.leadSolo', { name: label(workspace) })
   const controls = (
     <div className="flex flex-wrap items-center gap-2.5">
@@ -121,7 +132,7 @@ function ProjectDirectory({ all }: { all: boolean }) {
             {t(`directory.filters.${key}`)}
           </Button>
         ))}
-        {all && represented.size > 1 && (
+        {all && spaces.length > 1 && (
           <Select
             aria-label={t('directory.workspaceFilter')}
             value={workspaceFilter}
@@ -129,13 +140,11 @@ function ProjectDirectory({ all }: { all: boolean }) {
             className="max-w-full [&_select]:h-(--control-xs) [&_select]:text-xs"
           >
             <option value="">{t('directory.allSpaces')}</option>
-            {spaces
-              .filter((w) => represented.has(w.id))
-              .map((w) => (
-                <option key={w.id} value={w.id}>
-                  {label(w)}
-                </option>
-              ))}
+            {spaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {label(w)}
+              </option>
+            ))}
           </Select>
         )}
       </div>
@@ -145,12 +154,12 @@ function ProjectDirectory({ all }: { all: boolean }) {
     <LoadError error={query.error} onRetry={query.refetch} />
   ) : query.isPending ? (
     <ListLoading rows={4} />
-  ) : !rows.length ? (
+  ) : !rows.length && !search && !workspaceFilter && !Object.values(filters).some(Boolean) ? (
     <EmptyState
       title={t('all.emptyTitle')}
       description={t(canCreate ? 'all.emptyBody' : 'all.emptyBodyMember')}
     />
-  ) : !filtered.length ? (
+  ) : !rows.length ? (
     <EmptyState
       title={t('directory.noMatch')}
       description={t('directory.noMatchBody')}
@@ -170,10 +179,17 @@ function ProjectDirectory({ all }: { all: boolean }) {
   ) : (
     <div className="overflow-x-auto">
       <ProjectDirectoryTable
-        rows={filtered}
+        rows={rows}
+        sort={sort}
+        setSort={setSort}
         flat={view === 'flat'}
         selectWorkspace={all ? shell?.selectWorkspace : undefined}
       />
+      {query.hasNextPage && (
+        <Button disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+          {t('memories:list.loadMore')}
+        </Button>
+      )}
     </div>
   )
   if (all)

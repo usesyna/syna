@@ -1221,7 +1221,10 @@ async def change_level(
                 "page_ids": changed[1:],
                 "whiteboard_ids": boards_raised,
             },
-            payload=_with_boards({"page_ids": changed}, boards_raised),
+            payload=_with_boards(
+                {"page_ids": changed, "access_user_ids": [member.user_id for member in audience]},
+                boards_raised,
+            ),
         )
     outcome = PageLevelChange(
         applied=applied,

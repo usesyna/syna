@@ -60,7 +60,7 @@ async def get_home(
         .order_by(Page.updated_at.desc(), Page.id)
         .limit(6)
     )
-    reviews, raised_at = _review_inbox(principal, workspace_id, None)
+    reviews, raised_at = _review_inbox(principal, workspace_id, None, require_evidence=True)
     reviews = reviews.with_only_columns(
         MemoryItem.id,
         MemoryItem.workspace_id,
@@ -71,7 +71,7 @@ async def get_home(
         raised_at.label("raised_at"),
     ).order_by(raised_at.desc(), MemoryItem.id)
     mentions = []
-    for visible in notifications.visible(principal, workspace_id):
+    for visible in notifications.visible(principal, workspace_id, targets=True):
         mentions.extend(
             await session.scalars(
                 select(Notification).where(
@@ -86,5 +86,9 @@ async def get_home(
         recent=[HomePageItem(**row) for row in (await session.execute(pages)).mappings()],
         assigned=await assigned_rows(session, principal, scope),
         reviews=[HomeReview(**row) for row in (await session.execute(reviews)).mappings()],
-        mentions=[notifications.item(n, rendered[n.id]) for n in mentions if n.id in rendered],
+        mentions=[
+            notifications.item(n, rendered[n.id])
+            for n in mentions
+            if n.id in rendered and not rendered[n.id].withheld
+        ],
     )

@@ -204,10 +204,18 @@ async def _database_out(
 
 @router.get("/me/tasks")
 async def list_my_tasks(
-    session: SessionDep, principal: PrincipalDep, workspace_id: uuid.UUID | None = None
+    session: SessionDep,
+    principal: PrincipalDep,
+    workspace_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[AssignedTask]:
     return await assigned_rows(
-        session, principal, access_scope_cte(principal, workspace_id=workspace_id)
+        session,
+        principal,
+        access_scope_cte(principal, workspace_id=workspace_id),
+        limit=limit,
+        offset=offset,
     )
 
 

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Database } from 'lucide-react'
 import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -32,20 +32,40 @@ import { completeTask } from './write'
 export function TasksPage() {
   const shell = useContext(ShellPageContext)!
   const me = useMe().data!
-  const { t } = useTranslation('tasks')
+  const { t } = useTranslation(['tasks', 'memories'])
   usePageTitle(t('title'))
   const scope = shell.allWorkspaces ? undefined : shell.workspace.id
-  const query = useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['tasks', me.user.id, scope ?? 'all'],
-    queryFn: ({ signal }) =>
-      unwrap(api.GET('/api/v1/me/tasks', { params: { query: { workspace_id: scope } }, signal })),
+    initialPageParam: 0,
+    getNextPageParam: (page: Task[], _, offset) => (page.length === 50 ? offset + 50 : undefined),
+    queryFn: ({ signal, pageParam }) =>
+      unwrap(
+        api.GET('/api/v1/me/tasks', {
+          params: { query: { workspace_id: scope, limit: 50, offset: pageParam } },
+          signal,
+        }),
+      ),
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   })
   if (query.isError) return <LoadError error={query.error} onRetry={() => void query.refetch()} />
   if (query.isPending) return <ListLoading className="px-6" />
   const spaces = me.workspaces.filter((w) => w.role !== 'guest' && (!scope || w.id === scope))
-  return <TaskList key={scope ?? 'all'} tasks={query.data} spaces={spaces} />
+  return (
+    <>
+      <TaskList key={scope ?? 'all'} tasks={query.data.pages.flat()} spaces={spaces} />
+      {query.hasNextPage && (
+        <Button
+          className="mx-6"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          {t('memories:list.loadMore')}
+        </Button>
+      )}
+    </>
+  )
 }
 
 function Filter({

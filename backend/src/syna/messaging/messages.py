@@ -171,6 +171,36 @@ Reader = Principal | Audience
 SOURCES_UNAVAILABLE = "sources_unavailable"
 
 
+def answer_visible(principal: Principal):
+    """SQL counterpart of the source check, usable before ordering or counting messages."""
+    from syna.memory import access
+    from syna.memory.models import MemoryItem
+
+    scope = permissions.access_scope(principal).cte()
+    sources = select(MemoryItem.id).join(scope, access.readable(principal, scope))
+    item = func.unnest(AssistantRequest.item_ids).table_valued("id").render_derived()
+    hidden = (
+        select(1)
+        .select_from(item)
+        .where(item.c.id.not_in(sources))
+        .correlate(AssistantRequest)
+        .exists()
+    )
+    recorded = (
+        select(1)
+        .where(
+            AssistantRequest.reply_id == Message.id,
+            or_(
+                AssistantRequest.outcome != "answered",
+                and_(AssistantRequest.item_ids.is_not(None), ~hidden),
+            ),
+        )
+        .correlate(Message)
+        .exists()
+    )
+    return or_(Message.author_kind != AuthorKind.ASSISTANT, recorded)
+
+
 async def withheld(
     session: AsyncSession, messages: Sequence[Message], reader: Reader
 ) -> set[uuid.UUID]:
@@ -183,6 +213,14 @@ async def withheld(
     ]
     if not answers or reader is CHECKED:
         return set()
+    if isinstance(reader, Principal):
+        return set(
+            await session.scalars(
+                select(Message.id).where(
+                    Message.id.in_([message.id for message in answers]), ~answer_visible(reader)
+                )
+            )
+        )
     rows = (
         await session.execute(
             select(AssistantRequest.reply_id, AssistantRequest.outcome, AssistantRequest.item_ids)
@@ -204,16 +242,6 @@ async def withheld(
             inputs[message.id] = set(row.item_ids)
     if not inputs:
         return hidden
-    if isinstance(reader, Principal):
-        from syna.memory.access import ReferenceState, resolve_references
-
-        references = await resolve_references(session, reader, set().union(*inputs.values()))
-        readable = {
-            item_id
-            for item_id, reference in references.items()
-            if reference.state is ReferenceState.AVAILABLE
-        }
-        return hidden | {message_id for message_id, ids in inputs.items() if not ids <= readable}
     by_conversation = {message.id: message.conversation_id for message in answers}
     for conversation_id in {by_conversation[message_id] for message_id in inputs}:
         conversation = await session.get_one(Conversation, conversation_id)

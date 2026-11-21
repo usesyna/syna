@@ -7,17 +7,25 @@ from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from syna import events
-from syna.auth.principal import PrincipalDep, allow_guests
+from syna import events, permissions
+from syna.auth.models import User
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_guests
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
+from syna.favourites.router import FavouriteOut, sidebar_favourites
 from syna.limits import SIDEBAR_LAYOUT_MAX_BYTES, SIDEBAR_LIST_MAX
+from syna.messaging.access import readable_conversations
+from syna.messaging.conversations import list_mine
+from syna.messaging.models import Conversation, ConversationMember
+from syna.messaging.schemas import ConversationOut
 from syna.permissions import WorkspaceAccess, ensure_browser_session, require_workspace_role
 from syna.sidebar.models import SidebarLayout, UnifiedSidebarLayout
-from syna.workspaces.models import Role
+from syna.workspaces.models import MembershipStatus, Role, WorkspaceMember
+from syna.workspaces.schemas import ProjectOut
+from syna.workspaces.service import list_projects
 
 router = APIRouter(tags=["sidebar"])
 
@@ -34,6 +42,12 @@ def _list(description: str) -> Any:
     return Field(default_factory=list, max_length=SIDEBAR_LIST_MAX, description=description)
 
 
+class ProjectPlacement(BaseModel):
+    id: uuid.UUID
+    anchor: uuid.UUID
+    side: Literal["before", "after"]
+
+
 class SidebarLayoutData(BaseModel):
     """The order and the hidden entries of a sidebar. An empty list keeps the default."""
 
@@ -44,6 +58,8 @@ class SidebarLayoutData(BaseModel):
     hidden_tools: list[EntryKey] = _list("Hidden tool entries.")
     hidden_sections: list[SectionKey] = _list("Hidden sections.")
     projects: list[uuid.UUID] = _list("Projects in their order.")
+    project_sort: Literal["name", "workspace", "recent"] | None = None
+    project_moves: list[ProjectPlacement] = Field(default_factory=list)
     hidden_projects: list[uuid.UUID] = _list("Hidden projects.")
     conversations: list[uuid.UUID] = _list("Conversations in their order.")
     hidden_conversations: list[uuid.UUID] = _list("Hidden conversations.")
@@ -183,3 +199,71 @@ async def reset_unified_sidebar(account_id: AccountId, session: SessionDep) -> N
 
 
 allow_guests(get_unified_sidebar, replace_unified_sidebar, reset_unified_sidebar)
+
+
+class SidebarParticipant(BaseModel):
+    workspace_id: uuid.UUID
+    user_id: uuid.UUID
+    name: str
+
+
+class SidebarContents(BaseModel):
+    projects: list[ProjectOut]
+    favourites: list[FavouriteOut]
+    conversations: list[ConversationOut]
+    participants: list[SidebarParticipant]
+
+
+@router.get("/me/sidebar/contents")
+async def sidebar_contents(
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    workspace_id: uuid.UUID | None = None,
+    conversation_id: uuid.UUID | None = None,
+) -> SidebarContents:
+    favourites = await sidebar_favourites(session, principal, workspace_id)
+    shown = {item.target_id for item in favourites if item.kind == "conversation"}
+    if conversation_id is not None:
+        shown.add(conversation_id)
+    conversations = await list_mine(session, principal, None, sidebar_ids=shown)
+    peers = {
+        uid for c in conversations for uid in c.participant_ids or [] if uid != principal.user_id
+    }
+    participants = []
+    if peers:
+        spaces = permissions.workspace_scope(principal, guests=True).subquery()
+        readable = readable_conversations(principal).with_only_columns(Conversation.id)
+        shared = (
+            select(1)
+            .select_from(ConversationMember)
+            .where(
+                ConversationMember.workspace_id == WorkspaceMember.workspace_id,
+                ConversationMember.user_id == WorkspaceMember.user_id,
+                ConversationMember.conversation_id.in_(readable),
+            )
+            .correlate(WorkspaceMember)
+            .exists()
+        )
+        stmt = (
+            select(WorkspaceMember.workspace_id, WorkspaceMember.user_id, User.name)
+            .join(User, User.id == WorkspaceMember.user_id)
+            .join(spaces, spaces.c.workspace_id == WorkspaceMember.workspace_id)
+            .where(
+                WorkspaceMember.user_id.in_(peers),
+                User.is_active,
+                WorkspaceMember.status == MembershipStatus.ACTIVE,
+                or_(spaces.c.role != Role.GUEST, shared),
+            )
+        )
+        participants = [
+            SidebarParticipant(**row) for row in (await session.execute(stmt)).mappings()
+        ]
+    return SidebarContents(
+        projects=await list_projects(session, principal, workspace_id),
+        favourites=favourites,
+        conversations=conversations,
+        participants=participants,
+    )
+
+
+allow_guests(sidebar_contents)

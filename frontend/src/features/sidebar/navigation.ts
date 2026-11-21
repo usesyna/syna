@@ -1,15 +1,14 @@
 import { useRealtime } from '@/api/RealtimeProvider'
 import { RESYNC } from '@/api/realtime'
 import { notificationKeys } from '@/features/notifications/api'
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
-import { projectQuery, queryKeys, useProjectNames } from '@/api/hooks'
+import { useEffect } from 'react'
+import { queryKeys, useProjectNames } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
-import { conversationKeys, fetchConversations } from '@/features/conversations/api'
+import { conversationKeys } from '@/features/conversations/api'
 import type { Conversation } from '@/features/conversations/api'
 import { othersOf, peerOf } from '@/features/conversations/names'
-import { favouriteKeys, fetchFavourites } from './favouritesApi'
-import { favouriteKey } from './favourites'
 
 export interface SidebarThread {
   conversation: Conversation
@@ -73,103 +72,98 @@ export function sidebarThreads(
   return [...threads.values()].sort((a, b) => Number(b.favourite) - Number(a.favourite))
 }
 
-export function useSidebarContents(workspaces: Workspace[], me: string, solo?: string) {
+export function useSidebarData(me: string, solo?: string, current?: string) {
+  return useQuery({
+    queryKey: ['sidebar', 'contents', me, solo, current],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/me/sidebar/contents', {
+          params: { query: { workspace_id: solo, conversation_id: current } },
+          signal,
+        }),
+      ),
+    staleTime: 30_000,
+  })
+}
+
+export function useSidebarContents(
+  workspaces: Workspace[],
+  me: string,
+  solo?: string,
+  current?: string,
+) {
   const client = useQueryClient()
-  function refreshAccess(workspaceId: string) {
-    // Drop the previous scope's projections while the server recomputes them.
+  function refreshAccess(workspaceId?: string) {
     for (const queryKey of [
       ['home'],
       ['inbox'],
       ['tasks'],
-      ['memory', 'item'],
+      ['memory'],
       ['project-directory'],
-      queryKeys.projects(workspaceId),
-      conversationKeys.list(workspaceId),
+      ['sidebar', 'contents'],
+      workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'],
+      workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list'],
       ['favourites'],
-      ['sidebar', 'directory', workspaceId],
       notificationKeys.counts,
-    ]) {
+    ])
       void client.resetQueries({ queryKey })
-    }
     void client.invalidateQueries({ queryKey: queryKeys.me })
   }
   useRealtime<{ workspace_id: string }>('access.changed', (event) =>
     refreshAccess(event.workspace_id),
   )
-  useRealtime(RESYNC, () => {
-    void client.resetQueries({ queryKey: ['home'] })
-    void client.resetQueries({ queryKey: ['inbox'] })
-    void client.resetQueries({ queryKey: ['tasks'] })
-    void client.resetQueries({ queryKey: ['memory', 'item'] })
-    void client.resetQueries({ queryKey: ['project-directory'] })
-    void client.resetQueries({ queryKey: ['favourites'] })
-    void client.invalidateQueries({ queryKey: queryKeys.me })
-    for (const queryKey of [['workspaces'], ['sidebar', 'directory']])
-      void client.invalidateQueries({ queryKey })
-  })
-  const members = workspaces.filter((w) => w.role !== 'guest' && (!solo || w.id === solo))
-  const select = useProjectNames()
-  const projects = useQueries({ queries: members.map((w) => ({ ...projectQuery(w.id), select })) })
-  const favourites = useQueries({
-    queries: members.map((w) => ({
-      queryKey: favouriteKeys.list(w.id),
-      queryFn: () => fetchFavourites(w.id),
-      staleTime: 30_000,
-    })),
-  })
-  const company = workspaces.filter((w) => w.kind === 'company')
-  const conversations = useQueries({
-    queries: company.map((w) => ({
-      queryKey: conversationKeys.list(w.id),
-      queryFn: () => fetchConversations(w.id, true),
-      staleTime: 30_000,
-    })),
-  })
-  const live = conversations.flatMap((q, i) =>
-    q.isSuccess ? q.data.filter((c) => c.workspace_id === company[i]!.id) : [],
-  )
-  const needNames = live.some((c) => c.kind !== 'channel' && !c.archived_at)
-  const directoryQueries = useQueries({
-    queries: company.map((w) => ({
-      queryKey: ['sidebar', 'directory', w.id, w.role],
-      enabled: needNames,
-      staleTime: 30_000,
-      queryFn: async (): Promise<DirectoryEntry[]> => {
-        const params = { path: { workspace_id: w.id } }
-        if (w.role === 'guest')
-          return unwrap(api.GET('/api/v1/workspaces/{workspace_id}/contacts', { params }))
-        const people = await unwrap(
-          api.GET('/api/v1/workspaces/{workspace_id}/members', { params }),
+  useRealtime(RESYNC, () => refreshAccess())
+  const refresh = () => client.invalidateQueries({ queryKey: ['sidebar', 'contents'] })
+  useRealtime('message.created', refresh)
+  useRealtime('message.deleted', refresh)
+  useRealtime('conversation.updated', refresh)
+  useRealtime('read.updated', refresh)
+  useRealtime('preferences.updated', refresh)
+  useRealtime('conversation.created', refresh)
+  useRealtime('membership.added', refresh)
+  useRealtime('membership.removed', refresh)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const stop = client.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated') return
+      const [domain, group] = event.query.queryKey
+      if (
+        domain !== 'favourites' &&
+        !(domain === 'workspaces' && group) &&
+        !(domain === 'messaging' && group === 'list')
+      )
+        return
+      if (
+        event.action.type === 'invalidate' ||
+        (event.action.type === 'success' && event.action.manual)
+      ) {
+        clearTimeout(timer)
+        timer = setTimeout(
+          () => void client.invalidateQueries({ queryKey: ['sidebar', 'contents'] }),
+          100,
         )
-        return people.filter((p) => p.status === 'active' && p.account_active)
-      },
-    })),
+      }
+    })
+    return () => {
+      stop()
+      clearTimeout(timer)
+    }
+  }, [client])
+  const query = useSidebarData(me, solo, current)
+  const names = useProjectNames()
+  const directories = new Map<string, DirectoryEntry[]>()
+  for (const person of query.data?.participants ?? []) {
+    const people = directories.get(person.workspace_id) ?? []
+    people.push(person)
+    directories.set(person.workspace_id, people)
+  }
+  const live = query.data?.conversations ?? []
+  const stars = (query.data?.favourites ?? []).flatMap((item) => {
+    const workspace = workspaces.find((w) => w.id === item.workspace_id)
+    return workspace
+      ? [{ workspace, item, conversation: live.find((c) => c.id === item.target_id) }]
+      : []
   })
-  const directories = new Map(
-    company.map((w, i) => [
-      w.id,
-      directoryQueries[i]!.isSuccess ? (directoryQueries[i]!.data ?? []) : [],
-    ]),
-  )
-  const seen = new Set<string>()
-  const stars = favourites.flatMap((q, i) =>
-    q.isSuccess
-      ? q.data.flatMap((item) => {
-          const workspace = item.workspace_id
-            ? workspaces.find((w) => w.id === item.workspace_id)
-            : members[i]
-          const key = favouriteKey(item)
-          if (
-            !workspace ||
-            seen.has(key) ||
-            (solo && item.kind !== 'conversation' && workspace.id !== solo)
-          )
-            return []
-          seen.add(key)
-          return [{ item, workspace }]
-        })
-      : [],
-  )
   const threads = sidebarThreads(
     workspaces,
     live,
@@ -179,14 +173,13 @@ export function useSidebarContents(workspaces: Workspace[], me: string, solo?: s
     solo,
   )
   return {
-    projects: projects.flatMap((q) => (q.isSuccess ? q.data : [])),
-    complete: projects.every((q) => q.isSuccess),
-    pending: projects.some((q) => q.isPending),
-    failed: projects.some((q) => q.isError),
-    retry: () =>
-      projects.forEach((q) => {
-        if (q.isError) void q.refetch()
-      }),
+    projects: names(query.data?.projects ?? []).filter((p) =>
+      workspaces.some((w) => w.id === p.workspace_id),
+    ),
+    complete: query.isSuccess,
+    pending: query.isPending,
+    failed: query.isError,
+    retry: () => void query.refetch(),
     favourites: stars.filter(
       ({ item }) =>
         item.kind !== 'conversation' ||

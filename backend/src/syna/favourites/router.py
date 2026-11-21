@@ -139,7 +139,7 @@ async def _rows(session: AsyncSession, access: WorkspaceAccess) -> list[Favourit
 async def _resolve(
     session: AsyncSession,
     principal: Principal,
-    workspace_id: uuid.UUID,
+    workspace_id: uuid.UUID | None,
     wanted: list[tuple[FavouriteKind, uuid.UUID]],
 ) -> list[FavouriteOut]:
     """What of ``wanted`` the caller can open right now, in the same order."""
@@ -222,7 +222,7 @@ async def _resolve(
             .where(
                 Conversation.id.in_(ids["conversation"]),
                 Conversation.archived_at.is_(None),
-                shown_in(workspace_id),
+                *([shown_in(workspace_id)] if workspace_id is not None else []),
             )
         )
         # Reading a channel does not open its project (a guest opens none): its project
@@ -258,6 +258,30 @@ async def _resolve(
             )
 
     return [found[key] for key in wanted if key in found]
+
+
+async def sidebar_favourites(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None
+) -> list[FavouriteOut]:
+    spaces = permissions.workspace_scope(principal, workspace_id=workspace_id).subquery()
+    rows = list(
+        await session.scalars(
+            select(Favourite)
+            .where(
+                Favourite.user_id == principal.user_id,
+                Favourite.workspace_id.in_(select(spaces.c.workspace_id)),
+            )
+            .order_by(
+                Favourite.workspace_id, Favourite.position, Favourite.created_at, Favourite.id
+            )
+        )
+    )
+    wanted = {(_kind_of(row), _target_of(row)): row.workspace_id for row in rows}
+    shown = await _resolve(session, principal, workspace_id, list(wanted))
+    for item in shown:
+        if item.workspace_id is None:
+            item.workspace_id = wanted[item.kind, item.target_id]
+    return shown
 
 
 async def _list(

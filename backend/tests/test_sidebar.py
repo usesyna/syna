@@ -23,6 +23,8 @@ EMPTY = {
     "hidden_tools": [],
     "hidden_sections": [],
     "projects": [],
+    "project_moves": [],
+    "project_sort": None,
     "hidden_projects": [],
     "conversations": [],
     "hidden_conversations": [],
@@ -250,3 +252,25 @@ async def test_unified_order_is_personal_and_separate_from_every_workspace(world
     assert (await world.editor.client.delete("/me/sidebar")).status_code == 204
     assert (await world.editor.client.get("/me/sidebar")).json()["updated_at"] is None
     assert (await get(world.editor, world.acme))["layout"] == {**EMPTY, **single}
+
+
+async def test_sidebar_batch_returns_each_thread_once_and_only_its_peers(world):
+    from .messaging import open_direct, post
+
+    direct = await open_direct(world.editor, world.acme, world.owner)
+    await post(world.owner, direct, "Unread")
+    await open_direct(world.editor, world.acme, world.admin)
+    await open_direct(world.admin, world.acme, world.owner)
+    response = await world.editor.client.get("/me/sidebar/contents")
+    assert response.status_code == 200
+    data = response.json()
+    assert [c["id"] for c in data["conversations"]] == [direct["id"]]
+    assert {(p["user_id"], p["workspace_id"]) for p in data["participants"]} == {
+        (str(world.owner.id), world.acme),
+        (str(world.owner.id), world.other),
+    }
+    assert world.secret not in {p["id"] for p in data["projects"]}
+    solo = await world.editor.client.get(
+        "/me/sidebar/contents", params={"workspace_id": world.other}
+    )
+    assert [p["id"] for p in solo.json()["projects"]] == [world.other_general]

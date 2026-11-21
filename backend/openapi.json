@@ -11441,6 +11441,10 @@
             "format": "uuid",
             "title": "Workspace Id",
             "type": "string"
+          },
+          "workspace_project_count": {
+            "title": "Workspace Project Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -11452,6 +11456,7 @@
           "role",
           "updated_at",
           "review_count",
+          "workspace_project_count",
           "sources_need_attention"
         ],
         "title": "DirectoryProject",
@@ -14002,6 +14007,35 @@
         "title": "ImportTargetUpdate",
         "type": "object"
       },
+      "InboxCount": {
+        "properties": {
+          "captures": {
+            "title": "Captures",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "tasks": {
+            "title": "Tasks",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "count",
+          "tasks",
+          "captures"
+        ],
+        "title": "InboxCount",
+        "type": "object"
+      },
       "InboxFact": {
         "properties": {
           "created_at": {
@@ -14045,12 +14079,25 @@
       },
       "InboxFeed": {
         "properties": {
+          "captures": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CaptureOut"
+            },
+            "title": "Captures",
+            "type": "array"
+          },
           "facts": {
             "items": {
               "$ref": "#/components/schemas/InboxFact"
             },
             "title": "Facts",
             "type": "array"
+          },
+          "has_more": {
+            "default": false,
+            "title": "Has More",
+            "type": "boolean"
           },
           "notices": {
             "items": {
@@ -14070,7 +14117,9 @@
         "required": [
           "notices",
           "facts",
-          "tasks"
+          "tasks",
+          "captures",
+          "has_more"
         ],
         "title": "InboxFeed",
         "type": "object"
@@ -21930,6 +21979,35 @@
         "title": "ProjectPageDisplay",
         "type": "object"
       },
+      "ProjectPlacement": {
+        "properties": {
+          "anchor": {
+            "format": "uuid",
+            "title": "Anchor",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "before",
+              "after"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "anchor",
+          "side"
+        ],
+        "title": "ProjectPlacement",
+        "type": "object"
+      },
       "ProjectUpdate": {
         "description": "Only the fields present in the body change. A null icon removes it.",
         "properties": {
@@ -26301,6 +26379,46 @@
         "title": "SetupStepOut",
         "type": "object"
       },
+      "SidebarContents": {
+        "properties": {
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationOut"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "favourites": {
+            "items": {
+              "$ref": "#/components/schemas/FavouriteOut"
+            },
+            "title": "Favourites",
+            "type": "array"
+          },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/SidebarParticipant"
+            },
+            "title": "Participants",
+            "type": "array"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectOut"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects",
+          "favourites",
+          "conversations",
+          "participants"
+        ],
+        "title": "SidebarContents",
+        "type": "object"
+      },
       "SidebarLayoutData": {
         "additionalProperties": false,
         "description": "The order and the hidden entries of a sidebar. An empty list keeps the default.",
@@ -26399,6 +26517,29 @@
             "title": "Hidden Tools",
             "type": "array"
           },
+          "project_moves": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectPlacement"
+            },
+            "title": "Project Moves",
+            "type": "array"
+          },
+          "project_sort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "name",
+                  "workspace",
+                  "recent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Sort"
+          },
           "projects": {
             "description": "Projects in their order.",
             "items": {
@@ -26442,6 +26583,8 @@
           "hidden_tools",
           "hidden_sections",
           "projects",
+          "project_sort",
+          "project_moves",
           "hidden_projects",
           "conversations",
           "hidden_conversations",
@@ -26550,6 +26693,29 @@
             "title": "Hidden Tools",
             "type": "array"
           },
+          "project_moves": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectPlacement"
+            },
+            "title": "Project Moves",
+            "type": "array"
+          },
+          "project_sort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "name",
+                  "workspace",
+                  "recent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Sort"
+          },
           "projects": {
             "description": "Projects in their order.",
             "items": {
@@ -26627,6 +26793,31 @@
           "layout"
         ],
         "title": "SidebarLayoutUpdate",
+        "type": "object"
+      },
+      "SidebarParticipant": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "user_id",
+          "name"
+        ],
+        "title": "SidebarParticipant",
         "type": "object"
       },
       "SnippetPartOut": {
@@ -50693,6 +50884,29 @@
               "title": "Time Zone",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -50741,6 +50955,108 @@
         ]
       }
     },
+    "/api/v1/me/inbox/counts": {
+      "get": {
+        "operationId": "inbox_counts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "time_zone",
+            "required": false,
+            "schema": {
+              "default": "UTC",
+              "title": "Time Zone",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hidden",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Hidden"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InboxCount"
+                  },
+                  "title": "Response Inbox Counts",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Inbox Counts",
+        "tags": [
+          "inbox"
+        ]
+      }
+    },
     "/api/v1/me/projects": {
       "get": {
         "description": "Reachable projects, with review and source indicators computed under the caller's access.",
@@ -50761,6 +51077,124 @@
                 }
               ],
               "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "project",
+              "enum": [
+                "project",
+                "workspace",
+                "role",
+                "review",
+                "sources",
+                "updated"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "descending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Descending",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "match_default",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Match Default",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "match_workspace",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Match Workspace"
+            }
+          },
+          {
+            "in": "query",
+            "name": "review",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Review",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attention",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Attention",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "writable",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Writable",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],
@@ -50960,6 +51394,101 @@
         ]
       }
     },
+    "/api/v1/me/sidebar/contents": {
+      "get": {
+        "operationId": "sidebar_contents",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "conversation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarContents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Sidebar Contents",
+        "tags": [
+          "sidebar"
+        ]
+      }
+    },
     "/api/v1/me/tasks": {
       "get": {
         "operationId": "list_my_tasks",
@@ -50979,6 +51508,29 @@
                 }
               ],
               "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],

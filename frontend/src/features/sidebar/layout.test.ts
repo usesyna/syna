@@ -9,6 +9,7 @@ import {
   moveEntry,
   placeIn,
   show,
+  sortedProjectIds,
   stepPlacement,
 } from './layout'
 import type { SidebarDefaults, SidebarLayout } from './layout'
@@ -324,4 +325,21 @@ describe('the sidebar with three entries at the top', () => {
     expect(result.sections.hidden).toEqual(['favourites'])
     expect(hiddenCount(result)).toBe(1)
   })
+})
+
+it('persists a sort and an individual move with more than 500 visible projects', () => {
+  const projects = Array.from({ length: 501 }, (_, i) => ({
+    id: String(i),
+    name: String(501 - i).padStart(3, '0'),
+  }))
+  const layout = { ...EMPTY_LAYOUT, project_sort: 'name' as const }
+  const ids = sortedProjectIds(projects, layout.project_sort)
+  expect(ids[0]).toBe('500')
+  const moved = moveEntry(layout, 'project', ids, '0', { before: '500' })
+  expect(moved.projects).toEqual([])
+  expect(moved.project_moves).toEqual([{ id: '0', side: 'before', anchor: '500' }])
+  expect(arrange({ ...defaults, projects: ids }, moved).projects.visible).toEqual([
+    '0',
+    ...ids.slice(0, -1),
+  ])
 })

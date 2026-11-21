@@ -18,12 +18,14 @@ import {
   moveEntry,
   show,
   stepPlacement,
+  sortedProjectIds,
 } from './layout'
 import type {
   Arrangement,
   HideableKind,
   OrderKind,
   Placement,
+  ProjectSort,
   SectionKey,
   SidebarLayout,
   Step,
@@ -86,7 +88,7 @@ export interface SidebarArrangementValue {
   step: (kind: OrderKind, list: OrderedList, key: string, step: Step, name: string) => void
   hide: (kind: HideableKind, key: string, name: string) => void
   show: (kind: HideableKind, key: string, name: string) => void
-  orderProjects: (ids: string[]) => void
+  orderProjects: (by: ProjectSort) => void
   reset: () => void
 }
 
@@ -111,6 +113,7 @@ export function WithoutArrangement({ children }: { children: ReactNode }) {
 export function SidebarArrangementProvider({
   workspace,
   mixedProjects,
+  projectLabels,
   sections,
   tools,
   toolsSettled,
@@ -119,6 +122,7 @@ export function SidebarArrangementProvider({
   children,
 }: {
   workspace: Workspace
+  projectLabels?: { id: string; name: string; workspaceName?: string; recent?: number }[]
   mixedProjects?: { items: Project[]; complete: boolean }
   /** The sections this workspace has, in their default order. */
   sections: SectionKey[]
@@ -169,7 +173,9 @@ export function SidebarArrangementProvider({
         sections,
         tools: toolKeys ? toolKeys.split(' ') : [],
         toolsSettled,
-        projects: availableProjects?.map((project) => project.id),
+        projects:
+          availableProjects &&
+          sortedProjectIds(projectLabels ?? availableProjects, layout.project_sort),
         conversationGroups:
           !hasConversations || conversationsQuery.data
             ? groups.map((group) => ({
@@ -190,6 +196,7 @@ export function SidebarArrangementProvider({
     toolKeys,
     toolsSettled,
     availableProjects,
+    projectLabels,
     hasConversations,
     workspace.kind,
     conversationsQuery.data,
@@ -273,7 +280,7 @@ export function SidebarArrangementProvider({
         commit(show(base, kind, key))
         announce(t('announce.shown', { name }))
       },
-      orderProjects: (ids) => commit({ ...base, projects: ids }),
+      orderProjects: (by) => commit({ ...base, projects: [], project_sort: by, project_moves: [] }),
       reset: () =>
         resetLayout((error) =>
           notify({

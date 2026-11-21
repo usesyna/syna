@@ -15,6 +15,32 @@ export type SectionKey = (typeof SECTION_KEYS)[number]
 export const CONVERSATION_VIEW_KEYS = ['threads', 'saved', 'scheduled'] as const
 export type ConversationViewKey = (typeof CONVERSATION_VIEW_KEYS)[number]
 
+export type ProjectSort = 'name' | 'workspace' | 'recent'
+interface ProjectPlacement {
+  id: string
+  anchor: string
+  side: 'before' | 'after'
+}
+
+export function sortedProjectIds(
+  projects: { id: string; name: string; workspaceName?: string; recent?: number }[],
+  by?: ProjectSort | null,
+) {
+  const sorted = by
+    ? [...projects].sort(
+        (a, b) =>
+          (by === 'workspace'
+            ? (a.workspaceName ?? '').localeCompare(b.workspaceName ?? '')
+            : by === 'recent'
+              ? (b.recent ?? 0) - (a.recent ?? 0)
+              : 0) ||
+          a.name.localeCompare(b.name) ||
+          a.id.localeCompare(b.id),
+      )
+    : projects
+  return sorted.map((p) => p.id)
+}
+
 /** What the server stores for a person in a workspace. Empty lists keep the default. */
 export interface SidebarLayout {
   sections: SectionKey[]
@@ -22,6 +48,8 @@ export interface SidebarLayout {
   hidden_tools: string[]
   hidden_sections: SectionKey[]
   projects: string[]
+  project_sort: ProjectSort | null
+  project_moves: ProjectPlacement[]
   hidden_projects: string[]
   conversations: string[]
   hidden_conversations: string[]
@@ -36,6 +64,8 @@ export const EMPTY_LAYOUT: SidebarLayout = {
   hidden_tools: [],
   hidden_sections: [],
   projects: [],
+  project_sort: null,
+  project_moves: [],
   hidden_projects: [],
   conversations: [],
   hidden_conversations: [],
@@ -167,7 +197,15 @@ export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arran
 
   const sections = arrangeList(defaults.sections, layout.sections, layout.hidden_sections)
   const tools = arrangeList(defaults.tools ?? [], layout.tools, layout.hidden_tools)
-  const projects = arrangeList(defaults.projects ?? [], layout.projects, layout.hidden_projects)
+  let projectOrder = mergeOrder(defaults.projects ?? [], layout.projects)
+  for (const { id, anchor, side } of layout.project_moves ?? []) {
+    projectOrder = placeIn(
+      projectOrder,
+      id,
+      side === 'before' ? { before: anchor } : { after: anchor },
+    )
+  }
+  const projects = arrangeList(projectOrder, [], layout.hidden_projects)
   const conversationViews = arrangeList(
     defaults.conversationViews ?? [],
     layout.conversation_views,
@@ -195,6 +233,8 @@ export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arran
       tools: prune(layout.tools, settledTools),
       hidden_tools: prune(layout.hidden_tools, settledTools),
       projects: prune(layout.projects, defaults.projects),
+      project_sort: layout.project_sort,
+      project_moves: layout.project_moves,
       hidden_projects: prune(layout.hidden_projects, defaults.projects),
       conversations: prune(layout.conversations, conversationIds),
       hidden_conversations: prune(layout.hidden_conversations, conversationIds),
@@ -270,6 +310,28 @@ export function moveEntry(
   placement: Placement,
 ): SidebarLayout {
   const moved = placeIn(order, key, placement)
+  if (kind === 'project') {
+    // Keep contiguous runs of manually placed projects anchored to an untouched neighbour.
+    const touched = new Set([...(layout.project_moves ?? []).map((move) => move.id), key])
+    if (touched.size >= moved.length && moved.length)
+      touched.delete(moved.find((id) => id !== key) ?? key)
+    const moves: ProjectPlacement[] = []
+    let previous: string | undefined
+    const leading: string[] = []
+    for (const id of moved) {
+      if (touched.has(id)) {
+        if (previous) {
+          moves.push({ id, anchor: previous, side: 'after' })
+          previous = id
+        } else leading.push(id)
+      } else {
+        for (const first of leading) moves.push({ id: first, anchor: id, side: 'before' })
+        leading.length = 0
+        previous = id
+      }
+    }
+    return { ...layout, project_moves: moves }
+  }
   if (kind !== 'conversation') return withOrder(layout, kind, moved)
   // Conversations of every group share one list: replace this group's part of it.
   const inGroup = new Set(order)

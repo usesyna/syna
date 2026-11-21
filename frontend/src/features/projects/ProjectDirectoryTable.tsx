@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
@@ -13,7 +12,7 @@ export type DirectoryRow = Schemas['DirectoryProject'] & {
   workspace: Workspace
   workspaceName: string
 }
-type Column = 'project' | 'workspace' | 'role' | 'review' | 'sources' | 'updated'
+export type Column = 'project' | 'workspace' | 'role' | 'review' | 'sources' | 'updated'
 
 const columns: Column[] = ['project', 'workspace', 'role', 'review', 'sources', 'updated']
 const desktop = 'hidden md:table-cell'
@@ -24,45 +23,19 @@ export function ProjectDirectoryTable({
   rows,
   flat,
   selectWorkspace,
+  sort,
+  setSort,
 }: {
+  sort: { column: Column; descending: boolean }
+  setSort: (sort: { column: Column; descending: boolean }) => void
   rows: DirectoryRow[]
   flat: boolean
   selectWorkspace?: (id: string) => void
 }) {
   const { t, i18n } = useTranslation('projects')
   const { t: common } = useTranslation()
-  const [sort, setSort] = useState<{ column: Column; descending: boolean }>({
-    column: 'project',
-    descending: false,
-  })
-  const collator = new Intl.Collator(i18n.language, { numeric: true, sensitivity: 'base' })
-  function compare(a: DirectoryRow, b: DirectoryRow) {
-    switch (sort.column) {
-      case 'project':
-        return collator.compare(a.name, b.name)
-      case 'workspace':
-        return collator.compare(a.workspaceName, b.workspaceName)
-      case 'role':
-        return collator.compare(common(`roles.${a.role}`), common(`roles.${b.role}`))
-      case 'review':
-        return a.review_count - b.review_count
-      case 'sources':
-        return Number(a.sources_need_attention) - Number(b.sources_need_attention)
-      case 'updated':
-        return Date.parse(a.updated_at) - Date.parse(b.updated_at)
-    }
-  }
-  const ordered = [...rows].sort(
-    (a, b) =>
-      (flat
-        ? compare(a, b) * (sort.descending ? -1 : 1)
-        : collator.compare(a.workspaceName, b.workspaceName)) ||
-      collator.compare(a.name, b.name) ||
-      collator.compare(a.workspaceName, b.workspaceName) ||
-      a.id.localeCompare(b.id),
-  )
   const groups = new Map<string, DirectoryRow[]>()
-  for (const row of ordered) {
+  for (const row of rows) {
     const key = flat ? 'all' : row.workspace.id
     const group = groups.get(key)
     if (group) group.push(row)
@@ -126,7 +99,7 @@ export function ProjectDirectoryTable({
                     </span>
                     <span className="hidden text-xs font-normal text-fg-subtle sm:inline">
                       {workspace.kind !== 'personal' && common(`roles.${workspace.role}`) + ' · '}
-                      {t('directory.count', { count: projects.length })}
+                      {t('directory.count', { count: projects[0]!.workspace_project_count })}
                     </span>
                     {selectWorkspace && (
                       <Button

@@ -1,4 +1,4 @@
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -17,7 +17,7 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
 import { MixedFavourite } from '@/features/sidebar/FavouritesSection'
 import { favouriteKey } from '@/features/sidebar/favourites'
-import { favouriteKeys, fetchFavourites } from '@/features/sidebar/favouritesApi'
+import { useSidebarData } from '@/features/sidebar/navigation'
 import { homeItems } from './feed'
 import type { HomeItem } from './feed'
 import { HomeQueue } from './HomeQueue'
@@ -160,27 +160,13 @@ export function HomeFeed({
   const inbox = useCaptureInbox()
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
   const personal = selected.some((w) => w.kind === 'personal')
-  const favourites = useQueries({
-    queries: spaces.map((w) => ({
-      queryKey: favouriteKeys.list(w.id),
-      queryFn: () => fetchFavourites(w.id),
-      staleTime: 30_000,
-    })),
+  const favourites = useSidebarData(userId, workspaceId)
+  const stars = (favourites.data?.favourites ?? []).flatMap((item) => {
+    const workspace = selected.find((w) => w.id === item.workspace_id)
+    return workspace ? [{ item, workspace }] : []
   })
-  const seen = new Set<string>()
-  const stars = favourites.flatMap((q, i) =>
-    (q.isSuccess ? q.data : []).flatMap((item) => {
-      const workspace = item.workspace_id
-        ? selected.find((w) => w.id === item.workspace_id)
-        : spaces[i]
-      const key = favouriteKey(item)
-      if (!workspace || (workspaceId && workspace.id !== workspaceId) || seen.has(key)) return []
-      seen.add(key)
-      return [{ item, workspace }]
-    }),
-  )
   const [expanded, setExpanded] = useState(false)
-  const queries = [query, ...(personal ? [inbox] : []), ...favourites]
+  const queries = [query, ...(personal ? [inbox] : []), favourites]
   const failed = queries.find((q) => q.isError)
   const refresh = () => queries.forEach((q) => void q.refetch())
   if (failed) return <LoadError error={failed.error} onRetry={refresh} />
@@ -227,7 +213,13 @@ export function HomeFeed({
               {stars.map(({ item, workspace }) => (
                 <li key={favouriteKey(item)}>
                   <WorkspaceScope workspace={workspace}>
-                    <MixedFavourite item={item} workspace={workspace} />
+                    <MixedFavourite
+                      item={item}
+                      workspace={workspace}
+                      conversation={favourites.data?.conversations.find(
+                        (c) => c.id === item.target_id,
+                      )}
+                    />
                   </WorkspaceScope>
                 </li>
               ))}

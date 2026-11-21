@@ -81,6 +81,23 @@ def readable(
     return and_(reachable(principal, scope, item), shown(item))
 
 
+def evidence_readable(principal: Principal, scope: CTE) -> ColumnElement[bool]:
+    """Every evidence item behind the projected fact is currently readable."""
+    source = aliased(MemoryItem)
+    readable_sources = (
+        select(source.id)
+        .join_from(source, scope, readable(principal, scope, source))
+        .correlate(None)
+    )
+    return ~(
+        select(1)
+        .where(
+            FactEvidence.fact_id == MemoryItem.id, FactEvidence.source_id.not_in(readable_sources)
+        )
+        .exists()
+    )
+
+
 def manageable(
     principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
 ) -> ColumnElement[bool]:

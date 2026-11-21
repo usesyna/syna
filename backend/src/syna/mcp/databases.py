@@ -619,14 +619,21 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
     scope = permissions.access_scope_cte(
         call.principal, workspace_id=args.workspace_id, project_id=args.project_id
     )
-    tasks = await assigned_rows(call.session, call.principal, scope, database_id=args.database_id)
-    page = tasks[args.offset : args.offset + args.limit]
+    tasks = await assigned_rows(
+        call.session,
+        call.principal,
+        scope,
+        database_id=args.database_id,
+        offset=args.offset,
+        limit=args.limit + 1,
+    )
+    page = tasks[: args.limit]
     out = [
         dict(task.model_dump(mode="json"), uri=content.page_uri(task.id), untrusted=True)
         for task in page
     ]
     return Outcome(
-        {"tasks": out, "has_more": args.offset + len(page) < len(tasks)},
+        {"tasks": out, "has_more": len(tasks) > args.limit},
         _lines(
             "Your assigned rows:",
             [
