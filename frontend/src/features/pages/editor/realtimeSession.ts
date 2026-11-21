@@ -147,6 +147,9 @@ export function realtimeSessions(endpoint: string) {
       writable = value
       for (const listener of listeners) listener()
     }
+    // Stored-snapshot acknowledgements arrive on every page connection; a sync watcher
+    // reads them while it runs, and they are ignored otherwise.
+    provider.messageHandlers[4] ??= () => {}
     // Capability frames precede the first sync of each page connection.
     provider.messageHandlers[8] = () => setWritable(false)
     provider.messageHandlers[9] = () => setWritable(true)

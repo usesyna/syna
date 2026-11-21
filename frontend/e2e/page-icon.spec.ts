@@ -144,8 +144,9 @@ test('the palette suggests a page it has not opened with its icon', async () => 
     data: { title: 'Quarterly budget', icon: '📊' },
   })
   expect(made.ok()).toBe(true)
-  // The stack has no worker: mirror the page into the memory the palette searches.
-  await expect.poll(() => Number(backend('sync_pages.py')), { timeout: 15_000 }).toBeGreaterThan(0)
+  // Creating a page mirrors it into the memory the palette searches; the stack has no
+  // worker, so anything still waiting is synced here too.
+  backend('sync_pages.py')
   await page.goto(`/w/${workspace.slug}`)
   await expect(page.getByRole('button', { name: /Search or jump to/ })).toBeVisible()
   await page.keyboard.press('Control+k')
