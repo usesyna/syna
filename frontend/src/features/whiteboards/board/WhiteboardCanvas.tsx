@@ -9,7 +9,14 @@ import type {
   UIOptions,
 } from '@excalidraw/excalidraw/types'
 import { Download, FileImage, Plus } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { TargetPicker } from '@/features/embeds/TargetPicker'
 import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
@@ -257,6 +264,10 @@ function BoundCanvas({
     [whiteboardId, reportUploads, onUploadFailed],
   )
 
+  // Excalidraw clears its scene when it unmounts, before passive effect cleanup.
+  const flushPreview = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => flushPreview.current?.(), [])
+
   // The binding lives as long as the canvas and the session.
   useEffect(() => {
     if (!excalidraw) return
@@ -265,9 +276,9 @@ function BoundCanvas({
       previewTimer = null
       if (!canEdit || !writable.current || !provider.synced) return
       try {
+        const elements = structuredClone(excalidraw.getSceneElements())
+        const files = { ...excalidraw.getFiles() }
         const scene = await fetchScene(whiteboardId)
-        const elements = excalidraw.getSceneElements()
-        const files = excalidraw.getFiles()
         // The canvas may be ahead of the stored scene, or still loading its images.
         if (
           elements.length === 0 ||
@@ -284,7 +295,7 @@ function BoundCanvas({
           })
         )
           return
-        const image = await previewOf(excalidraw, kindName)
+        const image = await previewOf(elements, files, kindName)
         if (image) {
           await uploadPreview(whiteboardId, image, scene.version)
           onPreviewSaved()
@@ -323,6 +334,13 @@ function BoundCanvas({
       },
     })
     binding.current = bound
+    flushPreview.current = () => {
+      bound.flush()
+      if (previewTimer) {
+        clearTimeout(previewTimer)
+        void savePreview()
+      }
+    }
 
     // Leaving with a stroke still waiting sends it first.
     const leave = () => bound.flush()
@@ -331,6 +349,7 @@ function BoundCanvas({
       window.removeEventListener('pagehide', leave)
       provider.off('sync', fit)
       if (previewTimer) clearTimeout(previewTimer)
+      flushPreview.current = null
       bound.destroy()
       binding.current = null
     }

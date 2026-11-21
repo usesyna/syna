@@ -1,5 +1,6 @@
-import { exportToBlob, exportToSvg, getNonDeletedElements } from '@excalidraw/excalidraw'
-import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import { exportToBlob, exportToSvg } from '@excalidraw/excalidraw'
+import type { NonDeletedExcalidrawElement } from '@excalidraw/excalidraw/element/types'
+import type { BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import type { CardKind } from '../cards/links'
 import { withNeutralCards } from '../cards/elements'
 import { PAPER } from './canvasColor'
@@ -13,20 +14,13 @@ const PREVIEW_SIZES = [640, 400]
 const EMPTY_PREVIEW =
   '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3" viewBox="0 0 4 3"/>'
 
-function sceneOf(excalidraw: ExcalidrawImperativeAPI, kindName: KindName) {
-  return {
-    elements: withNeutralCards(getNonDeletedElements(excalidraw.getSceneElements()), kindName),
-    files: excalidraw.getFiles(),
-    background: PAPER,
-  }
-}
-
 /** A small picture of the board for lists, always light, under the size the server accepts. */
 export async function previewOf(
-  excalidraw: ExcalidrawImperativeAPI,
+  sceneElements: readonly NonDeletedExcalidrawElement[],
+  files: BinaryFiles,
   kindName: KindName,
 ): Promise<Blob | null> {
-  const { elements, files, background } = sceneOf(excalidraw, kindName)
+  const elements = withNeutralCards(sceneElements, kindName)
   if (elements.length === 0) return new Blob([EMPTY_PREVIEW], { type: 'image/svg+xml' })
   for (const size of PREVIEW_SIZES) {
     const blob = await exportToBlob({
@@ -37,7 +31,7 @@ export async function previewOf(
       exportPadding: 16,
       appState: {
         exportBackground: true,
-        viewBackgroundColor: background,
+        viewBackgroundColor: PAPER,
         exportWithDarkMode: false,
       },
     })
@@ -52,11 +46,12 @@ export async function exportImage(
   kind: 'png' | 'svg',
   kindName: KindName,
 ): Promise<Blob | null> {
-  const { elements, files, background } = sceneOf(excalidraw, kindName)
+  const elements = withNeutralCards(excalidraw.getSceneElements(), kindName)
   if (elements.length === 0) return null
+  const files = excalidraw.getFiles()
   const appState = {
     exportBackground: true,
-    viewBackgroundColor: background,
+    viewBackgroundColor: PAPER,
     exportWithDarkMode: false,
     exportScale: 2,
   }
