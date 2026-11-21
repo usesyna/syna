@@ -1,6 +1,6 @@
 import { useRealtime } from '@/api/RealtimeProvider'
 import { notificationKeys } from '@/features/notifications/api'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryKey, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import { useEffect, useRef, useState } from 'react'
 import { queryKeys, useProjectNames } from '@/api/hooks'
@@ -156,7 +156,7 @@ export function useSidebarContents(
       notificationKeys.counts,
     ])
       void client.resetQueries({ queryKey })
-    const scoped = [workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list']]
+    const scoped: QueryKey[] = [workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list']]
     if (projectScopeChanged)
       scoped.push(workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'])
     for (const queryKey of scoped) {
