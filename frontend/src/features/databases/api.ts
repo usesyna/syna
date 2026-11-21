@@ -380,6 +380,15 @@ export function invalidateRows(queryClient: QueryClient, databaseId: string): Pr
   return queryClient.invalidateQueries({ queryKey: databaseKeys.rows(databaseId) })
 }
 
+/** Sub-page edits can change filtered-out rows and calculations that use related databases. */
+export function invalidateSubpageValues(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({
+    queryKey: databaseKeys.all,
+    predicate: ({ queryKey: [, scope, kind] }) =>
+      scope === 'row' || kind === 'rows' || kind === 'calculations',
+  })
+}
+
 const calculationTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
 /** Reads the calculations again soon: edits in a burst cost one request, not one each. */

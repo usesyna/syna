@@ -13,6 +13,7 @@ import {
   insertRow,
   invalidateDatabase,
   invalidateRows,
+  invalidateSubpageValues,
   patchRow,
   removeRows,
   writeRow,
@@ -104,6 +105,9 @@ export function useDatabaseActions(database: Database) {
         )
         queryClient.setQueryData(detailKey, db)
         void invalidatePages(queryClient)
+        if (db.parent_id && (body.title != null || body.icon !== undefined)) {
+          void invalidateSubpageValues(queryClient)
+        }
       } catch (error) {
         failed(t('errors.save'))(error)
       }

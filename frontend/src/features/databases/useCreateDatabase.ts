@@ -7,7 +7,7 @@ import type { Project, Workspace } from '@/api/hooks'
 import { invalidatePages } from '@/features/pages/api'
 import { pagePaths } from '@/features/pages/paths'
 import { useToast } from '@/lib/toast'
-import { databaseKeys } from './api'
+import { databaseKeys, invalidateSubpageValues } from './api'
 
 /** Creates a database in a project, at the top or inside a page, and opens it. */
 export function useCreateDatabase(workspace: Workspace | undefined) {
@@ -34,6 +34,7 @@ export function useCreateDatabase(workspace: Workspace | undefined) {
           onSuccess: (database) => {
             queryClient.setQueryData(databaseKeys.detail(database.id), database)
             void invalidatePages(queryClient)
+            if (database.parent_id) void invalidateSubpageValues(queryClient)
             void queryClient.invalidateQueries({ queryKey: databaseKeys.list(workspace.id) })
             void navigate(pagePaths.page(workspace.slug, project.slug, database.id), {
               state: { created: true },

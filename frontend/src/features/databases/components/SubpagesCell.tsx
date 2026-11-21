@@ -1,5 +1,4 @@
 import { Plus } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -8,7 +7,6 @@ import { PageIcon } from '@/features/pages/PageIcon'
 import { pagePaths } from '@/features/pages/paths'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { databaseKeys, invalidateRows } from '../api'
 import { useDatabaseContext } from '../context'
 import type { Row, SubpageValue } from '../model/types'
 
@@ -31,11 +29,10 @@ export function SubpagesCell({
   editable?: boolean
 }) {
   const { t } = useTranslation('databases')
-  const { database, workspace, project, canEdit } = useDatabaseContext()
+  const { workspace, project, canEdit } = useDatabaseContext()
   const { mutate, isPending } = useCreatePage(row.project_id)
   const navigate = useNavigate()
   const notify = useToast()
-  const client = useQueryClient()
   const pages = Array.isArray(value) ? (value as SubpageValue[]) : []
   const more = pages.length - PREVIEW_COUNT
   const empty = pages.length === 0
@@ -45,8 +42,6 @@ export function SubpagesCell({
       { title: '', kind: 'doc', parent_id: row.id },
       {
         onSuccess: (page) => {
-          void invalidateRows(client, database.id)
-          void client.invalidateQueries({ queryKey: databaseKeys.row(row.id) })
           void navigate(pagePaths.page(workspace.slug, project.slug, page.id), {
             state: { created: true },
           })

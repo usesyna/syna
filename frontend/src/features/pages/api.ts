@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { invalidateSubpageValues } from '@/features/databases/api'
 
 export type PageNode = Schemas['PageNode']
 export type WhiteboardNode = Schemas['WhiteboardNode']
@@ -160,6 +161,7 @@ export function useCreatePage(projectId: string) {
     onSuccess: (page) => {
       queryClient.setQueryData(pageKeys.page(page.id), page)
       void invalidatePages(queryClient)
+      if (page.parent_id) void invalidateSubpageValues(queryClient)
     },
   })
 }
@@ -180,7 +182,12 @@ export function useUpdatePage() {
         })
       }
     },
-    onSuccess: (page) => queryClient.setQueryData(pageKeys.page(page.id), page),
+    onSuccess: (page, { title, icon }) => {
+      queryClient.setQueryData(pageKeys.page(page.id), page)
+      if (page.parent_id && (title != null || icon !== undefined)) {
+        void invalidateSubpageValues(queryClient)
+      }
+    },
     onSettled: () => invalidatePages(queryClient),
   })
 }
@@ -286,6 +293,7 @@ export function useMovePage() {
       await queryClient.cancelQueries({ queryKey: pageKeys.all })
       moveTreeNode(queryClient, pageId, target)
     },
+    onSuccess: () => void invalidateSubpageValues(queryClient),
     onSettled: () => invalidatePages(queryClient),
   })
 }
@@ -304,6 +312,7 @@ export function useDuplicatePage() {
     onSuccess: (copy) => {
       queryClient.setQueryData(pageKeys.page(copy.id), copy)
       void invalidatePages(queryClient)
+      if (copy.parent_id) void invalidateSubpageValues(queryClient)
     },
   })
 }
@@ -319,6 +328,7 @@ export function useChangeLevel(pageId: string) {
       if (!outcome.applied) return
       queryClient.setQueryData(pageKeys.page(pageId), outcome.page)
       void invalidatePages(queryClient)
+      void invalidateSubpageValues(queryClient)
     },
   })
 }
@@ -349,6 +359,7 @@ export function useTrashPage() {
       await queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
       updateLists(queryClient, (list) => list.filter((node) => node.id !== pageId))
     },
+    onSuccess: () => void invalidateSubpageValues(queryClient),
     onSettled: () => invalidatePages(queryClient),
   })
 }
@@ -360,6 +371,7 @@ export function useRestorePage() {
       unwrap(
         api.POST('/api/v1/pages/{page_id}/restore', { params: { path: { page_id: pageId } } }),
       ),
+    onSuccess: () => void invalidateSubpageValues(queryClient),
     onSettled: () => invalidatePages(queryClient),
   })
 }
