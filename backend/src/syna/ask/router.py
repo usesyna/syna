@@ -287,8 +287,10 @@ async def _save(
         metadata={"conversation_id": conversation.id},
         audit=False,
     )
-    [shown] = await conversations.turns_out(session, principal, [turn])
-    return shown.model_copy(update={"notice": notice, "conversation_title": conversation.title})
+    [shown] = await conversations.turns_out(
+        session, principal, [turn], conversation_title=conversation.title
+    )
+    return shown.model_copy(update={"notice": notice})
 
 
 @router.post("/ask", responses=errors.responses(403, 404, 422, 429))
@@ -517,7 +519,9 @@ async def _detail(
     turns = await conversations.turns_of(session, conversation)
     return AskConversationDetail(
         **AskConversationOut.model_validate(conversation, from_attributes=True).model_dump(),
-        turns=await conversations.turns_out(session, principal, turns),
+        turns=await conversations.turns_out(
+            session, principal, turns, conversation_title=conversation.title
+        ),
     )
 
 
@@ -592,7 +596,9 @@ async def set_ask_feedback(
             restrictions=restrictions,
         )
     await session.flush()
-    [shown] = await conversations.turns_out(session, principal, [turn])
+    [shown] = await conversations.turns_out(
+        session, principal, [turn], conversation_title=conversation.title
+    )
     await session.commit()
     return shown
 

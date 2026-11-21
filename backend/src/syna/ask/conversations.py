@@ -446,7 +446,11 @@ def _steps(turn: AskTurn, hidden: bool) -> list[AskStepOut]:
 
 
 async def turns_out(
-    session: AsyncSession, principal: Principal, turns: Sequence[AskTurn]
+    session: AsyncSession,
+    principal: Principal,
+    turns: Sequence[AskTurn],
+    *,
+    conversation_title: str,
 ) -> list[AskTurnOut]:
     """The turns as the asker may see them now, with their proposals."""
     # Imported here: proposals live in conversations, and are shown with their turns.
@@ -472,6 +476,7 @@ async def turns_out(
             AskTurnOut(
                 id=turn.id,
                 conversation_id=turn.conversation_id,
+                conversation_title=conversation_title,
                 question=turn.question,
                 mode=turn.mode,
                 outcome=turn.outcome,
