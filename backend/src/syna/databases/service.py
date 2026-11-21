@@ -148,10 +148,40 @@ async def create_database(
 async def update_database(
     session: AsyncSession, found: DatabaseAccess, changes: Mapping[str, Any]
 ) -> None:
-    """Rename, change the icon or the description. ``changes`` holds only what changes."""
+    """Update the supplied page metadata and database settings."""
     page_changes = {key: changes[key] for key in ("title", "icon") if key in changes}
     if page_changes:
         await pages.update_page(session, found.page_access, page_changes)
+    if "task_settings" in changes:
+        await pages.lock_for_content(session, found.page_access)
+        database, schema = await _locked(session, found)
+        settings = {k: v for k, v in (changes["task_settings"] or {}).items() if v is not None}
+        if "assigned_property" in settings:
+            person = schema.get(settings["assigned_property"])
+            if person is None or person.type is not T.PERSON:
+                raise invalid("Choose a person property for assignment")
+        if "done_property" in settings:
+            done = schema.get(settings["done_property"])
+            if done is None or done.type not in (T.STATUS, T.CHECKBOX):
+                raise invalid("Choose a status or checkbox property for completion")
+            if done.type is T.STATUS and not done.option(settings.get("done_option")):
+                raise invalid("Choose an existing completion status")
+        if "done_option" in settings and (
+            "done_property" not in settings
+            or schema.require(settings["done_property"]).type is not T.STATUS
+        ):
+            raise invalid("Only a status property takes a completion option")
+        if settings != database.task_settings:
+            database.task_settings = settings
+            database.schema_version += 1
+            await events.emit(
+                session,
+                "database.update",
+                workspace_id=found.page.workspace_id,
+                target_type="database",
+                target_id=found.id,
+                metadata={"changed": ["task_settings"]},
+            )
     description = changes.get("description")
     if description is not None and description != found.database.description:
         database = await load_database(session, found.id, for_update=True)

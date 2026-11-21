@@ -39,6 +39,7 @@ import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { FilterBuilder } from './FilterBuilder'
 import { LAYOUT_ICONS, LAYOUTS } from './layouts'
+import { TaskSettings } from './TaskSettings'
 import { TemplatesMenu } from './TemplatesMenu'
 
 const toolClasses =
@@ -515,7 +516,10 @@ function SettingsMenu() {
           className="text-fg-subtle"
         />
       </PopoverTrigger>
-      <PopoverContent align="start" className="grid w-72 gap-3">
+      <PopoverContent
+        align="start"
+        className="grid max-h-(--radix-popover-content-available-height) w-72 gap-3 overflow-y-auto"
+      >
         <div role="group" aria-label={t('settings.layout')}>
           <p className="mb-1.5 text-xs font-semibold text-fg-subtle">{t('settings.layout')}</p>
           <div className="grid grid-cols-3 gap-1">
@@ -571,6 +575,7 @@ function SettingsMenu() {
           </div>
           <p className="mt-1.5 text-xs text-fg-subtle">{t('settings.rowOpenNote')}</p>
         </fieldset>
+        <TaskSettings />
         {view.layout === 'calendar' || view.layout === 'timeline' ? (
           <label className="grid gap-1 text-sm">
             <span className="text-xs font-semibold text-fg-subtle">

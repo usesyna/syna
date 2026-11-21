@@ -1,5 +1,6 @@
 import { AtSign, FolderInput, ListChecks, ShieldCheck } from 'lucide-react'
 import { useContext, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
@@ -14,9 +15,15 @@ import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { dueDay, localDay } from '@/features/home/feed'
 import { useShortcuts } from '@/features/memories/keys'
 import { kindOf } from '@/features/notifications/kinds'
-import { ShellPageContext, TopBarSlot, usePageTitle } from '@/features/shell/WorkspaceContext'
+import {
+  ShellPageContext,
+  TopBarSlot,
+  useCurrentWorkspace,
+  usePageTitle,
+} from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
+import { paths } from '@/lib/paths'
 import { formatDate, formatRelative } from '@/lib/format'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { actionsFor, keyFor, useInboxActions } from './actions'
@@ -44,9 +51,10 @@ export function InboxPage() {
 }
 
 function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: string) => void }) {
-  const { t, i18n } = useTranslation('inbox')
+  const { t, i18n } = useTranslation(['inbox', 'tasks'])
   const { t: noticeText } = useTranslation('notifications')
   const label = useWorkspaceLabel()
+  const workspace = useCurrentWorkspace()
   const phone = useMediaQuery(PHONE)
   const [groupBy, setGroupBy] = useState<'type' | 'workspace'>('type')
   const [tab, setTab] = useState<Kind | 'all'>('all')
@@ -126,6 +134,9 @@ function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: str
   return (
     <>
       <TopBarSlot slot="actions">
+        <Button asChild size="sm" variant="ghost">
+          <Link to={paths.tasks(workspace.slug)}>{t('tasks:title')}</Link>
+        </Button>
         <span className="hidden items-center gap-1 text-xs text-fg-muted sm:inline-flex">
           <Kbd>J</Kbd>
           <Kbd>K</Kbd>

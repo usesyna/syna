@@ -73,6 +73,7 @@ async def copy_database(
     database = Database(
         id=page.id,
         description=source.database.description,
+        task_settings=copy.deepcopy(source.database.task_settings or {}),
         # Properties deleted and waiting for their restore are not part of the copy.
         properties=[
             copy.deepcopy(prop) for prop in source.database.properties if not prop.get("deleted_at")

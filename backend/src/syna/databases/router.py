@@ -20,6 +20,7 @@ from syna.databases.access import (
     get_row,
     not_found,
 )
+from syna.databases.assigned import AssignedTask, assigned_rows
 from syna.databases.models import DatabaseTemplate, DatabaseView
 from syna.databases.properties import Property, Schema
 from syna.databases.query import QuerySpec, query
@@ -75,6 +76,7 @@ from syna.permissions import (
     Principal,
     ProjectAccess,
     WorkspaceAccess,
+    access_scope_cte,
     require_project_role,
     require_workspace_role,
 )
@@ -182,6 +184,7 @@ async def _database_out(
         icon=page.icon,
         level_rank=page.level_rank,
         description=found.database.description,
+        task_settings=found.database.task_settings or {},
         properties=[_property(prop) for prop in schema.active],
         deleted_properties=[_property(prop) for prop in schema.all if prop.deleted_at],
         schema_version=found.database.schema_version,
@@ -196,6 +199,15 @@ async def _database_out(
         created_at=page.created_at,
         updated_at=page.updated_at,
         trashed_at=page.trashed_at,
+    )
+
+
+@router.get("/me/tasks")
+async def list_my_tasks(
+    session: SessionDep, principal: PrincipalDep, workspace_id: uuid.UUID | None = None
+) -> list[AssignedTask]:
+    return await assigned_rows(
+        session, principal, access_scope_cte(principal, workspace_id=workspace_id)
     )
 
 
@@ -699,6 +711,7 @@ async def update_database_row(
         values=payload.values,
         title=payload.title,
         base_version=payload.base_version,
+        base_schema_version=payload.base_schema_version,
         **kwargs,
     )
     row = await _row_out(session, principal, found.id)

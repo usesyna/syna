@@ -854,6 +854,7 @@ async def update_row(
     title: str | None = None,
     icon: str | None = _UNSET,
     base_version: int | None = None,
+    base_schema_version: int | None = None,
 ) -> DatabaseRowRevision:
     """Change values, the title or the icon of a row; returns the previous revision.
 
@@ -868,6 +869,8 @@ async def update_row(
     database = await lock_with_partners(session, found.database_id)
     schema = Schema(database.properties)
     row = await _lock_row(session, found.id)
+    if base_schema_version is not None and base_schema_version != database.schema_version:
+        raise conflict("The database settings changed. Read the row again before writing.")
     if base_version is not None and base_version != row.version:
         raise conflict(
             f"The row changed since version {base_version}: it is now at version "

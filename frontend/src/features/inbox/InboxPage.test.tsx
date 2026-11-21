@@ -34,6 +34,7 @@ const items = entries(
         database_title: 'Deadlines',
         due: '2026-11-21',
         version: 3,
+        schema_version: 5,
         status_property: 'stage',
         previous_status: 'open',
         complete_status: 'closed',
@@ -96,7 +97,14 @@ async function show(queue: Entry[]) {
           }}
         >
           <InboxContext.Provider
-            value={{ items: queue, hide: () => {}, loading: false, error: null, retry: () => {} }}
+            value={{
+              items: queue,
+              dueTasks: [],
+              hide: () => {},
+              loading: false,
+              error: null,
+              retry: () => {},
+            }}
           >
             <InboxPage />
           </InboxContext.Provider>
@@ -142,7 +150,7 @@ it('writes the completion status with the row version and undoes against the new
   await waitFor(() =>
     expect(calls).toContainEqual({
       path: '/api/v1/database-rows/task',
-      body: { base_version: 3, values: { stage: 'closed' } },
+      body: { base_version: 3, base_schema_version: 5, values: { stage: 'closed' } },
     }),
   )
   await waitFor(() => expect(screen.getByRole('button', { name: /Mark done/ })).toBeEnabled())
@@ -150,7 +158,7 @@ it('writes the completion status with the row version and undoes against the new
   await waitFor(() =>
     expect(calls).toContainEqual({
       path: '/api/v1/database-rows/task',
-      body: { base_version: 4, values: { stage: 'open' } },
+      body: { base_version: 4, base_schema_version: 5, values: { stage: 'open' } },
     }),
   )
 })

@@ -5,6 +5,7 @@ export const paths = {
   login: (next?: string) => (next ? `/login?next=${encodeURIComponent(next)}` : '/login'),
   invite: (token: string) => `/invite/${encodeURIComponent(token)}`,
   workspace: (workspace: string) => `/w/${workspace}`,
+  tasks: (workspace: string) => `/w/${workspace}/tasks`,
   inbox: (workspace: string) => `/w/${workspace}/inbox`,
   ask: (workspace: string) => `/w/${workspace}/ask`,
   memories: (workspace: string) => `/w/${workspace}/memories`,

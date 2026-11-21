@@ -2011,6 +2011,140 @@
         "title": "AskUnansweredUpdate",
         "type": "object"
       },
+      "AssignedTask": {
+        "properties": {
+          "complete_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete Status"
+          },
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "database_title": {
+            "title": "Database Title",
+            "type": "string"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "previous_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Status"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "project_slug": {
+            "title": "Project Slug",
+            "type": "string"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "status_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Name"
+          },
+          "status_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Property"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project_slug",
+          "project_name",
+          "title",
+          "updated_at",
+          "database_title",
+          "due",
+          "version",
+          "status_property",
+          "previous_status",
+          "complete_status",
+          "schema_version",
+          "database_id",
+          "project_id",
+          "status_name"
+        ],
+        "title": "AssignedTask",
+        "type": "object"
+      },
       "AttachmentOut": {
         "properties": {
           "content_type": {
@@ -9315,6 +9449,9 @@
             "title": "Schema Version",
             "type": "integer"
           },
+          "task_settings": {
+            "$ref": "#/components/schemas/TaskSettings"
+          },
           "templates": {
             "items": {
               "$ref": "#/components/schemas/DatabaseTemplateOut"
@@ -9366,6 +9503,7 @@
           "level_rank",
           "description",
           "properties",
+          "task_settings",
           "deleted_properties",
           "schema_version",
           "views",
@@ -10324,6 +10462,17 @@
       "DatabaseRowUpdate": {
         "description": "Only the fields present change. A null value empties it; a null icon removes it.",
         "properties": {
+          "base_schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Schema Version"
+          },
           "base_version": {
             "description": "The version the caller read.",
             "title": "Base Version",
@@ -10780,6 +10929,16 @@
               }
             ],
             "title": "Icon"
+          },
+          "task_settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskSettingsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "anyOf": [
@@ -12846,6 +13005,9 @@
                 "type": "string"
               },
               {
+                "type": "boolean"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -12877,6 +13039,9 @@
                 "type": "string"
               },
               {
+                "type": "boolean"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -12889,6 +13054,10 @@
           "project_slug": {
             "title": "Project Slug",
             "type": "string"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
           },
           "status_property": {
             "anyOf": [
@@ -12932,7 +13101,8 @@
           "version",
           "status_property",
           "previous_status",
-          "complete_status"
+          "complete_status",
+          "schema_version"
         ],
         "title": "HomeAssignedRow",
         "type": "object"
@@ -27252,6 +27422,89 @@
           "to"
         ],
         "title": "SystemEventOut",
+        "type": "object"
+      },
+      "TaskSettings": {
+        "properties": {
+          "assigned_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Property"
+          },
+          "done_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done Option"
+          },
+          "done_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done Property"
+          }
+        },
+        "required": [
+          "assigned_property",
+          "done_property",
+          "done_option"
+        ],
+        "title": "TaskSettings",
+        "type": "object"
+      },
+      "TaskSettingsInput": {
+        "properties": {
+          "assigned_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Property"
+          },
+          "done_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done Option"
+          },
+          "done_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done Property"
+          }
+        },
+        "title": "TaskSettings",
         "type": "object"
       },
       "TerminalApproval": {
@@ -50704,6 +50957,78 @@
         "summary": "Replace Unified Sidebar",
         "tags": [
           "sidebar"
+        ]
+      }
+    },
+    "/api/v1/me/tasks": {
+      "get": {
+        "operationId": "list_my_tasks",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AssignedTask"
+                  },
+                  "title": "Response List My Tasks",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List My Tasks",
+        "tags": [
+          "databases"
         ]
       }
     },

@@ -1,0 +1,367 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, Database } from 'lucide-react'
+import { useContext, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { api, unwrap } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useMe } from '@/api/hooks'
+import type { Workspace } from '@/api/hooks'
+import { ListLoading } from '@/components/ListLoading'
+import { LoadError } from '@/components/LoadError'
+import { Page } from '@/components/Page'
+import { Badge, Count } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
+import { Select } from '@/components/ui/Input'
+import { Kbd } from '@/components/ui/Kbd'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { WorkspaceMark } from '@/features/home/WorkspaceMark'
+import { dueDay, localDay } from '@/features/home/feed'
+import { useShortcuts } from '@/features/memories/keys'
+import { pagePaths } from '@/features/pages/paths'
+import { ShellPageContext, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { cn } from '@/lib/cn'
+import { formatDate } from '@/lib/format'
+import { useToast } from '@/lib/toast'
+import { groupTasks } from './group'
+import type { Bucket, Task } from './group'
+import { completeTask } from './write'
+
+export function TasksPage() {
+  const shell = useContext(ShellPageContext)!
+  const me = useMe().data!
+  const { t } = useTranslation('tasks')
+  usePageTitle(t('title'))
+  const scope = shell.allWorkspaces ? undefined : shell.workspace.id
+  const query = useQuery({
+    queryKey: ['tasks', me.user.id, scope ?? 'all'],
+    queryFn: ({ signal }) =>
+      unwrap(api.GET('/api/v1/me/tasks', { params: { query: { workspace_id: scope } }, signal })),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  })
+  if (query.isError) return <LoadError error={query.error} onRetry={() => void query.refetch()} />
+  if (query.isPending) return <ListLoading className="px-6" />
+  const spaces = me.workspaces.filter((w) => w.role !== 'guest' && (!scope || w.id === scope))
+  return <TaskList key={scope ?? 'all'} tasks={query.data} spaces={spaces} />
+}
+
+function Filter({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: Map<string, string>
+  onChange: (value: string) => void
+}) {
+  return (
+    <Select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="max-w-full [&_select]:h-(--control-sm) [&_select]:text-xs"
+    >
+      <option value="">{label}</option>
+      {[...options.entries()]
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .map(([id, name]) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+    </Select>
+  )
+}
+
+function TaskList({ tasks, spaces }: { tasks: Task[]; spaces: Workspace[] }) {
+  const { t, i18n } = useTranslation(['tasks', 'inbox', 'home'])
+  const label = useWorkspaceLabel()
+  const shell = useContext(ShellPageContext)!
+  const client = useQueryClient()
+  const notify = useToast()
+  const [by, setBy] = useState<'due' | 'database' | 'workspace'>('due')
+  const [workspace, setWorkspace] = useState('')
+  const [project, setProject] = useState('')
+  const [database, setDatabase] = useState('')
+  const [status, setStatus] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const [selection, setSelection] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  const today = localDay(new Date())
+  const byId = new Map(spaces.map((w) => [w.id, w]))
+  const inWorkspace = tasks.filter(
+    (row) => byId.has(row.workspace_id) && (!workspace || workspace === row.workspace_id),
+  )
+  const inProject = inWorkspace.filter((row) => !project || row.project_id === project)
+  const inDatabase = inProject.filter((row) => !database || row.database_id === database)
+  const groups = groupTasks(
+    inDatabase.filter((row) => !status || status === row.status_name),
+    by,
+    today,
+  )
+  const ordered = groups.flatMap(([, rows]) => rows)
+  const selected = ordered.find((row) => row.id === selection) ?? ordered[0]
+  const mutate = useMutation({
+    mutationFn: (task: Task) => completeTask(client, task),
+    onSuccess: (undo) => {
+      if (undo)
+        notify({
+          title: t('completed'),
+          action: {
+            label: t('inbox:undo'),
+            onClick: () => {
+              void undo().catch(reportError)
+            },
+          },
+        })
+    },
+    onError: reportError,
+  })
+  function reportError(error: unknown) {
+    notify({ tone: 'error', title: t('failed'), description: errorMessage(error) })
+    void client.invalidateQueries({ queryKey: ['tasks'] })
+  }
+  function complete(row?: Task) {
+    if (!row || row.complete_status == null || mutate.isPending) return
+    const index = ordered.indexOf(row)
+    setSelection((ordered[index + 1] ?? ordered[index - 1])?.id ?? '')
+    mutate.mutate(row)
+  }
+  function move(by: number) {
+    if (!selected) return
+    const next = ordered[ordered.indexOf(selected) + by]
+    if (next) list.current?.querySelector<HTMLAnchorElement>(`[data-task="${next.id}"]`)?.focus()
+  }
+  useShortcuts({
+    j: () => move(1),
+    k: () => move(-1),
+    x: (e) => {
+      if (!e.repeat) complete(selected)
+    },
+  })
+  function chooseSpace(id: string) {
+    setWorkspace(id)
+    setProject('')
+    setDatabase('')
+    setStatus('')
+  }
+  const chips = expanded ? spaces : spaces.slice(0, 4)
+  const filtered = Boolean(workspace || project || database || status)
+  const databases = t('databaseCount', {
+    count: new Set(ordered.map((row) => row.database_id)).size,
+  })
+  const lead = !ordered.length
+    ? t('intro')
+    : shell.allWorkspaces
+      ? t('introAll', {
+          databases,
+          workspaces: t('workspaceCount', {
+            count: new Set(ordered.map((row) => row.workspace_id)).size,
+          }),
+        })
+      : t('introSolo', { databases, workspace: label(shell.workspace) })
+  return (
+    <Page className="max-w-280" title={t('title')} lead={lead}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <SegmentedControl
+          label={t('group')}
+          value={by}
+          onValueChange={setBy}
+          options={[
+            { value: 'due', label: t('byDue') },
+            { value: 'database', label: t('byDatabase') },
+            { value: 'workspace', label: t('byWorkspace') },
+          ]}
+        />
+        <div role="group" aria-label={t('workspace')} className="flex flex-wrap items-center gap-1">
+          {shell.allWorkspaces ? (
+            <>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-pressed={!workspace}
+                onClick={() => chooseSpace('')}
+              >
+                {t('all')}
+              </Button>
+              {chips.map((w) => (
+                <Button
+                  key={w.id}
+                  size="xs"
+                  variant="secondary"
+                  aria-pressed={workspace === w.id}
+                  className="aria-pressed:bg-secondary-soft aria-pressed:text-secondary-text"
+                  onClick={() => chooseSpace(w.id)}
+                >
+                  <WorkspaceMark workspace={w} />
+                  {label(w)}
+                </Button>
+              ))}
+              {!expanded && spaces.length > chips.length && (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setExpanded(true)}
+                  aria-label={t('home:feed.moreSpaces', { count: spaces.length - chips.length })}
+                >
+                  +{spaces.length - chips.length}
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <WorkspaceMark workspace={shell.workspace} />
+              <span className="text-xs font-semibold">
+                {t('only', { name: label(shell.workspace) })}
+              </span>
+              <Button size="xs" variant="ghost" onClick={shell.showAllWorkspaces}>
+                {t('showAll')}
+              </Button>
+            </>
+          )}
+        </div>
+        <span className="ml-auto hidden items-center gap-1 text-xs text-fg-subtle lg:inline-flex">
+          <Kbd>J</Kbd>
+          <Kbd>K</Kbd>
+          {t('move')} <Kbd>X</Kbd>
+          {t('done')}
+        </span>
+      </div>
+      <div className="my-3 flex flex-wrap gap-2">
+        <Filter
+          label={t('project')}
+          value={project}
+          options={new Map(inWorkspace.map((r) => [r.project_id, r.project_name]))}
+          onChange={(id) => {
+            setProject(id)
+            setDatabase('')
+            setStatus('')
+          }}
+        />
+        <Filter
+          label={t('database')}
+          value={database}
+          options={
+            new Map(inProject.map((r) => [r.database_id, r.database_title || t('untitled')]))
+          }
+          onChange={(id) => {
+            setDatabase(id)
+            setStatus('')
+          }}
+        />
+        <Filter
+          label={t('status')}
+          value={status}
+          options={
+            new Map(
+              inDatabase.flatMap((r) =>
+                r.status_name ? [[r.status_name, r.status_name] as const] : [],
+              ),
+            )
+          }
+          onChange={setStatus}
+        />
+      </div>
+      <div ref={list}>
+        {groups.map(([key, rows]) => {
+          const first = rows[0]!
+          const heading =
+            by === 'due'
+              ? t(key as Bucket)
+              : by === 'database'
+                ? first.database_title || t('untitled')
+                : label(byId.get(key)!)
+          return (
+            <section key={key} className="mt-5">
+              <h2
+                className={cn(
+                  'flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold',
+                  by === 'due' && key === 'overdue' && 'text-danger-text',
+                )}
+              >
+                {heading} <Count value={rows.length} />
+              </h2>
+              <ul>
+                {rows.map((row) => {
+                  const ws = byId.get(row.workspace_id)!
+                  const day = dueDay(row)
+                  const title = row.title || t('untitled')
+                  return (
+                    <li
+                      key={row.id}
+                      onFocus={() => setSelection(row.id)}
+                      className={cn(
+                        'flex items-center gap-2 rounded-sm border-b border-border px-1 py-2 sm:gap-3',
+                        selected === row && 'bg-subtle',
+                      )}
+                    >
+                      <Checkbox
+                        aria-label={t('complete', { title })}
+                        checked={false}
+                        disabled={row.complete_status == null || mutate.isPending}
+                        onCheckedChange={() => complete(row)}
+                      />
+                      <Link
+                        data-task={row.id}
+                        to={pagePaths.page(ws.slug, row.project_slug, row.id)}
+                        className="min-w-0 flex-1 rounded-sm focus-visible:shadow-focus"
+                      >
+                        <span className="block truncate text-sm font-medium hover:underline">
+                          {title}
+                        </span>
+                        <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle">
+                          <WorkspaceMark workspace={ws} />
+                          {label(ws)} / {row.project_name}
+                          <Database aria-hidden className="size-3" />
+                          {row.database_title || t('untitled')}
+                        </span>
+                      </Link>
+                      {row.status_name && (
+                        <Badge className="max-w-24 truncate">{row.status_name}</Badge>
+                      )}
+                      <span
+                        className={cn(
+                          'text-right text-xs tabular-nums text-fg-subtle',
+                          day && day < today && 'text-danger-text',
+                        )}
+                      >
+                        {day ? (
+                          <time dateTime={day}>
+                            {day === today
+                              ? t('today')
+                              : formatDate(day + 'T12:00:00', i18n.language)}
+                          </time>
+                        ) : (
+                          t('undated')
+                        )}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          )
+        })}
+        {!ordered.length && (
+          <div className="py-8 text-sm text-fg-muted">
+            {t(filtered ? 'noMatches' : 'empty')}{' '}
+            {filtered && (
+              <Button size="xs" variant="ghost" onClick={() => chooseSpace('')}>
+                {t('clear')}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      <p className="mt-5 flex items-center gap-2 text-xs text-fg-subtle">
+        <CheckCircle2 aria-hidden className="size-4" />
+        {t('note')}
+      </p>
+    </Page>
+  )
+}

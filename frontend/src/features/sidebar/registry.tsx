@@ -59,7 +59,7 @@ export type ProvidedEntry = Omit<ToolEntry, 'group'> | null | undefined
  */
 export function useToolEntries(
   workspace: Workspace | undefined,
-  provided: { capture?: ProvidedEntry },
+  provided: { capture?: ProvidedEntry; tasks?: ProvidedEntry },
 ): ToolEntry[] {
   const { t } = useTranslation()
   // A guest has no areas of the workspace to go to: only their conversations.
@@ -76,6 +76,7 @@ export function useToolEntries(
       exact: true,
     },
     provided.capture && { ...provided.capture, group: 'daily' },
+    provided.tasks && { ...provided.tasks, group: 'daily' },
     {
       id: 'ask',
       group: 'daily',

@@ -80,6 +80,7 @@ export function useSidebarContents(workspaces: Workspace[], me: string, solo?: s
     for (const queryKey of [
       ['home'],
       ['inbox'],
+      ['tasks'],
       ['memory', 'item'],
       ['project-directory'],
       queryKeys.projects(workspaceId),
@@ -98,6 +99,7 @@ export function useSidebarContents(workspaces: Workspace[], me: string, solo?: s
   useRealtime(RESYNC, () => {
     void client.resetQueries({ queryKey: ['home'] })
     void client.resetQueries({ queryKey: ['inbox'] })
+    void client.resetQueries({ queryKey: ['tasks'] })
     void client.resetQueries({ queryKey: ['memory', 'item'] })
     void client.resetQueries({ queryKey: ['project-directory'] })
     void client.resetQueries({ queryKey: ['favourites'] })

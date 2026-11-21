@@ -34,6 +34,7 @@ export function useInbox() {
   )
   return {
     items,
+    dueTasks: query.isSuccess ? query.data.tasks : [],
     hide,
     loading: query.isPending || captures.isPending,
     error: query.error ?? captures.error,

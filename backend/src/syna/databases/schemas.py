@@ -62,12 +62,19 @@ class DatabaseCreate(BaseModel):
     properties: list[DatabaseCreateProperty] = Field(default=[], max_length=50)
 
 
+class TaskSettings(BaseModel):
+    assigned_property: str | None = None
+    done_property: str | None = None
+    done_option: str | None = None
+
+
 class DatabaseUpdate(BaseModel):
     """Only the fields present in the body change. A null icon removes it."""
 
     title: Title | None = None
     icon: Icon | None = None
     description: str | None = Field(default=None, max_length=10_000)
+    task_settings: TaskSettings | None = None
 
 
 class DatabaseSummary(BaseModel):
@@ -114,6 +121,7 @@ class DatabaseOut(BaseModel):
     level_rank: int
     description: str
     properties: list[DatabasePropertyOut] = Field(description="In display order.")
+    task_settings: TaskSettings = Field(default_factory=TaskSettings)
     deleted_properties: list[DatabasePropertyOut]
     schema_version: int
     views: list[DatabaseViewOut]
@@ -282,6 +290,7 @@ class DatabaseRowUpdate(BaseModel):
     """Only the fields present change. A null value empties it; a null icon removes it."""
 
     base_version: int = Field(description="The version the caller read.")
+    base_schema_version: int | None = None
     title: Title | None = None
     icon: Icon | None = None
     values: dict[str, Any] = Field(default={}, description="Keyed by property id or name.")

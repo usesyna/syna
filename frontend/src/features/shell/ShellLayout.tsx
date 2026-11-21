@@ -1,6 +1,7 @@
 import {
   FolderClosed,
   Inbox,
+  ListChecks,
   FilePlus,
   Hash,
   KeyRound,
@@ -112,6 +113,7 @@ const GUEST_COMMANDS = /^(conversations-|toggle-sidebar$|account$|sign-out$)/
 /** The signed-in app: sidebar, top bar and the page of the current route. */
 export function ShellLayout() {
   const { t } = useTranslation()
+  const { t: tTasks } = useTranslation('tasks')
   const { t: ts } = useTranslation('sidebar')
   const { t: tShell } = useTranslation('shell')
   const { t: tWhiteboards } = useTranslation('whiteboards')
@@ -155,15 +157,11 @@ export function ShellLayout() {
         /* Storage is optional. */
       }
       if (target && !stay) {
-        const inDirectory = workspace && pathname === paths.projects(workspace.slug)
-        const inInbox = workspace && pathname === paths.inbox(workspace.slug)
-        void navigate(
-          inInbox
-            ? paths.inbox(target.slug)
-            : inDirectory
-              ? paths.projects(target.slug)
-              : paths.workspace(target.slug),
-        )
+        const destination =
+          [paths.projects, paths.inbox, paths.tasks].find(
+            (path) => workspace && pathname === path(workspace.slug),
+          ) ?? paths.workspace
+        void navigate(destination(target.slug))
       }
     },
     [workspaces, modeKey, navigate, workspace, pathname],
@@ -288,11 +286,11 @@ export function ShellLayout() {
   )
   useSidebarShortcut(!phone, toggleSidebar)
   const conversationCommands = useConversationCommands(workspace)
+  const toolWorkspace =
+    (solo || workspace?.role !== 'guest' ? workspace : navigationWorkspace)?.slug ?? ''
   const toolEntries = useToolEntries(navigationWorkspace, {
     capture: {
-      href: paths.inbox(
-        (solo || workspace?.role !== 'guest' ? workspace : navigationWorkspace)?.slug ?? '',
-      ),
+      href: paths.inbox(toolWorkspace),
       id: 'inbox',
       label: ts('inbox'),
       icon: <Inbox aria-hidden />,
@@ -302,6 +300,16 @@ export function ShellLayout() {
         count: inboxItems.length,
         captures: inboxItems.filter((item) => item.kind === 'file').length,
       }),
+    },
+    tasks: {
+      id: 'tasks',
+      href: paths.tasks(toolWorkspace),
+      label: tTasks('title'),
+      icon: <ListChecks aria-hidden />,
+      exact: true,
+      count:
+        inbox.dueTasks.filter((row) => !solo || row.workspace_id === workspace?.id).length ||
+        undefined,
     },
   })
   const placeEntries = usePlaceEntries(workspace, { automations: automationShell.navItem })

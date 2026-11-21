@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/Button'
 import { Kbd } from '@/components/ui/Kbd'
 import { FileDialog } from '@/features/capture/FileDialog'
 import type { Capture } from '@/features/capture/api'
-import { databaseKeys } from '@/features/databases/api'
+import { completeTask } from '@/features/tasks/write'
 import { useInboxVisibility } from '@/features/inbox/visibility'
 import { notificationKeys } from '@/features/notifications/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
@@ -120,24 +120,7 @@ export function HomeQueue({
       item.row.status_property &&
       item.row.complete_status
     ) {
-      const property = item.row.status_property
-      const complete = item.row.complete_status
-      const write = async (version: number, value: string | null) => {
-        const result = await unwrap(
-          api.PATCH('/api/v1/database-rows/{row_id}', {
-            params: { path: { row_id: item.id } },
-            body: { base_version: version, values: { [property]: value } },
-          }),
-        )
-        await client.invalidateQueries({ queryKey: databaseKeys.all })
-        return result
-      }
-      mutation.mutate(async () => {
-        const result = await write(item.row.version, complete)
-        return async () => {
-          await write(result.version, item.row.previous_status)
-        }
-      })
+      mutation.mutate(() => completeTask(client, item.row))
     }
   }
   function reverse() {

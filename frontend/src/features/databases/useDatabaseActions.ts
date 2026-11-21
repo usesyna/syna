@@ -108,6 +108,10 @@ export function useDatabaseActions(database: Database) {
           }),
         )
         queryClient.setQueryData(detailKey, db)
+        if (body.task_settings) {
+          for (const key of ['tasks', 'inbox', 'home'])
+            void queryClient.invalidateQueries({ queryKey: [key] })
+        }
         void invalidatePages(queryClient)
         if (db.parent_id && (body.title != null || body.icon !== undefined)) {
           void invalidateSubpageValues(queryClient)

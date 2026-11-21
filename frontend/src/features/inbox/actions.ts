@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { Capture } from '@/features/capture/api'
-import { databaseKeys } from '@/features/databases/api'
+import { completeTask } from '@/features/tasks/write'
 import { localDay } from '@/features/home/feed'
 import { useSetRead } from '@/features/notifications/api'
 import { useToast } from '@/lib/toast'
@@ -68,21 +68,7 @@ export function useInboxActions(hide: (id: string, until?: string) => void) {
         await client.invalidateQueries({ queryKey: ['memory'] })
       })
     } else if (action === 'done' && item.kind === 'task' && item.row.status_property) {
-      const prop = item.row.status_property
-      const write = async (version: number, value: string | null) => {
-        const row = await unwrap(
-          api.PATCH('/api/v1/database-rows/{row_id}', {
-            params: { path: { row_id: item.id } },
-            body: { base_version: version, values: { [prop]: value } },
-          }),
-        )
-        await client.invalidateQueries({ queryKey: databaseKeys.all })
-        return row
-      }
-      mutation.mutate(async () => {
-        const row = await write(item.row.version, item.row.complete_status)
-        return () => write(row.version, item.row.previous_status)
-      })
+      mutation.mutate(() => completeTask(client, item.row))
     }
   }
   return {

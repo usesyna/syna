@@ -4356,6 +4356,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/tasks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List My Tasks */
+    get: operations['list_my_tasks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/memory/items': {
     parameters: {
       query?: never
@@ -8688,6 +8705,56 @@ export interface components {
        */
       status: 'open' | 'dismissed' | 'addressed'
     }
+    /** AssignedTask */
+    AssignedTask: {
+      /** Complete Status */
+      complete_status: string | boolean | null
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Database Title */
+      database_title: string
+      /** Due */
+      due: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Previous Status */
+      previous_status: string | boolean | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Project Name */
+      project_name: string
+      /** Project Slug */
+      project_slug: string
+      /** Schema Version */
+      schema_version: number
+      /** Status Name */
+      status_name: string | null
+      /** Status Property */
+      status_property: string | null
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Version */
+      version: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
     /** AttachmentOut */
     AttachmentOut: {
       /** Content Type */
@@ -11621,6 +11688,7 @@ export interface components {
       role: components['schemas']['Role']
       /** Schema Version */
       schema_version: number
+      task_settings: components['schemas']['TaskSettings']
       /** Templates */
       templates: components['schemas']['DatabaseTemplateOut'][]
       /** Title */
@@ -12035,6 +12103,8 @@ export interface components {
      * @description Only the fields present change. A null value empties it; a null icon removes it.
      */
     DatabaseRowUpdate: {
+      /** Base Schema Version */
+      base_schema_version?: number | null
       /**
        * Base Version
        * @description The version the caller read.
@@ -12213,6 +12283,7 @@ export interface components {
       description?: string | null
       /** Icon */
       icon?: string | null
+      task_settings?: components['schemas']['TaskSettingsInput'] | null
       /** Title */
       title?: string | null
     }
@@ -13077,7 +13148,7 @@ export interface components {
     /** HomeAssignedRow */
     HomeAssignedRow: {
       /** Complete Status */
-      complete_status: string | null
+      complete_status: string | boolean | null
       /** Database Title */
       database_title: string
       /** Due */
@@ -13088,11 +13159,13 @@ export interface components {
        */
       id: string
       /** Previous Status */
-      previous_status: string | null
+      previous_status: string | boolean | null
       /** Project Name */
       project_name: string
       /** Project Slug */
       project_slug: string
+      /** Schema Version */
+      schema_version: number
       /** Status Property */
       status_property: string | null
       /** Title */
@@ -19144,6 +19217,24 @@ export interface components {
        * @description The person who joined, left, was added or removed.
        */
       user_id: string | null
+    }
+    /** TaskSettings */
+    TaskSettings: {
+      /** Assigned Property */
+      assigned_property: string | null
+      /** Done Option */
+      done_option: string | null
+      /** Done Property */
+      done_property: string | null
+    }
+    /** TaskSettings */
+    TaskSettingsInput: {
+      /** Assigned Property */
+      assigned_property?: string | null
+      /** Done Option */
+      done_option?: string | null
+      /** Done Property */
+      done_property?: string | null
     }
     /** TerminalApproval */
     TerminalApproval: {
@@ -34505,6 +34596,46 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_my_tasks: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AssignedTask'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }

@@ -34,6 +34,7 @@ from syna.databases.access import (
     readable_subpage,
 )
 from syna.databases.access import get_row as get_row_access
+from syna.databases.assigned import assigned_rows
 from syna.databases.compute import Used
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import (
@@ -597,6 +598,43 @@ async def list_databases(call: Call, args: ListDatabases) -> Outcome:
     return Outcome(
         {"databases": out, "has_more": more},
         _lines("Databases you can open:", lines, "No database you can open here."),
+    )
+
+
+class ListMyTasks(ListDatabases):
+    database_id: Id | None = None
+    offset: int = Field(default=0, ge=0)
+
+
+@tool(
+    "list_my_tasks",
+    ListMyTasks,
+    target="database",
+    description=(
+        "List your open assigned rows across readable databases. "
+        "Filter by workspace, project or database."
+    ),
+)
+async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
+    scope = permissions.access_scope_cte(
+        call.principal, workspace_id=args.workspace_id, project_id=args.project_id
+    )
+    tasks = await assigned_rows(call.session, call.principal, scope, database_id=args.database_id)
+    page = tasks[args.offset : args.offset + args.limit]
+    out = [
+        dict(task.model_dump(mode="json"), uri=content.page_uri(task.id), untrusted=True)
+        for task in page
+    ]
+    return Outcome(
+        {"tasks": out, "has_more": args.offset + len(page) < len(tasks)},
+        _lines(
+            "Your assigned rows:",
+            [
+                f"- {task.title} [{task.project_name} / {task.database_title}] id={task.id}"
+                for task in page
+            ],
+            "No assigned rows.",
+        ),
     )
 
 

@@ -50,6 +50,7 @@ class Database(Base):
     properties: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, server_default=text("'[]'::jsonb")
     )
+    task_settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # The number the next row gets (unique id property).
     next_number: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     # Incremented by every schema change.

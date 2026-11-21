@@ -13,9 +13,9 @@ from sqlalchemy.orm import aliased
 from syna import permissions
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep
+from syna.databases.assigned import HomeAssignedRow, assigned_rows
 from syna.db import SessionDep
 from syna.errors import ApiError
-from syna.home.router import HomeAssignedRow, assigned_rows
 from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, ReviewStatus
 from syna.notifications import service as notifications
