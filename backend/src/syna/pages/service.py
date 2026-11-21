@@ -534,24 +534,27 @@ async def _full_clearance(session: AsyncSession, found: PageAccess) -> bool:
 async def _editable_branch(
     session: AsyncSession, found: PageAccess, *, whole_databases: bool = False
 ) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
-    """The contiguous visible branch sharing the root's audience.
-
-    A database and its rows must stay together. For a destructive operation,
-    only include databases when the actor has authority at every possible level.
-    This decision is independent of the existence of any rows.
-    """
+    """The contiguous visible branch sharing the root's audience."""
     page = found.page
     eligible = (
-        visible_pages(found.principal)
+        visible_pages(found.principal, project_id=page.project_id)
         .with_only_columns(Page.id)
         .where(Page.audience_id.is_not_distinct_from(page.audience_id))
     )
-    if whole_databases and not await _full_clearance(session, found):
-        if page.kind is PageKind.DATABASE:
-            raise ApiError(
-                403, "page.tree_clearance", "Changing a database tree requires full clearance"
-            )
-        eligible = eligible.where(Page.kind != PageKind.DATABASE)
+    if whole_databases:
+        # Keep a nested database with its rows when it has to stay outside the branch.
+        row = aliased(Page)
+        incomplete = select(row.parent_id).where(
+            row.project_id == page.project_id,
+            row.kind == PageKind.ROW,
+            row.parent_id.is_not(None),
+            row.id.not_in(eligible),
+        )
+        if page.kind == PageKind.DATABASE and await session.scalar(
+            select(incomplete.where(row.parent_id == page.id).exists())
+        ):
+            raise _tree_forbidden()
+        eligible = eligible.where(Page.id.not_in(incomplete))
     ids = list(await session.scalars(select(_subtree(page.id, Page.id.in_(eligible)).c.id)))
     scope = permissions.access_scope_cte(found.principal, project_id=page.project_id)
     boards = list(
@@ -569,24 +572,45 @@ async def _editable_branch(
     return ids, boards
 
 
+def _tree_forbidden() -> ApiError:
+    return ApiError(403, "page.tree_forbidden", "You cannot change this entire page tree")
+
+
+async def _trash_branch(
+    session: AsyncSession, found: PageAccess, *, purging: bool = False
+) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    """Check the boards in the affected batch and keep databases with all their rows."""
+    ids, boards = await _editable_branch(session, found, whole_databases=True)
+    hidden_boards = select(Whiteboard.id).where(
+        Whiteboard.parent_page_id.in_(ids), Whiteboard.id.not_in(boards)
+    )
+    if not purging:
+        hidden_boards = hidden_boards.where(Whiteboard.trashed_at == found.page.trashed_at)
+    if await session.scalar(select(hidden_boards.exists())):
+        raise _tree_forbidden()
+    return ids, boards
+
+
 async def _detach_outside(
     session: AsyncSession,
     page: Page,
     ids: list[uuid.UUID],
-    boards: list[uuid.UUID],
+    boards: list[uuid.UUID] | None = None,
     *,
     below: int | None = None,
 ) -> None:
     """Keep independent branches in their original project when their parent changes."""
     pages = update(Page).where(Page.parent_id.in_(ids), Page.id.not_in(ids))
-    whiteboards = update(Whiteboard).where(
-        Whiteboard.parent_page_id.in_(ids), Whiteboard.id.not_in(boards)
-    )
     if below is not None:
         pages = pages.where(Page.level_rank < below)
-        whiteboards = whiteboards.where(Whiteboard.level_rank < below)
     await session.execute(pages.values(parent_id=page.parent_id))
-    await session.execute(whiteboards.values(parent_page_id=page.parent_id))
+    if boards is not None:
+        whiteboards = update(Whiteboard).where(
+            Whiteboard.parent_page_id.in_(ids), Whiteboard.id.not_in(boards)
+        )
+        if below is not None:
+            whiteboards = whiteboards.where(Whiteboard.level_rank < below)
+        await session.execute(whiteboards.values(parent_page_id=page.parent_id))
 
 
 def _with_boards(payload: dict[str, Any], whiteboard_ids: list[uuid.UUID]) -> dict[str, Any]:
@@ -1392,13 +1416,13 @@ async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     found = await _relock(session, found, Role.EDITOR, in_trash=False)
     page = found.page
     await _lock_boards(session, page.id)
-    ids, boards = await _editable_branch(session, found, whole_databases=True)
-    await _detach_outside(session, page, ids, boards)
+    ids, board_ids = await _trash_branch(session, found)
+    await _detach_outside(session, page, ids)
     now = datetime.now(UTC)
     trashed = list(
         await session.scalars(
             update(Page)
-            .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.trashed_at.is_(None))
+            .where(Page.id.in_(ids), Page.trashed_at.is_(None))
             .values(trashed_at=now)
             .returning(Page.id)
             .execution_options(synchronize_session=False)
@@ -1415,7 +1439,7 @@ async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     boards = list(
         await session.scalars(
             update(Whiteboard)
-            .where(Whiteboard.id.in_(_boards_under(page.id, Whiteboard.trashed_at.is_(None))))
+            .where(Whiteboard.id.in_(board_ids), Whiteboard.trashed_at.is_(None))
             .values(trashed_at=now)
             .returning(Whiteboard.id)
             .execution_options(synchronize_session=False)
@@ -1455,8 +1479,8 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
     page = found.page
     await _lock_boards(session, page.id)
     batch = page.trashed_at
-    ids, boards = await _editable_branch(session, found, whole_databases=True)
-    await _detach_outside(session, page, ids, boards)
+    ids, board_ids = await _trash_branch(session, found)
+    await _detach_outside(session, page, ids)
     if page.parent_id is not None:
         parent_trashed = await session.scalar(
             select(Page.trashed_at).where(Page.id == page.parent_id)
@@ -1470,7 +1494,7 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
     restored = list(
         await session.scalars(
             update(Page)
-            .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.trashed_at == batch)
+            .where(Page.id.in_(ids), Page.trashed_at == batch)
             .values(trashed_at=None)
             .returning(Page.id)
             .execution_options(synchronize_session=False)
@@ -1486,7 +1510,7 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
     boards = list(
         await session.scalars(
             update(Whiteboard)
-            .where(Whiteboard.id.in_(_boards_under(page.id, Whiteboard.trashed_at == batch)))
+            .where(Whiteboard.id.in_(board_ids), Whiteboard.trashed_at == batch)
             .values(trashed_at=None)
             .returning(Whiteboard.id)
             .execution_options(synchronize_session=False)
@@ -1554,10 +1578,9 @@ async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     """Delete a trashed page and its subtree for good; returns the ids of the pages deleted."""
     found = await _relock(session, found, Role.ADMIN, in_trash=True)
     page = found.page
-    ids, boards = await _editable_branch(session, found, whole_databases=True)
-    await _detach_outside(session, page, ids, boards)
-    purged = list(await session.scalars(select(_subtree(page.id).c.id)))
-    boards = list(await session.scalars(_boards_under(page.id)))
+    await _lock_boards(session, page.id)
+    purged, boards = await _trash_branch(session, found, purging=True)
+    await _detach_outside(session, page, purged)
     covers = list(await session.scalars(_cover_images(purged)))
     await session.execute(delete(Page).where(Page.id == page.id))
     await storage.purge_attachments(session, covers)

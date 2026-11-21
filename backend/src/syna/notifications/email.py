@@ -354,39 +354,48 @@ async def send_email(user_id: uuid.UUID, source_type: str, source_id: uuid.UUID)
         logger.info("Sent a notification e-mail (%d notification(s))", sent)
 
 
+async def _lock_source_tenancy(
+    session: AsyncSession, source_type: str, source_id: uuid.UUID
+) -> bool:
+    """Keep pending mail ordered with trash, restore and moves of the source."""
+    source = registry.get_source(source_type)
+    if source is None:
+        return True
+    sources = source.tenancy().subquery()
+    lookup = (
+        select(sources.c.workspace_id, sources.c.project_id)
+        .where(sources.c.id == source_id)
+        .order_by(sources.c.workspace_id, sources.c.project_id)
+    )
+    tenancies = (await session.execute(lookup)).all()
+    while tenancies:
+        active = True
+        for tenancy in tenancies:
+            if not await permissions.lock_active_tenancy(session, *tenancy):
+                active = False
+                break
+        current = (await session.execute(lookup)).all()
+        if current == tenancies:
+            return active
+        tenancies = current
+    return True
+
+
 async def _send(
     session: AsyncSession, user_id: uuid.UUID, source_type: str, source_id: uuid.UUID
 ) -> int:
-    query = select(Notification).where(
-        Notification.user_id == user_id,
-        Notification.source_type == source_type,
-        Notification.source_id == source_id,
-        Notification.emailed_at.is_(None),
-        Notification.read_at.is_(None),
-        permissions.active_workspace(Notification.workspace_id),
-    )
-    source = registry.get_source(source_type)
-    if source is not None:
-        sources = source.tenancy().subquery()
-        lookup = (
-            select(sources.c.workspace_id, sources.c.project_id)
-            .where(sources.c.id == source_id)
-            .order_by(sources.c.workspace_id, sources.c.project_id)
+    query = (
+        select(Notification)
+        .where(
+            Notification.user_id == user_id,
+            Notification.source_type == source_type,
+            Notification.source_id == source_id,
+            Notification.emailed_at.is_(None),
+            Notification.read_at.is_(None),
+            permissions.active_workspace(Notification.workspace_id),
         )
-        tenancies = (await session.execute(lookup)).all()
-        while tenancies:
-            active = True
-            for tenancy in tenancies:
-                if not await permissions.lock_active_tenancy(session, *tenancy):
-                    active = False
-                    break
-            current = (await session.execute(lookup)).all()
-            if current == tenancies:
-                if not active:
-                    return 0
-                break
-            tenancies = current
-    query = query.order_by(Notification.created_at, Notification.id)
+        .order_by(Notification.created_at, Notification.id)
+    )
     pending = list(await session.scalars(query))
     if not pending:
         return 0
@@ -400,27 +409,37 @@ async def _send(
 
     user = await session.get(User, user_id)
     chosen = await preferences.get_preferences(session, user_id)
-    if (
-        user is None
-        or not user.is_active
-        or not mail.configured()
-        or not mail.deliverable(user.email)
-        or not chosen.email_enabled
-    ):
-        await close(pending)
-        return 0
+    enabled = (
+        user is not None
+        and user.is_active
+        and chosen.email_enabled
+        and mail.configured()
+        and mail.deliverable(user.email)
+    )
     now = datetime.now(UTC)
     due = pending[0].created_at + timedelta(minutes=chosen.email_delay_minutes)
-    held = preferences.held_until(chosen, now)
-    if due > now or held is not None:
-        await _enqueue(session, user_id, source_type, source_id, max(due, held or due) - now)
+    ready_at = max(due, preferences.held_until(chosen, now) or due)
+    online = (
+        enabled
+        and ready_at <= now
+        and (await realtime.presence_of(session, [user_id], by_hand=False))[user_id] == "online"
+    )
+    shown = {}
+    if enabled and ready_at <= now and not online:
+        shown = await service.render(session, await principal_of_user(session, user_id), pending)
+
+    if not await _lock_source_tenancy(session, source_type, source_id):
         return 0
-    if (await realtime.presence_of(session, [user_id], by_hand=False))[user_id] == "online":
+    if user is None or not enabled:
+        await close(pending)
+        return 0
+    if ready_at > now:
+        await _enqueue(session, user_id, source_type, source_id, ready_at - datetime.now(UTC))
+        return 0
+    if online:
         # They are in the app: the notification is there for them.
         await close(pending)
         return 0
-    principal = await principal_of_user(session, user_id)
-    shown = await service.render(session, principal, pending)
     # Withdrawals can delete these rows while holding access locks. Take the
     # delivery locks first, then claim the notifications that are still pending.
     shown = await service.recheck_delivery(session, user_id, pending, shown)

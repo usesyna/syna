@@ -114,8 +114,10 @@ async def request_export(
     project_id: uuid.UUID | None,
 ) -> Export:
     await ensure_can_export(session, principal, workspace_id, project_id)
-    # One request of a person at a time: the limits below hold under concurrency.
-    await session.execute(select(User.id).where(User.id == principal.user_id).with_for_update())
+    # Serialize requests by person while allowing mirrors to reference the author.
+    await session.execute(
+        select(User.id).where(User.id == principal.user_id).with_for_update(key_share=True)
+    )
     running = await session.scalar(
         select(Export.id).where(
             Export.workspace_id == workspace_id,
@@ -199,8 +201,6 @@ async def _ensure_room_to_keep(
             params={"limit": limit},
         )
     # Requests of several people in one workspace: the count holds under concurrency.
-    # FOR NO KEY UPDATE still excludes another request, but not the jobs that hold the
-    # workspace FOR KEY SHARE (the mirrors) and may wait for the requester's row next.
     await session.execute(
         select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(key_share=True)
     )

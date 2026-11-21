@@ -200,19 +200,19 @@ def parse_mentions(body: str) -> list[dict[str, Any]]:
     ]
 
 
-_LINK_SCHEME = re.compile(r"(?i)(https?):/{2}")
+_MARKDOWN_REFERENCE_PUNCTUATION = re.compile(r"[\\\[</`]")
+_AUTOLINK_PREFIX = re.compile(r"(?i)h(?=ttps?:\\/\\/)|w(?=ww\.)")
 _BROADCAST = re.compile(r"\[\[(everyone|here)\]\]")
 
 
 def literal(text: str) -> str:
     """Untrusted text as Markdown that shows it as written and refers to nothing.
 
-    Every ``[`` is escaped (no reference, no Markdown link) and so is the ``//`` of a
-    link (no link to Syna becomes a reference, no address a preview): the words stay,
-    nothing notifies or resolves.
+    Escape reference markers and slashes. Split auto-link prefixes into
+    separate Markdown text nodes because GFM can link text after unescaping it.
     """
-    escaped = text.replace("\\", "\\\\").replace("[", "\\[")
-    return _LINK_SCHEME.sub(lambda match: f"{match.group(1)}:\\/\\/", escaped)
+    escaped = _MARKDOWN_REFERENCE_PUNCTUATION.sub(lambda match: "\\" + match[0], text)
+    return _AUTOLINK_PREFIX.sub(r"\g<0><!-- -->", escaped)
 
 
 def without_broadcasts(text: str) -> str:
