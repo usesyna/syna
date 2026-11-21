@@ -987,7 +987,7 @@ _announcing: set[asyncio.Task[None]] = set()
 
 
 async def announce_stored(page_id: uuid.UUID, session: AsyncSession | None = None) -> None:
-    """Tell the process that may hold the page open that its stored document changed."""
+    """Tell open rooms that the stored document changed, once the transaction commits."""
     notify = select(func.pg_notify(STORED_CHANNEL, str(page_id)))
     if session is not None:
         await session.execute(notify)

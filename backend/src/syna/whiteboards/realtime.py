@@ -44,12 +44,12 @@ class WhiteboardRoom(Room):
     async def validate_client_update(self, update: bytes) -> None:
         draft = document.load(self.doc.get_update())
         draft.apply_update(update)
-        files = document.file_references(draft)
-        if not files:
-            return
         before = document.file_references(self.doc)
-        references = document.scene(draft)["files"]
-        references.update({key: ref for key, ref in files.items() if ref != before.get(key)})
+        references = {
+            key: ref
+            for key, ref in document.file_references(draft).items()
+            if ref != before.get(key)
+        }
         if references:
             async with SessionLocal() as session:
                 try:
@@ -74,6 +74,10 @@ class WhiteboardRoom(Room):
         editors: set[uuid.UUID | None],
         agent_revision: AgentRevision | None,
     ) -> int | None:
+        # An attachment may have been trashed before an in-flight edit was stored.
+        dirty = self.dirty
+        if await service.prune_stale_images(session, self.page_id, self.doc):
+            self.dirty = dirty
         state = self.doc.get_update()
         self.within_limit(state)
         text, snapshot = document.derive(self.doc)

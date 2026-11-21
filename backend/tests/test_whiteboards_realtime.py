@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from pycrdt import Doc, Map, create_update_message
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.exceptions import ConnectionClosed
 
@@ -22,7 +22,7 @@ from syna.whiteboards.realtime import WhiteboardRoomManager, rooms
 
 from .conftest import Actor, World
 from .test_pages_realtime import Collaborator, Server, eventually
-from .test_whiteboards import create, label, rectangle, upload_image
+from .test_whiteboards import create, label, put_scene, rectangle, upload_image
 
 
 @pytest.fixture
@@ -129,6 +129,57 @@ async def test_a_live_update_cannot_share_another_boards_image(
     assert (await scene(world.viewer, board))["elements"] == []
     assert not ids(viewer)
     await viewer.leave()
+
+
+@pytest.mark.parametrize("stale", ["trashed", "legacy"])
+async def test_a_stale_image_does_not_block_unrelated_live_edits(
+    world: World,
+    server: Server,
+    db: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stale: str,
+) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
+    board = await create(world.editor, world.general, level_rank=0)
+    board_id = uuid.UUID(board["id"])
+    source = (
+        board if stale == "trashed" else await create(world.admin, world.general, level_rank=20)
+    )
+    upload = await upload_image(world.admin, source)
+    image = {"id": "image", "type": "image", "fileId": "file"}
+    files = {"file": upload["file"]}
+    if stale == "trashed":
+        saved = await put_scene(world.editor, board, [image], files)
+        assert saved.status_code == 200, saved.text
+    else:
+        doc = Doc()
+        document.replace_scene(doc, [image], files)
+        await db.execute(
+            update(Whiteboard)
+            .where(Whiteboard.id == board_id)
+            .values(state=doc.get_update(), content_json=document.scene(doc), version=1)
+        )
+        await db.commit()
+
+    editor = await Collaborator.join(server, world.editor, board)
+    await editor.synced.wait()
+    assert document.file_references(editor.doc) == files
+    if stale == "trashed":
+        removed = await world.editor.client.delete(f"/attachments/{upload['attachment_id']}")
+        assert removed.status_code == 204, removed.text
+        cleaned = await scene(world.editor, board)
+        assert cleaned["elements"] == [image]
+        assert cleaned["files"] == {}
+
+    await editor.edit(lambda doc: draw(doc, rectangle("shape"), start=1))
+    await editor.leave()
+
+    current = await scene(world.editor, board)
+    assert [element["id"] for element in current["elements"]] == ["image", "shape"]
+    assert current["files"] == {}
+    state = await db.scalar(select(Whiteboard.state).where(Whiteboard.id == board_id))
+    assert document.file_references(document.load(state)) == {}
 
 
 async def test_viewers_read_live_but_cannot_write(world: World, server: Server) -> None:

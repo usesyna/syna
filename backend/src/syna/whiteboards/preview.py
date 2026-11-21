@@ -2,8 +2,14 @@
 
 import math
 import re
+from base64 import b64encode
+from collections.abc import Iterator
 from html import escape
+from io import BytesIO
+from itertools import islice
 from typing import Any
+
+from PIL import Image, ImageOps
 
 from syna.storage.download import INLINE_TYPES
 
@@ -11,6 +17,12 @@ SVG_TYPE = "image/svg+xml"
 IMAGE_TYPES = INLINE_TYPES | {SVG_TYPE}
 _HEX_COLOR = re.compile(r"#[\da-fA-F]{3}(?:[\da-fA-F]{3})?", re.ASCII)
 _XML_CONTROLS = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+_RASTER_FORMATS = {
+    "image/png": "PNG",
+    "image/jpeg": "JPEG",
+    "image/gif": "GIF",
+    "image/webp": "WEBP",
+}
 
 
 def _number(value: Any, default: float = 0) -> float:
@@ -24,19 +36,82 @@ def _color(value: Any, default: str) -> str:
     return value if isinstance(value, str) and _HEX_COLOR.fullmatch(value) else default
 
 
+def elements(snapshot: dict[str, Any] | None) -> Iterator[dict[str, Any]]:
+    return islice(
+        (
+            element
+            for element in (snapshot or {}).get("elements", [])
+            if isinstance(element, dict) and element.get("isDeleted") is not True
+        ),
+        400,
+    )
+
+
+def image_url(data: bytes, mime: str, budget: int) -> str | None:
+    prefix = f"data:{mime};base64,"
+    if 4 * math.ceil(len(data) / 3) + len(prefix) > budget:
+        if mime not in _RASTER_FORMATS:
+            return None
+        prefix = "data:image/png;base64,"
+        try:
+            with Image.open(BytesIO(data), formats=[_RASTER_FORMATS[mime]]) as source:
+                edge = 640
+                source.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+                image = ImageOps.exif_transpose(source).convert("RGBA")
+                while True:
+                    output = BytesIO()
+                    image.save(output, format="PNG")
+                    if 4 * math.ceil(output.tell() / 3) + len(prefix) <= budget:
+                        data = output.getvalue()
+                        break
+                    if max(image.size) == 1:
+                        return None
+                    edge //= 2
+                    image.thumbnail((max(edge, 1), max(edge, 1)), Image.Resampling.LANCZOS)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            return None
+    return prefix + b64encode(data).decode("ascii")
+
+
+def _image_shape(element: dict[str, Any], image_id: str, w: float, h: float) -> str:
+    shape = f'<use href="#{image_id}"/>'
+    crop = element.get("crop")
+    if isinstance(crop, dict):
+        x, y, width, height, natural_width, natural_height = (
+            _number(crop.get(key))
+            for key in ("x", "y", "width", "height", "naturalWidth", "naturalHeight")
+        )
+        if 0 <= x < x + width <= natural_width and 0 <= y < y + height <= natural_height:
+            view_box = (
+                f"{x / natural_width} {y / natural_height} "
+                f"{width / natural_width} {height / natural_height}"
+            )
+            shape = (
+                f'<svg width="1" height="1" viewBox="{view_box}" preserveAspectRatio="none" '
+                f'overflow="hidden">{shape}</svg>'
+            )
+    scale = element.get("scale")
+    sx, sy = (
+        (-1 if scale[0] == -1 else 1, -1 if scale[1] == -1 else 1)
+        if isinstance(scale, list) and len(scale) == 2
+        else (1, 1)
+    )
+    return (
+        f'<g transform="translate({w if sx < 0 else 0} {h if sy < 0 else 0}) '
+        f'scale({sx * w} {sy * h})">{shape}</g>'
+    )
+
+
 def render(
     snapshot: dict[str, Any] | None,
     *,
     outline: bool = False,
     images: dict[str, str] | None = None,
 ) -> bytes | None:
-    elements = (snapshot or {}).get("elements", [])
     shapes: list[str] = []
     bounds: list[tuple[float, float]] = []
-    image_defs: dict[str, tuple[str, str]] = {}
-    for element in elements:
-        if not isinstance(element, dict) or element.get("isDeleted") is True:
-            continue
+    image_defs: dict[str, str] = {}
+    for element in elements(snapshot):
         kind = element.get("type")
         x, y = (_number(element.get(key)) for key in ("x", "y"))
         w, h = (max(_number(element.get(key), 40), 1) for key in ("width", "height"))
@@ -90,22 +165,14 @@ def render(
                     f'font-size="{size}" xml:space="preserve">{label}</text>'
                 )
             bottom = max(bottom, size * len(lines) * 1.25)
-        elif kind == "image" and not outline and images is not None:
+        elif kind == "image" and not outline:
             file_id = element.get("fileId")
-            if not isinstance(file_id, str) or file_id not in images:
-                return None
-            image_id = f"image{len(image_defs)}"
-            image_id, _ = image_defs.setdefault(file_id, (image_id, images[file_id]))
-            scale = element.get("scale")
-            sx, sy = (
-                (-1 if scale[0] == -1 else 1, -1 if scale[1] == -1 else 1)
-                if isinstance(scale, list) and len(scale) == 2
-                else (1, 1)
-            )
-            shape = (
-                f'<use href="#{image_id}" transform="translate({w if sx < 0 else 0} '
-                f'{h if sy < 0 else 0}) scale({sx * w} {sy * h})"/>'
-            )
+            url = images.get(file_id) if images is not None and isinstance(file_id, str) else None
+            if url is None:
+                shape = f'<rect width="{w}" height="{h}" fill="none" stroke-dasharray="4 3"/>'
+            else:
+                image_id = image_defs.setdefault(url, f"image{len(image_defs)}")
+                shape = _image_shape(element, image_id, w, h)
         else:
             dash = ' stroke-dasharray="4 3"' if kind in ("frame", "magicframe") else ""
             shape = f'<rect width="{w}" height="{h}"{dash}/>'
@@ -118,8 +185,6 @@ def render(
             f'<g transform="translate({x} {y}) rotate({math.degrees(angle):.2f} {cx} {cy})" '
             f'stroke="{stroke}" fill="{fill}">{shape}</g>'
         )
-        if len(shapes) == 400:
-            break
     if not shapes:
         return None
     xs, ys = zip(*bounds, strict=True)
@@ -131,7 +196,7 @@ def render(
     stroke_width = max(width, height, 1) / 280
     image_markup = "".join(
         f'<image id="{image_id}" width="1" height="1" preserveAspectRatio="none" href="{url}"/>'
-        for image_id, url in image_defs.values()
+        for url, image_id in image_defs.items()
     )
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view_box}" width="640" height="480" '

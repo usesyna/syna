@@ -6,14 +6,15 @@ whiteboards joins the access scope of the caller through
 :func:`visible_whiteboards`.
 """
 
+import asyncio
 import uuid
-from base64 import b64encode
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
+from pycrdt import Doc
 from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +65,7 @@ MIRROR_SOURCE_TYPE = WHITEBOARD_SOURCE_TYPE
 # A whiteboard that shows more targets keeps the first ones: the scene is written by clients.
 MAX_REFERENCES = 1000
 
-# The largest preview a client may store.
+# The limit for client previews and the target for worker previews.
 PREVIEW_MAX_BYTES = 512 * 1024
 PREVIEW_TYPES = {"image/png", "image/svg+xml"}
 PREVIEW_DELAY = timedelta(seconds=5)
@@ -940,27 +941,69 @@ def _image_reference_error() -> ApiError:
     return ApiError(422, "whiteboard.invalid_image", "The image must belong to this whiteboard.")
 
 
-async def referenced_images(
+async def _resolved_images(
     session: AsyncSession, whiteboard_id: uuid.UUID, files: dict[str, Any]
 ) -> dict[str, Attachment]:
-    if not files:
+    ids = {}
+    for key, ref in files.items():
+        try:
+            ids[key] = uuid.UUID(ref["attachmentId"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    if not ids:
         return {}
-    try:
-        ids = {key: uuid.UUID(ref["attachmentId"]) for key, ref in files.items()}
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise _image_reference_error() from None
     images = await _matching_images(session, whiteboard_id, set(ids.values()))
-    if len(images) != len(set(ids.values())) or any(
-        files[key].get("mimeType") != images[image_id].content_type for key, image_id in ids.items()
-    ):
-        raise _image_reference_error()
-    return {key: images[image_id] for key, image_id in ids.items()}
+    return {
+        key: image
+        for key, image_id in ids.items()
+        if (image := images.get(image_id)) is not None
+        and files[key].get("mimeType") == image.content_type
+    }
 
 
 async def validate_image_references(
     session: AsyncSession, whiteboard_id: uuid.UUID, files: dict[str, Any]
 ) -> None:
-    await referenced_images(session, whiteboard_id, files)
+    if len(await _resolved_images(session, whiteboard_id, files)) != len(files):
+        raise _image_reference_error()
+
+
+async def prune_stale_images(session: AsyncSession, whiteboard_id: uuid.UUID, doc: Doc) -> bool:
+    files = document.file_references(doc)
+    stale = files.keys() - (await _resolved_images(session, whiteboard_id, files)).keys()
+    if not stale:
+        return False
+    document.remove_file_references(doc, stale)
+    return True
+
+
+async def lock_image_board(session: AsyncSession, attachment_id: uuid.UUID) -> uuid.UUID | None:
+    # Moves and content writes lock the board before touching its attachments.
+    return await session.scalar(
+        select(Whiteboard.id)
+        .join(WhiteboardImage)
+        .where(WhiteboardImage.attachment_id == attachment_id)
+        .with_for_update(of=Whiteboard, key_share=True)
+    )
+
+
+async def repair_image_scene(
+    session: AsyncSession, whiteboard_id: uuid.UUID, editor_id: uuid.UUID
+) -> bool:
+    state = await session.scalar(select(Whiteboard.state).where(Whiteboard.id == whiteboard_id))
+    doc = document.load(state)
+    if not await prune_stale_images(session, whiteboard_id, doc):
+        return False
+    text, snapshot = document.derive(doc)
+    await store_content(
+        session,
+        whiteboard_id,
+        state=doc.get_update(),
+        text=text,
+        snapshot=snapshot,
+        editor_id=editor_id,
+    )
+    return True
 
 
 class _ImageUpload:
@@ -1034,15 +1077,9 @@ async def set_preview(
     row = (await session.execute(select(Whiteboard.content_json).where(*current))).one_or_none()
     if row is None or document.scene_hash(row.content_json) != scene_hash:
         raise ApiError(409, "whiteboard.preview_conflict", "The whiteboard has changed.")
-    snapshot = row.content_json or {}
-    files = snapshot.get("files", {})
-    if any(
-        element.get("type") == "image"
-        and (not isinstance(file_id := element.get("fileId"), str) or file_id not in files)
-        for element in snapshot.get("elements", [])
-    ):
-        raise _image_reference_error()
-    await validate_image_references(session, found.whiteboard.id, files)
+    await validate_image_references(
+        session, found.whiteboard.id, (row.content_json or {}).get("files", {})
+    )
     await session.execute(
         update(Whiteboard)
         .where(*current)
@@ -1063,26 +1100,38 @@ async def refresh_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> No
     ).one_or_none()
     if row is None:
         return
-    try:
-        attachments = await referenced_images(
-            session, whiteboard_id, (row.content_json or {}).get("files", {})
-        )
-    except ApiError:
-        return
+    snapshot = row.content_json or {}
+    files = snapshot.get("files", {})
+    used = {
+        file_id
+        for element in preview.elements(snapshot)
+        if element.get("type") == "image" and isinstance(file_id := element.get("fileId"), str)
+    }
+    attachments = await _resolved_images(
+        session, whiteboard_id, {key: ref for key, ref in files.items() if key in used}
+    )
     unique = {image.id: image for image in attachments.values()}
-    # Bound embedded bytes to the instance's image upload budget.
-    if sum(image.size_bytes for image in unique.values()) > storage.upload_limit_bytes():
-        return
     urls: dict[uuid.UUID, str] = {}
-    try:
+    if unique:
+        # Measure the SVG markup before allocating room for the embedded data URLs.
+        template = preview.render(
+            snapshot, images={key: str(image.id) for key, image in attachments.items()}
+        )
+        budget = (PREVIEW_MAX_BYTES - len(template or b"")) // len(unique)
         for attachment in unique.values():
-            chunks = await get_storage().open(attachment.storage_key)
-            encoded = b64encode(b"".join([chunk async for chunk in chunks])).decode("ascii")
-            urls[attachment.id] = f"data:{attachment.content_type};base64,{encoded}"
-    except BlobNotFound:
-        return
+            if budget < 128:
+                break
+            try:
+                chunks = await get_storage().open(attachment.storage_key)
+                data = b"".join([chunk async for chunk in chunks])
+            except BlobNotFound:
+                continue
+            url = await asyncio.to_thread(preview.image_url, data, attachment.content_type, budget)
+            if url is not None:
+                urls[attachment.id] = url
     data = preview.render(
-        row.content_json, images={key: urls[image.id] for key, image in attachments.items()}
+        snapshot,
+        images={key: urls[image.id] for key, image in attachments.items() if image.id in urls},
     )
     if data is None:
         return

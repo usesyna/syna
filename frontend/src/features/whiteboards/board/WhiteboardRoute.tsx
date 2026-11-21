@@ -176,8 +176,7 @@ function BoardView({
     () => notify({ tone: 'error', title: t('upload.failed', { name: t('kind') }) }),
     [notify, t],
   )
-  // The new preview shows in the lists, and the board says who edited it last.
-  const onPreviewSaved = useCallback(() => {
+  const onPreviewChanged = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: whiteboardKeys.list(project.id) })
     void queryClient.invalidateQueries({ queryKey: whiteboardKeys.board(board.id) })
   }, [queryClient, project.id, board.id])
@@ -373,7 +372,7 @@ function BoardView({
               onPeople={onPeople}
               onUploadProgress={setUploadProgress}
               onUploadFailed={onUploadFailed}
-              onPreviewSaved={onPreviewSaved}
+              onPreviewChanged={onPreviewChanged}
               onDownload={onDownload}
               controlsRef={controlsRef}
               onOpenCard={setPeek}

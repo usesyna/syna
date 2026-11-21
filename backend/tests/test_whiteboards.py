@@ -6,10 +6,16 @@ import random
 import uuid
 from base64 import b64decode
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
+from PIL import Image
 from pycrdt import Doc, Map
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +28,7 @@ from syna.whiteboards import document, service, tasks
 from syna.whiteboards.models import Whiteboard, WhiteboardImage
 from syna.whiteboards.realtime import rooms
 
-from .conftest import Actor, Api, World, wait_until_blocked
+from .conftest import BACKEND_DIR, Actor, Api, World, wait_until_blocked
 
 
 @pytest.fixture(autouse=True)
@@ -856,6 +862,57 @@ async def test_image_copy_is_owned_by_the_destination_and_preserves_scope(world:
     assert (await put_scene(world.admin, board, [image], {"file": copy["file"]})).status_code == 200
 
 
+async def test_upgrade_removes_foreign_image_references_from_legacy_boards(
+    world: World, db: AsyncSession
+) -> None:
+    board = await create(world.admin, world.general, level_rank=0)
+    restricted = await create(world.admin, world.general, level_rank=20)
+    own = (await upload_image(world.admin, board))["file"]
+    foreign = (await upload_image(world.admin, restricted))["file"]
+    elements = [
+        rectangle("shape"),
+        {"id": "owned", "type": "image", "fileId": "owned"},
+        {"id": "foreign", "type": "image", "fileId": "foreign"},
+    ]
+    doc = Doc()
+    document.replace_scene(doc, elements, {"owned": own, "foreign": foreign, "unused": foreign})
+    board_id = uuid.UUID(board["id"])
+    await db.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == board_id)
+        .values(
+            state=doc.get_update(),
+            content_json=document.scene(doc),
+            version=1,
+            preview=PNG,
+            preview_type="image/png",
+        )
+    )
+    migration = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini")).get_revision(
+        "d83d86d684c2"
+    )
+
+    def upgrade(connection) -> None:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.module.upgrade()
+
+    await (await db.connection()).run_sync(upgrade)
+    row = (
+        await db.execute(
+            select(
+                Whiteboard.state,
+                Whiteboard.content_json,
+                Whiteboard.version,
+                Whiteboard.preview_type,
+            ).where(Whiteboard.id == board_id)
+        )
+    ).one()
+    assert row.content_json == {"elements": elements, "files": {"owned": own}}
+    assert document.file_references(document.load(row.state)) == {"owned": own}
+    assert row.version == 2
+    assert row.preview_type is None
+
+
 async def test_worker_embeds_board_owned_images_and_outline_omits_pixels(world: World) -> None:
     png = b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
@@ -880,6 +937,98 @@ async def test_worker_embeds_board_owned_images_and_outline_omits_pixels(world: 
     mime, encoded = embedded.attrib["href"].split(",", 1)
     assert mime == "data:image/png;base64"
     assert b64decode(encoded) == png
+
+
+async def test_unresolved_images_leave_a_placeholder_in_the_worker_preview(world: World) -> None:
+    board = await create(world.editor, world.general, level_rank=0)
+    image = {"id": "image", "type": "image", "fileId": "missing", "width": 60, "height": 30}
+    scene = await put_scene(world.editor, board, [rectangle("shape", width=20), image])
+    assert scene.status_code == 200, scene.text
+
+    await tasks.render_preview.func(whiteboard_id=board["id"])
+
+    url = f"/whiteboards/{board['id']}/preview"
+    response = await world.viewer.client.get(url)
+    assert response.status_code == 200
+    root = ElementTree.fromstring(response.content)
+    rectangle_shape, placeholder = root.findall(".//{*}rect")
+    assert float(rectangle_shape.get("width")) == 20
+    assert float(placeholder.get("width")) == 60
+    assert placeholder.get("stroke-dasharray") is not None
+    assert not root.findall(".//{*}image")
+
+    uploaded = await world.editor.client.put(
+        url, params=preview_params(scene.json()), content=PNG, headers={"Content-Type": "image/png"}
+    )
+    assert uploaded.status_code == 204, uploaded.text
+
+
+async def test_worker_downsamples_large_images_to_fit_one_preview(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "upload_max_mb", 1)
+    board = await create(world.editor, world.general, level_rank=0)
+    rng = random.Random(66)
+    files = {}
+    elements = []
+    for index in range(2):
+        key = f"image-{index}"
+        png = BytesIO()
+        size = 480
+        Image.frombytes("RGB", (size, size), rng.randbytes(size * size * 3)).save(png, format="PNG")
+        assert 512 * 1024 < png.tell() < 1024 * 1024
+        files[key] = (await upload_image(world.editor, board, png.getvalue()))["file"]
+        elements.append({"id": key, "type": "image", "fileId": key, "x": 50 * index})
+    saved = await put_scene(world.editor, board, elements, files)
+    assert saved.status_code == 200, saved.text
+
+    await tasks.render_preview.func(whiteboard_id=board["id"])
+
+    response = await world.viewer.client.get(f"/whiteboards/{board['id']}/preview")
+    assert response.status_code == 200
+    assert len(response.content) <= service.PREVIEW_MAX_BYTES
+    root = ElementTree.fromstring(response.content)
+    embedded = root.findall(".//{*}image")
+    assert len(embedded) == 2
+    assert len(root.findall(".//{*}use")) == 2
+    for image in embedded:
+        data = b64decode(image.attrib["href"].split(",", 1)[1])
+        with Image.open(BytesIO(data)) as thumbnail:
+            assert 0 < max(thumbnail.size) < size
+
+
+async def test_worker_clips_image_to_crop_before_flipping(world: World) -> None:
+    png = BytesIO()
+    image = Image.new("RGB", (4, 2), "red")
+    image.paste("blue", (2, 0, 4, 2))
+    image.save(png, format="PNG")
+    board = await create(world.editor, world.general, level_rank=0)
+    file = (await upload_image(world.editor, board, png.getvalue()))["file"]
+    element = {
+        "id": "cropped",
+        "type": "image",
+        "fileId": "file",
+        "width": 60,
+        "height": 40,
+        "crop": {"x": 2, "y": 0, "width": 2, "height": 2, "naturalWidth": 4, "naturalHeight": 2},
+        "scale": [-1, 1],
+    }
+    saved = await put_scene(world.editor, board, [element], {"file": file})
+    assert saved.status_code == 200, saved.text
+
+    await tasks.render_preview.func(whiteboard_id=board["id"])
+
+    response = await world.viewer.client.get(f"/whiteboards/{board['id']}/preview")
+    assert response.status_code == 200
+    root = ElementTree.fromstring(response.content)
+    [flipped] = root.findall("./{*}g/{*}g")
+    assert flipped.get("transform") == "translate(60.0 0) scale(-60.0 40.0)"
+    [crop] = flipped.findall("./{*}svg")
+    assert [float(value) for value in crop.attrib["viewBox"].split()] == [0.5, 0, 0.5, 1]
+    assert crop.get("overflow") == "hidden"
+    [embedded] = root.findall(".//{*}image")
+    [use] = crop.findall("./{*}use")
+    assert use.get("href") == f"#{embedded.attrib['id']}"
 
 
 async def test_pending_outline_uses_board_permissions_and_omits_text(world: World) -> None:

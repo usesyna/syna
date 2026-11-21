@@ -70,8 +70,17 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it.each(['matching', 'delayed edit', 'local file ID', 'moved rectangle', 'replaced attachment'])(
-  'flushes a pending preview on close for a %s scene',
+const previewScenarios = [
+  'matching',
+  'delayed edit',
+  'local file ID',
+  'moved rectangle',
+  'replaced attachment',
+  'failed upload',
+]
+
+it.each(previewScenarios)(
+  'flushes the client preview on close and reports changes for a %s scene',
   async (scenario) => {
     vi.useFakeTimers()
     const image = { id: 'image', type: 'image', fileId: 'file', version: 2, versionNonce: 11 }
@@ -119,7 +128,10 @@ it.each(['matching', 'delayed edit', 'local file ID', 'moved rectangle', 'replac
     }
     const preview = new Blob(['preview'], { type: 'image/png' })
     vi.mocked(previewOf).mockResolvedValue(preview)
-    const onPreviewSaved = vi.fn()
+    if (scenario === 'failed upload') {
+      vi.mocked(uploadPreview).mockRejectedValueOnce(new Error('upload failed'))
+    }
+    const onPreviewChanged = vi.fn()
     const { unmount } = render(
       <WhiteboardCanvas
         whiteboardId="board"
@@ -132,7 +144,7 @@ it.each(['matching', 'delayed edit', 'local file ID', 'moved rectangle', 'replac
         onPeople={vi.fn()}
         onUploadProgress={vi.fn()}
         onUploadFailed={vi.fn()}
-        onPreviewSaved={onPreviewSaved}
+        onPreviewChanged={onPreviewChanged}
         onDownload={vi.fn()}
         controlsRef={createRef<BoardControls>()}
       />,
@@ -148,7 +160,7 @@ it.each(['matching', 'delayed edit', 'local file ID', 'moved rectangle', 'replac
 
     await vi.advanceTimersByTimeAsync(4000)
 
-    if (scenario === 'matching' || scenario === 'delayed edit' || scenario === 'local file ID') {
+    if (scenario !== 'moved rectangle' && scenario !== 'replaced attachment') {
       expect(fetchScene).toHaveBeenCalledTimes(scenario === 'delayed edit' ? 2 : 1)
       expect(previewOf).toHaveBeenCalledWith([rectangle, displayed], files, expect.any(Function))
       expect(uploadPreview).toHaveBeenCalledExactlyOnceWith(
@@ -158,12 +170,12 @@ it.each(['matching', 'delayed edit', 'local file ID', 'moved rectangle', 'replac
         stored.scene_hash,
         expect.any(AbortSignal),
       )
-      expect(onPreviewSaved).toHaveBeenCalledTimes(1)
+      expect(onPreviewChanged).toHaveBeenCalledTimes(1)
     } else {
       expect(fetchScene).toHaveBeenCalledTimes(3)
       expect(previewOf).not.toHaveBeenCalled()
       expect(uploadPreview).not.toHaveBeenCalled()
-      expect(onPreviewSaved).not.toHaveBeenCalled()
+      expect(onPreviewChanged).not.toHaveBeenCalled()
     }
   },
 )

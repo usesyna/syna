@@ -117,6 +117,14 @@ async def trash_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> None:
     """Move to the trash; purged after 30 days."""
+    from syna.pages.realtime import announce_stored
+    from syna.whiteboards import service as whiteboards
+
+    board_id = await whiteboards.lock_image_board(session, attachment_id)
     attachment, role = await service.get_visible(session, principal, attachment_id, lock=True)
     await service.trash(session, attachment, role)
+    if board_id is not None and await whiteboards.repair_image_scene(
+        session, board_id, principal.user_id
+    ):
+        await announce_stored(board_id, session)
     await session.commit()

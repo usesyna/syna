@@ -18,7 +18,7 @@ from decimal import Decimal
 from ipaddress import IPv6Address
 from string import ascii_letters, digits
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -430,11 +430,13 @@ def _citation_url(url: str) -> tuple[str, ...] | None:
         host, port = parts.hostname, parts.port
         if not host or parts.scheme not in {"http", "https"}:
             return None
-        host = (
-            IPv6Address(host).compressed
-            if ":" in host
-            else httpx.URL(scheme=parts.scheme, host=host).raw_host.decode("ascii")
-        )
+        if ":" in host:
+            host = IPv6Address(host).compressed
+        else:
+            host = unquote(host, errors="strict").lower()
+            if re.search(r"[\x00-\x20\x7f#%/:<>?@\[\]\\^|]", host):
+                return None
+            host = httpx.URL(scheme=parts.scheme, host=host).raw_host.decode("ascii")
     except (ValueError, httpx.InvalidURL):
         return None
     default_port = 443 if parts.scheme == "https" else 80

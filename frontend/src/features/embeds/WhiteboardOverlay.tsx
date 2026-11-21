@@ -125,7 +125,7 @@ function Board({ board, onClose }: { board: Whiteboard; onClose: () => void }) {
     () => notify({ tone: 'error', title: tBoards('upload.failed', { name: tBoards('kind') }) }),
     [notify, tBoards],
   )
-  const onPreviewSaved = useCallback(() => {
+  const onPreviewChanged = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: whiteboardKeys.board(board.id) })
     void queryClient.invalidateQueries({ queryKey: whiteboardKeys.list(board.project_id) })
   }, [queryClient, board.id, board.project_id])
@@ -184,7 +184,7 @@ function Board({ board, onClose }: { board: Whiteboard; onClose: () => void }) {
             onPeople={onPeople}
             onUploadProgress={setProgress}
             onUploadFailed={onUploadFailed}
-            onPreviewSaved={onPreviewSaved}
+            onPreviewChanged={onPreviewChanged}
             onDownload={(kind) => void onDownload(kind)}
             controlsRef={controlsRef}
           />

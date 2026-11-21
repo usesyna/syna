@@ -75,6 +75,7 @@ import hashlib
 import json
 import math
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -233,6 +234,13 @@ def file_references(doc: Doc) -> dict[str, Json]:
         if isinstance(value, dict) and isinstance(value.get("attachmentId"), str):
             files[key] = _clean(value)
     return files
+
+
+def remove_file_references(doc: Doc, keys: Collection[str]) -> None:
+    with doc.transaction():
+        files = doc.get(FILES, type=Map)
+        for key in keys:
+            del files[key]
 
 
 def scene(doc: Doc) -> Json:

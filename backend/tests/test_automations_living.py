@@ -289,6 +289,9 @@ async def test_living_block_cites_each_source_once_per_statement(
         "jira_id",
         "canonical_url",
         "idna_host",
+        "encoded_host",
+        "encoded_idna_host",
+        "invalid_encoded_host",
         "ipv6_host",
         "url_path",
         "url_space",
@@ -320,6 +323,18 @@ async def test_living_block_groups_citations_by_source_identity(
     elif shared_field == "idna_host":
         first_fields["url"] = "https://bücher.example/guide"
         second_fields["url"] = "https://xn--bcher-kva.example/guide"
+    elif shared_field in {"encoded_host", "encoded_idna_host", "invalid_encoded_host"}:
+        first_fields["url"], second_fields["url"] = {
+            "encoded_host": ("https://%65xample.org/guide", "https://example.org/guide"),
+            "encoded_idna_host": (
+                "https://b%C3%9Ccher.example/guide",
+                "https://xn--bcher-kva.example/guide",
+            ),
+            "invalid_encoded_host": (
+                "https://example.org%2fother/guide",
+                "https://example.org/guide",
+            ),
+        }[shared_field]
     elif shared_field == "ipv6_host":
         first_fields["url"] = "https://[2001:0db8:0:0:0:0:0:1]/guide"
         second_fields["url"] = "https://[2001:db8::1]/guide"
@@ -377,6 +392,8 @@ async def test_living_block_groups_citations_by_source_identity(
         in {
             "canonical_url",
             "idna_host",
+            "encoded_host",
+            "encoded_idna_host",
             "ipv6_host",
             "url_path",
             "url_space",

@@ -30,8 +30,8 @@ export interface WhiteboardCanvasProps {
   onUploadProgress: (fraction: number | null) => void
   /** An image could not be uploaded. */
   onUploadFailed: () => void
-  /** A new preview of the board was stored. */
-  onPreviewSaved: () => void
+  /** The stored scene is ready for a preview or the client just uploaded one. */
+  onPreviewChanged: () => void
   /** Download the board as an image, from the canvas menu. */
   onDownload: (kind: 'png' | 'svg') => void
   controlsRef: RefObject<BoardControls | null>

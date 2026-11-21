@@ -225,7 +225,7 @@ function BoundCanvas({
   onPeople,
   onUploadProgress,
   onUploadFailed,
-  onPreviewSaved,
+  onPreviewChanged,
   onDownload,
   controlsRef,
   autoFocus,
@@ -302,9 +302,9 @@ function BoundCanvas({
     let previewRequest: AbortController | null = null
     const savePreview = async (attempts: number, signal: AbortSignal) => {
       if (!canEdit || !writable.current || !provider.synced) return
+      let sceneStored = false
       try {
         const elements = structuredClone(excalidraw.getSceneElements())
-        if (elements.length === 0) return
         const files = structuredClone(excalidraw.getFiles())
         const references = new Map<string, FileReference>()
         for (const element of elements) {
@@ -312,8 +312,8 @@ function BoundCanvas({
           const file = element.fileId ? files[element.fileId] : undefined
           const reference = file && bound.referenceOf(file)
           const { fileId } = bound.toSharedElement(element)
-          if (!fileId || !reference) return
-          references.set(fileId, reference)
+          if (fileId && reference) references.set(fileId, reference)
+          else if (element.fileId) delete files[element.fileId]
         }
         const captured = previewSceneKey(
           elements.map(bound.toSharedElement),
@@ -327,6 +327,8 @@ function BoundCanvas({
           }
           const scene = await fetchScene(whiteboardId, signal)
           if (captured !== previewSceneKey(scene.elements, scene.files)) continue
+          sceneStored = true
+          if (elements.length === 0) return
           image ??= await previewOf(elements, files, kindName)
           signal.throwIfAborted()
           if (!image) return
@@ -338,11 +340,12 @@ function BoundCanvas({
           }
           signal.throwIfAborted()
           previewPending = false
-          onPreviewSaved()
           return
         }
       } catch {
         // The worker provides a preview if the client cannot save one.
+      } finally {
+        if (sceneStored) onPreviewChanged()
       }
     }
     const schedulePreview = () => {
@@ -410,7 +413,7 @@ function BoundCanvas({
     canEdit,
     upload,
     onPeople,
-    onPreviewSaved,
+    onPreviewChanged,
     whiteboardId,
     kindName,
   ])
