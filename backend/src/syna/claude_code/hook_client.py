@@ -8,10 +8,11 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import Request, build_opener
+from urllib.parse import urlsplit
+from urllib.request import Request
 
 if __package__:
-    from .transport_client import NoRedirect, secure_url
+    from .transport_client import secure_opener, secure_url
 
 API_URL = ""
 MCP_URL = ""
@@ -29,16 +30,16 @@ def token_header():
 
 def mcp_headers():
     url = os.environ.get("CLAUDE_CODE_MCP_SERVER_URL", MCP_URL)
-    if not secure_url(url) or url != MCP_URL:
+    if url != MCP_URL or not secure_url(url) or urlsplit(url).scheme != "https":
         raise ValueError("Unexpected Syna MCP endpoint")
     return token_header()
 
 
 def request(action, payload=None):
     body = None if payload is None else json.dumps(payload).encode()
+    url = f"{API_URL}/{action}"
     headers = {**token_header(), "Content-Type": "application/json"}
-    opener = build_opener(NoRedirect)
-    with opener.open(Request(f"{API_URL}/{action}", data=body, headers=headers), timeout=10) as res:
+    with secure_opener(url).open(Request(url, data=body, headers=headers), timeout=10) as res:
         return json.load(res) if res.status != 204 else None
 
 
@@ -68,11 +69,23 @@ def has_repository_install(cwd):
     root = git(cwd, "rev-parse", "--show-toplevel")
     if not root:
         return False
+    repo = Path(root)
     try:
-        config = json.loads((Path(root) / ".mcp.json").read_text())
+        config = json.loads((repo / ".mcp.json").read_text())
         helper = config.get("mcpServers", {}).get("syna", {}).get("headersHelper", "")
-        return isinstance(helper, str) and "/.claude/syna/" in helper
+        if isinstance(helper, str) and "/.claude/syna/" in helper:
+            return True
     except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        config = json.loads((repo / ".claude" / "settings.local.json").read_text())
+        return any(
+            "/.claude/syna/" in hook.get("command", "")
+            for groups in config.get("hooks", {}).values()
+            for group in groups
+            for hook in group.get("hooks", [])
+        )
+    except (OSError, ValueError, AttributeError, TypeError):
         return False
 
 

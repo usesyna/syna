@@ -61,6 +61,7 @@ async def test_member_sees_own_writes_reports_and_revoked_token(api: Api, world:
         "mcp.feedback",
         "mcp.write",
     ]
+    assert after["items"][0]["actor"]["email"] == world.editor.email
     assert after["revoked_tokens"][0]["id"] == token["id"]
     assert after["revoked_tokens"][0]["name"] == "Coding tools"
     assert (await browser.get(f"/pages/{page_id}")).status_code == 200
@@ -101,12 +102,16 @@ async def test_workspace_revocations_belong_to_the_token_owner(
     assert len(activity["revoked_tokens"]) == 2
     assert {item["target_id"]: item["metadata"]["name"] for item in activity["items"]} == expected
     assert all(item["workspace_id"] is None for item in activity["items"])
+    assert all(item["actor"] is None for item in activity["items"])
     assert activity["weekly_writes"] == {}
 
     audit = await api.audit(world.admin, world.acme, action="token.revoke")
     assert len(audit) == 2
     assert {item["target_id"] for item in audit} == expected.keys()
     assert all(item["actor"]["user_id"] == str(world.admin.id) for item in audit)
+    assert all(
+        item["actor"]["name"] and item["actor"]["email"] == world.admin.email for item in audit
+    )
     assert all(item["metadata"]["user_id"] == str(world.editor.id) for item in audit)
     response = await browser.get(
         "/mcp/activity", params={"kind": "revoke", "token_id": token["id"]}
@@ -115,6 +120,7 @@ async def test_workspace_revocations_belong_to_the_token_owner(
     [revocation] = response.json()["items"]
     assert revocation["target_id"] == token["id"]
     assert revocation["metadata"] == {"name": token["name"]}
+    assert revocation["actor"] is None
     for params in ({}, {"kind": "revoke", "token_id": token["id"]}):
         response = await admin.get("/mcp/activity", params=params)
         assert response.status_code == 200, response.text

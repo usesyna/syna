@@ -29,6 +29,10 @@ def public_base() -> str:
     return base
 
 
+def mcp_available() -> bool:
+    return urlsplit(mcp_url()).scheme == "https"
+
+
 def _client_source(name: str) -> str:
     return Path(__file__).with_name(name).read_text()
 
@@ -52,7 +56,11 @@ def files_for(binding: uuid.UUID | None, scope: Scope, hooks: set[Hook]) -> list
         settings["Stop"] = _hook(command, "stop")
     if hooks & {"save", "diary"}:
         settings["SessionEnd"] = _hook(command, "finish", timeout=30)
-    server = {"type": "http", "url": mcp_url(), "headersHelper": f"{command} headers"}
+    servers = (
+        {"syna": {"type": "http", "url": mcp_url(), "headersHelper": f"{command} headers"}}
+        if mcp_available()
+        else {}
+    )
     global_install = scope == "global"
     return [
         InstallFile(
@@ -67,7 +75,7 @@ def files_for(binding: uuid.UUID | None, scope: Scope, hooks: set[Hook]) -> list
             name="mcp-server.json",
             destination="~/.claude.json" if global_install else ".mcp.json",
             kind="mcp",
-            preview=json_text({"mcpServers": {"syna": server}}),
+            preview=json_text({"mcpServers": servers}),
         ),
         InstallFile(name="token", destination=f"{home}/token", kind="token"),
         InstallFile(name="syna-claude.py", destination=f"{home}/syna-claude.py", kind="helper"),
@@ -77,9 +85,19 @@ def files_for(binding: uuid.UUID | None, scope: Scope, hooks: set[Hook]) -> list
 
 def _readme(files: list[InstallFile], scope: Scope) -> str:
     location = "any folder" if scope == "global" else "the repository root"
+    mcp_step = (
+        "Replace only mcpServers.syna with the supplied entry."
+        if mcp_available()
+        else "MCP requires HTTPS. Remove any existing mcpServers.syna entry."
+    )
+    mcp_check = (
+        " Approve the Syna MCP server if prompted, and\nrun /mcp to check the connection."
+        if mcp_available()
+        else ""
+    )
     return f"""Syna for Claude Code
 
-You need Python 3 and a recent Claude Code with support for MCP headersHelper.
+You need Python 3. MCP also needs Claude Code with headersHelper support.
 Place the files as follows. For a repository install, paths are relative to the repository root.
 
 {chr(10).join(f"{file.name} -> {file.destination}" for file in files if file.kind != "readme")}
@@ -90,15 +108,16 @@ zip private and remove those copies after installing.
 
 The JSON files are fragments. In the destination settings, remove older Syna
 command hooks (their command contains {MANAGED}), then append the hooks in the
-fragment by event. Keep all other hooks and settings. In the MCP destination
-replace only mcpServers.syna with the supplied entry. If the destination does
-not exist, use the supplied JSON as-is.
+fragment by event. Keep all other hooks and settings. For the MCP destination:
+{mcp_step}
+If the destination does not exist, use the supplied JSON as-is.
 
-If you replaced an existing Syna installation, revoke its old token from Tokens
-and agents and delete its old token file after saving both configuration files.
+If you are replacing a Syna installation, first note the previous ID in the
+~/.claude/syna/<id>/ path in your old settings or MCP configuration. After
+saving both configuration files, enter that ID in the Files tab in Syna,
+click Revoke previous token, and delete its old token file.
 
-Open Claude Code from {location}, approve the Syna MCP server if prompted, and
-run /mcp to check the connection. With the startup hook selected, look for
+Open Claude Code from {location}.{mcp_check} With the startup hook selected, look for
 “Syna context” when opening the session. With a write hook selected, finish a
 turn and close the session normally, then check the project and Tokens and agents.
 The hooks send only the selected fields. Review the reported text in Claude Code.
@@ -110,8 +129,9 @@ def file_contents(
 ) -> dict[str, str]:
     helper = _client_source("transport_client.py") + "\n" + _client_source("hook_client.py")
     base = public_base()
+    mcp = mcp_url() if mcp_available() else ""
     config = (
-        f"\nAPI_URL = {base + HOOK_PATH!r}\nMCP_URL = {mcp_url()!r}\n"
+        f"\nAPI_URL = {base + HOOK_PATH!r}\nMCP_URL = {mcp!r}\n"
         f"HOOKS = {sorted(hooks)!r}\nSCOPE = {scope!r}\n"
     )
     return {

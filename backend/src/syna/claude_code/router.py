@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Path, Response
+from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select
 
@@ -39,6 +39,7 @@ from .schemas import (
     TerminalApproval,
     TerminalExchange,
 )
+from .transport_client import secure_url
 
 router = APIRouter(prefix="/mcp/claude-code", tags=["mcp"])
 _NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -53,6 +54,14 @@ _DOWNLOADS = Literal[
 ]
 _CREDENTIAL_DOWNLOADS = {"terminal", "zip", "token"}
 _GrantPath = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{43}$")]
+
+
+def _require_secure_request(request: Request) -> None:
+    # Uvicorn applies the trusted proxy's scheme, and the proxy preserves Host.
+    if not secure_url(f"{request.url.scheme}://{request.url.netloc}"):
+        raise ApiError(
+            403, "claude_code.https_required", "Claude Code setup requires HTTPS", headers=_NO_STORE
+        )
 
 
 async def _ensure_enabled(session):
@@ -108,6 +117,22 @@ async def list_claude_code_bindings(
     return [BindingOut.model_validate(row._mapping) for row in rows]
 
 
+@router.delete("/bindings/{binding_id}", status_code=204, responses=responses(404))
+async def revoke_claude_code_binding(
+    binding_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> None:
+    """Revoke a personal credential identified by its local installation directory."""
+    token_id = await session.scalar(
+        select(PersonalAccessToken.id)
+        .join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id)
+        .where(ClaudeCodeBinding.id == binding_id, PersonalAccessToken.user_id == principal.user_id)
+    )
+    if token_id is None:
+        raise ApiError(404, "token.not_found", "Token not found")
+    await auth_service.delete_access_token(session, principal.user_id, token_id)
+    await session.commit()
+
+
 @router.get("/channels", responses=responses(403, 404))
 async def list_claude_code_alert_channels(
     principal: SessionPrincipalDep,
@@ -125,6 +150,7 @@ async def list_claude_code_alert_channels(
 @router.post("/install", responses=responses(403, 404))
 async def prepare_claude_code_install(
     options: InstallOptions,
+    request: Request,
     principal: SessionPrincipalDep,
     session: SessionDep,
     response: Response,
@@ -134,6 +160,7 @@ async def prepare_claude_code_install(
     response.headers.update(_NO_STORE)
     authorization = Authorization()
     if options.issue_link:
+        _require_secure_request(request)
         await two_step.ensure_recently_confirmed(session, principal)
         await _lock_installs(session, principal.session_id)
         if await authorization.start(session, principal) is not None:
@@ -172,6 +199,7 @@ async def prepare_claude_code_install(
     await session.flush()
     result = InstallPreview(
         files=artifacts.files_for(install.id, options.scope, options.hooks),
+        binding_id=install.id,
         url=artifacts.install_url(grant),
         expires_at=expires_at,
     )
@@ -264,11 +292,13 @@ async def _contents(session, principal, install, access, *, credential):
 @router.get("/install/{grant}", responses=responses(403, 404), response_class=Response)
 async def download_claude_code_install(
     grant: _GrantPath,
+    request: Request,
     principal: SessionPrincipalDep,
     session: SessionDep,
     file: _DOWNLOADS,
 ) -> Response:
     """Download a ZIP or individual files with the session that issued the link."""
+    _require_secure_request(request)
     install, access = await _load_install(session, grant, principal)
     if (
         file in install.downloads
@@ -294,8 +324,11 @@ async def download_claude_code_install(
 
 
 @router.get("/install/{grant}/bootstrap", responses=responses(403, 404), response_class=Response)
-async def bootstrap_claude_code_install(grant: _GrantPath, session: SessionDep) -> Response:
+async def bootstrap_claude_code_install(
+    grant: _GrantPath, request: Request, session: SessionDep
+) -> Response:
     """Serve the terminal bootstrap without a credential or any project content."""
+    _require_secure_request(request)
     await _ensure_enabled(session)
     install = await session.scalar(_install_lookup(grant))
     if install is None or _credential_used(install):
@@ -308,11 +341,13 @@ async def bootstrap_claude_code_install(grant: _GrantPath, session: SessionDep) 
 @router.post("/install/{grant}/approve", status_code=204, responses=responses(403, 404))
 async def approve_claude_code_install(
     grant: _GrantPath,
+    request: Request,
     approval: TerminalApproval,
     principal: SessionPrincipalDep,
     session: SessionDep,
 ) -> Response:
     """Approve the verifier presented by one terminal, using the issuing browser session."""
+    _require_secure_request(request)
     await two_step.ensure_recently_confirmed(session, principal)
     install, _ = await _load_install(session, grant, principal)
     if _credential_used(install) or install.terminal_challenge not in (None, approval.challenge):
@@ -327,9 +362,10 @@ async def approve_claude_code_install(
     responses={**responses(403, 404), 202: {"description": "Waiting for browser approval"}},
 )
 async def exchange_claude_code_install(
-    grant: _GrantPath, exchange: TerminalExchange, session: SessionDep
+    grant: _GrantPath, request: Request, exchange: TerminalExchange, session: SessionDep
 ) -> Response:
     """Consume browser approval and issue the matching terminal one credential."""
+    _require_secure_request(request)
     lookup = _install_lookup(grant)
     row = (
         await session.execute(
@@ -362,11 +398,12 @@ async def exchange_claude_code_install(
     )
 
 
-@router.post("/install/retire", status_code=204)
+@router.post("/install/retire", status_code=204, responses=responses(403))
 async def retire_claude_code_credential(
-    credential: RetireCredential, session: SessionDep
+    credential: RetireCredential, request: Request, session: SessionDep
 ) -> Response:
     """Let an installer revoke the exact Claude Code credential it has replaced."""
+    _require_secure_request(request)
     previous = (
         await session.execute(
             select(PersonalAccessToken.id, PersonalAccessToken.user_id)

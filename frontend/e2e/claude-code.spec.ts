@@ -7,7 +7,24 @@ import { createWorkspace, signInAdmin } from './support'
 
 test('Claude Code setup updates the command and offers the bundle and skill', async ({ page }) => {
   await signInAdmin(page.request)
-  await createWorkspace(page.request, 'Code Lab', 'code-lab')
+  const workspace = await createWorkspace(page.request, 'Code Lab', 'code-lab')
+  const projects = await page.request.get(`/api/v1/workspaces/${workspace.id}/projects`)
+  expect(projects.ok()).toBe(true)
+  const [project] = await projects.json()
+  const previous = await page.request.post('/api/v1/mcp/claude-code/install', {
+    data: {
+      project_id: project.id,
+      scope: 'repository',
+      level_rank: 0,
+      hooks: ['save'],
+      issue_link: true,
+    },
+  })
+  expect(previous.ok()).toBe(true)
+  const { binding_id, url } = await previous.json()
+  const oldToken = await page.request.get(`${new URL(url).pathname}?file=token`)
+  expect(oldToken.ok()).toBe(true)
+  const [previousToken] = await (await page.request.get('/api/v1/auth/tokens')).json()
   await page.goto('/settings/you/tokens')
   await page.getByRole('link', { name: 'Connect Claude Code' }).click()
   await expect(page.getByRole('heading', { name: 'Connect Claude Code', level: 1 })).toBeVisible()
@@ -25,6 +42,13 @@ test('Claude Code setup updates the command and offers the bundle and skill', as
   const bundle = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download all as ZIP' }).click()
   expect((await bundle).suggestedFilename()).toBe('syna-claude-code.zip')
+  await page.getByLabel('Previous installation ID').fill(binding_id)
+  await page.getByRole('button', { name: 'Revoke previous token' }).click()
+  await expect(page.getByRole('status')).toContainText('Previous token revoked')
+  const tokens = await (await page.request.get('/api/v1/auth/tokens')).json()
+  expect(tokens).toHaveLength(1)
+  expect(tokens[0].id).not.toBe(previousToken.id)
+  expect(tokens[0].read_only).toBe(true)
   const skill = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download the skill' }).click()
   expect((await skill).suggestedFilename()).toBe('syna-skill.zip')
@@ -76,7 +100,7 @@ test('the terminal waits for explicit browser approval before installing', async
     await expect(page.getByRole('status')).toContainText('Installation approved')
     expect(await exit).toBe(0)
     const config = await readFile(join(repository, '.mcp.json'), 'utf8')
-    expect(config).toContain('headersHelper')
+    expect(JSON.parse(config).mcpServers).toEqual({})
     expect(config).not.toContain('syna_pat_')
   } finally {
     terminal.kill()

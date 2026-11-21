@@ -284,6 +284,8 @@ async def list_agent_activity(
         item.ip = None
         if item.action == "token.revoke":
             item.workspace_id = None
+            if item.actor and item.actor.user_id != principal.user_id:
+                item.actor = None
     return AgentActivity(
         items=page.items,
         next_cursor=page.next_cursor,

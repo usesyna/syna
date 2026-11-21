@@ -7,10 +7,12 @@ import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
+import { FormField } from '@/components/ui/FormField'
+import { Input } from '@/components/ui/Input'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { isCancelled, needsConfirmation, useConfirmed } from '@/features/account/confirmation'
 import { tokenKeys } from '@/features/account/tokens'
-import { claudeBindingsKey } from './api'
+import { agentActivityKey, claudeBindingsKey } from './api'
 import type { ClaudeOptions } from './ClaudeCodePage'
 import { CodeSnippet } from './CodeSnippet'
 
@@ -23,10 +25,11 @@ function prepare(body: ClaudeOptions) {
 
 function installCommand(url: string) {
   const protocol = new URL(url).protocol === 'https:' ? 'https' : 'http'
+  const direct = protocol === 'http' ? " --noproxy '*'" : ''
   const bootstrap = `${url.replaceAll("'", "'\\''")}/bootstrap`
   return (
     `( script=$(mktemp) && trap 'rm -f "$script"' 0 && ` +
-    `status=$(curl -q -fsS --proto '=${protocol}' -o "$script" -w '%{http_code}' '${bootstrap}') && ` +
+    `status=$(curl -q -fsS --proto '=${protocol}'${direct} -o "$script" -w '%{http_code}' '${bootstrap}') && ` +
     `[ "$status" = 200 ] && sh "$script" )`
   )
 }
@@ -193,6 +196,7 @@ function InstallContents({
             code={installCommand(url)}
           />
           <p className="text-sm text-fg-muted">{t('claude.commandApproval')}</p>
+          <p className="text-sm text-fg-muted">{t('claude.commandReplacement')}</p>
         </>
       ) : null}
       {mode === 'command' && (!url || gotToken) ? (
@@ -243,6 +247,7 @@ function InstallContents({
               <li key={step}>{step}</li>
             ))}
           </ol>
+          <RevokePreviousToken currentBinding={install?.binding_id} />
           <p className="text-xs text-fg-muted">{t('claude.filesHelp')}</p>
           {failed ? <FormAlert>{t('claude.downloadError')}</FormAlert> : null}
         </>
@@ -289,6 +294,67 @@ function InstallContents({
             </pre>
           </details>
         ))}
+    </div>
+  )
+}
+
+function RevokePreviousToken({ currentBinding }: { currentBinding?: string | null }) {
+  const { t } = useTranslation('agents')
+  const queryClient = useQueryClient()
+  const [input, setInput] = useState('')
+  const id = input.trim().toLowerCase()
+  const current = id === currentBinding
+  const valid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
+  const revoke = useMutation({
+    mutationFn: (binding_id: string) =>
+      unwrap(
+        api.DELETE('/api/v1/mcp/claude-code/bindings/{binding_id}', {
+          params: { path: { binding_id } },
+        }),
+      ),
+    onSuccess: () => {
+      setInput('')
+      void queryClient.invalidateQueries({ queryKey: tokenKeys.all })
+      void queryClient.invalidateQueries({ queryKey: claudeBindingsKey })
+      void queryClient.invalidateQueries({ queryKey: agentActivityKey })
+    },
+  })
+
+  return (
+    <div className="grid min-w-0 gap-2 border-t border-border pt-3">
+      <h3 className="text-sm font-semibold">{t('claude.retire.title')}</h3>
+      <p className="text-sm text-fg-muted">{t('claude.retire.help')}</p>
+      <FormField
+        label={t('claude.retire.binding')}
+        error={current ? t('claude.retire.current') : undefined}
+      >
+        <Input
+          value={input}
+          disabled={revoke.isPending}
+          spellCheck={false}
+          autoCapitalize="none"
+          onChange={(event) => {
+            revoke.reset()
+            setInput(event.target.value)
+          }}
+        />
+      </FormField>
+      <Button
+        size="sm"
+        variant="destructive"
+        className="justify-self-start"
+        disabled={!valid || current || revoke.isPending}
+        loading={revoke.isPending}
+        onClick={() => revoke.mutate(id)}
+      >
+        {t('claude.retire.action')}
+      </Button>
+      {revoke.isError ? <FormAlert>{errorMessage(revoke.error)}</FormAlert> : null}
+      {revoke.isSuccess ? (
+        <p role="status" className="text-sm text-fg-muted wrap-anywhere">
+          {t('claude.retire.done', { id: revoke.variables })}
+        </p>
+      ) : null}
     </div>
   )
 }

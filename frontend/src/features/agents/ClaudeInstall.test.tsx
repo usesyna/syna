@@ -70,6 +70,70 @@ it('refreshes the command for the selected hooks and shows individual file desti
   queryClient.clear()
 })
 
+it.each(['token', 'zip'])('can replace a previous token after downloading %s', async (file) => {
+  await i18n.changeLanguage('en')
+  const previous = '11111111-1111-4111-8111-111111111111'
+  const current = '22222222-2222-4222-8222-222222222222'
+  const revoked = vi.fn()
+  const fetch = vi.fn(async (request: string | Request) => {
+    if (typeof request === 'string') return new Response('download content')
+    if (request.method === 'DELETE') {
+      revoked(new URL(request.url).pathname)
+      return new Response(null, { status: 204 })
+    }
+    const options = await request.json()
+    return Response.json({
+      binding_id: options.issue_link ? current : null,
+      url: options.issue_link ? 'http://127.0.0.1:8010/install/new' : null,
+      expires_at: new Date(Date.now() + 900_000).toISOString(),
+      files: [{ name: 'token', kind: 'token', destination: `~/.claude/syna/${current}/token` }],
+    })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  try {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ClaudeInstall
+          options={{
+            project_id: 'project',
+            scope: 'repository',
+            level_rank: 10,
+            hooks: ['context'],
+          }}
+        />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByLabelText('Terminal, in the repository')).toHaveTextContent(
+      "curl -q -fsS --proto '=http' --noproxy '*'",
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Download the files' }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: file === 'zip' ? 'Download all as ZIP' : 'Download token',
+      }),
+    )
+    await waitFor(() => expect(clickDownload).toHaveBeenCalledOnce())
+    expect(fetch).toHaveBeenCalledWith(`/install/new?file=${file}`, expect.anything())
+
+    expect(screen.getByText(/After saving both configuration files/)).toBeVisible()
+    const input = screen.getByLabelText('Previous installation ID')
+    const button = screen.getByRole('button', { name: 'Revoke previous token' })
+    expect(button).toBeDisabled()
+    fireEvent.change(input, { target: { value: current } })
+    expect(button).toBeDisabled()
+    expect(revoked).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: previous } })
+    fireEvent.click(button)
+    expect(await screen.findByRole('status')).toHaveTextContent('Previous token revoked')
+    expect(revoked).toHaveBeenCalledExactlyOnceWith(`/api/v1/mcp/claude-code/bindings/${previous}`)
+  } finally {
+    clickDownload.mockRestore()
+    queryClient.clear()
+  }
+})
+
 it('shows the terminal code and submits approval only after an explicit click', async () => {
   await i18n.changeLanguage('en')
   const fetch = vi.fn<(request: Request) => Promise<Response>>()

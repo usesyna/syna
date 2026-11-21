@@ -36,6 +36,7 @@ class InstallFile(BaseModel):
 
 class InstallPreview(BaseModel):
     files: list[InstallFile]
+    binding_id: uuid.UUID | None = None
     url: str | None = None
     expires_at: datetime | None = None
 

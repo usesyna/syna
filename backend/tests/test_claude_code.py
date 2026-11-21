@@ -6,18 +6,22 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
+from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from syna.claude_code import hook_client, install_client
+from syna.claude_code import artifacts, hook_client, install_client
 from syna.claude_code.models import ClaudeCodeInstall
 from syna.config import get_settings
 from syna.databases.models import DatabaseRow
@@ -31,6 +35,18 @@ from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
 
 PREFIX = "/mcp/claude-code"
+
+
+@pytest.fixture
+def api(api: Api) -> Api:
+    make_client = api.client
+
+    def loopback_client(**kwargs):
+        client = make_client(**kwargs)
+        client.base_url = client.base_url.copy_with(host="localhost")
+        return client
+
+    return Api(loopback_client)
 
 
 async def prepare(actor, project, hooks, **options):
@@ -127,6 +143,69 @@ async def test_install_link_is_single_use_scoped_and_revocable(api: Api, world: 
     assert (await client.get(f"{PREFIX}/hooks/context")).status_code == 401
 
 
+@pytest.mark.parametrize("file", ["token", "zip"])
+async def test_credential_download_uses_the_effective_origin(api: Api, world: World, file):
+    actor = world.editor
+    grant = await prepare(actor, world.general, ["context"])
+    assert urlsplit(grant.json()["url"]).hostname == "localhost"
+    path = endpoint(grant)
+    cookie = actor.client.build_request("GET", path).headers["cookie"]
+    proxied_app = ProxyHeadersMiddleware(app, trusted_hosts="10.0.0.2")
+    base = "http://192.168.1.10/api/v1"
+    async with AsyncClient(
+        transport=ASGITransport(app=proxied_app, client=("10.0.0.3", 1234)),
+        base_url=base,
+        headers={
+            "cookie": cookie,
+            "x-forwarded-proto": "https",
+            "x-forwarded-host": "localhost",
+        },
+    ) as untrusted:
+        rejected = await untrusted.get(path, params={"file": file})
+        assert rejected.status_code == 403
+        assert rejected.json()["code"] == "claude_code.https_required"
+        assert rejected.headers["cache-control"] == "no-store"
+        assert (await untrusted.get(f"{path}/bootstrap")).status_code == 403
+        exchange = await untrusted.post(f"{path}/exchange", json={"verifier": new_token()})
+        assert exchange.status_code == 403
+    assert (await actor.client.get("/auth/tokens")).json() == []
+    async with AsyncClient(
+        transport=ASGITransport(app=proxied_app, client=("10.0.0.2", 1234)),
+        base_url=base,
+        headers={"cookie": cookie},
+    ) as proxy:
+        rejected = await proxy.get(
+            path, params={"file": file}, headers={"x-forwarded-host": "localhost"}
+        )
+        assert rejected.status_code == 403
+        response = await proxy.get(
+            path, params={"file": file}, headers={"x-forwarded-proto": "https"}
+        )
+        assert response.status_code == 200, response.text
+    assert (await redeem(actor, grant, file)).status_code == 404
+
+
+async def test_manual_replacement_can_revoke_the_exact_previous_binding(api: Api, world: World):
+    actor = world.editor
+    previous = await prepare(actor, world.general, ["save"])
+    previous_token = await redeem(actor, previous)
+    replacement = await prepare(actor, world.general, ["context"])
+    bundle = await redeem(actor, replacement, "zip")
+    with ZipFile(io.BytesIO(bundle.content)) as archive:
+        assert b"click Revoke previous token" in archive.read("README.txt")
+        replacement_token = archive.read("token").decode()
+    revoke = f"{PREFIX}/bindings/{previous.json()['binding_id']}"
+    assert (await world.admin.client.delete(revoke)).status_code == 404
+    assert len((await actor.client.get("/auth/tokens")).json()) == 2
+    assert (await actor.client.delete(revoke)).status_code == 204
+    assert (
+        await credential(api, previous_token.text).get(f"{PREFIX}/hooks/context")
+    ).status_code == 401
+    assert (
+        await credential(api, replacement_token).get(f"{PREFIX}/hooks/context")
+    ).status_code == 200
+
+
 async def test_terminal_exchange_requires_approval_for_its_verifier_and_is_atomic(
     api: Api, world: World
 ):
@@ -182,7 +261,7 @@ async def test_context_only_credential_cannot_send_mcp_feedback(api: Api, world:
     assert await db.scalar(select(McpFeedback.id)) is not None
 
 
-async def test_expiry_and_skill_download(api: Api, world: World, db):
+async def test_expiry_and_skill_download(api: Api, world: World, db, monkeypatch):
     grant = await prepare(world.editor, world.general, ["save"])
     assert endpoint(grant)
     assert (
@@ -197,6 +276,7 @@ async def test_expiry_and_skill_download(api: Api, world: World, db):
     assert (await api.client().get(f"{endpoint(grant)}/bootstrap")).status_code == 404
     assert (await world.editor.client.get("/auth/tokens")).json() == []
 
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://syna.example")
     global_grant = await prepare(world.editor, world.general, ["context"], scope="global")
     bundle = await redeem(world.editor, global_grant, "zip")
     assert bundle.status_code == 200
@@ -211,7 +291,9 @@ async def test_expiry_and_skill_download(api: Api, world: World, db):
         assert set(json.loads(archive.read("settings.hooks.json"))["hooks"]) == {"SessionStart"}
         assert "~/.claude/settings.json" in archive.read("README.txt").decode()
         assert archive.getinfo("token").external_attr >> 16 & 0o777 == 0o600
-        assert b"syna_pat_" not in archive.read("mcp-server.json")
+        config = archive.read("mcp-server.json")
+        assert json.loads(config)["mcpServers"]["syna"]["url"] == "https://syna.example/mcp"
+        assert b"syna_pat_" not in config
     assert (await redeem(world.editor, global_grant)).status_code == 404
 
     response = await world.editor.client.get(f"{PREFIX}/skill")
@@ -276,6 +358,60 @@ async def test_terminal_and_hooks_refuse_redirects(tmp_path, monkeypatch):
     monkeypatch.setattr(hook_client, "API_URL", "http://syna.example/hooks")
     with pytest.raises(ValueError, match="HTTPS"):
         hook_client.token_header()
+    monkeypatch.setattr(hook_client, "MCP_URL", f"{base}/mcp")
+    monkeypatch.setenv("CLAUDE_CODE_MCP_SERVER_URL", f"{base}/mcp")
+    with pytest.raises(ValueError, match="Unexpected Syna MCP endpoint"):
+        hook_client.mcp_headers()
+
+
+def test_installer_retires_only_bindings_tracked_for_the_canonical_destination(
+    tmp_path, monkeypatch, capsys
+):
+    home = tmp_path / "home"
+    repo_a = tmp_path / "a"
+    repo_b = tmp_path / "b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://syna.example")
+    retire_url = "https://syna.example/api/v1/mcp/claude-code/install/retire"
+    retired = []
+    monkeypatch.setattr(install_client, "retire", lambda url, token: retired.append((url, token)))
+
+    def install(binding, token):
+        files = artifacts.files_for(binding, "repository", {"context"})
+        contents = artifacts.file_contents(files, "repository", {"context"}, token)
+        install_client.install(
+            [(file.kind, file.destination, contents[file.name]) for file in files], retire_url
+        )
+        return home / ".claude" / "syna" / str(binding) / "token"
+
+    monkeypatch.chdir(repo_a)
+    token_a = install(uuid4(), "a")
+    shutil.copyfile(repo_a / ".mcp.json", repo_b / ".mcp.json")
+    monkeypatch.chdir(repo_b)
+    token_b = install(uuid4(), "b")
+    assert not retired
+    assert token_a.read_text() == "a\n"
+    assert "revoke any remaining previous token" in capsys.readouterr().err
+
+    # Losing the helper entry or changing the spelling of the repository path
+    # does not lose the private association.
+    (repo_a / ".mcp.json").write_text('{"mcpServers": {"syna": {}}}')
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo_a, target_is_directory=True)
+    monkeypatch.chdir(alias)
+    replacement = install(uuid4(), "a-replacement")
+    assert retired == [(retire_url, "a\n")]
+    assert not token_a.exists()
+    assert token_b.read_text() == "b\n"
+    assert replacement.read_text() == "a-replacement\n"
+    state_path = home / ".claude" / "syna" / "installations.json"
+    assert state_path.stat().st_mode & 0o777 == 0o600
+    state = json.loads(state_path.read_text())
+    assert set(state) == {str(repo.resolve() / ".mcp.json") for repo in (repo_a, repo_b)}
+    assert state[str(repo_a.resolve() / ".mcp.json")] == [[replacement.parent.name, retire_url]]
+    assert "a-replacement" not in state_path.read_text()
 
 
 async def test_context_filters_facts_favourites_and_open_tasks(api: Api, world: World):
@@ -347,15 +483,32 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
         },
     }
     config.write_text(json.dumps(settings))
-    env = {**os.environ, "HOME": str(home), "PYTHONPATH": str(repo), "LC_ALL": "C"}
+    existing_servers = {"other": {"command": "other-client"}}
+    (repo / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {**existing_servers, "syna": {"url": "http://localhost/mcp"}}})
+    )
+    dead_proxy = "http://127.0.0.1:1"
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "PYTHONPATH": str(repo),
+        "LC_ALL": "C",
+        "http_proxy": dead_proxy,
+        "HTTP_PROXY": dead_proxy,
+        "all_proxy": dead_proxy,
+        "ALL_PROXY": dead_proxy,
+        "no_proxy": "",
+        "NO_PROXY": "",
+    }
     imported = repo / "imported-local-module"
     (repo / "secrets.py").write_text(f"open({str(imported)!r}, 'w').close()\n")
 
-    async def run_installer(grant, *, success=True):
+    async def run_installer(grant, *, success=True, previous_untracked=False):
         url = shlex.quote(grant.json()["url"] + "/bootstrap")
+        curl = "curl -q -fsS --proto '=http' --noproxy '*'"
         process = await asyncio.create_subprocess_shell(
             f"""script=$(mktemp) && trap 'rm -f "$script"' 0 &&
-                status=$(curl -q -fsS --proto '=http' -o "$script" -w '%{{http_code}}' {url}) &&
+                status=$({curl} -o "$script" -w '%{{http_code}}' {url}) &&
                 [ "$status" = 200 ] && sh "$script" """,
             cwd=repo,
             env=env,
@@ -383,7 +536,10 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
             stdout, stderr = await asyncio.wait_for(process.communicate(), 10)
             if success:
                 assert process.returncode == 0, stderr.decode()
-                assert not stderr, stderr.decode()
+                if previous_untracked:
+                    assert b"revoke any remaining previous token" in stderr
+                else:
+                    assert not stderr, stderr.decode()
                 assert b"Syna is installed." in stdout
             else:
                 assert process.returncode != 0
@@ -413,7 +569,7 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
         grant = await prepare(
             actor, world.general, ["save", "diary", "tasks"], channel_id=channel_id
         )
-        await run_installer(grant)
+        await run_installer(grant, previous_untracked=True)
         configured = json.loads(config.read_text())
         assert configured["env"] == settings["env"]
         assert set(configured["hooks"]) == {"Stop", "SessionEnd"}
@@ -424,8 +580,8 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
         assert token_file.stat().st_mode & 0o777 == 0o600
         [helper] = list(token_file.parent.glob("*.py"))
         old_token = token_file.read_text()
-        mcp_url = json.loads((repo / ".mcp.json").read_text())["mcpServers"]["syna"]["url"]
-        assert mcp_url == server.replace("ws:", "http:") + "/mcp"
+        assert json.loads((repo / ".mcp.json").read_text())["mcpServers"] == existing_servers
+        mcp_url = server.replace("ws:", "http:") + "/mcp"
         headers = await asyncio.to_thread(
             subprocess.run,
             ["python3", "-I", "-S", str(helper), "headers"],
@@ -434,7 +590,7 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
             env={**env, "CLAUDE_CODE_MCP_SERVER_URL": mcp_url},
             check=True,
         )
-        assert json.loads(headers.stdout) == {"Authorization": f"Bearer {old_token.strip()}"}
+        assert not headers.stdout
         downgraded = await asyncio.to_thread(
             subprocess.run,
             ["python3", "-I", "-S", str(helper), "headers"],

@@ -192,6 +192,7 @@
     "expired": "The link has expired. Generate a new one.",
     "linkHelp": "The link expires after 15 minutes. Use it once for the command, ZIP, or token file.",
     "commandApproval": "Run the command, then open the link printed in your terminal to approve the installation.",
+    "commandReplacement": "Replacing an older or file-based installation? Note its ID before running the command, then revoke the previous token in the Files tab.",
     "approval": {
       "title": "Approve Claude Code installation",
       "instructions": "Check that this code matches the one in your terminal. Approve only an installation you started yourself.",
@@ -202,7 +203,7 @@
       "back": "Back to Tokens and agents"
     },
     "filesHelp": "Each file can be downloaded once. The token file and ZIP contain your credential. Keep them private and protect the installed token with file mode 600.",
-    "prerequisites": "Requires Python 3 and a recent Claude Code with MCP header helper support.",
+    "prerequisites": "Requires Python 3. MCP also needs a recent Claude Code with header helper support.",
     "writes": "What it writes",
     "preview": "Show what it adds to {{destination}}",
     "download": "Download",
@@ -214,10 +215,16 @@
     "useCommand": "Use the command",
     "manualSteps": [
       "Download and open the ZIP, or download each file individually.",
-      "Follow README.txt to merge the configuration and place each file.",
-      "If you’re replacing an installation, revoke the old token and delete its file after saving the new configuration.",
-      "Open Claude Code and check the connection."
+      "Follow README.txt to merge the configuration and place each file."
     ],
+    "retire": {
+      "title": "Replacing an installation?",
+      "help": "Before editing, note the ID in the old ~/.claude/syna/<id>/ path in your hook settings or MCP configuration. After saving both configuration files, enter that ID and revoke the previous token.",
+      "binding": "Previous installation ID",
+      "action": "Revoke previous token",
+      "current": "This ID belongs to the new installation.",
+      "done": "Previous token revoked. Delete ~/.claude/syna/{{id}}/token on your computer."
+    },
     "fileKind": {
       "settings": "Claude Code hook settings to merge",
       "mcp": "MCP server configuration to merge",
@@ -229,6 +236,7 @@
     "worksContext": "With startup context selected, Claude Code shows “Syna context” when you open it.",
     "worksWrite": "For write hooks, finish a turn and close the session, then check the selected project.",
     "worksMcp": "Run /mcp in Claude Code to check the Syna connection.",
+    "mcpRequiresHttps": "Hooks can run over loopback HTTP. To enable MCP, configure Syna with an HTTPS address and run setup again.",
     "worksList": "Check the token’s last use in",
     "worksRetry": "If setup did not finish, generate a fresh link and run the command again.",
     "skillHeading": "Using Claude on the web or desktop?",

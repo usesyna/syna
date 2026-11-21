@@ -4001,6 +4001,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/mcp/claude-code/bindings/{binding_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Revoke Claude Code Binding
+     * @description Revoke a personal credential identified by its local installation directory.
+     */
+    delete: operations['revoke_claude_code_binding']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/mcp/claude-code/channels': {
     parameters: {
       query?: never
@@ -13356,6 +13376,8 @@ export interface components {
     }
     /** InstallPreview */
     InstallPreview: {
+      /** Binding Id */
+      binding_id: string | null
       /** Expires At */
       expires_at: string | null
       /** Files */
@@ -32915,6 +32937,62 @@ export interface operations {
       }
     }
   }
+  revoke_claude_code_binding: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        binding_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_claude_code_alert_channels: {
     parameters: {
       query: {
@@ -33216,6 +33294,15 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
       }
       /** @description The request is not valid. */
       422: {

@@ -2,7 +2,7 @@
 
 from ipaddress import ip_address
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 
 def secure_url(url):
@@ -27,3 +27,11 @@ class NoRedirect(HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+def secure_opener(url):
+    if not secure_url(url):
+        raise ValueError("Syna requires HTTPS outside loopback")
+    if urlsplit(url).scheme == "http":
+        return build_opener(NoRedirect, ProxyHandler({}))
+    return build_opener(NoRedirect)

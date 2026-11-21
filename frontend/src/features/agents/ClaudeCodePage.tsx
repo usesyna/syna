@@ -87,6 +87,7 @@ export function ClaudeCodePage({
             key={binding?.token_id ?? workspace.id}
             initialWorkspace={workspace}
             binding={binding}
+            mcpAvailable={config.data.url.toLowerCase().startsWith('https://')}
           />
         </TwoStepConfirmProvider>
       ) : (
@@ -100,9 +101,11 @@ export function ClaudeCodePage({
 function Setup({
   initialWorkspace,
   binding,
+  mcpAvailable,
 }: {
   initialWorkspace: Workspace
   binding?: Schemas['BindingOut']
+  mcpAvailable: boolean
 }) {
   const { t } = useTranslation('agents')
   const { t: common } = useTranslation()
@@ -339,7 +342,8 @@ function Setup({
             {t('claude.works')}
           </h2>
           <p>
-            {t('claude.worksMcp')} {hooks.includes('context') ? t('claude.worksContext') : ''}{' '}
+            {t(mcpAvailable ? 'claude.worksMcp' : 'claude.mcpRequiresHttps')}{' '}
+            {hooks.includes('context') ? t('claude.worksContext') : ''}{' '}
             {writes ? t('claude.worksWrite') : ''}
           </p>
           <p>
