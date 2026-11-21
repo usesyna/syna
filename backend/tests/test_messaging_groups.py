@@ -94,11 +94,9 @@ async def test_adding_and_removing_are_told_to_the_people_concerned_and_to_the_h
     frames = await received(db, connected)
 
     assert types(frames["viewer"]) == []
-    assert [
-        f["data"]["message"]["system"]["event"]
-        for f in frames["peer"]
-        if f["type"] == "message.created"
-    ] == ["member.added"]
+    # Frames are checked again when they are delivered: once removed, the peer receives
+    # no message of the group, only that they left it.
+    assert [f for f in frames["peer"] if f["type"] == "message.created"] == []
     assert "membership.removed" in types(frames["peer"])
     assert types(frames["owner"]).count("membership.added") == 1
     told = [
