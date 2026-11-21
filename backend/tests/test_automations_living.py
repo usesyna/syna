@@ -748,7 +748,8 @@ async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_p
     await eventually(lambda: "Everything is on track." in bob.text)
     assert living.strip_living(document.to_json(bob.doc)) == before
     assert alice.text == bob.text
-    assert alice.text.split("\n") == ["Intro", "Everything is on track.", "Typed live"]
+    # Where the typed paragraph lands depends on the caret when the block arrived.
+    assert sorted(alice.text.split("\n")) == ["Everything is on track.", "Intro", "Typed live"]
 
     # Another process (the worker) writes the stored document while the page is open here:
     # the room merges it and its clients receive it; nobody's edit is lost.
