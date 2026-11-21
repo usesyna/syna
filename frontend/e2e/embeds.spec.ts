@@ -25,6 +25,11 @@ const sidebar = (target: Page) => target.getByRole('complementary', { name: 'Wor
 const editor = (target: Page) => target.locator('.bn-editor')
 
 async function caretAtEnd(block: Locator) {
+  // The editor opens read-only until its live session can write.
+  await expect(block.locator('xpath=ancestor::*[@contenteditable][1]')).toHaveAttribute(
+    'contenteditable',
+    'true',
+  )
   await block.click()
   await block.evaluate((element) => {
     const range = document.createRange()
