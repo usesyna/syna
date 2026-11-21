@@ -1,4 +1,4 @@
-import { useReportRows } from '../row/navigation'
+import { useReportEmptyView, useReportRows } from '../row/navigation'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -76,7 +76,7 @@ function Stream({
   const { spec } = useViewControls()
   const query = useRows(database.id, spec, { pageSize: PAGE })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
-  useReportRows(rows, { spec, pageSize: PAGE }, 0, !query.isPlaceholderData && !query.isError)
+  useReportRows(rows, query.isError ? null : { spec, pageSize: PAGE }, 0, !query.isPlaceholderData)
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []
     if (users.length) learnUsers(users)
@@ -121,6 +121,11 @@ function Grouped({
       !(hideEmpty && group.count === 0) &&
       !(group.key === null && group.count === 0),
   )
+  useReportEmptyView(
+    !groupsQuery.isPending &&
+      !groupsQuery.isPlaceholderData &&
+      (groupsQuery.isError || !groups.length),
+  )
   if (groupsQuery.isPending) return <>{skeleton}</>
   return (
     <div className="grid gap-6">
@@ -163,9 +168,9 @@ function Section({
   const rows = useMemo(() => flattenRows(query.data), [query.data])
   useReportRows(
     rows,
-    { spec, group: groupKey, pageSize: 30 },
+    query.isError ? null : { spec, group: groupKey, pageSize: 30 },
     order,
-    open && !query.isPlaceholderData && !query.isError,
+    open && !query.isPlaceholderData,
   )
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []

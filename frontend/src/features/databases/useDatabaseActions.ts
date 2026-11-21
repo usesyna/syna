@@ -131,7 +131,9 @@ export function useDatabaseActions(database: Database) {
           })
         }
         void invalidateDatabase(queryClient, id)
-        if (prop.type === 'formula' || prop.type === 'rollup' || prop.type === 'relation') {
+        if (prop.type === 'sub_pages') {
+          void invalidateSubpageValues(queryClient)
+        } else if (prop.type === 'formula' || prop.type === 'rollup' || prop.type === 'relation') {
           void invalidateRows(queryClient, id)
         }
         return prop
@@ -597,6 +599,37 @@ export function useDatabaseActions(database: Database) {
       }
     }
 
+    async function undoAppendedRows(rows: Row[]) {
+      const results = await Promise.allSettled(
+        rows.map((row) =>
+          unwrap(
+            api.DELETE('/api/v1/database-rows/{row_id}', {
+              params: {
+                path: { row_id: row.id },
+                query: {
+                  expected_version: row.version,
+                  expected_updated_at: row.updated_at,
+                  expected_level_rank: row.level_rank,
+                  expected_position: row.position ?? undefined,
+                },
+              },
+            }),
+          ),
+        ),
+      )
+      const trashed = rows.filter((_, index) => results[index]?.status === 'fulfilled')
+      if (trashed.length) {
+        removeRows(
+          queryClient,
+          id,
+          trashed.map((row) => row.id),
+        )
+        void invalidatePages(queryClient)
+      }
+      void invalidateRows(queryClient, id)
+      return trashed
+    }
+
     async function bulkUpdate(rows: Row[], values: Record<string, unknown>, display = values) {
       const ids = rows.map((row) => row.id)
       // Shown at once; the server answers for all of them together.
@@ -689,6 +722,7 @@ export function useDatabaseActions(database: Database) {
       createRow,
       updateRow,
       trashRows,
+      undoAppendedRows,
       restoreRows,
       bulkUpdate,
       duplicateRow,

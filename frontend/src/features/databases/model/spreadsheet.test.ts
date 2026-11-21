@@ -3,7 +3,9 @@ import { fillRange, planFill, planPaste, readClipboard, writeClipboard } from '.
 import type { Property, PropertyType, Row } from './types'
 
 const prop = (id: string, type: PropertyType) => ({ id, name: id, type, config: {} }) as Property
-const row = (values: Record<string, unknown>, level_rank = 10) => ({ values, level_rank }) as Row
+let rowNumber = 0
+const row = (values: Record<string, unknown>, level_rank = 10) =>
+  ({ id: String(++rowNumber), values, level_rank }) as Row
 const ctx = { locale: 'en-US', userName: () => undefined, userIdByName: () => undefined }
 
 describe('spreadsheet clipboard', () => {
@@ -138,6 +140,28 @@ describe('fill handle', () => {
       start: '2026-10-26T09:00:00Z',
       end: '2026-10-26T10:00:00Z',
     })
+  })
+
+  it('omits conflicts from both fill preview and writes, and writes equal targets once', () => {
+    const shared = row({})
+    const grouped = [
+      row({ points: 1, when: day('2026-10-24') }),
+      row({ points: 3, when: day('2026-10-24') }),
+      shared,
+      { ...shared },
+    ]
+    const result = planFill(source, range, grouped, props, false, ctx)
+    expect(result.preview.get(2)?.has(0)).toBe(false)
+    expect(result.preview.get(3)?.has(0)).toBe(false)
+    expect(result.preview.get(2)?.get(1)?.display).toEqual(day('2026-10-24'))
+    expect(result.preview.get(3)?.get(1)?.display).toEqual(day('2026-10-24'))
+    expect(result.changes).toEqual([{ row: shared, prop: props[1], display: day('2026-10-24') }])
+    expect(result.conflicts.map(({ row, col, reason }) => [row, col, reason])).toEqual([
+      [2, 0, 'conflict'],
+      [3, 0, 'conflict'],
+    ])
+    expect(result.skipped).toBe(2)
+    expect(result.series).toBe(false)
   })
 
   it('fills rightward, skipping computed targets', () => {

@@ -247,6 +247,24 @@ class DatabaseRowDetail(DatabaseRowOut):
     users: list[DatabaseUser] = Field(description="Names of the people the cells refer to.")
 
 
+class DatabaseRowRevision(BaseModel):
+    version: int
+    updated_at: datetime
+    level_rank: int
+    position: float | None
+
+
+class DatabaseRowUpdateResult(DatabaseRowDetail):
+    previous: DatabaseRowRevision
+
+
+class DatabaseRowTrashCondition(BaseModel):
+    expected_version: int | None = None
+    expected_updated_at: datetime | None = None
+    expected_level_rank: int | None = None
+    expected_position: float | None = None
+
+
 class DatabaseRowCreate(BaseModel):
     title: Title = ""
     icon: Icon | None = None

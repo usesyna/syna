@@ -392,6 +392,117 @@ test('partial append reports failed and unattempted rows and undoes the successf
   expect((await getRow(page, row.id)).title).toBe('Task 4')
 })
 
+test('undoing local cell edits lets an earlier append be undone and redone', async ({ page }) => {
+  await cell(page, 3, 0).click()
+  await spreadsheetPaste(page, { 'text/plain': 'Task 4\nAppended\t10' })
+  await expect(page.getByText('1 row added', { exact: true })).toBeVisible()
+  const appended = await rowAt(page, 4)
+  const points = cell(page, 4, 1)
+  const savedCell = () =>
+    page.waitForResponse(
+      (response) => response.url().endsWith(appended.id) && response.request().method() === 'PATCH',
+    )
+  async function edit(value: string) {
+    await points.click()
+    await points.getByRole('textbox').fill(value)
+    const saved = savedCell()
+    await page.keyboard.press('Enter')
+    expect((await saved).ok()).toBe(true)
+    await expect(points).toHaveText(value)
+  }
+  async function replayCell(direction: 'undo' | 'redo', value: string) {
+    const saved = savedCell()
+    await (direction === 'undo' ? undo(page) : redo(page))
+    expect((await saved).ok()).toBe(true)
+    await expect(points).toHaveText(value)
+    await expect(announcer(page)).toHaveText(
+      direction === 'undo' ? 'Change undone' : 'Change redone',
+    )
+  }
+  await edit('20')
+  await edit('30')
+  await replayCell('undo', '20')
+  await replayCell('undo', '10')
+  await undo(page)
+  await expect(allRows(page)).toHaveCount(4)
+  expect((await getRow(page, appended.id)).trashed_at).toBeTruthy()
+  await redo(page)
+  await expect(points).toHaveText('10')
+  await expect(announcer(page)).toHaveText('Change redone')
+  await replayCell('redo', '20')
+  await replayCell('redo', '30')
+})
+
+test('undo skips an appended row with a new child and still removes an unchanged sibling', async ({
+  page,
+}) => {
+  await cell(page, 3, 0).click()
+  await spreadsheetPaste(page, { 'text/plain': 'Task 4\nParent\nClean' })
+  await expect(page.getByText('2 rows added', { exact: true })).toBeVisible()
+  const parent = await rowAt(page, 4)
+  const clean = await rowAt(page, 5)
+  const anotherTab = await page.context().newPage()
+  const child = await post<{ id: string }>(
+    anotherTab.request,
+    `/api/v1/projects/${parent.project_id}/pages`,
+    {
+      parent_id: parent.id,
+      title: 'New child',
+    },
+  )
+  await anotherTab.close()
+  await undo(page)
+  await expect(page.getByText('1 row could not be moved by Undo or Redo')).toBeVisible()
+  await expect(allRows(page)).toHaveCount(5)
+  expect((await getRow(page, parent.id)).trashed_at).toBeNull()
+  expect((await getRow(page, clean.id)).trashed_at).toBeTruthy()
+  const childPage = await page.request.get(`/api/v1/pages/${child.id}`)
+  expect(childPage.ok()).toBe(true)
+  expect((await childPage.json()).trashed_at).toBeNull()
+})
+
+test('grouped fill skips conflicting series values in the preview and shows the skipped cells', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1000 })
+  const first = await rowAt(page, 0)
+  const second = await rowAt(page, 1)
+  const target = await rowAt(page, 2)
+  await post(page.request, `/api/v1/databases/${target.database_id}/properties`, {
+    name: 'Tags',
+    type: 'multi_select',
+    config: { options: [{ name: 'Alpha' }, { name: 'Beta' }] },
+  })
+  await setValues(page, first, { Tags: ['Alpha'] })
+  await setValues(page, second, { Tags: ['Alpha'], Points: 3 })
+  await setValues(page, target, { Tags: ['Alpha', 'Beta'] })
+  const tagged = await getRow(page, target.id)
+  await page.reload()
+  await page.getByRole('button', { name: 'Group', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Tags', exact: true }).click()
+  const appearances = grid(page).locator(`[data-row-id="${target.id}"] [data-cell][data-col="1"]`)
+  await expect(appearances).toHaveCount(2)
+  await expect(appearances.last()).toBeInViewport()
+  const index = Number(await appearances.first().getAttribute('data-row'))
+  expect(Number(await appearances.last().getAttribute('data-row'))).toBe(index + 1)
+  await cell(page, index - 2, 1).click()
+  await page.keyboard.press('Escape')
+  await cell(page, index - 1, 1).click({ modifiers: ['Shift'] })
+  await mouseTo(page, handle(page))
+  await page.mouse.down()
+  await mouseTo(page, appearances.last())
+  await expect(appearances.first()).not.toHaveAttribute('data-fill-preview')
+  await expect(appearances.last()).not.toHaveAttribute('data-fill-preview')
+  await page.mouse.up()
+  await expect(page.getByText('0 cells filled', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Show skipped cells' }).click()
+  const report = page.getByRole('dialog', { name: '2 cells skipped' })
+  await expect(
+    report.getByText('Different values target the same cell in multiple groups.'),
+  ).toHaveCount(2)
+  expect((await getRow(page, target.id)).version).toBe(tagged.version)
+})
+
 test('grouped paste reports different inputs targeting the same underlying cell', async ({
   page,
 }) => {

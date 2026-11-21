@@ -10253,6 +10253,42 @@
         "title": "DatabaseRowOut",
         "type": "object"
       },
+      "DatabaseRowRevision": {
+        "properties": {
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "updated_at",
+          "level_rank",
+          "position"
+        ],
+        "title": "DatabaseRowRevision",
+        "type": "object"
+      },
       "DatabaseRowText": {
         "properties": {
           "text": {
@@ -10310,6 +10346,158 @@
           "base_version"
         ],
         "title": "DatabaseRowUpdate",
+        "type": "object"
+      },
+      "DatabaseRowUpdateResult": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/DatabaseRowRevision"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trashed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Id"
+          },
+          "users": {
+            "description": "Names of the people the cells refer to.",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseUser"
+            },
+            "title": "Users",
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          },
+          "version": {
+            "description": "Pass it as base_version when updating the row.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "database_id",
+          "project_id",
+          "number",
+          "title",
+          "icon",
+          "level_rank",
+          "version",
+          "position",
+          "created_at",
+          "created_by_id",
+          "updated_at",
+          "updated_by_id",
+          "trashed_at",
+          "values",
+          "role",
+          "users",
+          "previous"
+        ],
+        "title": "DatabaseRowUpdateResult",
         "type": "object"
       },
       "DatabaseSort": {
@@ -42747,7 +42935,7 @@
     },
     "/api/v1/database-rows/{row_id}": {
       "delete": {
-        "description": "Move the row to the trash, where it stays for 30 days.",
+        "description": "Move the row to the trash, optionally requiring an unchanged row with no descendants.",
         "operationId": "trash_database_row",
         "parameters": [
           {
@@ -42758,6 +42946,71 @@
               "format": "uuid",
               "title": "Row Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_updated_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Updated At"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_level_rank",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Level Rank"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_position",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Position"
             }
           }
         ],
@@ -42899,7 +43152,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DatabaseRowDetail"
+                  "$ref": "#/components/schemas/DatabaseRowUpdateResult"
                 }
               }
             },

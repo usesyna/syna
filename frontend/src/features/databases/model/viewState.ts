@@ -281,11 +281,3 @@ export function toggleVisible(
   if (visible) return current.includes(propertyId) ? current : [...current, propertyId]
   return current.filter((id) => id !== propertyId)
 }
-
-/** The ids in display order after moving one before another (or last). */
-export function moveVisible(order: string[], id: string, beforeId: string | null): string[] {
-  const without = order.filter((item) => item !== id)
-  const index = beforeId ? without.indexOf(beforeId) : -1
-  if (index === -1) return [...without, id]
-  return [...without.slice(0, index), id, ...without.slice(index)]
-}

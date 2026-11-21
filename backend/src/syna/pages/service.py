@@ -1291,6 +1291,20 @@ async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     return trashed
 
 
+async def has_descendants(session: AsyncSession, page_id: uuid.UUID) -> bool:
+    """For mutation guards under the tree lock, including inaccessible and trashed children."""
+    return bool(
+        await session.scalar(
+            select(
+                or_(
+                    exists().where(Page.parent_id == page_id),
+                    exists().where(Whiteboard.parent_page_id == page_id),
+                )
+            )
+        )
+    )
+
+
 async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
     """Take a page out of the trash with the subtree that was trashed with it.
 

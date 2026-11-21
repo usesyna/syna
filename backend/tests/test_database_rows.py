@@ -55,6 +55,10 @@ async def test_updates_check_the_version_the_caller_read(world: World) -> None:
         url, json={"base_version": 0, "values": {notes["id"]: "mine"}}
     )
     assert first.json()["version"] == 1
+    assert first.json()["previous"] == {
+        key: row[key] for key in ("version", "updated_at", "level_rank", "position")
+    }
+    assert first.json()["updated_at"] != row["updated_at"]
     stale = await world.admin.client.patch(
         url, json={"base_version": 0, "values": {notes["id"]: "theirs"}}
     )
@@ -303,6 +307,100 @@ async def test_bulk_update_and_bulk_trash(world: World, api) -> None:
 
     actions = [event["action"] for event in await api.audit(world.owner, world.acme)]
     assert {"database_row.bulk_update", "database_row.bulk_trash"} <= set(actions)
+
+
+def trash_condition(row: dict) -> dict:
+    return {
+        f"expected_{key}": row[key] for key in ("version", "updated_at", "level_rank", "position")
+    }
+
+
+@pytest.mark.parametrize("change", ["cell", "body", "child", "hidden_child", "none"])
+async def test_conditional_trash_preserves_changed_rows_and_children(world: World, change) -> None:
+    database = await create_database(world.owner, world.general)
+    row = await create_row(world.editor, database, "Appended")
+    url = f"/database-rows/{row['id']}"
+    child_id = None
+    if change == "cell":
+        assert (
+            await world.owner.client.patch(url, json={"base_version": 0, "title": "Edited"})
+        ).status_code == 200
+    elif change == "body":
+        assert (
+            await world.owner.client.put(
+                f"/pages/{row['id']}/content", json={"base_version": 0, "text": "Edited"}
+            )
+        ).status_code == 200
+    elif change in ("child", "hidden_child"):
+        child = await world.owner.client.post(
+            f"/projects/{world.general}/pages",
+            json={
+                "title": "Descendant",
+                "parent_id": row["id"],
+                "level_rank": 20 if change == "hidden_child" else row["level_rank"],
+            },
+        )
+        assert child.status_code == 201, child.text
+        child_id = child.json()["id"]
+        current = await get_row(world.editor, row)
+        assert trash_condition(current) == trash_condition(row)
+        if change == "hidden_child":
+            assert (await world.editor.client.get(f"/pages/{child_id}")).status_code == 404
+
+    refused = await world.editor.client.delete(url, params={"expected_version": row["version"]})
+    assert refused.status_code == 422
+    result = await world.editor.client.delete(url, params=trash_condition(row))
+    if change == "none":
+        assert result.status_code == 204, result.text
+        restored = await world.editor.client.post(f"{url}/restore")
+        assert restored.status_code == 200
+        assert trash_condition(restored.json()) == trash_condition(row)
+        assert (
+            await world.editor.client.delete(url, params=trash_condition(row))
+        ).status_code == 204
+    else:
+        assert result.status_code == 409, result.text
+        assert result.json()["detail"] == "The row changed and could not be moved to the trash"
+        assert (await get_row(world.editor, row))["trashed_at"] is None
+        if child_id:
+            child = await world.owner.client.get(f"/pages/{child_id}")
+            assert child.json()["trashed_at"] is None
+
+
+async def test_conditional_trash_waits_for_concurrent_child_creation(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    row = await create_row(world.editor, database, "Appended")
+    inserted = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def hold_child(_: AsyncSession, event: Event) -> None:
+        if str(event.metadata.get("parent_id")) == row["id"]:
+            inserted.set()
+            await finish.wait()
+
+    events.subscribe(hold_child, actions={"page.create"})
+    creating = asyncio.create_task(
+        world.owner.client.post(
+            f"/projects/{world.general}/pages",
+            json={"title": "Concurrent child", "parent_id": row["id"]},
+        )
+    )
+    try:
+        await asyncio.wait_for(inserted.wait(), timeout=5)
+        trashing = asyncio.create_task(
+            world.editor.client.delete(f"/database-rows/{row['id']}", params=trash_condition(row))
+        )
+        await wait_until_blocked(trashing)
+    finally:
+        finish.set()
+        events.unsubscribe(hold_child)
+        child = await creating
+
+    assert child.status_code == 201, child.text
+    result = await trashing
+    assert result.status_code == 409, result.text
+    stored = await world.owner.client.get(f"/pages/{child.json()['id']}")
+    assert stored.json()["trashed_at"] is None
 
 
 async def test_bulk_restore(world: World, api) -> None:

@@ -2859,7 +2859,7 @@ export interface paths {
     post?: never
     /**
      * Trash Database Row
-     * @description Move the row to the trash, where it stays for 30 days.
+     * @description Move the row to the trash, optionally requiring an unchanged row with no descendants.
      */
     delete: operations['trash_database_row']
     options?: never
@@ -11914,6 +11914,20 @@ export interface components {
        */
       version: number
     }
+    /** DatabaseRowRevision */
+    DatabaseRowRevision: {
+      /** Level Rank */
+      level_rank: number
+      /** Position */
+      position: number | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Version */
+      version: number
+    }
     /** DatabaseRowText */
     DatabaseRowText: {
       /** Text */
@@ -11940,6 +11954,66 @@ export interface components {
       values?: {
         [key: string]: unknown
       }
+    }
+    /** DatabaseRowUpdateResult */
+    DatabaseRowUpdateResult: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /** Number */
+      number: number | null
+      /** Position */
+      position: number | null
+      previous: components['schemas']['DatabaseRowRevision']
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      role: components['schemas']['Role']
+      /** Title */
+      title: string
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Updated By Id */
+      updated_by_id: string | null
+      /**
+       * Users
+       * @description Names of the people the cells refer to.
+       */
+      users: components['schemas']['DatabaseUser'][]
+      /** Values */
+      values: {
+        [key: string]: unknown
+      }
+      /**
+       * Version
+       * @description Pass it as base_version when updating the row.
+       */
+      version: number
     }
     /** DatabaseSort */
     DatabaseSort: {
@@ -29424,7 +29498,12 @@ export interface operations {
   }
   trash_database_row: {
     parameters: {
-      query?: never
+      query?: {
+        expected_version?: number | null
+        expected_updated_at?: string | null
+        expected_level_rank?: number | null
+        expected_position?: number | null
+      }
       header?: never
       path: {
         row_id: string
@@ -29490,7 +29569,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['DatabaseRowDetail']
+          'application/json': components['schemas']['DatabaseRowUpdateResult']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

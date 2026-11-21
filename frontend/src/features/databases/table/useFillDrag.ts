@@ -3,7 +3,6 @@ import type { PointerEvent, RefObject } from 'react'
 import { rangeOf } from '../model/grid'
 import type { CellPos } from '../model/grid'
 import { fillRange, planFill } from '../model/spreadsheet'
-import type { CellChange } from '../model/spreadsheet'
 import type { Property, Row } from '../model/types'
 import type { PasteContext } from '../model/values'
 import { primaryDown } from './cellDrag'
@@ -13,7 +12,7 @@ export function useFillDrag(
   store: GridStore,
   grid: RefObject<HTMLDivElement | null>,
   scroller: HTMLElement | null,
-  apply: (changes: CellChange[], skipped: number) => void,
+  apply: (plan: ReturnType<typeof planFill>) => void,
 ) {
   const stop = useRef<(() => void) | null>(null)
   useEffect(() => () => stop.current?.(), [])
@@ -103,10 +102,7 @@ export function useFillDrag(
           anchor: { row: selection.top, col: selection.left },
           cursor: { row: selection.bottom, col: selection.right },
         })
-        apply(
-          [...plan.preview.values()].flatMap((row) => [...row.values()]),
-          plan.skipped,
-        )
+        apply(plan)
       }
       const key = (keyboard: globalThis.KeyboardEvent) => {
         if (keyboard.key === 'Escape') {

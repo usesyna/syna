@@ -47,8 +47,11 @@ from syna.databases.schemas import (
     DatabaseRowCreate,
     DatabaseRowDetail,
     DatabaseRowMove,
+    DatabaseRowRevision,
     DatabaseRowText,
+    DatabaseRowTrashCondition,
     DatabaseRowUpdate,
+    DatabaseRowUpdateResult,
     DatabaseSummary,
     DatabaseTemplateCreate,
     DatabaseTemplateOut,
@@ -665,8 +668,9 @@ async def create_database_row(
         template_id=payload.template_id,
         before_id=payload.before_id,
     )
+    row = await _row_out(session, principal, row_id)
     await session.commit()
-    return await _row_out(session, principal, row_id)
+    return row
 
 
 @router.get("/database-rows/{row_id}")
@@ -680,7 +684,7 @@ async def get_database_row(
 @router.patch("/database-rows/{row_id}")
 async def update_database_row(
     payload: DatabaseRowUpdate, found: EditableRow, principal: PrincipalDep, session: SessionDep
-) -> DatabaseRowDetail:
+) -> DatabaseRowUpdateResult:
     """Change values, the title or the icon.
 
     ``base_version`` is the version the caller read: when the row changed since,
@@ -690,7 +694,7 @@ async def update_database_row(
     kwargs: dict[str, Any] = {}
     if "icon" in changes:
         kwargs["icon"] = changes["icon"]
-    await rows.update_row(
+    previous = await rows.update_row(
         session,
         principal,
         found,
@@ -699,8 +703,9 @@ async def update_database_row(
         base_version=payload.base_version,
         **kwargs,
     )
+    row = await _row_out(session, principal, found.id)
     await session.commit()
-    return await _row_out(session, principal, found.id)
+    return DatabaseRowUpdateResult(**row.model_dump(), previous=previous)
 
 
 @router.post("/database-rows/{row_id}/move")
@@ -728,9 +733,28 @@ async def duplicate_database_row(
 
 
 @router.delete("/database-rows/{row_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def trash_database_row(found: EditableRow, session: SessionDep) -> None:
-    """Move the row to the trash, where it stays for 30 days."""
-    trashed = await rows.trash_row(session, found)
+async def trash_database_row(
+    found: EditableRow,
+    session: SessionDep,
+    condition: Annotated[DatabaseRowTrashCondition, Query()],
+) -> None:
+    """Move the row to the trash, optionally requiring an unchanged row with no descendants."""
+    expected = None
+    if condition.model_fields_set:
+        if (
+            condition.expected_version is None
+            or condition.expected_updated_at is None
+            or condition.expected_level_rank is None
+        ):
+            raise ApiError(422, "database.invalid", "Pass the complete row revision")
+        expected = DatabaseRowRevision(
+            version=condition.expected_version,
+            updated_at=condition.expected_updated_at,
+            level_rank=condition.expected_level_rank,
+            position=condition.expected_position,
+        )
+        await rooms.flush(found.id)
+    trashed = await rows.trash_row(session, found, expected=expected)
     await session.commit()
     rooms.recheck(trashed)
 

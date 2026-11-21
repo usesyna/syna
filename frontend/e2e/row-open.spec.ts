@@ -99,7 +99,9 @@ test('view modes, width, keyboard navigation and returning from a row page', asy
   await expect(center).toContainText('2 of 2')
   await center.getByRole('button', { name: 'Open as page' }).click()
   await expect(page).toHaveURL(`${base}/${second.id}`)
-  await expect(page.getByRole('button', { name: 'Previous row' })).toBeEnabled()
+  const previous = page.getByRole('button', { name: 'Previous row' })
+  await expect(previous).toBeEnabled()
+  await previous.focus()
   await page.keyboard.press('ArrowUp')
   await expect(page).toHaveURL(`${base}/${first.id}`)
   await page.getByRole('link', { name: 'Back to table' }).click()
@@ -125,6 +127,52 @@ test('view modes, width, keyboard navigation and returning from a row page', asy
   await expect(page).toHaveURL(`${base}/${first.id}`)
   await expect(center).toHaveCount(0)
   await expect(side).toHaveCount(0)
+})
+
+test('loading a saved preview link in full-page mode keeps row navigation', async ({ page }) => {
+  const { request } = page
+  const { project, base } = await createProject(request, 'Saved row preview')
+  const database = await create<{ id: string; properties: { id: string; name: string }[] }>(
+    request,
+    `projects/${project.id}/databases`,
+    {
+      title: 'Tasks',
+      properties: [{ name: 'Stage', type: 'select', config: { options: [{ name: 'Planned' }] } }],
+    },
+  )
+  const stage = database.properties.find((prop) => prop.name === 'Stage')!
+  const view = await create<{ id: string }>(request, `databases/${database.id}/views`, {
+    name: 'Stages',
+    layout: 'table',
+    config: { group_by: stage.id, row_open: 'side' },
+  })
+  const rows = []
+  for (const title of ['First task', 'Second task', 'Third task']) {
+    rows.push(
+      await create<{ id: string }>(request, `databases/${database.id}/rows`, {
+        title,
+        values: { Stage: 'Planned' },
+      }),
+    )
+  }
+  const databaseUrl = `${base}/${database.id}?v=${view.id}`
+  await page.goto(databaseUrl)
+  const [first, second, third] = rows
+  await openRow(page, second!.id)
+  await expect(page.getByRole('complementary', { name: 'Open row' })).toContainText('2 of 3')
+  const previewLink = page.url()
+  await setMode(page, 'Full page')
+
+  const fresh = await page.context().newPage()
+  await fresh.goto(previewLink)
+  await expect(fresh).toHaveURL(`${base}/${second!.id}`)
+  await expect(fresh.getByRole('button', { name: 'Previous row' })).toBeEnabled()
+  await fresh.getByRole('button', { name: 'Next row' }).click()
+  await expect(fresh).toHaveURL(`${base}/${third!.id}`)
+  await fresh.getByRole('button', { name: 'Previous row' }).click()
+  await fresh.getByRole('button', { name: 'Previous row' }).click()
+  await expect(fresh).toHaveURL(`${base}/${first!.id}`)
+  await fresh.close()
 })
 
 test('row navigation crosses an unloaded grouped list page in previews and full pages', async ({

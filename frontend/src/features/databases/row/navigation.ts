@@ -20,7 +20,7 @@ interface RowViewQuery {
   group?: GroupKey
 }
 
-type ReportRows = (order: number, rows: readonly Row[], query: RowViewQuery) => () => void
+type ReportRows = (order: number, rows: readonly Row[], query: RowViewQuery | null) => () => void
 
 export const RowNavigationContext = createContext<ReportRows | null>(null)
 export const RevealRowContext = createContext<{
@@ -32,20 +32,29 @@ export const OpenRowContext = createContext<string | null>(null)
 
 export function useReportRows(
   rows: readonly Row[],
-  { spec, pageSize, group }: RowViewQuery,
+  query: RowViewQuery | null,
   order = 0,
   ready = true,
 ) {
   const report = useContext(RowNavigationContext)
+  const spec = query?.spec
+  const pageSize = query?.pageSize
+  const group = query?.group
   useEffect(() => {
-    if (ready) return report?.(order, rows, { spec, pageSize, group })
+    if (ready) return report?.(order, rows, spec && pageSize ? { spec, pageSize, group } : null)
   }, [report, order, rows, spec, pageSize, group, ready])
+}
+
+const emptyRows: readonly Row[] = []
+
+export function useReportEmptyView(ready: boolean) {
+  useReportRows(emptyRows, null, 0, ready)
 }
 
 /** Collects the layout's queries in display order, including collapsed and hidden group exclusions. */
 export function useViewRowOrder() {
   const [sections, setSections] = useState<
-    Map<symbol, { order: number; rows: readonly Row[]; query: RowViewQuery }>
+    Map<symbol, { order: number; rows: readonly Row[]; query: RowViewQuery | null }>
   >(() => new Map())
   const reportRows = useCallback<ReportRows>((order, rows, query) => {
     const key = Symbol()
@@ -61,7 +70,8 @@ export function useViewRowOrder() {
   const view = useMemo(() => {
     const ordered = [...sections.values()].sort((a, b) => a.order - b.order)
     return {
-      queries: ordered.map(({ query }) => query),
+      registered: ordered.length > 0,
+      queries: ordered.flatMap(({ query }) => (query ? [query] : [])),
       rowIds: new Set(ordered.flatMap(({ rows }) => rows.map((row) => row.id))),
     }
   }, [sections])
@@ -69,7 +79,7 @@ export function useViewRowOrder() {
   useLayoutEffect(() => {
     viewRef.current = view
   }, [view])
-  return { reportRows, queries: view.queries, viewRef }
+  return { reportRows, queries: view.queries, registered: view.registered, viewRef }
 }
 
 export interface RowOrigin {

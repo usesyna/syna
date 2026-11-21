@@ -1,4 +1,4 @@
-import { useReportRows } from '../row/navigation'
+import { useReportEmptyView, useReportRows } from '../row/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Ellipsis, EyeOff, Plus } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -67,6 +67,12 @@ export function BoardView() {
   // "No value" is a column only while some card has no value.
   const shown = groups.filter(
     (group) => !group.hidden && !(group.key === null && group.count === 0),
+  )
+  useReportEmptyView(
+    !usable ||
+      (!groupsQuery.isPending &&
+        !groupsQuery.isPlaceholderData &&
+        (groupsQuery.isError || !shown.length)),
   )
   const hidden = groups.filter((group) => group.hidden)
   const width = WIDTHS[config.card_size] ?? WIDTHS.medium
@@ -482,9 +488,9 @@ const BoardColumn = memo(function BoardColumn({
   const rows = useMemo(() => flattenRows(query.data), [query.data])
   useReportRows(
     rows,
-    { spec, group: group.key, pageSize: PAGE },
+    query.isError ? null : { spec, group: group.key, pageSize: PAGE },
     order,
-    !query.isPlaceholderData && !query.isError,
+    !query.isPlaceholderData,
   )
   const [naming, setNaming] = useState<string | null>(null)
   useEffect(() => {

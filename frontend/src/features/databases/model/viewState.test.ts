@@ -5,7 +5,6 @@ import {
   decodeAdhoc,
   effectiveConfig,
   encodeAdhoc,
-  moveVisible,
   normalizeAdhoc,
   needsFilterReview,
   orderGroups,
@@ -242,13 +241,11 @@ describe('properties of a view', () => {
     ])
   })
 
-  it('hide, show and move', () => {
+  it('hides and shows properties', () => {
     expect(toggleVisible(props, DEFAULT_CONFIG, 'b', false)).toEqual(['a', 'c'])
     expect(
       toggleVisible(props, { ...DEFAULT_CONFIG, visible_properties: ['a'] }, 'c', true),
     ).toEqual(['a', 'c'])
-    expect(moveVisible(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b'])
-    expect(moveVisible(['a', 'b', 'c'], 'a', null)).toEqual(['b', 'c', 'a'])
   })
 })
 

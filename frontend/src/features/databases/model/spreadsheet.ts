@@ -78,6 +78,11 @@ export function cellKey(row: Row, prop: Property): string {
   return `${row.id}:${prop.id}`
 }
 
+function conflicting<T>(matches: T[], prop: Property, value: (cell: T) => unknown): boolean {
+  const first = value(matches[0]!)
+  return matches.some((cell) => !sameCellValue(prop, value(cell), first))
+}
+
 export function planPaste(
   targets: { row: number; col: number; text: string }[],
   rows: Row[],
@@ -114,7 +119,7 @@ export function planPaste(
   const existingRows = new Set<string>()
   for (const matches of byCell.values()) {
     const first = matches[0]!
-    if (matches.some((cell) => !sameCellValue(first.prop, cell.value, first.value))) {
+    if (conflicting(matches, first.prop, (cell) => cell.value)) {
       for (const { row, col, prop } of matches) issues.push({ row, col, prop, reason: 'conflict' })
     } else {
       accepted.push(first)
@@ -189,9 +194,12 @@ export function planFill(
   ctx: PasteContext,
 ) {
   const preview = new Map<number, Map<number, CellChange>>()
+  const changes: CellChange[] = []
+  const conflicts: PasteIssue[] = []
+  const byCell = new Map<string, (CellChange & { index: number; col: number; series: boolean })[]>()
   let skipped = 0
   let series = false
-  if (!target) return { preview, skipped, series }
+  if (!target) return { preview, changes, conflicts, skipped, series }
   const down = target.top > source.bottom
   const first = down ? source.top : source.left
   const last = down ? source.bottom : source.right
@@ -246,7 +254,6 @@ export function planFill(
           skipped += 1
           continue
         }
-        series = true
       } else if (
         from.prop.id === prop.id ||
         (from.prop.type === prop.type && !['select', 'status', 'multi_select'].includes(prop.type))
@@ -260,10 +267,29 @@ export function planFill(
         }
         display = parsed.value
       }
-      const cells = preview.get(index) ?? new Map()
-      cells.set(col, { row, prop, display })
-      preview.set(index, cells)
+      const key = cellKey(row, prop)
+      const matches = byCell.get(key) ?? []
+      matches.push({ row, prop, display, index, col, series: Boolean(extrapolate) })
+      byCell.set(key, matches)
     }
   }
-  return { preview, skipped, series }
+  for (const matches of byCell.values()) {
+    const { row, prop, display } = matches[0]!
+    if (conflicting(matches, prop, (cell) => cell.display)) {
+      for (const { index, col } of matches) {
+        conflicts.push({ row: index, col, prop, reason: 'conflict' })
+      }
+      continue
+    }
+    const change = { row, prop, display }
+    changes.push(change)
+    for (const match of matches) {
+      const cells = preview.get(match.index) ?? new Map()
+      cells.set(match.col, change)
+      preview.set(match.index, cells)
+      series ||= match.series
+    }
+  }
+  conflicts.sort((a, b) => a.row - b.row || a.col - b.col)
+  return { preview, changes, conflicts, skipped: skipped + conflicts.length, series }
 }

@@ -147,10 +147,16 @@ test('Sub-pages shows readable chips and creates a child at the row level', asyn
     `/api/v1/databases/${database.id}/rows`,
     { title: 'Parent task' },
   )
+  await json(adaContext.request, 'post', `/api/v1/projects/${projectId}/pages`, {
+    parent_id: row.id,
+    title: 'Existing child',
+  })
   const url = `${projectPath}/pages/${database.id}`
   await page.goto(url)
+  await expect(cell(page, 'Parent task', 0)).toBeVisible()
   await addProperty('Sub-pages', 'Sub-pages')
   const subpages = cell(page, 'Parent task', 1)
+  await expect(subpages.getByRole('link', { name: 'Existing child' })).toBeVisible()
   await subpages.click()
   await expect(subpages).toHaveAttribute('aria-readonly', 'true')
   await subpages.getByRole('button', { name: 'New sub-page' }).click()
@@ -175,7 +181,7 @@ test('Sub-pages shows readable chips and creates a child at the row level', asyn
     })
   }
   await page.goto(url)
-  await expect(subpages.getByText('+1', { exact: true })).toBeVisible()
+  await expect(subpages.getByText('+2', { exact: true })).toBeVisible()
 
   const context = await signedIn(browser, alan)
   try {
@@ -184,7 +190,7 @@ test('Sub-pages shows readable chips and creates a child at the row level', asyn
     const readable = cell(reader, 'Parent task', 1)
     const chip = readable.getByRole('link', { name: 'Visible notes' })
     await expect(chip).toBeVisible()
-    await expect(readable).not.toContainText(/Hidden|\+1/)
+    await expect(readable).not.toContainText(/Hidden|\+\d/)
     await expect(readable.getByRole('button')).toHaveCount(0)
     await chip.click()
     await expect(reader).toHaveURL(`${projectPath}/pages/${created.id}`)
@@ -309,6 +315,55 @@ test('drag a column by its header grip and keep deleted columns in that view on 
   await readerHeader.hover()
   await expect(readerHeader.locator('[data-column-drag-handle]')).toHaveCount(0)
   await reader.close()
+})
+
+test('column menu and toolbar moves preserve the saved position of deleted columns', async () => {
+  const database = await json<{ id: string; properties: { id: string; name: string }[] }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    {
+      title: 'Column menu order',
+      properties: ['Alpha', 'Beta', 'Gamma'].map((name) => ({ name, type: 'text' })),
+    },
+  )
+  const ids = ['Alpha', 'Beta', 'Gamma'].map(
+    (name) => database.properties.find((prop) => prop.name === name)!.id,
+  )
+  const view = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${database.id}/views`,
+    { name: 'Planning', layout: 'table', config: { visible_properties: ids } },
+  )
+  const betaUrl = `/api/v1/databases/${database.id}/properties/${ids[1]}`
+  const headers = grid(page).locator('[role=columnheader][aria-colindex]')
+  const url = `${projectPath}/pages/${database.id}?v=${view.id}`
+  await page.goto(url)
+  await expect(headers).toHaveText(['Name', 'Alpha', 'Beta', 'Gamma'])
+  expect((await adaContext.request.delete(betaUrl)).ok()).toBe(true)
+  await page.reload()
+  await expect(headers).toHaveText(['Name', 'Alpha', 'Gamma'])
+  await headers.last().getByRole('button', { name: 'Gamma' }).click()
+  await page.getByRole('menuitem', { name: 'Move left' }).click()
+  await expect(headers).toHaveText(['Name', 'Gamma', 'Alpha'])
+  await json(adaContext.request, 'post', `${betaUrl}/restore`)
+  await page.reload()
+  await expect(headers).toHaveText(['Name', 'Gamma', 'Alpha', 'Beta'])
+
+  expect((await adaContext.request.delete(betaUrl)).ok()).toBe(true)
+  await page.reload()
+  await expect(headers).toHaveText(['Name', 'Gamma', 'Alpha'])
+  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Gamma' })
+    .getByRole('button', { name: 'Move down' })
+    .click()
+  await expect(headers).toHaveText(['Name', 'Alpha', 'Gamma'])
+  await json(adaContext.request, 'post', `${betaUrl}/restore`)
+  await page.reload()
+  await expect(headers).toHaveText(['Name', 'Alpha', 'Beta', 'Gamma'])
 })
 
 test('edit cells with the keyboard only', async () => {

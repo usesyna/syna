@@ -33,8 +33,8 @@ import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import { countLeaves } from '../model/filters'
 import { DATE_TYPES, GROUPABLE_TYPES, NOT_SORTABLE, ROW_OPEN_MODES } from '../model/types'
-import type { RowOpenMode, Sort } from '../model/types'
-import { moveVisible, needsFilterReview, toggleVisible } from '../model/viewState'
+import type { Property, RowOpenMode, Sort } from '../model/types'
+import { needsFilterReview, toggleVisible } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { FilterBuilder } from './FilterBuilder'
@@ -393,14 +393,17 @@ function GroupMenu() {
 
 function PropertiesMenu() {
   const { t } = useTranslation('databases')
-  const { database, canEdit } = useDatabaseContext()
+  const { database, canEdit, actions } = useDatabaseContext()
   const controls = useViewControls()
   const { config, visible } = controls
   if (!canEdit) return null
   const shownIds = new Set(visible.map((prop) => prop.id))
   const others = database.properties.filter((prop) => prop.type !== 'title')
-  const order = visible.filter((prop) => prop.type !== 'title').map((prop) => prop.id)
   const hidden = others.filter((prop) => !shownIds.has(prop.id))
+  const move = (prop: Property, beforeId: string | null) =>
+    void actions.updateView(controls.view.id, {
+      move_visible_property: { property_id: prop.id, before_id: beforeId },
+    })
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -437,22 +440,14 @@ function PropertiesMenu() {
                     label={t('property.moveUp')}
                     icon={<ArrowUp aria-hidden className="size-3" />}
                     disabled={index <= 1}
-                    onClick={() =>
-                      controls.saveConfig({
-                        visible_properties: moveVisible(order, prop.id, order[index - 2] ?? null),
-                      })
-                    }
+                    onClick={() => move(prop, visible[index - 1]!.id)}
                   />
                   <IconButton
                     size="xs"
                     label={t('property.moveDown')}
                     icon={<ArrowDown aria-hidden className="size-3" />}
                     disabled={index >= visible.length - 1}
-                    onClick={() =>
-                      controls.saveConfig({
-                        visible_properties: moveVisible(order, prop.id, order[index + 1] ?? null),
-                      })
-                    }
+                    onClick={() => move(prop, visible[index + 2]?.id ?? null)}
                   />
                   <Switch
                     aria-label={t('toolbar.showProperty', { name: prop.name })}

@@ -23,16 +23,20 @@ export interface PastePlan {
 
 export function PastePopover({
   plan,
-  onApply,
+  confirmation,
   onClose,
 }: {
-  plan: PastePlan
-  onApply?: (append: boolean) => void
+  plan: Pick<PastePlan, 'anchor' | 'issues'>
+  confirmation?: {
+    plan: PastePlan
+    apply: (append: boolean) => void
+  }
   onClose: () => void
 }) {
   const { t } = useTranslation('databases')
   const title = useId()
   const anchor = useMemo(() => ({ current: plan.anchor }), [plan.anchor])
+  const onApply = confirmation?.apply
   return (
     <Popover open onOpenChange={(open) => !open && onClose()}>
       <PopoverAnchor virtualRef={anchor} />
@@ -48,15 +52,15 @@ export function PastePopover({
         }}
       >
         <h2 id={title} className="font-display text-base font-semibold">
-          {onApply
-            ? t('spreadsheet.pasteRows', { count: plan.rowCount })
+          {confirmation
+            ? t('spreadsheet.pasteRows', { count: confirmation.plan.rowCount })
             : t('spreadsheet.skipped', { count: plan.issues.length })}
         </h2>
-        {onApply ? (
+        {confirmation ? (
           <p className="mt-1 text-fg-muted">
             {t('spreadsheet.pasteDescription', {
-              count: plan.newRows.length,
-              existing: plan.existingRows,
+              count: confirmation.plan.newRows.length,
+              existing: confirmation.plan.existingRows,
             })}
           </p>
         ) : null}
@@ -77,12 +81,12 @@ export function PastePopover({
             ))}
           </ul>
         ) : null}
-        {onApply ? (
+        {confirmation ? (
           <div className="mt-3 flex flex-wrap gap-1">
-            <Button size="sm" variant="primary" autoFocus onClick={() => onApply(true)}>
-              {t('spreadsheet.appendAndPaste', { count: plan.newRows.length })}
+            <Button size="sm" variant="primary" autoFocus onClick={() => confirmation.apply(true)}>
+              {t('spreadsheet.appendAndPaste', { count: confirmation.plan.newRows.length })}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => onApply(false)}>
+            <Button size="sm" variant="ghost" onClick={() => confirmation.apply(false)}>
               {t('spreadsheet.pasteExisting')}
             </Button>
           </div>

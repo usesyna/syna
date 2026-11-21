@@ -84,6 +84,7 @@ from syna.databases.properties import (
     is_empty,
 )
 from syna.databases.query import row_json
+from syna.databases.schemas import DatabaseRowRevision
 from syna.errors import ApiError
 from syna.pages import document
 from syna.pages import mirror as page_mirror
@@ -386,6 +387,23 @@ async def _lock_row(session: AsyncSession, row_id: uuid.UUID) -> DatabaseRow:
     )
     assert row is not None
     return row
+
+
+async def _lock_revision(session: AsyncSession, row: DatabaseRow) -> DatabaseRowRevision:
+    """Lock the page against body edits as well as using the locked row's version."""
+    page = await session.scalar(
+        select(Page)
+        .where(Page.id == row.id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    assert page is not None
+    return DatabaseRowRevision(
+        version=row.version,
+        updated_at=page.updated_at,
+        level_rank=page.level_rank,
+        position=row.position,
+    )
 
 
 async def _touch(session: AsyncSession, row_ids: Sequence[uuid.UUID], user_id: uuid.UUID) -> None:
@@ -826,8 +844,8 @@ async def update_row(
     title: str | None = None,
     icon: str | None = _UNSET,
     base_version: int | None = None,
-) -> int:
-    """Change values, the title or the icon of a row; returns the new version.
+) -> DatabaseRowRevision:
+    """Change values, the title or the icon of a row; returns the previous revision.
 
     With ``base_version``, the write is refused (409) when the row changed since
     that version. Values are keyed by property id (or exact name); ``None``
@@ -853,6 +871,7 @@ async def update_row(
     before = dict(row.values)
     after = merge(schema, before, cleaned, readable)
 
+    previous = await _lock_revision(session, row)
     page_changes: dict[str, Any] = {}
     if title is not None:
         title = clean_value(schema.require(TITLE_ID), title)
@@ -862,7 +881,7 @@ async def update_row(
         page_changes["icon"] = icon
     changed = [key for key in cleaned if before.get(key) != after.get(key)]
     if not changed and not page_changes:
-        return row.version
+        return previous
 
     row.values = after
     row.version += 1
@@ -888,7 +907,7 @@ async def update_row(
         audit=False,
     )
     await _announce(session, "database_row.updated", [row.id])
-    return version or 0
+    return previous
 
 
 async def move_row(
@@ -1136,8 +1155,22 @@ async def bulk_restore(
     return restored
 
 
-async def trash_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
+async def trash_row(
+    session: AsyncSession, found: RowAccess, *, expected: DatabaseRowRevision | None = None
+) -> list[uuid.UUID]:
     permissions.ensure_role(found.access, Role.EDITOR)
+    if expected is not None:
+        # The lock also serializes creation and moves of children under this row.
+        project_id = found.page.project_id
+        await pages.lock_tree(session, project_id)
+        current = await get_row(session, found.principal, found.id, Role.EDITOR)
+        if current.page.project_id != project_id:
+            raise conflict("The row changed and could not be moved to the trash")
+        row = await _lock_row(session, current.id)
+        if await _lock_revision(session, row) != expected or await pages.has_descendants(
+            session, row.id
+        ):
+            raise conflict("The row changed and could not be moved to the trash")
     trashed = await pages.trash_page(session, found.page_access)
     await _announce(session, "database_row.trashed", [found.id])
     return trashed

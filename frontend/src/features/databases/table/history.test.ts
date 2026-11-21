@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Property, Row } from '../model/types'
 import { sameCellValue } from '../model/values'
-import { HISTORY_LIMIT, planHistory, remember } from './history'
+import { HISTORY_LIMIT, planHistory, remember, replayRevisions } from './history'
 import type { HistoryStep } from './history'
 
 const prop = { id: 'p1', name: 'Notes', type: 'text' } as unknown as Property
@@ -39,6 +39,50 @@ describe('history plan', () => {
 })
 
 describe('history', () => {
+  const stamp = (version: number, updated_at = String(version)) => ({
+    version,
+    updated_at,
+    level_rank: 10,
+    position: 1,
+  })
+  const edit = (version: number): HistoryStep => ({
+    ...step('before', 'after'),
+    revisions: new Map([['r1', { before: stamp(version - 1), after: stamp(version) }]]),
+  })
+  const replay = (
+    remaining: HistoryStep[],
+    current: HistoryStep,
+    before: ReturnType<typeof stamp>,
+    after: ReturnType<typeof stamp>,
+    entries = current.entries,
+  ) => replayRevisions(remaining, current, entries, new Map([['r1', { before, after }]]), 'undo')
+
+  it('carries confirmed revisions back through multiple local edits to the appended row', () => {
+    const created: HistoryStep = {
+      entries: [],
+      at: 0,
+      created: [{ ...row('before'), ...stamp(0) }],
+    }
+    const first = edit(1)
+    const last = edit(2)
+    replay([created, first], last, stamp(2), stamp(3))
+    expect(first.revisions?.get('r1')?.after).toEqual(stamp(3))
+    replay([created], first, stamp(3), stamp(4))
+    expect(created.created?.[0]).toMatchObject(stamp(4))
+  })
+
+  it('keeps the original expectation after a body edit or a partial cell replay', () => {
+    const created: HistoryStep = {
+      entries: [],
+      at: 0,
+      created: [{ ...row('before'), ...stamp(0) }],
+    }
+    const last = edit(1)
+    expect(replay([created], last, stamp(1, 'new body'), stamp(2)).size).toBe(0)
+    expect(replay([created], last, stamp(1), stamp(2), []).size).toBe(0)
+    expect(created.created?.[0]).toMatchObject(stamp(0))
+  })
+
   it('keeps the latest steps only', () => {
     const stack: HistoryStep[] = []
     for (let index = 0; index < HISTORY_LIMIT + 5; index += 1) {

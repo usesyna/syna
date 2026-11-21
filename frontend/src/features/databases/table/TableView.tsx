@@ -1,4 +1,9 @@
-import { OpenRowContext, RevealRowContext, useReportRows } from '../row/navigation'
+import {
+  OpenRowContext,
+  RevealRowContext,
+  useReportEmptyView,
+  useReportRows,
+} from '../row/navigation'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ChevronDown,
@@ -62,7 +67,7 @@ import {
   readClipboard,
   writeClipboard,
 } from '../model/spreadsheet'
-import type { CellChange, PasteCell } from '../model/spreadsheet'
+import type { CellChange, PasteCell, planFill } from '../model/spreadsheet'
 import type { CellPos } from '../model/grid'
 import { groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
@@ -79,8 +84,8 @@ import { useViewControls } from '../viewContext'
 import { useCellDrag } from './cellDrag'
 import { offerTime, takeOffer } from '../undoOffer'
 import { GridStore, parseSlice, useGridState, useRowSlice } from './gridStore'
-import { planHistory, remember } from './history'
-import type { HistoryEntry, HistoryStep } from './history'
+import { planHistory, remember, replayRevisions } from './history'
+import type { HistoryEntry, HistoryStep, RowTransition } from './history'
 import { CalculationsRow } from './CalculationsRow'
 import { SelectionBar } from './SelectionBar'
 import { usePlaceInView } from '../properties/AddProperty'
@@ -95,6 +100,7 @@ const PAGE_SIZE = 100
 const GROUP_PAGE = 50
 const CONFIRM_NEW_ROWS = 3
 const HISTORY_ROW_BATCH = 500
+const CONDITIONAL_TRASH_BATCH = 8
 
 const DEFAULT_WIDTHS: Partial<Record<PropertyType, number>> = {
   title: 280,
@@ -231,9 +237,15 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   )
   useReportRows(
     flatRows,
-    { spec, pageSize: PAGE_SIZE },
+    flat.isError ? null : { spec, pageSize: PAGE_SIZE },
     0,
-    !grouped && !flat.isPlaceholderData && !flat.isError,
+    !grouped && !flat.isPlaceholderData,
+  )
+  useReportEmptyView(
+    grouped &&
+      !loading &&
+      !groupsQuery.isPlaceholderData &&
+      (groupsQuery.isError || groups.every((group) => collapsed.has(group.key))),
   )
   const revealRow = useContext(RevealRowContext)
   const revealIndex = revealRow ? rows.findIndex((row) => row.id === revealRow.id) : -1
@@ -276,7 +288,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const pendingEdits = useRef(Promise.resolve())
   const [menuCell, setMenuCell] = useState<CellPos | null>(null)
   const [pendingPaste, setPendingPaste] = useState<PastePlan | null>(null)
-  const [pasteReport, setPasteReport] = useState<PastePlan | null>(null)
+  const [pasteReport, setPasteReport] = useState<Pick<PastePlan, 'anchor' | 'issues'> | null>(null)
   const busy = useRef(false)
   const viewSpec = useRef(spec)
   viewSpec.current = spec
@@ -512,8 +524,10 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       )
       const entries: HistoryEntry[] = []
       const failed: HistoryEntry[] = []
+      const revisions = new Map<string, RowTransition>()
       results.forEach((result, index) => {
         const saved = result.status === 'fulfilled' ? result.value : null
+        const start = entries.length
         for (const entry of batches[index]!.entries.values()) {
           if (!saved) {
             failed.push(entry)
@@ -523,8 +537,15 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           if (checkedVersion && !sameCellValue(entry.prop, entry.after, after)) continue
           if (!sameCellValue(entry.prop, entry.before, after)) entries.push({ ...entry, after })
         }
+        if (saved && entries.length - start === batches[index]!.entries.size) {
+          const { version, updated_at, level_rank, position } = saved
+          revisions.set(saved.id, {
+            before: saved.previous,
+            after: { version, updated_at, level_rank, position },
+          })
+        }
       })
-      return { entries, failed }
+      return { entries, failed, revisions }
     },
     [actions],
   )
@@ -535,9 +556,9 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       const saving = write(changes)
       // Optimistic edits start immediately, but history keeps the order they began in.
       pendingEdits.current = pendingEdits.current.then(async () => {
-        const { entries } = await saving
+        const { entries, revisions } = await saving
         if (entries.length) {
-          remember(undoStack.current, { entries, at })
+          remember(undoStack.current, { entries, revisions, at })
           redoStack.current = []
         }
       })
@@ -680,25 +701,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const moveCreatedRows = useCallback(
     async (created: Row[], restore: boolean) => {
       const moved: Row[] = []
-      for (let offset = 0; offset < created.length; offset += HISTORY_ROW_BATCH) {
-        const batch = created.slice(offset, offset + HISTORY_ROW_BATCH)
-        const candidates = restore
-          ? batch
-          : (
-              await Promise.all(
-                batch.map(async (row) => {
-                  const current = await fetchRow(row.id).catch(() => null)
-                  return current?.version === row.version && current.updated_at === row.updated_at
-                    ? row
-                    : null
-                }),
-              )
-            ).filter((row): row is Row => row !== null)
-        if (!candidates.length) continue
-        const done = await (restore
-          ? actions.restoreRows(candidates, true)
-          : actions.trashRows(candidates, true))
-        if (done) moved.push(...candidates)
+      const batchSize = restore ? HISTORY_ROW_BATCH : CONDITIONAL_TRASH_BATCH
+      for (let offset = 0; offset < created.length; offset += batchSize) {
+        const batch = created.slice(offset, offset + batchSize)
+        if (restore) {
+          if (await actions.restoreRows(batch, true)) moved.push(...batch)
+        } else {
+          moved.push(...(await actions.undoAppendedRows(batch)))
+        }
       }
       if (created.length > moved.length) {
         show({
@@ -737,19 +747,18 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           ),
         )
         const changes = planHistory(step, currentRows, direction)
-        const [{ entries }, moved] = await Promise.all([
+        const [{ entries, revisions }, created] = await Promise.all([
           write(changes, true),
           moveCreatedRows(step.created ?? [], !reverting),
         ])
-        const created = reverting
-          ? moved
-          : await Promise.all(moved.map((row) => fetchRow(row.id).catch(() => row)))
+        const confirmed = replayRevisions(stack, step, entries, revisions, direction)
         if (entries.length || created.length) {
           remember(reverting ? redoStack.current : undoStack.current, {
             entries: reverting
               ? entries.map((entry) => ({ ...entry, before: entry.after, after: entry.before }))
               : entries,
             created,
+            revisions: confirmed,
             at: Date.now(),
           })
         }
@@ -769,14 +778,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   )
 
   const applyFill = useCallback(
-    async (changes: CellChange[], skipped: number) => {
+    async ({ changes, conflicts, skipped }: ReturnType<typeof planFill>) => {
       if (busy.current || (!changes.length && !skipped)) return
       busy.current = true
       try {
         await pendingEdits.current
-        const { entries, failed } = await write(changes)
+        const { entries, failed, revisions } = await write(changes)
         const history: HistoryStep | undefined = entries.length
-          ? { entries, at: Date.now() }
+          ? { entries, revisions, at: Date.now() }
           : undefined
         if (history) {
           remember(undoStack.current, history)
@@ -784,20 +793,33 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         }
         const toast = show({
           title: t('spreadsheet.filled', { count: entries.length }),
-          description: failed.length
-            ? t('spreadsheet.skipped', { count: skipped + failed.length })
-            : skipped
-              ? t('spreadsheet.fillSkipped', { count: skipped })
-              : undefined,
-          action: history
+          description:
+            failed.length || conflicts.length
+              ? t('spreadsheet.skipped', { count: skipped + failed.length })
+              : skipped
+                ? t('spreadsheet.fillSkipped', { count: skipped })
+                : undefined,
+          action: conflicts.length
             ? {
-                label: t('undo'),
-                onClick: () => {
-                  focusGrid()
-                  void replayHistory('undo', history)
-                },
+                label: t('spreadsheet.showSkipped'),
+                onClick: () =>
+                  setPasteReport({
+                    anchor:
+                      gridRef.current?.querySelector(
+                        `[data-cell][data-row="${conflicts[0]!.row}"][data-col="${conflicts[0]!.col}"]`,
+                      ) ?? null,
+                    issues: conflicts,
+                  }),
               }
-            : undefined,
+            : history
+              ? {
+                  label: t('undo'),
+                  onClick: () => {
+                    focusGrid()
+                    void replayHistory('undo', history)
+                  },
+                }
+              : undefined,
         })
         if (history) history.toast = toast
       } finally {
@@ -1090,7 +1112,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           stopped = true
         }
       }
-      const { entries, failed } = await saving
+      const { entries, failed, revisions } = await saving
       applied += entries.length
       for (const { row, prop } of failed) {
         const target = existingTargets.get(cellKey(row, prop))!
@@ -1104,7 +1126,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       ]
         .filter(Boolean)
         .join(' · ')
-      const history: HistoryStep = { entries, created, at: Date.now() }
+      const history: HistoryStep = { entries, created, revisions, at: Date.now() }
       if (entries.length || created.length) {
         remember(undoStack.current, history)
         redoStack.current = []
@@ -1365,7 +1387,11 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       {pendingPaste || pasteReport ? (
         <PastePopover
           plan={pendingPaste ?? pasteReport!}
-          onApply={pendingPaste ? (append) => void applyPaste(pendingPaste, append) : undefined}
+          confirmation={
+            pendingPaste
+              ? { plan: pendingPaste, apply: (append) => void applyPaste(pendingPaste, append) }
+              : undefined
+          }
           onClose={closePaste}
         />
       ) : null}
@@ -2188,9 +2214,9 @@ function GroupSection({
   const rows = useMemo(() => flattenRows(query.data), [query.data])
   useReportRows(
     rows,
-    { spec, group: groupKey, pageSize: GROUP_PAGE },
+    query.isError ? null : { spec, group: groupKey, pageSize: GROUP_PAGE },
     order,
-    !collapsed && !query.isPlaceholderData && !query.isError,
+    !collapsed && !query.isPlaceholderData,
   )
   useEffect(() => {
     if (!query.isPlaceholderData) onRows(groupKey, rows)

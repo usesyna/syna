@@ -29,7 +29,7 @@ import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import { columnWrapLimit, GROUPABLE_TYPES, NOT_SORTABLE, WRAP_LIMITS } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
-import { moveVisible, toggleVisible } from '../model/viewState'
+import { toggleVisible } from '../model/viewState'
 import { useViewControls } from '../viewContext'
 import { CONFIGURABLE } from './PropertyDialog'
 
@@ -88,7 +88,9 @@ export function PropertyMenu({
     const target = index + step
     if (target < 0 || target >= order.length) return
     const beforeId = step === -1 ? order[target]! : (order[target + 1] ?? null)
-    controls.saveConfig({ visible_properties: moveVisible(order, prop.id, beforeId) })
+    void actions.updateView(controls.view.id, {
+      move_visible_property: { property_id: prop.id, before_id: beforeId },
+    })
   }
 
   return (

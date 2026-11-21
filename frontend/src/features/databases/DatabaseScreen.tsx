@@ -296,7 +296,7 @@ function DatabaseView({
 
   const openRowId = params.get('row')
   const rowMode = phoneScreen ? 'full' : config.row_open
-  const { reportRows, queries, viewRef } = useViewRowOrder()
+  const { reportRows, queries, registered, viewRef } = useViewRowOrder()
   const openAsPage = useCallback(
     (id: string, fromView: boolean, replace = false) => {
       const search = new URLSearchParams(location.search)
@@ -331,8 +331,8 @@ function DatabaseView({
     [openAsPage, openRowId, rowMode, updateParams, viewRef],
   )
   useEffect(() => {
-    if (openRowId && rowMode === 'full') openAsPage(openRowId, true, true)
-  }, [openRowId, openAsPage, rowMode])
+    if (openRowId && rowMode === 'full' && registered) openAsPage(openRowId, true, true)
+  }, [openRowId, openAsPage, registered, rowMode])
 
   const [lastClosed, setLastClosed] = useState<string | null>(null)
   const closeRow = useCallback(() => {

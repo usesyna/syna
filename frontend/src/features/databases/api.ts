@@ -508,7 +508,7 @@ export function writeRow(
   write: RowPatch,
   display: RowPatch = write,
   baseVersion?: number,
-): Promise<RowDetail> {
+): Promise<Schemas['DatabaseRowUpdateResult']> {
   const patchId = nextPatchId++
   const pending = pendingByRow.get(rowId) ?? []
   pending.push({ id: patchId, display })
@@ -528,8 +528,8 @@ export function writeRow(
       }),
     )
 
-  const run = async (): Promise<RowDetail> => {
-    let result: RowDetail
+  const run = async (): Promise<Schemas['DatabaseRowUpdateResult']> => {
+    let result: Schemas['DatabaseRowUpdateResult']
     try {
       try {
         result = await send(baseVersion ?? cachedVersion(queryClient, databaseId, rowId))
