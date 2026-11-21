@@ -13832,6 +13832,204 @@
         "title": "ImportTargetUpdate",
         "type": "object"
       },
+      "InboxFact": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project",
+          "level",
+          "title",
+          "created_at"
+        ],
+        "title": "InboxFact",
+        "type": "object"
+      },
+      "InboxFeed": {
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/InboxFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/InboxNotice"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/HomeAssignedRow"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "notices",
+          "facts",
+          "tasks"
+        ],
+        "title": "InboxFeed",
+        "type": "object"
+      },
+      "InboxNotice": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The start of the message or comment.",
+            "title": "Excerpt"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the web app opens it, from its root.",
+            "title": "Path",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.",
+            "title": "Place"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RefOut",
+            "description": "Where it happened: a conversation, a page, ..."
+          },
+          "target": {
+            "$ref": "#/components/schemas/RefOut",
+            "description": "What it is about: a message, a comment, ..."
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "kind",
+          "actor_id",
+          "source",
+          "target",
+          "thread_id",
+          "place",
+          "excerpt",
+          "path",
+          "created_at",
+          "read_at",
+          "actor"
+        ],
+        "title": "InboxNotice",
+        "type": "object"
+      },
       "IncomingWebhookCreate": {
         "properties": {
           "auth": {
@@ -50209,6 +50407,84 @@
         "summary": "Get Home",
         "tags": [
           "home"
+        ]
+      }
+    },
+    "/api/v1/me/inbox": {
+      "get": {
+        "operationId": "get_inbox",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "time_zone",
+            "required": false,
+            "schema": {
+              "default": "UTC",
+              "title": "Time Zone",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxFeed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Inbox",
+        "tags": [
+          "inbox"
         ]
       }
     },

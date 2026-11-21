@@ -32,12 +32,6 @@ export function useCaptureInbox(options: { poll?: boolean } = {}) {
   })
 }
 
-/** The number of captures waiting, for the sidebar. Null until it is known. */
-export function useCaptureCount(): number | null {
-  const inbox = useCaptureInbox({ poll: true })
-  return inbox.data ? inbox.data.length : null
-}
-
 export function useCreateCapture() {
   const queryClient = useQueryClient()
   return useMutation({

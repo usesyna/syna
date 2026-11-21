@@ -259,7 +259,9 @@ class ConversationSource:
                 if message.id not in hidden:
                     excerpt = with_names(message.body, names)[:EXCERPT_LENGTH] or None
             name = f"#{conversation.name}" if conversation.name is not None else None
-            rendered[notification.id] = Rendered(place=name, excerpt=excerpt, path=path)
+            rendered[notification.id] = Rendered(
+                place=name, excerpt=excerpt, path=path, withheld=notification.target_id in hidden
+            )
         return rendered
 
 

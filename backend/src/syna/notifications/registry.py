@@ -90,6 +90,7 @@ class Rendered:
     # Where the web app opens it, from its root (built with ``syna.weblinks``).
     path: str
     extra: dict = field(default_factory=dict)
+    withheld: bool = False
 
 
 class Source(Protocol):

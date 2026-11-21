@@ -82,6 +82,7 @@
   "allSpaces": "Tutti gli spazi",
   "solo": "Solo {{name}}",
   "waiting": "Qualcosa ti aspetta",
+  "inboxCount": "{{count}} in Inbox, di cui {{captures}} da archiviare",
   "inbox": "Inbox",
   "messages": "Messaggi",
   "allMessages": "Tutti i messaggi",

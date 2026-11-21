@@ -4,20 +4,17 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
-import type { SidebarNavItem } from '@/features/shell/Sidebar'
-import { useCaptureCount } from './api'
 import { isCaptureShortcut, onOpenQuickCapture, openQuickCapture } from './events'
 import { capturePaths } from './paths'
 import { QuickCaptureDialog } from './QuickCaptureDialog'
 
 /**
- * What the shell shows of quick capture: the inbox in the sidebar with its count, a palette
+ * What the shell shows of quick capture: palette
  * command and ⌘⇧K to capture from anywhere, and the dialog itself.
  */
 export function useCaptureShell() {
   const { t } = useTranslation('capture')
   const navigate = useNavigate()
-  const count = useCaptureCount()
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -34,14 +31,6 @@ export function useCaptureShell() {
     }
   }, [])
 
-  const navItem: Omit<SidebarNavItem, 'current'> = {
-    id: 'capture',
-    label: t('nav'),
-    icon: <Bookmark aria-hidden />,
-    href: capturePaths.inbox,
-    count: count ? count : undefined,
-    countLabel: count ? t('countLabel', { count }) : undefined,
-  }
   const commands: PaletteCommand[] = [
     {
       id: 'capture-new',
@@ -63,5 +52,5 @@ export function useCaptureShell() {
     },
   ]
   const dialog = <QuickCaptureDialog open={open} onOpenChange={setOpen} />
-  return { navItem, commands, dialog }
+  return { commands, dialog }
 }

@@ -1,0 +1,217 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ArrowUpRight, Send } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { errorMessage } from '@/api/errors'
+import { levelName } from '@/components/LevelTag'
+import { ListLoading } from '@/components/ListLoading'
+import { LoadError } from '@/components/LoadError'
+import { Avatar } from '@/components/ui/Avatar'
+import { AutoExtractedBadge } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
+import { Textarea } from '@/components/ui/Input'
+import { useReply } from '@/features/comments/api'
+import { linkify } from '@/features/comments/body'
+import { postMessage, conversationKeys } from '@/features/conversations/api'
+import { dueDay } from '@/features/home/feed'
+import { WorkspaceMark } from '@/features/home/WorkspaceMark'
+import { useShortcuts } from '@/features/memories/keys'
+import { useMemoryItem } from '@/features/memories/api'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { formatDate, formatRelative } from '@/lib/format'
+import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import type { Entry } from './feed'
+
+function Fact({ entry }: { entry: Entry & { kind: 'review' } }) {
+  const { t } = useTranslation('inbox')
+  const { t: common } = useTranslation()
+  const label = useWorkspaceLabel()
+  const query = useMemoryItem(entry.id)
+  if (query.isError) return <LoadError error={query.error} onRetry={() => void query.refetch()} />
+  if (!query.data) return <ListLoading rows={2} />
+  const fact = query.data
+  if (fact.evidence.some((e) => e.state !== 'available')) return null
+  return (
+    <>
+      <div className="mt-5 grid items-start gap-4 xl:grid-cols-2">
+        <div>
+          <h3 className="text-xs font-semibold text-fg-muted">{t('fact')}</h3>
+          <p className="my-2 whitespace-pre-wrap break-words">{fact.body || entry.title}</p>
+          {fact.origin === 'auto' && <AutoExtractedBadge />}
+        </div>
+        {fact.evidence.map((source) => (
+          <div
+            key={source.id}
+            className="space-y-2 rounded-md border border-border bg-subtle p-4 text-sm"
+          >
+            <h3 className="text-xs font-semibold text-fg-muted">{t('evidence')}</h3>
+            <strong>{source.title}</strong>
+            <blockquote className="whitespace-pre-wrap break-words">{source.excerpt}</blockquote>
+            {source.changed && <p className="text-warning-text">{t('changed')}</p>}
+            {source.id && (
+              <Link
+                className="inline-flex items-center gap-1 text-secondary-text hover:underline"
+                to={paths.memory(entry.workspace.slug, source.id)}
+              >
+                <ArrowUpRight aria-hidden className="size-4" />
+                {t('openSource')}
+              </Link>
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-sm text-fg-muted">
+        {t('destination', {
+          place: [label(entry.workspace), entry.fact.project].join(' / '),
+          level: levelName({ rank: fact.level_rank, name: entry.fact.level }, common),
+        })}
+      </p>
+    </>
+  )
+}
+
+function Reply({ entry }: { entry: Entry & { kind: 'people' } }) {
+  const { t } = useTranslation('inbox')
+  const notify = useToast()
+  const client = useQueryClient()
+  const [body, setBody] = useState('')
+  const field = useRef<HTMLTextAreaElement>(null)
+  useShortcuts({ r: () => field.current?.focus() })
+  const label = useWorkspaceLabel()
+  const n = entry.notice
+  const reply = useReply(n.source.id)
+  const send = useMutation({
+    mutationFn: async () => {
+      if (n.source.type === 'conversation') {
+        await postMessage(n.source.id, {
+          body: body.trim(),
+          thread_root_id: n.thread_id ?? n.target.id,
+        })
+        void client.invalidateQueries({ queryKey: conversationKeys.all })
+      } else if (n.thread_id) {
+        await reply.mutateAsync({ threadId: n.thread_id, body: linkify(body.trim()) })
+      }
+    },
+    onSuccess: () => {
+      setBody('')
+      notify({ title: t('sent') })
+    },
+    onError: (error) =>
+      notify({ tone: 'error', title: t('failed'), description: errorMessage(error) }),
+  })
+  return (
+    <div className="mt-5 space-y-4">
+      {n.actor && (
+        <p className="flex items-center gap-2 text-sm font-semibold">
+          <Avatar name={n.actor} userId={n.actor_id} size="sm" decorative />
+          {n.actor}
+        </p>
+      )}
+      {n.excerpt && (
+        <blockquote className="whitespace-pre-wrap break-words text-fg-muted">
+          {n.excerpt}
+        </blockquote>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (body.trim() && !send.isPending) send.mutate()
+        }}
+        className="space-y-2 rounded-md border border-border p-2 shadow-sm"
+      >
+        <Textarea
+          ref={field}
+          aria-label={t('reply')}
+          placeholder={n.actor ? t('replyTo', { name: n.actor }) : t('reply')}
+          className="border-transparent shadow-none"
+          rows={2}
+          value={body}
+          disabled={send.isPending}
+          onChange={(e) => setBody(e.target.value)}
+        />
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-xs text-fg-muted">
+            <WorkspaceMark workspace={entry.workspace} />
+            {t('replyIn', { workspace: label(entry.workspace) })}
+          </span>
+          <Button
+            size="sm"
+            variant="primary"
+            type="submit"
+            disabled={!body.trim() || send.isPending}
+          >
+            <Send aria-hidden />
+            {t('reply')}
+          </Button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+export function Detail({
+  entry,
+  title,
+  children,
+}: {
+  entry: Entry
+  title: string
+  children: React.ReactNode
+}) {
+  const { t, i18n } = useTranslation('inbox')
+  const label = useWorkspaceLabel()
+  const day = entry.kind === 'task' && dueDay(entry.row)
+  return (
+    <article className="max-w-3xl break-words p-4 sm:p-8">
+      <p className="flex flex-wrap items-center gap-1 text-xs text-fg-muted">
+        <WorkspaceMark workspace={entry.workspace} />
+        {[label(entry.workspace), entry.place, formatRelative(entry.at, i18n.language)]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+      <h2 className="mt-2 text-balance font-display text-2xl font-semibold">
+        {entry.kind === 'review' ? t('tabs.review') : title}
+      </h2>
+      {entry.kind === 'review' && <Fact entry={entry} />}
+      {entry.kind === 'people' && <Reply entry={entry} />}
+      {entry.kind === 'task' && (
+        <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
+          <dt className="text-fg-muted">{t('database')}</dt>
+          <dd>{entry.row.database_title}</dd>
+          <dt className="text-fg-muted">{t('due')}</dt>
+          <dd>{day && formatDate(day + 'T12:00:00', i18n.language)}</dd>
+        </dl>
+      )}
+      {entry.kind === 'file' && (
+        <div className="mt-5 space-y-2 rounded-md bg-subtle p-4 text-sm">
+          <p className="font-semibold">{t('personalCapture')}</p>
+          <p className="whitespace-pre-wrap">{entry.capture.excerpt}</p>
+          <p className="whitespace-pre-wrap">{entry.capture.note}</p>
+          {entry.capture.url && (
+            <a
+              className="text-secondary-text underline"
+              href={entry.capture.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {entry.capture.url}
+            </a>
+          )}
+        </div>
+      )}
+      <div className="mt-5 flex flex-wrap gap-2 border-t border-border pt-4">
+        {children}
+        {entry.href && (
+          <Button asChild size="sm" variant="ghost">
+            <Link to={entry.href}>
+              {t('open')}
+              <ArrowUpRight aria-hidden />
+            </Link>
+          </Button>
+        )}
+      </div>
+    </article>
+  )
+}

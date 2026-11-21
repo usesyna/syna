@@ -29,7 +29,7 @@ test.afterAll(async () => {
 
 test('a note is captured from the keyboard and filed into a project', async () => {
   await page.goto(`/w/${WORKSPACE}`)
-  await expect(page.getByRole('link', { name: /^Captures/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Inbox/ })).toBeVisible()
 
   await page.keyboard.press('ControlOrMeta+Shift+K')
   const dialog = page.getByRole('dialog', { name: 'Capture' })
@@ -82,7 +82,7 @@ test('the bookmarklet window saves a link, which waits in the inbox and can be d
   await expect(row).toContainText('example.invalid')
   await expect(row).toContainText('For the sidebar discussion')
   // The count in the sidebar follows the inbox.
-  await expect(page.getByRole('link', { name: /^Captures/ })).toContainText('1')
+  await expect(page.getByRole('link', { name: /^Inbox/ })).toContainText('1')
 
   await row.getByRole('button', { name: 'Edit' }).click()
   await page

@@ -1,0 +1,278 @@
+import { AtSign, FolderInput, ListChecks, ShieldCheck } from 'lucide-react'
+import { useContext, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ListLoading } from '@/components/ListLoading'
+import { LoadError } from '@/components/LoadError'
+import { Avatar } from '@/components/ui/Avatar'
+import { Count } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { Kbd } from '@/components/ui/Kbd'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { FileDialog } from '@/features/capture/FileDialog'
+import { WorkspaceMark } from '@/features/home/WorkspaceMark'
+import { dueDay, localDay } from '@/features/home/feed'
+import { useShortcuts } from '@/features/memories/keys'
+import { kindOf } from '@/features/notifications/kinds'
+import { ShellPageContext, TopBarSlot, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { cn } from '@/lib/cn'
+import { formatDate, formatRelative } from '@/lib/format'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { actionsFor, keyFor, useInboxActions } from './actions'
+import { InboxContext } from './api'
+import { Detail } from './Detail'
+import { kinds } from './feed'
+import type { Entry, Kind } from './feed'
+
+const icons = { people: AtSign, review: ShieldCheck, task: ListChecks, file: FolderInput }
+export function InboxPage() {
+  const inbox = useContext(InboxContext)!
+  const shell = useContext(ShellPageContext)!
+  const { t } = useTranslation('inbox')
+  usePageTitle(t('title'))
+  const scope = shell.allWorkspaces ? undefined : shell.workspace.id
+  if (inbox.error) return <LoadError error={inbox.error} onRetry={inbox.retry} />
+  if (inbox.loading) return <ListLoading className="px-6" />
+  return (
+    <Queue
+      key={scope ?? 'all'}
+      items={inbox.items.filter((i) => !scope || i.workspace.id === scope)}
+      hide={inbox.hide}
+    />
+  )
+}
+
+function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: string) => void }) {
+  const { t, i18n } = useTranslation('inbox')
+  const { t: noticeText } = useTranslation('notifications')
+  const label = useWorkspaceLabel()
+  const phone = useMediaQuery(PHONE)
+  const [groupBy, setGroupBy] = useState<'type' | 'workspace'>('type')
+  const [tab, setTab] = useState<Kind | 'all'>('all')
+  const [selection, setSelection] = useState<string | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const actions = useInboxActions(hide)
+  const visible = items.filter((i) => tab === 'all' || i.kind === tab)
+  const groups = new Map<string, Entry[]>()
+  for (const item of visible) {
+    const key = groupBy === 'type' ? item.kind : item.workspace.id
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(item)
+  }
+  const grouped = [...groups.values()].sort(([a], [b]) =>
+    groupBy === 'type'
+      ? kinds.indexOf(a!.kind) - kinds.indexOf(b!.kind)
+      : label(a!.workspace).localeCompare(label(b!.workspace), i18n.language),
+  )
+  const ordered = grouped.flat()
+  const current = ordered.find((i) => i.id === selection) ?? ordered[0]
+  const allowed = current ? actionsFor(current) : []
+  function move(by: number) {
+    if (!current) return
+    const next = ordered[ordered.indexOf(current) + by]
+    if (next) {
+      setSelection(next.id)
+      list.current?.querySelector<HTMLButtonElement>(`[data-entry="${next.id}"]`)?.focus()
+    }
+  }
+  function act(action: (typeof allowed)[number]) {
+    if (!current) return
+    const index = ordered.indexOf(current)
+    if (action !== 'file') setSelection((ordered[index + 1] ?? ordered[index - 1])?.id ?? null)
+    actions.act(current, action)
+  }
+  useShortcuts(
+    {
+      j: () => move(1),
+      k: () => move(-1),
+      ...(actions.undo && { z: actions.undo }),
+      ...Object.fromEntries(
+        allowed.map((action) => [
+          keyFor[action],
+          (event: KeyboardEvent) => {
+            if (!event.repeat && !actions.busy) act(action)
+          },
+        ]),
+      ),
+    },
+    !actions.filing,
+  )
+  function title(item: Entry) {
+    if (item.kind !== 'people') return item.title || t('untitled')
+    const notice = item.notice
+    const sentence = noticeText(`kinds.${kindOf(notice.kind)}`, {
+      context: notice.place ? 'place' : undefined,
+      place: notice.place,
+    })
+    return [notice.actor ?? noticeText('someone'), sentence].join(' ')
+  }
+  const detail = current && (
+    <Detail key={current.id} entry={current} title={title(current)}>
+      {allowed.map((action) => (
+        <Button
+          key={action}
+          size="sm"
+          variant={['approve', 'file', 'done'].includes(action) ? 'secondary' : 'ghost'}
+          disabled={actions.busy}
+          onClick={() => act(action)}
+        >
+          {t(`actions.${action}`)}
+          <Kbd>{keyFor[action].toUpperCase()}</Kbd>
+        </Button>
+      ))}
+    </Detail>
+  )
+  return (
+    <>
+      <TopBarSlot slot="actions">
+        <span className="hidden items-center gap-1 text-xs text-fg-muted sm:inline-flex">
+          <Kbd>J</Kbd>
+          <Kbd>K</Kbd>
+          {t('move')}
+        </span>
+        {actions.undo && (
+          <Button size="xs" variant="ghost" onClick={actions.undo} disabled={actions.busy}>
+            {t('undo')}
+            <Kbd>Z</Kbd>
+          </Button>
+        )}
+      </TopBarSlot>
+      <div
+        className={cn(
+          'min-h-full',
+          !phone && 'grid h-full grid-cols-[minmax(0,24rem)_minmax(0,1fr)]',
+        )}
+      >
+        <div ref={list} className="min-w-0 overflow-y-auto border-border p-3 sm:border-r">
+          <header className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <h1 className="font-display text-2xl font-semibold">
+              {t('title')}{' '}
+              <span className="text-sm font-normal text-fg-subtle">{ordered.length}</span>
+            </h1>
+            <SegmentedControl
+              label={t('group')}
+              value={groupBy}
+              onValueChange={setGroupBy}
+              options={[
+                { value: 'type', label: t('byType') },
+                { value: 'workspace', label: t('byWorkspace') },
+              ]}
+            />
+          </header>
+          <div
+            className="mt-3 flex gap-3 overflow-x-auto border-b border-border"
+            role="group"
+            aria-label={t('filter')}
+          >
+            {(['all', ...kinds] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={kind === tab}
+                onClick={() => {
+                  setTab(kind)
+                  setSelection(null)
+                }}
+                className={cn(
+                  'flex shrink-0 items-center gap-1 border-b-2 border-transparent px-1 py-2 text-xs text-fg-muted hover:text-fg focus-visible:shadow-focus',
+                  kind === tab && 'border-secondary font-semibold text-fg',
+                )}
+              >
+                {t(`tabs.${kind}`)}{' '}
+                <Count
+                  value={
+                    kind === 'all' ? items.length : items.filter((i) => i.kind === kind).length
+                  }
+                />
+              </button>
+            ))}
+          </div>
+          {grouped.map((group) => {
+            const first = group[0]!
+            const Icon = icons[first.kind]
+            return (
+              <section key={groupBy === 'type' ? first.kind : first.workspace.id} className="mt-4">
+                <h2 className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold text-fg-muted">
+                  {groupBy === 'type' ? (
+                    <Icon aria-hidden className="size-4" />
+                  ) : (
+                    <WorkspaceMark workspace={first.workspace} />
+                  )}
+                  {groupBy === 'type' ? t(`groups.${first.kind}`) : label(first.workspace)}{' '}
+                  <Count value={group.length} />
+                </h2>
+                <ul>
+                  {group.map((item) => {
+                    const Icon = icons[item.kind]
+                    const day = item.kind === 'task' && dueDay(item.row)
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          data-entry={item.id}
+                          aria-current={current?.id === item.id || undefined}
+                          onClick={() => setSelection(item.id)}
+                          className={cn(
+                            'flex w-full items-start gap-2 rounded-sm p-2 text-left hover:bg-subtle focus-visible:shadow-focus',
+                            current?.id === item.id && 'bg-secondary-soft',
+                          )}
+                        >
+                          {item.kind === 'people' && item.notice.actor ? (
+                            <Avatar
+                              name={item.notice.actor}
+                              userId={item.notice.actor_id}
+                              size="sm"
+                              decorative
+                            />
+                          ) : (
+                            <Icon
+                              aria-hidden
+                              className="mt-0.5 size-4 shrink-0 text-secondary-text"
+                            />
+                          )}
+                          <span className="min-w-0">
+                            <span className="line-clamp-2 text-sm font-medium">{title(item)}</span>
+                            <span className="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-subtle">
+                              <WorkspaceMark workspace={item.workspace} />
+                              {[label(item.workspace), item.place]
+                                .filter(Boolean)
+                                .join(' / ')} ·{' '}
+                              {day ? (
+                                <span
+                                  className={day < localDay(new Date()) ? 'text-danger' : undefined}
+                                >
+                                  {t('dueDate', {
+                                    date: formatDate(day + 'T12:00:00', i18n.language),
+                                  })}
+                                </span>
+                              ) : (
+                                formatRelative(item.at, i18n.language)
+                              )}
+                            </span>
+                          </span>
+                        </button>
+                        {phone && current?.id === item.id && detail}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            )
+          })}
+          {phone && !current && (
+            <EmptyState title={t('caughtUp')} description={t('empty')} className="p-6" />
+          )}
+        </div>
+        {!phone && (
+          <div className="min-w-0 overflow-y-auto">
+            {detail ?? (
+              <EmptyState title={t('caughtUp')} description={t('empty')} className="p-8" />
+            )}
+          </div>
+        )}
+      </div>
+      <FileDialog capture={actions.filing} onClose={actions.closeFile} />
+    </>
+  )
+}

@@ -1,0 +1,48 @@
+{
+  "title": "Inbox",
+  "group": "Group inbox",
+  "byType": "By type",
+  "byWorkspace": "By workspace",
+  "filter": "Filter inbox",
+  "tabs": {
+    "all": "All",
+    "people": "Mentions and replies",
+    "review": "To review",
+    "task": "Tasks",
+    "file": "To file"
+  },
+  "groups": {
+    "people": "Mentions and replies",
+    "review": "Facts to review",
+    "task": "Tasks due",
+    "file": "Captures and items to file"
+  },
+  "actions": {
+    "approve": "Approve",
+    "reject": "Reject",
+    "file": "File into project",
+    "done": "Mark done",
+    "dismiss": "Dismiss",
+    "snooze": "Snooze until tomorrow"
+  },
+  "fact": "The fact",
+  "evidence": "Source evidence",
+  "changed": "The source has changed since this fact was extracted.",
+  "openSource": "Open source",
+  "destination": "Approving adds this fact to {{place}} at the {{level}} level for use in answers.",
+  "personalCapture": "Capture in your personal workspace",
+  "reply": "Reply",
+  "replyTo": "Reply to {{name}}…",
+  "replyIn": "Replies in {{workspace}}",
+  "sent": "Reply sent",
+  "open": "Open",
+  "database": "Database",
+  "due": "Due",
+  "dueDate": "Due {{date}}",
+  "move": "Move",
+  "undo": "Undo",
+  "failed": "Couldn't complete the action",
+  "untitled": "Untitled",
+  "caughtUp": "You're up to date",
+  "empty": "Mentions, replies, comments on your pages, facts to review, captures to file and assigned tasks that are due will appear here."
+}

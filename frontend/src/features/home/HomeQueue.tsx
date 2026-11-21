@@ -10,6 +10,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import { FileDialog } from '@/features/capture/FileDialog'
 import type { Capture } from '@/features/capture/api'
 import { databaseKeys } from '@/features/databases/api'
+import { useInboxVisibility } from '@/features/inbox/visibility'
 import { notificationKeys } from '@/features/notifications/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
@@ -35,20 +36,6 @@ function primary(item: HomeItem): Action | undefined {
   if (item.kind === 'mention' || (item.kind === 'task' && item.row.complete_status)) return 'done'
 }
 
-function snoozes(key: string): Record<string, string> {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? '{}')
-    return Object.fromEntries(
-      Object.entries(saved).filter(
-        (pair): pair is [string, string] =>
-          typeof pair[1] === 'string' && pair[1] > localDay(new Date()),
-      ),
-    )
-  } catch {
-    return {}
-  }
-}
-
 export function HomeQueue({
   items,
   userId,
@@ -64,25 +51,18 @@ export function HomeQueue({
   const label = useWorkspaceLabel()
   const notify = useToast()
   const client = useQueryClient()
-  const key = 'syna.home.snooze.' + userId
-  const [snoozed, setSnoozed] = useState(() => snoozes(key))
-  const [today, setToday] = useState(() => localDay(new Date()))
+  const { hidden: snoozed, hide: snooze, today } = useInboxVisibility(userId)
   const [index, setIndex] = useState(0)
   const [filing, setFiling] = useState<Capture | null>(null)
   const [undo, setUndo] = useState<Undo | null>(null)
   const list = useRef<HTMLUListElement>(null)
-  useEffect(() => {
-    const tomorrow = new Date()
-    tomorrow.setHours(24, 0, 0, 0)
-    const timer = setTimeout(
-      () => setToday(localDay(new Date())),
-      tomorrow.getTime() - Date.now() + 1,
-    )
-    return () => clearTimeout(timer)
-  }, [today])
   const groups = prioritise(items, today, snoozed, expanded)
   const selected = Math.min(index, groups.queue.length - 1)
-  const refresh = () => client.invalidateQueries({ queryKey: ['home', userId] })
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ['home', userId] }),
+      client.invalidateQueries({ queryKey: ['inbox', userId] }),
+    ])
   const mutation = useMutation({
     mutationFn: async (operation: () => Promise<Undo | void>) => operation(),
     onSuccess: async (reverse) => {
@@ -95,19 +75,6 @@ export function HomeQueue({
     },
   })
 
-  function snooze(id: string, until?: string) {
-    setSnoozed((current) => {
-      const next = { ...current }
-      if (until) next[id] = until
-      else delete next[id]
-      try {
-        localStorage.setItem(key, JSON.stringify(next))
-      } catch {
-        /* Remains available in this tab. */
-      }
-      return next
-    })
-  }
   function act(item: HomeItem, action: Action) {
     if (mutation.isPending) return
     if (action === 'snooze') {

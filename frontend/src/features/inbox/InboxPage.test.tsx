@@ -1,0 +1,156 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
+import type { Workspace } from '@/api/hooks'
+import { ShellPageContext } from '@/features/shell/WorkspaceContext'
+import i18n from '@/i18n'
+import { InboxContext } from './api'
+import { entries } from './feed'
+import type { Entry } from './feed'
+import { InboxPage } from './InboxPage'
+
+const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+const at = '2026-11-21T12:00:00Z'
+const items = entries(
+  {
+    facts: [
+      {
+        id: 'fact',
+        workspace_id: 'studio',
+        title: 'Agreed date',
+        level: 'Internal',
+        project: 'Launch',
+        created_at: at,
+      },
+    ],
+    tasks: [
+      {
+        id: 'task',
+        workspace_id: 'studio',
+        title: 'Confirm date',
+        project_name: 'Launch',
+        project_slug: 'launch',
+        database_title: 'Deadlines',
+        due: '2026-11-21',
+        version: 3,
+        status_property: 'stage',
+        previous_status: 'open',
+        complete_status: 'closed',
+        updated_at: at,
+      },
+    ],
+    notices: [
+      {
+        id: 'notice',
+        workspace_id: 'studio',
+        kind: 'comment_reply',
+        actor: 'Ada',
+        actor_id: 'ada',
+        source: { type: 'page', id: 'page' },
+        target: { type: 'comment', id: 'comment' },
+        thread_id: 'thread',
+        place: 'Plan',
+        excerpt: 'Which date?',
+        path: '/w/studio',
+        read_at: null,
+        created_at: at,
+      },
+    ],
+  },
+  [],
+  [workspace],
+)
+
+async function show(queue: Entry[]) {
+  await i18n.changeLanguage('en')
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  })
+  client.setQueryData(['me'], { user: { id: 'ada', name: 'Ada' }, workspaces: [workspace] })
+  client.setQueryData(['memory', 'item', 'fact'], {
+    body: '14 January',
+    level_rank: 10,
+    evidence: [
+      { state: 'available', id: 'source', title: 'Agreement', excerpt: 'Confirmed for 14 January' },
+    ],
+  })
+  const calls: { path: string; body: unknown }[] = []
+  vi.stubGlobal('fetch', async (request: Request) => {
+    calls.push({ path: new URL(request.url).pathname, body: await request.json() })
+    return Response.json({
+      version: 4,
+      comment: {},
+      references: { users: [], items: [], pages: [] },
+    })
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ShellPageContext.Provider
+          value={{
+            workspace,
+            allWorkspaces: true,
+            setTitle: () => {},
+            topBarSlots: { actions: null, level: null, presence: null },
+          }}
+        >
+          <InboxContext.Provider
+            value={{ items: queue, hide: () => {}, loading: false, error: null, retry: () => {} }}
+          >
+            <InboxPage />
+          </InboxContext.Provider>
+        </ShellPageContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return calls
+}
+afterEach(() => vi.unstubAllGlobals())
+
+it.each([
+  ['a', 'approve'],
+  ['x', 'reject'],
+])('reviews the selected fact inline using %s', async (key, decision) => {
+  const calls = await show(items.filter((i) => i.kind === 'review'))
+  expect(screen.getByText('Confirmed for 14 January')).toBeVisible()
+  expect(screen.getByText(/Studio \/ Launch at the Internal level/)).toBeVisible()
+  fireEvent.keyDown(document, { key })
+  await waitFor(() =>
+    expect(calls).toContainEqual({ path: '/api/v1/memory/items/fact/review', body: { decision } }),
+  )
+})
+
+it('posts a reply to its original thread and ignores shortcuts while typing', async () => {
+  const calls = await show(items)
+  const field = screen.getByRole('textbox', { name: 'Reply' })
+  fireEvent.keyDown(field, { key: 'j' })
+  fireEvent.change(field, { target: { value: 'Friday works' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      path: '/api/v1/comment-threads/thread/comments',
+      body: { body: [{ type: 'text', text: 'Friday works', marks: [] }] },
+    }),
+  )
+  expect(screen.getByText('Which date?')).toBeVisible()
+})
+
+it('writes the completion status with the row version and undoes against the new version', async () => {
+  const calls = await show(items.filter((i) => i.kind === 'task'))
+  fireEvent.click(screen.getByRole('button', { name: /Mark done/ }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      path: '/api/v1/database-rows/task',
+      body: { base_version: 3, values: { stage: 'closed' } },
+    }),
+  )
+  await waitFor(() => expect(screen.getByRole('button', { name: /Mark done/ })).toBeEnabled())
+  fireEvent.keyDown(document, { key: 'z' })
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      path: '/api/v1/database-rows/task',
+      body: { base_version: 4, values: { stage: 'open' } },
+    }),
+  )
+})

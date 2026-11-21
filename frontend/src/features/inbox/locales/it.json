@@ -1,0 +1,48 @@
+{
+  "title": "Inbox",
+  "group": "Raggruppa Inbox",
+  "byType": "Per tipo",
+  "byWorkspace": "Per spazio",
+  "filter": "Filtra Inbox",
+  "tabs": {
+    "all": "Tutto",
+    "people": "Menzioni e risposte",
+    "review": "Da rivedere",
+    "task": "Attività",
+    "file": "Da archiviare"
+  },
+  "groups": {
+    "people": "Menzioni e risposte",
+    "review": "Fatti da rivedere",
+    "task": "Attività in scadenza",
+    "file": "Catture e da archiviare"
+  },
+  "actions": {
+    "approve": "Approva",
+    "reject": "Rifiuta",
+    "file": "Archivia in un progetto",
+    "done": "Segna come fatta",
+    "dismiss": "Rimuovi dall’Inbox",
+    "snooze": "Posticipa a domani"
+  },
+  "fact": "Il fatto",
+  "evidence": "La prova",
+  "changed": "La fonte è cambiata dopo l’estrazione di questo fatto.",
+  "openSource": "Apri la fonte",
+  "destination": "Se lo approvi, il fatto sarà disponibile in {{place}}, livello {{level}}, e Chiedi potrà usarlo nelle risposte.",
+  "personalCapture": "Cattura nel tuo spazio personale",
+  "reply": "Rispondi",
+  "replyTo": "Rispondi a {{name}}…",
+  "replyIn": "Risponde in {{workspace}}",
+  "sent": "Risposta inviata",
+  "open": "Apri",
+  "database": "Database",
+  "due": "Scadenza",
+  "dueDate": "Scadenza {{date}}",
+  "move": "Muovi",
+  "undo": "Annulla",
+  "failed": "Impossibile completare l’azione",
+  "untitled": "Senza titolo",
+  "caughtUp": "Sei in pari",
+  "empty": "Qui arrivano menzioni e risposte, commenti sulle tue pagine, fatti da rivedere, catture da archiviare e attività assegnate a te in scadenza."
+}

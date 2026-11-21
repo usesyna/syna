@@ -4300,6 +4300,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/inbox': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Inbox */
+    get: operations['get_inbox']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/projects': {
     parameters: {
       query?: never
@@ -13470,6 +13487,89 @@ export interface components {
       level_rank?: number | null
       /** Parent Page Id */
       parent_page_id?: string | null
+    }
+    /** InboxFact */
+    InboxFact: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level */
+      level: string
+      /** Project */
+      project: string
+      /** Title */
+      title: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** InboxFeed */
+    InboxFeed: {
+      /** Facts */
+      facts: components['schemas']['InboxFact'][]
+      /** Notices */
+      notices: components['schemas']['InboxNotice'][]
+      /** Tasks */
+      tasks: components['schemas']['HomeAssignedRow'][]
+    }
+    /** InboxNotice */
+    InboxNotice: {
+      /** Actor */
+      actor: string | null
+      /** Actor Id */
+      actor_id: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Excerpt
+       * @description The start of the message or comment.
+       */
+      excerpt: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @description `mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
+       */
+      kind: string
+      /**
+       * Path
+       * @description Where the web app opens it, from its root.
+       */
+      path: string
+      /**
+       * Place
+       * @description The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.
+       */
+      place: string | null
+      /** Read At */
+      read_at: string | null
+      /** @description Where it happened: a conversation, a page, ... */
+      source: components['schemas']['RefOut']
+      /** @description What it is about: a message, a comment, ... */
+      target: components['schemas']['RefOut']
+      /** Thread Id */
+      thread_id: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** IncomingWebhookCreate */
     IncomingWebhookCreate: {
@@ -34195,6 +34295,47 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HomeFeed']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_inbox: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        time_zone?: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InboxFeed']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

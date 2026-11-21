@@ -79,6 +79,8 @@ export function useSidebarContents(workspaces: Workspace[], me: string, solo?: s
     // Drop the previous scope's projections while the server recomputes them.
     for (const queryKey of [
       ['home'],
+      ['inbox'],
+      ['memory', 'item'],
       ['project-directory'],
       queryKeys.projects(workspaceId),
       conversationKeys.list(workspaceId),
@@ -95,6 +97,8 @@ export function useSidebarContents(workspaces: Workspace[], me: string, solo?: s
   )
   useRealtime(RESYNC, () => {
     void client.resetQueries({ queryKey: ['home'] })
+    void client.resetQueries({ queryKey: ['inbox'] })
+    void client.resetQueries({ queryKey: ['memory', 'item'] })
     void client.resetQueries({ queryKey: ['project-directory'] })
     void client.resetQueries({ queryKey: ['favourites'] })
     void client.invalidateQueries({ queryKey: queryKeys.me })

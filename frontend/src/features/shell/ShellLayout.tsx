@@ -24,6 +24,7 @@ import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
+import { InboxContext, useInbox } from '@/features/inbox/api'
 import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
@@ -155,7 +156,14 @@ export function ShellLayout() {
       }
       if (target && !stay) {
         const inDirectory = workspace && pathname === paths.projects(workspace.slug)
-        void navigate(inDirectory ? paths.projects(target.slug) : paths.workspace(target.slug))
+        const inInbox = workspace && pathname === paths.inbox(workspace.slug)
+        void navigate(
+          inInbox
+            ? paths.inbox(target.slug)
+            : inDirectory
+              ? paths.projects(target.slug)
+              : paths.workspace(target.slug),
+        )
       }
     },
     [workspaces, modeKey, navigate, workspace, pathname],
@@ -266,6 +274,10 @@ export function ShellLayout() {
   useAskShortcut(navigationWorkspace?.slug, !solo)
   const automationShell = useAutomationShell(workspace, pathname)
   const captureShell = useCaptureShell()
+  const inbox = useInbox()
+  const inboxItems = solo
+    ? inbox.items.filter((item) => item.workspace.id === workspace?.id)
+    : inbox.items
   const notifications = useNotificationCounts()
   // A personal preference: the column the sidebar takes can be given back to the page.
   const phone = useMediaQuery(PHONE)
@@ -278,11 +290,18 @@ export function ShellLayout() {
   const conversationCommands = useConversationCommands(workspace)
   const toolEntries = useToolEntries(navigationWorkspace, {
     capture: {
-      ...captureShell.navItem,
+      href: paths.inbox(
+        (solo || workspace?.role !== 'guest' ? workspace : navigationWorkspace)?.slug ?? '',
+      ),
       id: 'inbox',
       label: ts('inbox'),
       icon: <Inbox aria-hidden />,
-      count: solo && workspace?.kind !== 'personal' ? undefined : captureShell.navItem.count,
+      exact: true,
+      count: inboxItems.length || undefined,
+      countLabel: ts('inboxCount', {
+        count: inboxItems.length,
+        captures: inboxItems.filter((item) => item.kind === 'file').length,
+      }),
     },
   })
   const placeEntries = usePlaceEntries(workspace, { automations: automationShell.navItem })
@@ -563,7 +582,7 @@ export function ShellLayout() {
                           (w) => w.workspace_id === item.id && w.unread > 0,
                         ),
                       ) ||
-                      (item.kind === 'personal' && Boolean(captureShell.navItem.count)),
+                      inbox.items.some((entry) => entry.workspace.id === item.id),
                   }))}
                   onWorkspaceSelect={selectMode}
                   onCreateWorkspace={() => setCreatingWorkspace(true)}
@@ -657,7 +676,9 @@ export function ShellLayout() {
                 <Outlet />
               </GuestGate>
             ) : (
-              <Outlet />
+              <InboxContext.Provider value={inbox}>
+                <Outlet />
+              </InboxContext.Provider>
             )}
           </AppShell>
         </SidebarArrangementProvider>

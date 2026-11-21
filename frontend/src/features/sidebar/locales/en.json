@@ -82,6 +82,7 @@
   "allSpaces": "All workspaces",
   "solo": "Only {{name}}",
   "waiting": "Something is waiting for you",
+  "inboxCount": "{{count}} in your inbox, including {{captures}} to file",
   "inbox": "Inbox",
   "messages": "Messages",
   "allMessages": "All messages",

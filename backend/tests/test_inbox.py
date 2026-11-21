@@ -1,0 +1,84 @@
+from datetime import date
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.inbox.router import _due_day
+
+from .conftest import Actor, World
+from .database_support import add_property, create_database, create_row
+from .messaging import create_channel, join, mention, post
+from .test_memory_api import extracted, imported, queue_reviews
+from .test_notifications import open_thread, page, text
+
+
+async def inbox(actor: Actor, workspace: str | None = None) -> dict:
+    response = await actor.client.get(
+        "/me/inbox", params={"workspace_id": workspace} if workspace else {}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_facts_require_current_access_to_fact_and_every_source(
+    world: World, db: AsyncSession
+) -> None:
+    await queue_reviews(world, world.general)
+    await queue_reviews(world, world.secret)
+    private = await imported(db, world.secret, "private contract", level_rank=0)
+    await extracted(db, "Private terms", private)
+    source = await imported(db, world.general, "contract", level_rank=0)
+    fact = await extracted(db, "Review the contract", source)
+    assert [row["id"] for row in (await inbox(world.editor))["facts"]] == [str(fact.id)]
+    assert not (await inbox(world.viewer))["facts"]
+    assert not (await inbox(world.editor, world.other))["facts"]
+    source.level_rank = 20
+    await db.commit()
+    assert not (await inbox(world.editor))["facts"]
+
+
+async def test_only_due_assigned_readable_rows(world: World) -> None:
+    table = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, table, "Owner", "person")
+    due = await add_property(world.owner, table, "Due", "date")
+    mine = {person["id"]: [str(world.editor.id)], due["id"]: "2001-01-01"}
+    await create_row(world.owner, table, "Due", values=mine)
+    await create_row(world.owner, table, "Hidden", values=mine, level_rank=20)
+    await create_row(world.owner, table, "Later", values={**mine, due["id"]: "2099-01-01"})
+    await create_row(
+        world.owner, table, "No deadline", values={person["id"]: [str(world.editor.id)]}
+    )
+    other = await create_database(world.owner, world.other_general)
+    lead = await add_property(world.owner, other, "Lead", "person")
+    deadline = await add_property(world.owner, other, "Deadline", "date")
+    await create_row(
+        world.owner,
+        other,
+        "Other workspace",
+        values={
+            lead["id"]: [str(world.editor.id)],
+            deadline["id"]: "2002-01-01",
+        },
+    )
+    assert {r["title"] for r in (await inbox(world.editor))["tasks"]} == {"Due", "Other workspace"}
+    assert [r["title"] for r in (await inbox(world.editor, world.other))["tasks"]] == [
+        "Other workspace"
+    ]
+    assert not (await inbox(world.viewer, world.other))["tasks"]
+    assert not (await inbox(world.owner))["tasks"]
+    assert _due_day("2026-11-22T01:00:00Z", ZoneInfo("America/New_York")) == date(2026, 11, 21)
+
+
+async def test_notifications_include_mentions_replies_and_comments_on_my_page(world: World) -> None:
+    channel = await create_channel(world.owner, world.general, "inbox", level_rank=0)
+    await join(world.editor, channel)
+    root = await post(world.editor, channel, "Question")
+    await post(world.owner, channel, "Reply", thread_root_id=root["id"])
+    await post(world.owner, channel, f"{mention(world.editor)} please check")
+    target = await page(world.editor, world.general, "My plan")
+    await open_thread(world.owner, target["id"], text("Comment on the plan"))
+    rows = (await inbox(world.editor))["notices"]
+    assert {r["kind"] for r in rows} == {"mention", "thread_reply", "comment_thread_opened"}
+    assert not (await inbox(world.editor, world.other))["notices"]
+    await world.editor.client.post("/notifications/read", json={})
+    assert not (await inbox(world.editor))["notices"]
