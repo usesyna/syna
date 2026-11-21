@@ -46,6 +46,7 @@ import type { DatabaseContextValue } from './context'
 import { defaultLeaf, filterNeedsRepair } from './model/filters'
 import { viewConfig } from './model/types'
 import type { Database, FilterNode, Property, Row, Sort, View, ViewConfig } from './model/types'
+import { personNameLookup } from './model/values'
 import type { PasteContext } from './model/values'
 import {
   decodeAdhoc,
@@ -148,19 +149,14 @@ function DatabaseView({
   }, [])
   const memberList = useMemo(() => members.data ?? [], [members.data])
   const cells = useMemo<PasteContext>(() => {
-    const names = new Map<string, string>(learned)
-    for (const member of memberList) names.set(member.user_id, member.name)
-    names.set(me.id, me.name)
+    const directory = new Map(memberList.map((member) => [member.user_id, member.name]))
+    if (workspace.kind === 'personal') directory.set(me.id, me.name)
     return {
       locale: i18n.language,
-      userName: (id) => names.get(id),
-      userIdByName: (name) => {
-        const folded = name.trim().toLocaleLowerCase()
-        for (const [id, value] of names) if (value.toLocaleLowerCase() === folded) return id
-        return undefined
-      },
+      userName: (id) => directory.get(id) ?? (id === me.id ? me.name : learned.get(id)),
+      userIdByName: personNameLookup(directory),
     }
-  }, [learned, memberList, me.id, me.name, i18n.language])
+  }, [learned, memberList, me.id, me.name, workspace.kind, i18n.language])
 
   // --- The open view and its unsaved changes -----------------------------------
 

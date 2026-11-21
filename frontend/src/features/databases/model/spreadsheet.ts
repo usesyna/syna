@@ -84,12 +84,13 @@ export type PasteIssue = CellPos & {
     'readOnly' | 'unsupported' | 'invalid' | 'option' | 'conflict' | 'writeFailed' | 'notAttempted'
 }
 
-export type CellSource = Schemas['SpreadsheetSource']
+export type CellSource = Schemas['SpreadsheetSource'] & { property_type?: Property['type'] }
 
 export function cellSource(row: Row, prop: Property): CellSource {
   return {
     row_id: row.id,
     property_id: prop.id,
+    property_type: prop.type,
     expected_version: row.version,
     expected_value: cellValue(row, prop) ?? null,
     level_rank: row.level_rank,
@@ -115,12 +116,37 @@ function conflicting<T>(matches: T[], prop: Property, value: (cell: T) => unknow
   return matches.some((cell) => !sameCellValue(prop, value(cell), first))
 }
 
+function parsePasteCell(
+  prop: Property,
+  text: string,
+  ctx: PasteContext,
+  source: CellSource | undefined,
+  types: ReadonlyMap<string, Property['type']>,
+) {
+  if (
+    prop.type === 'person' &&
+    source &&
+    (source.property_type ?? types.get(source.property_id)) === 'person'
+  ) {
+    const ids = source.expected_value ?? []
+    return Array.isArray(ids) &&
+      ids.length <= 100 &&
+      ids.every((id) => typeof id === 'string' && ctx.userName(id) !== undefined)
+      ? { value: ids }
+      : undefined
+  }
+  return parseCellText(prop, text, ctx)
+}
+
 export function planPaste(
   targets: { row: number; col: number; text: string; source?: number }[],
   rows: Row[],
   props: Property[],
   ctx: PasteContext,
+  inputs: CellSource[] = [],
+  schema: Property[] = props,
 ) {
+  const types = new Map(schema.map((prop) => [prop.id, prop.type]))
   const issues: PasteIssue[] = []
   const accepted: PasteCell[] = []
   const byCell = new Map<string, PasteCell[]>()
@@ -130,7 +156,13 @@ export function planPaste(
     else if (prop.type === 'relation' || prop.type === 'files')
       issues.push({ row, col, prop, reason: 'unsupported' })
     else {
-      const parsed = parseCellText(prop, text, ctx)
+      const parsed = parsePasteCell(
+        prop,
+        text,
+        ctx,
+        source === undefined ? undefined : inputs[source],
+        types,
+      )
       if (!parsed || parsed.newOptions?.length) {
         issues.push({ row, col, prop, reason: parsed ? 'option' : 'invalid' })
         continue

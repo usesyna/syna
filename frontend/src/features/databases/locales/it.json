@@ -563,6 +563,8 @@
     "columnMoved": "Colonna spostata"
   },
   "spreadsheet": {
+    "editConflict": "La riga è cambiata o la cella non è più modificabile. Riaprila per riprovare.",
+    "historyRetry": "Alcune modifiche non sono state applicate. Riprova con Annulla o Ripeti.",
     "editRow": "{{name}} · Riga {{row}}",
     "previousCell": "Cella precedente",
     "nextCell": "Cella successiva",

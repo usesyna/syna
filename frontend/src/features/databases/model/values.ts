@@ -327,6 +327,16 @@ export function cellText(prop: Property, value: unknown, ctx: CellContext): stri
   }
 }
 
+/** Only unique display names identify a person on the plain-text clipboard. */
+export function personNameLookup(names: ReadonlyMap<string, string>) {
+  const ids = new Map<string, string | undefined>()
+  for (const [id, name] of names) {
+    const key = name.trim().toLocaleLowerCase()
+    ids.set(key, ids.has(key) ? undefined : id)
+  }
+  return (name: string) => ids.get(name.trim().toLocaleLowerCase())
+}
+
 /** Looks a person up by name, for pasted text. */
 export interface PasteContext extends CellContext {
   userIdByName: (name: string) => string | undefined

@@ -709,6 +709,50 @@ async def test_delete_and_restore_properties_updates_every_saved_view(
     assert [row["title"] for row in after["rows"]] == [row["title"] for row in before["rows"]]
 
 
+async def test_saving_active_sorts_and_filters_preserves_detached_branches(world: World) -> None:
+    client = world.editor.client
+    database = await create_database(world.editor, world.general, level_rank=0)
+    a, b, c = [
+        (await add_property(world.editor, database, name, "text"))["id"]
+        for name in ("First", "Deleted", "Last")
+    ]
+    view_url = f"/database-views/{database['views'][0]['id']}"
+    property_url = f"/databases/{database['id']}/properties/{b}"
+
+    def rule(prop, value):
+        return {"property": prop, "operator": "equals", "value": value}
+
+    def sort(prop, direction="ascending"):
+        return {"property": prop, "direction": direction}
+
+    hidden = {"or": [rule(b, "x"), rule(b, "y")]}
+    original = {"and": [rule(a, "A"), hidden, {"or": [rule(b, "B"), rule(c, "C")]}]}
+    saved = await client.patch(
+        view_url,
+        json={
+            "config": {
+                "sorts": [sort(a), sort(b), sort(c)],
+                "filter": original,
+            }
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert (await client.delete(property_url)).status_code == 200
+    edited = {
+        "sorts": [sort(a, "descending"), sort(c)],
+        "filter": {"and": [rule(a, "new"), {"or": [rule(c, "edited")]}]},
+    }
+    active = await client.patch(view_url, json={"config": edited})
+    assert active.status_code == 200, active.text
+    assert {k: active.json()["config"][k] for k in edited} == edited
+    assert (await client.post(f"{property_url}/restore")).status_code == 200
+    [view] = (await client.get(f"/databases/{database['id']}/views")).json()
+    assert view["config"]["sorts"] == [sort(a, "descending"), sort(b), sort(c)]
+    assert view["config"]["filter"] == {
+        "and": [rule(a, "new"), hidden, {"or": [rule(b, "B"), rule(c, "edited")]}]
+    }
+
+
 @pytest.mark.parametrize("explicit_order", [True, False])
 async def test_moving_a_visible_property_preserves_the_order_for_restore(
     world: World, explicit_order: bool

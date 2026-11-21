@@ -581,7 +581,9 @@ export function useDatabaseActions(database: Database) {
       } else if (!quiet) {
         notify({ title: t('rows.restored', { count: rows.length }) })
       }
-      return !failure
+      // A failed bulk restore is atomic. It does not identify an individual missing row.
+      if (!failure) return 'restored'
+      return rows.length === 1 && isApiError(failure, 404) ? 'gone' : 'retry'
     }
 
     async function trashRows(rows: Row[], quiet = false) {
@@ -655,7 +657,15 @@ export function useDatabaseActions(database: Database) {
         void invalidatePages(queryClient)
       }
       void invalidateRows(queryClient, id)
-      return trashed
+      const retry = rows.filter((_, index) => {
+        const result = results[index]
+        return (
+          result?.status === 'rejected' &&
+          !isApiError(result.reason, 404) &&
+          !isApiError(result.reason, 409)
+        )
+      })
+      return { trashed, retry }
     }
 
     async function bulkUpdate(rows: Row[], values: Record<string, unknown>, display = values) {

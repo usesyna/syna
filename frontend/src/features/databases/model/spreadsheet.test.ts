@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { fillRange, planFill, planPaste, readClipboard, writeClipboard } from './spreadsheet'
+import { personNameLookup } from './values'
+import {
+  cellSource,
+  fillRange,
+  planFill,
+  planPaste,
+  readClipboard,
+  writeClipboard,
+} from './spreadsheet'
 import type { Property, PropertyType, Row } from './types'
 
 const prop = (id: string, type: PropertyType) => ({ id, name: id, type, config: {} }) as Property
@@ -41,6 +49,40 @@ describe('spreadsheet clipboard', () => {
     expect(
       readClipboard({ getData: (type) => formats.get(type) ?? '', types: [...formats.keys()] }),
     ).toEqual({ data: [['text']], sources })
+  })
+
+  it('preserves validated person IDs across columns and rejects ambiguous pasted names', () => {
+    const people = new Map([
+      ['a', 'Sam'],
+      ['b', 'SAM'],
+      ['c', 'Ren'],
+    ])
+    const context = {
+      ...ctx,
+      userName: (id: string) => people.get(id),
+      userIdByName: personNameLookup(people),
+    }
+    const person = prop('assignee', 'person')
+    const inputs = ['a', 'b', 'missing'].map((id) => cellSource(row({ assignee: [id] }), person))
+    const targets = inputs.map((_, index) => ({ row: index, col: 0, text: 'Sam', source: index }))
+    const props = [prop('reviewer', 'person')]
+    const plan = planPaste(targets, [], props, context, inputs)
+    expect(plan.accepted.map(({ value, sources }) => [value, sources])).toEqual([
+      [['a'], [0]],
+      [['b'], [1]],
+    ])
+    expect(plan.issues).toMatchObject([{ row: 2, reason: 'invalid' }])
+    const plain = planPaste(
+      [
+        { row: 0, col: 0, text: ' Sam ' },
+        { row: 1, col: 0, text: 'ren' },
+      ],
+      [],
+      props,
+      context,
+    )
+    expect(plain.accepted.map(({ value }) => value)).toEqual([['c']])
+    expect(plain.issues).toMatchObject([{ row: 0, reason: 'invalid' }])
   })
 
   it('reads external table rows, keeping blank columns and ignoring embedded markup', () => {

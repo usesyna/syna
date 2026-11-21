@@ -81,6 +81,83 @@ def _prune_filter(node: dict[str, Any], missing: Callable[[str], bool]) -> dict[
     return None if missing(node["property"]) else node
 
 
+def _merge_filter(
+    original: dict[str, Any], edited: dict[str, Any] | None, detached: set[str]
+) -> dict[str, Any] | None:
+    """Put detached branches back beside their surviving siblings at each edited group."""
+    active = _prune_filter(original, detached.__contains__)
+    if active == original:
+        return edited
+    if edited is None:
+        return _prune_filter(original, lambda prop: prop not in detached)
+    if active == edited:
+        return original
+
+    old_join = next((key for key in ("and", "or") if key in original), None)
+    new_join = next((key for key in ("and", "or") if key in edited), None)
+    if active is None:
+        # Preserve a wholly detached subtree with its original join.
+        if new_join:
+            hidden = original[old_join] if old_join == new_join else [original]
+            return {new_join: [*hidden, *edited[new_join]]}
+        return {"and": [original, edited]}
+    # A single replacement condition can occupy the surviving slot of an old group.
+    assert old_join is not None
+    children = original[old_join]
+    replacements = list(edited[new_join]) if new_join else [edited]
+    projected = [_prune_filter(child, detached.__contains__) for child in children]
+    matched: dict[int, int] = {}
+    available = list(range(len(replacements)))
+    # Match unchanged siblings first, then edited leaves by property and groups by position.
+    for exact in (True, False):
+        for index, child in enumerate(projected):
+            if child is None or index in matched:
+                continue
+            for slot in available:
+                candidate = replacements[slot]
+                same = (
+                    child == candidate
+                    if exact
+                    else child.get("property") == candidate.get("property")
+                )
+                if same:
+                    matched[index] = slot
+                    available.remove(slot)
+                    break
+    # Unmatched hidden children precede the next matched sibling, or follow the last one.
+    before: list[list[dict[str, Any]]] = [[] for _ in range(len(replacements) + 1)]
+    anchor = len(replacements)
+    for index in reversed(range(len(children))):
+        if index in matched:
+            anchor = matched[index]
+            replacements[anchor] = _merge_filter(children[index], replacements[anchor], detached)
+        elif hidden := _merge_filter(children[index], None, detached):
+            before[anchor].append(hidden)
+    result = []
+    for slot, child in enumerate(replacements):
+        result.extend(reversed(before[slot]))
+        result.append(child)
+    result.extend(reversed(before[-1]))
+    return {new_join or old_join: result}
+
+
+def _merge_sorts(
+    original: list[dict[str, str]], edited: list[dict[str, str]], detached: set[str]
+) -> list[dict[str, str]]:
+    # A detached sort stays before its next surviving neighbour, or at the end.
+    result = list(edited)
+    anchor = len(result)
+    for sort in reversed(original):
+        prop = sort["property"]
+        if prop in detached:
+            result.insert(anchor, sort)
+        else:
+            anchor = next(
+                (i for i, entry in enumerate(result) if entry["property"] == prop), anchor
+            )
+    return result
+
+
 def _prune_config(config: dict[str, Any], missing: Callable[[str], bool]) -> dict[str, Any]:
     """Remove references to selected properties while keeping the other options and their order."""
     clean = config.copy()
@@ -464,6 +541,14 @@ async def update_view(
             if "group_by" in patch and config.get("group_by") in detached_ids:
                 config.update(group_order=[], hidden_groups=[])
             next_config = clean_config(patch, schema, config)
+            if detached_ids and "sorts" in patch:
+                next_config["sorts"] = _merge_sorts(
+                    config.get("sorts", []), next_config["sorts"], detached_ids
+                )
+            if detached_ids and "filter" in patch and config.get("filter"):
+                next_config["filter"] = _merge_filter(
+                    config["filter"], next_config["filter"], detached_ids
+                )
             for key in ("property_widths", "property_wrap_limits", "calculations"):
                 if key in patch:
                     next_config[key].update(

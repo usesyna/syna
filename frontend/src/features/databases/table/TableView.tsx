@@ -1,4 +1,4 @@
-import type { Schemas } from '@/api/client'
+import { isApiError, type Schemas } from '@/api/client'
 import {
   OpenRowContext,
   RevealRowContext,
@@ -62,6 +62,7 @@ import { useDatabaseContext } from '../context'
 import { valuesForFilter, quickFilter } from '../model/filters'
 import { inRange, keyAction, pasteTargets } from '../model/grid'
 import {
+  cellKey,
   cellSource,
   clipboardCell,
   planPaste,
@@ -84,6 +85,7 @@ import { PropertyMenu } from '../properties/PropertyMenu'
 import { useViewControls } from '../viewContext'
 import { useCellDrag } from './cellDrag'
 import { offerTime, takeOffer } from '../undoOffer'
+import type { EditingCell } from './gridStore'
 import { GridStore, parseSlice, useGridState, useRowSlice } from './gridStore'
 import { planHistory, remember, replayRevisions } from './history'
 import type { HistoryEntry, HistoryStep, RowTransition } from './history'
@@ -149,8 +151,7 @@ interface TableApi {
   onFillDown: (event: PointerEvent) => void
   phone: boolean
   commit: (
-    row: number,
-    col: number,
+    editor: EditingCell,
     display: unknown,
     options?: { close?: boolean; move?: Direction },
   ) => void
@@ -286,6 +287,9 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const lastSelected = useRef<number | null>(null)
   const undoStack = useRef<HistoryStep[]>([])
   const redoStack = useRef<HistoryStep[]>([])
+  const rowWrites = useRef(new Map<string, Promise<void>>())
+  // Only contiguous versions acknowledged by our own saves can advance an editor's snapshot.
+  const localVersions = useRef(new Map<string, { from: number; to: number }>())
   const pendingEdits = useRef(Promise.resolve())
   const [menuCell, setMenuCell] = useState<CellPos | null>(null)
   const [pendingPaste, setPendingPaste] = useState<PastePlan | null>(null)
@@ -298,6 +302,12 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   // Rows and columns that went away take the cursor with them.
   useEffect(() => {
     const { cursor, editing } = store.get()
+    if (
+      editing &&
+      (rows[editing.row]?.id !== editing.snapshot.row.id ||
+        columns[editing.col]?.prop.id !== editing.snapshot.prop.id)
+    )
+      store.set({ editing: null })
     if (!cursor) return
     if (cursor.row >= rows.length || cursor.col >= columns.length) {
       store.set({
@@ -308,10 +318,10 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
             }
           : null,
         anchor: null,
-        editing: editing && editing.row < rows.length ? editing : null,
+        editing: null,
       })
     }
-  }, [rows.length, columns.length, store])
+  }, [rows, columns, store])
 
   // --- Virtual rows (flat) ---------------------------------------------------
 
@@ -484,20 +494,22 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
 
   const write = useCallback(
     async (
-      changes: CellChange[],
+      changes: (CellChange & { expectedValue?: unknown })[],
       sources: CellSource[] = [],
       appended: Schemas['SpreadsheetCell'][] = [],
       defaults: Record<string, unknown> = {},
     ) => {
-      const cells = changes.map(({ row, prop, display, sources, minimumLevel }) => ({
-        row_id: row.id,
-        property_id: prop.id,
-        expected_version: row.version,
-        expected_value: cellValue(row, prop) ?? null,
-        minimum_level: minimumLevel ?? row.level_rank,
-        value: writeValueOf(prop, display) ?? null,
-        sources,
-      }))
+      const cells = changes.map(
+        ({ row, prop, display, sources, minimumLevel, expectedValue = cellValue(row, prop) }) => ({
+          row_id: row.id,
+          property_id: prop.id,
+          expected_version: row.version,
+          expected_value: expectedValue ?? null,
+          minimum_level: minimumLevel ?? row.level_rank,
+          value: writeValueOf(prop, display) ?? null,
+          sources,
+        }),
+      )
       const requested = [...cells, ...appended]
       const result = requested.length
         ? await actions.writeCells({ cells: requested, sources, defaults })
@@ -513,47 +525,83 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         }
         revisions.set(row.id, { before: previous, after: row })
       }
-      return { entries, revisions, skipped, created: result?.created ?? [] }
+      return {
+        failed: requested.length > 0 && !result,
+        entries,
+        revisions,
+        skipped,
+        created: result?.created ?? [],
+      }
     },
     [actions],
   )
 
   const recordWrite = useCallback(
-    (changes: CellChange[]) => {
+    (changes: (CellChange & { expectedValue?: unknown })[], editor?: EditingCell) => {
       const at = Date.now()
-      const saving = write(
-        changes.filter(
-          ({ row, prop, display }) => !sameCellValue(prop, cellValue(row, prop), display),
-        ),
+      const edits = changes.filter(
+        ({ row, prop, display, expectedValue = cellValue(row, prop) }) =>
+          !sameCellValue(prop, expectedValue, display),
       )
-      // History follows the order edits began, even if their responses arrive out of order.
+      const ids = [...new Set(edits.map(({ row }) => row.id))]
+      const saving = Promise.all(ids.map((id) => rowWrites.current.get(id))).then(async () => {
+        const result = await write(
+          edits.map((change) => {
+            const local = localVersions.current.get(change.row.id)
+            const version = change.row.version
+            return local && version >= local.from && version < local.to
+              ? { ...change, row: { ...change.row, version: local.to } }
+              : change
+          }),
+        )
+        for (const [id, { before, after }] of result.revisions) {
+          const previous = localVersions.current.get(id)
+          localVersions.current.set(id, {
+            from: previous?.to === before.version ? previous.from : before.version,
+            to: after.version,
+          })
+        }
+        if (result.skipped.length) {
+          if (editor && store.get().editing?.snapshot === editor.snapshot)
+            store.set({ editing: null })
+          if (!result.failed)
+            show({
+              title: t('spreadsheet.skipped', { count: result.skipped.length }),
+              description: t('spreadsheet.editConflict'),
+            })
+        }
+        return result
+      })
+      const done = saving.then(() => {
+        for (const id of ids) if (rowWrites.current.get(id) === done) rowWrites.current.delete(id)
+      })
+      for (const id of ids) rowWrites.current.set(id, done)
+      // Edits on independent rows can finish out of order, but undo follows input order.
       pendingEdits.current = pendingEdits.current.then(async () => {
-        const { entries, revisions, skipped } = await saving
-        if (skipped.length) show({ title: t('spreadsheet.skipped', { count: skipped.length }) })
+        const { entries, revisions } = await saving
         if (entries.length) {
           remember(undoStack.current, { entries, revisions, at })
           redoStack.current = []
         }
       })
     },
-    [write, show, t],
+    [write, show, t, store],
   )
 
   const commit = useCallback(
     (
-      rowIndex: number,
-      col: number,
+      editor: EditingCell,
       display: unknown,
       options: { close?: boolean; move?: Direction } = {},
     ) => {
-      const row = rowsRef.current[rowIndex]
-      const column = columnsRef.current[col]
-      if (!row || !column) return
-      recordWrite([{ row, prop: column.prop, display }])
+      if (store.get().editing !== editor) return
+      recordWrite([{ ...editor.snapshot, expectedValue: editor.value ?? null, display }], editor)
       if (options.close) {
         store.set({ editing: null })
         focusGrid()
         step(options.move)
+      } else {
+        store.set({ editing: { ...editor, value: display } })
       }
     },
     [recordWrite, store, focusGrid, step],
@@ -583,8 +631,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const startEdit = useCallback(
     (pos: CellPos, initial?: string) => {
       const column = columnsRef.current[pos.col]
-      if (busy.current || !column || !canEdit || !isEditable(column.prop)) return
-      store.set({ cursor: pos, anchor: null, editing: { ...pos, initial } })
+      const row = rowsRef.current[pos.row]
+      if (busy.current || !row || !column || !canEdit || !isEditable(column.prop)) return
+      const snapshot = { row, prop: column.prop }
+      store.set({
+        cursor: pos,
+        anchor: null,
+        editing: { ...pos, initial, snapshot, value: cellValue(row, column.prop) },
+      })
     },
     [store, canEdit],
   )
@@ -674,13 +728,18 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const moveCreatedRows = useCallback(
     async (created: Row[], restore: boolean) => {
       const moved: Row[] = []
+      const retry: Row[] = []
       const batchSize = restore ? HISTORY_ROW_BATCH : CONDITIONAL_TRASH_BATCH
       for (let offset = 0; offset < created.length; offset += batchSize) {
         const batch = created.slice(offset, offset + batchSize)
         if (restore) {
-          if (await actions.restoreRows(batch, true)) moved.push(...batch)
+          const result = await actions.restoreRows(batch, true)
+          if (result === 'restored') moved.push(...batch)
+          if (result === 'retry') retry.push(...batch)
         } else {
-          moved.push(...(await actions.undoAppendedRows(batch)))
+          const result = await actions.undoAppendedRows(batch)
+          moved.push(...result.trashed)
+          retry.push(...result.retry)
         }
       }
       if (created.length > moved.length) {
@@ -688,7 +747,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           title: t('spreadsheet.historyRowsSkipped', { count: created.length - moved.length }),
         })
       }
-      return moved
+      return { moved, retry }
     },
     [actions, show, t],
   )
@@ -709,22 +768,34 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           takeOffer(database.id)
           return
         }
-        const step = stack.pop()
+        const step = last
         if (!step) return
-        if (step.toast !== undefined) dismiss(step.toast)
-
-        const ids = new Set(step.entries.map(({ row }) => row.id))
-        const currentRows = new Map(
-          await Promise.all(
-            Array.from(ids, async (id) => [id, await fetchRow(id).catch(() => null)] as const),
-          ),
-        )
+        const ids = [...new Set(step.entries.map(({ row }) => row.id))]
+        const reads = await Promise.allSettled(ids.map(fetchRow))
+        const retryRows = new Set<string>()
+        const currentRows = new Map<string, Row>()
+        reads.forEach((read, index) => {
+          const id = ids[index]!
+          if (read.status === 'fulfilled') currentRows.set(id, read.value)
+          else if (!isApiError(read.reason, 404)) retryRows.add(id)
+        })
         const changes = planHistory(step, currentRows, direction)
-        const [{ entries, revisions }, created] = await Promise.all([
-          write(changes),
-          moveCreatedRows(step.created ?? [], !reverting),
-        ])
-        const confirmed = replayRevisions(stack, step, entries, revisions, direction)
+        const [{ entries, revisions, failed }, { moved: created, retry: retryCreated }] =
+          await Promise.all([write(changes), moveCreatedRows(step.created ?? [], !reverting)])
+        const retryCells = new Set(failed ? changes.map(({ row, prop }) => cellKey(row, prop)) : [])
+        const retryEntries = step.entries.filter(
+          ({ row, prop }) => retryRows.has(row.id) || retryCells.has(cellKey(row, prop)),
+        )
+        const skipped = step.entries.length - entries.length - retryEntries.length
+        const confirmed = replayRevisions(stack.slice(0, -1), step, entries, revisions, direction)
+        if (retryEntries.length || retryCreated.length) {
+          step.entries = retryEntries
+          step.created = retryCreated
+          show({ title: t('spreadsheet.historyRetry'), tone: 'error' })
+        } else {
+          stack.pop()
+          if (step.toast !== undefined) dismiss(step.toast)
+        }
         if (entries.length || created.length) {
           remember(reverting ? redoStack.current : undoStack.current, {
             entries: reverting
@@ -735,7 +806,6 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
             at: Date.now(),
           })
         }
-        const skipped = step.entries.length - entries.length
         if (skipped) {
           announce(
             t(reverting ? 'announce.undoSkipped' : 'announce.redoSkipped', { count: skipped }),
@@ -747,7 +817,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         busy.current = false
       }
     },
-    [database.id, dismiss, moveCreatedRows, write, announce, t],
+    [database.id, dismiss, moveCreatedRows, write, announce, show, t],
   )
 
   const applyFill = useCallback(
@@ -1198,6 +1268,8 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       destination,
       props,
       cells,
+      inputs,
+      database.properties,
     )
     const plan: PastePlan = {
       ...planned,
@@ -1904,8 +1976,10 @@ const TableRow = memo(function TableRow({
   const slice = parseSlice(useRowSlice(api.store, index))
   const { columns, template, canEdit, phone } = api
   const preview = useGridState(api.store, (state) => state.fill?.preview.get(index))
-  const editingColumn = slice.editing === null ? undefined : columns[slice.editing]
-  const editingInline = Boolean(!phone && editingColumn && isInlineType(editingColumn.prop))
+  const editor = useGridState(api.store, ({ editing }) =>
+    editing?.row === index && editing.snapshot.row.id === row.id ? editing : null,
+  )
+  const editingInline = Boolean(!phone && editor && isInlineType(editor.snapshot.prop))
   return (
     <div
       ref={measureRow}
@@ -1957,7 +2031,7 @@ const TableRow = memo(function TableRow({
         const value = cellValue(row, prop)
         const isCursor = slice.cursor === col
         const selectedCell = slice.range !== null && col >= slice.range[0] && col <= slice.range[1]
-        const isEditing = slice.editing === col
+        const isEditing = editor?.col === col && editor.snapshot.prop.id === prop.id
         const future = preview?.get(col)
         const inline = isEditing && editingInline
         const copied = slice.copied && inRange(slice.copied, index, col)
@@ -2013,7 +2087,7 @@ const TableRow = memo(function TableRow({
             ) : (
               <CellDisplay
                 prop={prop}
-                value={future ? future.display : value}
+                value={future ? future.display : isEditing ? editor.value : value}
                 ctx={cells}
                 wrap={column.wraps && column.lineLimit === undefined}
                 lineLimit={column.lineLimit}
@@ -2042,12 +2116,12 @@ const TableRow = memo(function TableRow({
             {isEditing ? (
               <CellEditor
                 prop={prop}
-                value={value}
-                initial={slice.initial}
+                value={editor.value}
+                initial={editor.initial}
                 rowLevel={row.level_rank}
                 tableRow={index}
                 phone={phone}
-                onChange={(display, options) => api.commit(index, col, display, options)}
+                onChange={(display, options) => api.commit(editor, display, options)}
                 onClose={api.closeEditor}
                 onRestoreFocus={() => {
                   if (!api.store.get().editing) api.focusGrid()

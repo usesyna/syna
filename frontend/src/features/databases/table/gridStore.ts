@@ -1,15 +1,22 @@
 import { useSyncExternalStore } from 'react'
+import type { Row, Property } from '../model/types'
 import { rangeOf } from '../model/grid'
 import type { CellPos, CellRange } from '../model/grid'
 import type { planFill } from '../model/spreadsheet'
 
 export type FillPreview = ReturnType<typeof planFill> & { x: number; y: number; copy: boolean }
 
+export interface EditingCell extends CellPos {
+  snapshot: { row: Row; prop: Property }
+  value: unknown
+  initial?: string
+}
+
 export interface GridState {
   cursor: CellPos | null
   /** Where Shift was first held: the other corner of the selected range. */
   anchor: CellPos | null
-  editing: { row: number; col: number; initial?: string } | null
+  editing: EditingCell | null
   fill: FillPreview | null
   copied: CellRange | null
 }
@@ -50,7 +57,7 @@ export class GridStore {
 
 /**
  * What one row shows of the grid state, as a string so that equal states
- * compare equal: the cursor column, the selected columns, the edited column.
+ * compare equal: the cursor, selection, copied range and fill handle.
  */
 export function rowSlice(store: GridStore, row: number): string {
   const { cursor, editing, copied } = store.get()
@@ -62,25 +69,19 @@ export function rowSlice(store: GridStore, row: number): string {
     parts.push(`k${copied.top}-${copied.bottom}-${copied.left}-${copied.right}`)
   const selection = store.selection()
   if (!editing && selection?.bottom === row) parts.push(`h${selection.right}`)
-  if (editing?.row === row)
-    parts.push(`e${editing.col}:${encodeURIComponent(editing.initial ?? '')}`)
   return parts.join('|')
 }
 
 export function parseSlice(slice: string): {
   cursor: number | null
   range: [number, number] | null
-  editing: number | null
   handle: number | null
   copied: CellRange | null
-  initial: string | undefined
 } {
   let cursor: number | null = null
   let range: [number, number] | null = null
-  let editing: number | null = null
   let handle: number | null = null
   let copied: CellRange | null = null
-  let initial: string | undefined
   for (const part of slice ? slice.split('|') : []) {
     if (part.startsWith('c')) cursor = Number(part.slice(1))
     else if (part.startsWith('h')) handle = Number(part.slice(1))
@@ -90,13 +91,9 @@ export function parseSlice(slice: string): {
     } else if (part.startsWith('r')) {
       const [left, right] = part.slice(1).split('-').map(Number)
       range = [left!, right!]
-    } else if (part.startsWith('e')) {
-      const separator = part.indexOf(':')
-      editing = Number(part.slice(1, separator))
-      initial = decodeURIComponent(part.slice(separator + 1)) || undefined
     }
   }
-  return { cursor, range, editing, handle, copied, initial }
+  return { cursor, range, handle, copied }
 }
 
 export function useRowSlice(store: GridStore, row: number): string {

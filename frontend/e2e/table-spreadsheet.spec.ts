@@ -416,6 +416,119 @@ test('a stale inline edit leaves the other tab’s value out of undo history', a
   await expect(points).toHaveText('2')
 })
 
+test('a refetch arriving during inline editing cannot replace the draft precondition', async ({
+  page,
+}) => {
+  const row = await rowAt(page, 0)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const querying = page.waitForRequest('**/databases/*/query')
+  await page.route(
+    '**/databases/*/query',
+    async (route) => {
+      await setValues(page, row, { Points: 42, title: 'Refetched row' })
+      const response = await route.fetch()
+      await held
+      await route.fulfill({ response })
+    },
+    { times: 1 },
+  )
+
+  // A save on a different row starts the refetch while the old values are still visible.
+  await cell(page, 1, 1).click()
+  await cell(page, 1, 1).getByRole('textbox').fill('20')
+  await page.keyboard.press('Enter')
+  await querying
+  const points = cell(page, 0, 1)
+  await points.click()
+  await expect(points.getByRole('textbox')).toHaveValue('1')
+  await points.getByRole('textbox').fill('3')
+  release()
+  await expect(cell(page, 0, 0)).toContainText('Refetched row')
+  const saving = page.waitForResponse('**/rows/spreadsheet')
+  await page.keyboard.press('Enter')
+  expect(await (await saving).json()).toMatchObject({ updated: [], skipped: [0] })
+  await expect(page.getByText('1 cell skipped', { exact: true })).toBeVisible()
+  await expect(points).toHaveText('42')
+})
+
+test('quick multi-select picks stay visible and save in row version order', async ({ page }) => {
+  const row = await rowAt(page, 0)
+  await post(page.request, `/api/v1/databases/${row.database_id}/properties`, {
+    name: 'Tags',
+    type: 'multi_select',
+    config: { options: [{ name: 'Alpha' }, { name: 'Beta' }] },
+  })
+  await page.reload()
+  const tags = cell(page, 0, 5)
+  await tags.click()
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const writes: {
+    expected_version: number
+    expected_value: unknown
+    value: string[]
+    property_id: string
+  }[] = []
+  await page.route('**/rows/spreadsheet', async (route) => {
+    writes.push(route.request().postDataJSON().cells[0])
+    if (writes.length === 1) await held
+    await route.continue()
+  })
+  await page.getByRole('option', { name: 'Alpha' }).click()
+  await page.getByRole('option', { name: 'Beta' }).click()
+  await expect(tags).toContainText('Alpha')
+  await expect(tags).toContainText('Beta')
+  expect(writes).toHaveLength(1)
+  release()
+  await expect
+    .poll(async () => (await getRow(page, row.id)).values[writes[0]!.property_id])
+    .toHaveLength(2)
+  const [first, second] = writes
+  expect(second).toMatchObject({
+    expected_version: first!.expected_version + 1,
+    expected_value: first!.value,
+  })
+  await page.keyboard.press('Escape')
+  await undo(page)
+  await expect(tags).toHaveText('Alpha')
+})
+
+test('history retries failed row reads and spreadsheet writes on their original stacks', async ({
+  page,
+}) => {
+  const row = await rowAt(page, 0)
+  const points = cell(page, 0, 1)
+  await points.click()
+  await spreadsheetPaste(page, { 'text/plain': '19' })
+  await expect(points).toHaveText('19')
+  await page.route(`**/database-rows/${row.id}`, (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  })
+  await undo(page)
+  const retry = page.getByText('Some changes could not be applied. Retry Undo or Redo.', {
+    exact: true,
+  })
+  await expect(retry).toBeVisible()
+  await expect(points).toHaveText('19')
+  await undo(page)
+  await expect(points).toHaveText('1')
+  await expect(announcer(page)).toHaveText('Change undone')
+  await page.route('**/rows/spreadsheet', (route) => route.fulfill({ status: 503 }), { times: 1 })
+  const failed = page.waitForResponse('**/rows/spreadsheet')
+  await redo(page)
+  expect((await failed).status()).toBe(503)
+  await expect(retry.last()).toBeVisible()
+  await expect(points).toHaveText('1')
+  await redo(page)
+  await expect(points).toHaveText('19')
+  await expect(announcer(page)).toHaveText('Change redone')
+})
+
 test('undoing local cell edits lets an earlier append be undone and redone', async ({ page }) => {
   await cell(page, 3, 0).click()
   await spreadsheetPaste(page, { 'text/plain': 'Task 4\nAppended\t10' })
@@ -474,7 +587,9 @@ test('undo skips an appended row with a new child and still removes an unchanged
   )
   await anotherTab.close()
   await undo(page)
-  await expect(page.getByText('1 row could not be moved by Undo or Redo')).toBeVisible()
+  await expect(
+    page.getByText('1 row could not be moved by Undo or Redo', { exact: true }),
+  ).toBeVisible()
   await expect(allRows(page)).toHaveCount(5)
   expect((await getRow(page, parent.id)).trashed_at).toBeNull()
   expect((await getRow(page, clean.id)).trashed_at).toBeTruthy()

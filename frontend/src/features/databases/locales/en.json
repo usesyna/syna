@@ -563,6 +563,8 @@
     "columnMoved": "Column moved"
   },
   "spreadsheet": {
+    "editConflict": "The row changed or the cell can no longer be edited. Reopen it to try again.",
+    "historyRetry": "Some changes could not be applied. Retry Undo or Redo.",
     "editRow": "{{name}} · Row {{row}}",
     "previousCell": "Previous cell",
     "nextCell": "Next cell",
