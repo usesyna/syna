@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { matchPath, useLocation, useNavigate } from 'react-router'
 import { paths } from '@/lib/paths'
+import { askPaths } from './paths'
 
 export const NEW_QUESTION_ID = 'ask-new-question'
 
@@ -35,11 +36,12 @@ export function useAskShortcut(workspaceSlug: string | undefined) {
   useEffect(() => {
     if (!workspaceSlug) return
     const home = paths.ask(workspaceSlug)
+    const conversation = askPaths.conversation(workspaceSlug, ':conversationId')
     function onKeyDown(event: KeyboardEvent) {
       if (!isAskShortcut(event)) return
       event.preventDefault()
-      if (pathname === home) document.getElementById('ask-question')?.focus()
-      else if (pathname.startsWith(`${home}/`)) document.getElementById(NEW_QUESTION_ID)?.click()
+      if (matchPath(home, pathname)) document.getElementById('ask-question')?.focus()
+      else if (matchPath(conversation, pathname)) document.getElementById(NEW_QUESTION_ID)?.click()
       else void navigate(home)
     }
     document.addEventListener('keydown', onKeyDown)
