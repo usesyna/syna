@@ -433,7 +433,7 @@ async def ask_question_stream(
                     assert start is not None
                     ids = {
                         *start.history_items,
-                        *(source.passage.item_id for source in start.sources),
+                        *(item for source in start.sources for item in source.input_ids),
                     }
                     return (
                         not ids

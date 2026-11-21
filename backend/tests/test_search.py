@@ -366,6 +366,24 @@ async def test_meaning_is_found_once_the_worker_has_embedded(
     assert str(rows.first()) == world.acme
 
 
+@pytest.mark.parametrize("kind", ["workspace", "project"])
+async def test_embeddings_wait_for_restore(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings, kind: str
+) -> None:
+    item = await note(db, world.owner, world.general, "Confidential title", "private chunks")
+    chunks = await chunks_of(db, item.id)
+    target, name = (world.acme, "Acme") if kind == "workspace" else (world.general, "General")
+    path = f"/trash/{kind}/{target}"
+    assert (await world.owner.client.post(path, json={"name": name})).is_success
+    assert not await indexing._embed_request(uuid.UUID(world.acme), chunks, "test", 1536)
+    await run_jobs()
+    assert embedder.inputs == []
+    assert (await entry_of(db, item.id)).embedding_state == EmbeddingState.PENDING
+    assert (await world.owner.client.post(path + "/restore")).is_success
+    await run_jobs()
+    assert embedder.inputs == ["Confidential title\n\nprivate chunks"]
+
+
 async def test_content_above_the_ceiling_is_never_sent(
     db: AsyncSession, world: World, embedder: FakeEmbeddings
 ) -> None:

@@ -43,7 +43,7 @@ from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
-from syna.pages import document
+from syna.pages import document, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent
@@ -1140,11 +1140,8 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
     found = await pages.get_page(call.session, call.principal, args.id, in_trash=False)
     await rooms.flush(found.page.id)
     page = found.page
-    version, snapshot = (
-        await call.session.execute(
-            select(Page.version, Page.content_json).where(Page.id == page.id)
-        )
-    ).one()
+    body = await reading.content(call.session, page.id)
+    version, snapshot = body.version, body.snapshot
     crumbs = await pages.breadcrumbs(call.session, call.principal, page)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     rendered = await _render(call, page, snapshot if page.kind in DOCUMENT_KINDS else None, names)
@@ -1245,9 +1242,7 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
             call.session, call.principal, found.page
         )
         await rooms.flush(found.page.id)
-        snapshot = await call.session.scalar(
-            select(Page.content_json).where(Page.id == found.page.id)
-        )
+        snapshot = (await reading.content(call.session, found.page.id)).snapshot
         item_ids, page_ids = content.references(snapshot)
         related_items["cites"] = list(
             (await _readable_items(call.session, call.principal, item_ids)).values()

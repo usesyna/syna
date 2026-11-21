@@ -36,7 +36,8 @@ from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.content import excerpt
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
-from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
+from syna.pages.models import Page, PageKind, ReferenceTarget
+from syna.pages.reading import ActivePageReference as PageReference
 from syna.permissions import Principal
 from syna.whiteboards.models import Whiteboard, WhiteboardReference
 from syna.workspaces.models import Project, WorkspaceMember

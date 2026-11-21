@@ -1,0 +1,66 @@
+"""Tenancy of the inputs of a stored page block, mirror or derived fact."""
+
+import uuid
+from collections.abc import Collection
+
+from sqlalchemy import Uuid, column, or_, select, table
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+
+
+def _ids(name: str, *columns: str):
+    return table(name, *(column(key, Uuid) for key in columns))
+
+
+item_inputs = _ids("memory_input_dependencies", "item_id", "input_id", "project_id")
+block_inputs = _ids("block_input_dependencies", "page_id", "rule_id", "input_id", "project_id")
+
+
+def inactive(inputs):
+    project = inputs.c.project_id
+    return or_(project.is_(None), ~permissions.active_project(project))
+
+
+def active_item(item_id):
+    return (
+        ~select(item_inputs.c.item_id)
+        .where(item_inputs.c.item_id == item_id, inactive(item_inputs))
+        .exists()
+    )
+
+
+def hidden_rules(page_id):
+    return select(block_inputs.c.rule_id).where(
+        block_inputs.c.page_id == page_id, inactive(block_inputs)
+    )
+
+
+async def input_map(
+    session: AsyncSession, ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(item_inputs.c.item_id, item_inputs.c.input_id)
+        .where(item_inputs.c.item_id.in_(ids))
+        .union(
+            select(block_inputs.c.page_id, block_inputs.c.input_id).where(
+                block_inputs.c.page_id.in_(ids)
+            )
+        )
+    )
+    result = {}
+    for source, dependency in rows:
+        result.setdefault(source, set()).add(dependency)
+    return result
+
+
+async def all_inputs(session: AsyncSession, ids: Collection[uuid.UUID]) -> list[uuid.UUID]:
+    """Freeze indirect inputs when generating another block."""
+    dependencies = await input_map(session, ids)
+    return list(
+        dict.fromkeys(
+            [*ids, *(item for values in dependencies.values() for item in sorted(values))]
+        )
+    )

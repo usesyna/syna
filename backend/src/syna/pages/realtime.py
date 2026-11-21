@@ -58,7 +58,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.websockets import WebSocketState
 
-from syna import events
+from syna import derived, events
 from syna.auth.models import User
 from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
@@ -1087,7 +1087,11 @@ async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, 
         if principal is None:
             raise _Denied(CLOSE_UNAUTHENTICATED)
         found = await service.find_page(session, principal, page_id)
-        if found is None or found.page.trashed_at is not None:
+        if (
+            found is None
+            or found.page.trashed_at is not None
+            or await session.scalar(derived.hidden_rules(page_id).limit(1))
+        ):
             raise _Denied(CLOSE_FORBIDDEN)
         return principal.user_id, found.access.role.at_least(Role.EDITOR)
 

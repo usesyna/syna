@@ -1,6 +1,7 @@
 """Living blocks: page regions kept up to date by a rule, in their page's scope, live."""
 
 import asyncio
+import io
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -17,11 +18,15 @@ from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm as llm_module
+from syna.ask import conversations
+from syna.ask.service import AskResult, AskSource
 from syna.audiences import service as audiences
 from syna.automations import actions, engine, living, triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
+from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.db import engine as database_engine
+from syna.exports.models import Export
 from syna.llm import middleware
 from syna.llm.types import LlmCall
 from syna.memory import service as memory_service
@@ -29,7 +34,9 @@ from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
+from syna.search import service as search_service
 from syna.whiteboards import tasks as board_tasks
+from syna.workspaces import trash
 from syna.workspaces.models import Project
 
 from .automation_support import (
@@ -46,6 +53,8 @@ from .conftest import BACKEND_DIR, Actor, Api, World, wait_for_waiters
 from .database_support import create_database, create_row
 from .search_support import imported, note, search
 from .test_database_view_block import view_block
+from .test_exports import build, download
+from .test_exports import request as request_export
 from .test_pages import create, write
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
 from .test_whiteboards import create as create_board
@@ -171,15 +180,25 @@ async def test_a_living_block_cites_only_what_every_reader_of_its_page_can_read(
 
 
 @pytest.mark.parametrize("legacy_trash", [False, True])
-async def test_project_trash_suspends_a_dependent_block_and_invalidates_its_mirror(
-    api: Api, world: World, model: FakeModel, db: AsyncSession, legacy_trash: bool
+async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
+    api: Api,
+    world: World,
+    model: FakeModel,
+    db: AsyncSession,
+    legacy_trash: bool,
+    monkeypatch,
+    tmp_path,
 ) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
     await only_defaults(world.acme)
     source = await api.create_project(world.owner, world.acme, "Vendors")
     await note(db, world.owner, source["id"], "Contract", "vendor risk: exclusive supplier")
     destination = await create(world.owner, world.general, "Risks")
     await write(world.owner, destination, "Our risk register.")
-    await add_block(world.owner, destination)
+    await note(db, world.owner, world.general, "Local risk", "vendor risk: local supply")
+    rule = await add_block(
+        world.owner, destination, trigger={"type": "schedule", "every": "daily", "time": "07:00"}
+    )
     await run_due()
     await run_due()
     before = await content(world.editor, destination)
@@ -192,21 +211,75 @@ async def test_project_trash_suspends_a_dependent_block_and_invalidates_its_mirr
         )
 
     assert "Everything is on track." in (await mirror() or "")
+    mirror_id = await db.scalar(
+        select(MemoryItem.id).where(MemoryItem.external_id == destination["id"])
+    )
+    passages = await search_service.retrieve(
+        db,
+        world.owner.principal,
+        "Everything is on track",
+        workspace_ids=[uuid.UUID(world.acme)],
+        project_ids=[uuid.UUID(world.general)],
+        k=5,
+    )
+    citation = next(passage for passage in passages if passage.item_id == mirror_id)
+    assert citation.input_ids
+    conversation, turn = await conversations.record(
+        db,
+        world.owner.principal,
+        conversation_id=None,
+        workspace_id=uuid.UUID(world.acme),
+        project_id=None,
+        mode="answer",
+        result=AskResult(
+            outcome="answered",
+            question="Status?",
+            query="Status?",
+            answer=before["text"],
+            sources=[AskSource(1, citation)],
+            item_ids=(mirror_id,),
+        ),
+    )
+    if legacy_trash:
+        # This is the only provenance a turn recorded before the upgrade.
+        turn.item_ids = [mirror_id]
+        turn.sources = [
+            {key: value for key, value in turn.sources[0].items() if key != "input_ids"}
+        ]
+    detail = f"/ask/conversations/{conversation.id}"
+    await db.commit()
+    archive = await build(await request_export(world.owner, world.acme, project_id=world.general))
+    with await download(world.owner, archive) as zip_file:
+        assert any(
+            b"Everything is on track." in zip_file.read(path)
+            for path in zip_file.namelist()
+            if path.endswith(".md")
+        )
     path = f"/trash/project/{source['id']}"
     if legacy_trash:
         script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
         revision = script.get_revision("ee6734709538")
-        assert revision is not None
+        latest = script.get_revision("e47cf5cdfbd7")
+        assert revision
+        assert latest
         await db.rollback()
         async with database_engine.begin() as connection:
             with Operations.context(MigrationContext.configure(connection.sync_connection)):
+                await connection.run_sync(lambda _: latest.module.downgrade())
                 await connection.run_sync(lambda _: revision.module.downgrade())
                 await connection.execute(
                     sa_update(Project.__table__)
                     .where(Project.id == uuid.UUID(source["id"]))
                     .values(trashed_at=datetime.now(UTC))
                 )
-                await connection.run_sync(lambda _: revision.module.upgrade())
+            buffer = io.StringIO()
+            offline = MigrationContext.configure(
+                dialect_name="postgresql", opts={"as_sql": True, "output_buffer": buffer}
+            )
+            with Operations.context(offline):
+                revision.module.upgrade()
+                latest.module.upgrade()
+            await connection.exec_driver_sql(buffer.getvalue())
     else:
         moved = await world.owner.client.post(path, json={"name": "Vendors"})
         assert moved.status_code == 200, moved.text
@@ -214,7 +287,25 @@ async def test_project_trash_suspends_a_dependent_block_and_invalidates_its_mirr
     [pending] = living_blocks(hidden["content"])
     assert pending["state"] == "pending"
     assert "Everything is on track." not in hidden["text"]
-    assert await mirror() is None
+    assert hidden["version"] == before["version"]
+    assert "Everything is on track." in await mirror()
+    [withheld] = (await world.owner.client.get(detail)).json()["turns"]
+    assert withheld["withheld"]
+    assert withheld["sources"] == []
+    assert not (await search(world.owner.client, "Everything is on track"))["hits"]
+    await download(world.owner, archive, 404)
+    redacted = await build(await request_export(world.owner, world.acme, project_id=world.general))
+    with await download(world.owner, redacted) as zip_file:
+        markdown = [zip_file.read(path) for path in zip_file.namelist() if path.endswith(".md")]
+        assert any(b"Our risk register." in page for page in markdown)
+        assert all(b"Everything is on track." not in page for page in markdown)
+    calls = len(model.bodies)
+    for slot in range(5):
+        await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="schedule", key=str(slot))
+    assert len(model.bodies) == calls
+    current = await load_rule(rule["id"])
+    assert current.paused_at is None
+    assert current.consecutive_failures == 0
     [listed] = (await world.editor.client.get(f"/pages/{destination['id']}/living-blocks")).json()
     assert listed["sources"] == []
     assert listed["generated_at"] is None
@@ -225,8 +316,24 @@ async def test_project_trash_suspends_a_dependent_block_and_invalidates_its_mirr
     [restored_block] = living_blocks(restored["content"])
     assert json.loads(restored_block.pop("body")) == json.loads(block.pop("body"))
     assert restored_block == block
+    assert (await world.owner.client.get(detail)).json()["turns"][0]["answer"] == before["text"]
+    await download(world.owner, archive)
+    assert any(
+        job["scheduled_at"] <= datetime.now(UTC)
+        for job in await waiting_jobs()
+        if job["args"]["rule_id"] == rule["id"]
+    )
     await run_due()
     assert "Everything is on track." in (await mirror() or "")
+    assert (await world.owner.client.post(path, json={"name": "Vendors"})).is_success
+    await db.execute(
+        sa_update(Project)
+        .where(Project.id == uuid.UUID(source["id"]))
+        .values(trashed_at=datetime.now(UTC) - timedelta(days=31))
+    )
+    assert await trash.purge(db, "project", uuid.UUID(source["id"]))
+    await db.commit()
+    assert await db.get(Export, uuid.UUID(archive["id"])) is None
 
 
 async def test_a_living_block_says_so_when_nothing_is_found(

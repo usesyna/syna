@@ -26,7 +26,7 @@ from syna.audiences.models import AudienceMember
 from syna.comments.models import CommentThread
 from syna.memory import access
 from syna.memory.models import MemoryItem, MemoryKind
-from syna.pages import document
+from syna.pages import document, reading
 from syna.pages.models import Page
 from syna.permissions import Principal, Role
 
@@ -231,7 +231,7 @@ class PageTarget:
         ]
         if not candidates:
             return set()
-        snapshot = await session.scalar(select(Page.content_json).where(Page.id == target.id))
+        snapshot = (await reading.content(session, target.id)).snapshot
         present = anchors(snapshot)
         return {thread.id for thread in candidates if str(thread.id) not in present}
 

@@ -66,7 +66,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import llm
+from syna import derived, llm
 from syna.ask import asker, conversations, proposals
 from syna.ask.models import AskConversation
 from syna.ask.provenance import (
@@ -78,6 +78,7 @@ from syna.ask.provenance import (
     marked,
     private_projects,
     readable_by_id,
+    readable_rows,
     recheck,
     source_of,
     within_ceiling,
@@ -103,6 +104,7 @@ from syna.llm import settings as llm_settings
 from syna.mcp import content
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
+from syna.pages import reading
 from syna.pages.models import Page, VerificationState
 from syna.permissions import Principal
 from syna.search.service import page_verifications
@@ -634,10 +636,7 @@ class AgentTurn:
             case MemoryItem():
                 text = row.summary or row.body
             case Page():
-                text = (
-                    await self.session.scalar(select(Page.content_text).where(Page.id == row.id))
-                    or ""
-                )
+                text = (await reading.content(self.session, row.id)).text
             case _:
                 text = ""
         return " ".join(text.split())[:EXCERPT_LENGTH]
@@ -658,6 +657,15 @@ class AgentTurn:
         result = Provenance()
         for row in rows or ():
             result.note(_as_read(row, read))
+        inputs = await derived.input_map(self.session, [row.id for row in rows or ()])
+        additional = {item for upstream in inputs.values() for item in upstream}
+        if additional:
+            upstream_rows = await readable_rows(
+                self.session, self.principal, {SourceKind.ITEM: additional}
+            )
+            if len(upstream_rows) != len(additional):
+                return "left_out", LEFT_OUT, error is not None, [], []
+            result.add(*upstream_rows)
         for source in behind:
             result.note(source)
         if rows is None or (await within_ceiling(self.session, result, self.workspace_id)).left_out:
@@ -687,6 +695,8 @@ class AgentTurn:
         ranked = []
         for row in rows:
             passage = conversations.tool_source(row, page_verification=verification.get(row.id))
+            if row.id in inputs:
+                passage = dataclasses.replace(passage, input_ids=tuple(inputs[row.id]))
             trust = source_verification(
                 passage.page_verification, passage.memory_kind, passage.verified
             )

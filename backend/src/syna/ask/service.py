@@ -200,6 +200,7 @@ class ToolSource:
     origin: FactOrigin | None = None
     verified: bool | None = None
     occurred_at: datetime | None = None
+    input_ids: tuple[uuid.UUID, ...] = ()
     chunk_id: None = None
     page_verification: VerificationState | None = None
 
@@ -222,6 +223,10 @@ class AskSource:
 
     number: int
     passage: RetrievedChunk | ToolSource
+
+    @property
+    def input_ids(self) -> tuple[uuid.UUID, ...]:
+        return (self.passage.item_id, *self.passage.input_ids)
 
 
 @dataclass(frozen=True, slots=True)
@@ -734,7 +739,11 @@ async def _generate(
     base = {
         "question": question,
         "query": query.text,
-        "item_ids": tuple(dict.fromkeys([s.passage.item_id for s in sources] + [*query.items])),
+        "item_ids": tuple(
+            dict.fromkeys(
+                [item for source in sources for item in source.input_ids] + [*query.items]
+            )
+        ),
         "workspace_id": answerer.workspace_id,
         "level_rank": max(level_rank, query.level_rank),
         "ceiling_limited": ceiling_limited or answerer.ceiling_limited,
@@ -946,7 +955,9 @@ def stopped(start: AskStart, question: str, text: str) -> AskResult:
         cleaned.text.strip() or None,
         [source for source in sources if source.number in cleaned.cited],
         item_ids=tuple(
-            dict.fromkeys([passage.item_id for passage in passages] + [*start.history_items])
+            dict.fromkeys(
+                [item for source in sources for item in source.input_ids] + [*start.history_items]
+            )
         ),
         workspace_id=passages[0].workspace_id if passages else None,
         level_rank=max(start.history_level_rank, *(passage.level_rank for passage in passages))

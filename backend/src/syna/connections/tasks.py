@@ -13,7 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.connections import engine
-from syna.connections.models import ConnectionRun, RunTrigger, WebhookDelivery
+from syna.connections.models import (
+    ConnectionRun,
+    DeliveryStatus,
+    RunTrigger,
+    WebhookDelivery,
+)
 from syna.db import SessionLocal
 
 #: Deliveries are kept this long: it is also how long a replayed delivery is recognised.
@@ -88,7 +93,8 @@ async def prune() -> None:
     async with SessionLocal() as session:
         await session.execute(
             delete(WebhookDelivery).where(
-                WebhookDelivery.created_at < func.now() - DELIVERY_RETENTION
+                WebhookDelivery.status != DeliveryStatus.PENDING,
+                WebhookDelivery.created_at < func.now() - DELIVERY_RETENTION,
             )
         )
         await session.execute(

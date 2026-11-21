@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from syna import events, permissions
 from syna.auth.models import User, UserKind
@@ -170,6 +171,7 @@ async def set_owner(session: AsyncSession, found: PageAccess, owner_id: uuid.UUI
         )
         if owner is None:
             raise ApiError(422, "page.owner_unavailable", "Choose a person who can open this page.")
+    page.owner_assignment_id = uuid.uuid4()
     page.owner_id = owner_id
     page.verification_notified_at = None
     await _clear_expiry_notices(session, page.id)
@@ -236,8 +238,10 @@ async def reset_after_edit(
         )
 
 
-def expiry_notice_id(page_id: uuid.UUID, verified_at: datetime) -> uuid.UUID:
-    return uuid.uuid5(page_id, verified_at.isoformat())
+def expiry_notice_id(
+    page_id: uuid.UUID, verified_at: datetime, assignment_id: uuid.UUID | None
+) -> uuid.UUID:
+    return uuid.uuid5(assignment_id or page_id, verified_at.isoformat())
 
 
 async def notify_expired(session: AsyncSession) -> int:
@@ -248,6 +252,7 @@ async def notify_expired(session: AsyncSession) -> int:
     pages = list(
         await session.scalars(
             select(Page)
+            .options(undefer(Page.owner_assignment_id))
             .where(
                 expired(),
                 Page.trashed_at.is_(None),
@@ -269,7 +274,8 @@ async def notify_expired(session: AsyncSession) -> int:
                 user_ids=[page.owner_id],
                 source=registry.Ref("page", page.id),
                 target=registry.Ref(
-                    "page_verification", expiry_notice_id(page.id, page.verified_at)
+                    "page_verification",
+                    expiry_notice_id(page.id, page.verified_at, page.owner_assignment_id),
                 ),
             ),
         )

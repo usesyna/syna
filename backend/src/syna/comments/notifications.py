@@ -110,7 +110,7 @@ class _TargetSource:
         if self.name == "page" and expiry_pages:
             rows = await session.execute(
                 visible_pages(principal)
-                .with_only_columns(Page.id, Page.verified_at)
+                .with_only_columns(Page.id, Page.verified_at, Page.owner_assignment_id)
                 .where(
                     Page.id.in_(expiry_pages),
                     Page.trashed_at.is_(None),
@@ -119,8 +119,8 @@ class _TargetSource:
                 )
             )
             current_expiries = {
-                page_id: verification.expiry_notice_id(page_id, verified_at)
-                for page_id, verified_at in rows
+                page_id: verification.expiry_notice_id(page_id, verified_at, assignment_id)
+                for page_id, verified_at, assignment_id in rows
             }
         slugs = dict(
             (

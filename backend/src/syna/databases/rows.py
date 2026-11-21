@@ -1006,20 +1006,7 @@ async def duplicate_row(
     copy.full_width = now.page.full_width
     copy.show_subpages = now.page.show_subpages
     copy.show_backlinks = now.page.show_backlinks
-    source = (
-        await session.execute(
-            select(Page.state, Page.content_text, Page.content_json).where(Page.id == found.id)
-        )
-    ).one()
-    if source.state:
-        await pages.store_content(
-            session,
-            row_id,
-            state=source.state,
-            text=source.content_text,
-            snapshot=source.content_json,
-            editor_id=found.access.user_id,
-        )
+    await pages.copy_content(session, found.id, row_id, editor_id=found.access.user_id)
     return row_id
 
 

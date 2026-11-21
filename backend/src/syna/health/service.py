@@ -14,7 +14,8 @@ from syna.auth.models import User
 from syna.health.models import PageReview
 from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
-from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
+from syna.pages.models import Page, PageKind, ReferenceTarget
+from syna.pages.reading import ActivePageReference as PageReference
 from syna.pages.service import PageAccess
 from syna.pages.verification import expired
 from syna.permissions import Principal

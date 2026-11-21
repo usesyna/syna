@@ -30,12 +30,13 @@ from collections.abc import Awaitable, Callable, Collection
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import String, and_, cast, exists, func, or_, select, update
+from sqlalchemy import String, and_, cast, delete, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs
+from syna import derived, events, jobs
 from syna.memory import service as memory
-from syna.memory.models import MemoryItem, MemoryKind
+from syna.memory.models import MemoryItem, MemoryItemInputs, MemoryKind
 from syna.pages import references
 from syna.pages.models import Page, PageKind
 from syna.pages.service import _subtree
@@ -89,7 +90,7 @@ async def _mirror(session: AsyncSession, page: Any) -> None:
     provider = body_providers.get(page.kind)
     if provider is not None:
         body = "\n\n".join(part for part in (await provider(session, page.id), body) if part)
-    await memory.mirror_page(
+    mirror = await memory.mirror_page(
         session,
         page_id=page.id,
         project_id=page.project_id,
@@ -99,6 +100,23 @@ async def _mirror(session: AsyncSession, page: Any) -> None:
         author_user_id=page.created_by_id,
         updated_at=page.updated_at,
     )
+
+    inputs = list(
+        await session.scalars(
+            select(derived.block_inputs.c.input_id)
+            .distinct()
+            .where(derived.block_inputs.c.page_id == page.id)
+        )
+    )
+    if inputs:
+        statement = insert(MemoryItemInputs).values(id=mirror.id, input_ids=inputs)
+        await session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[MemoryItemInputs.id], set_={"input_ids": inputs}
+            )
+        )
+    else:
+        await session.execute(delete(MemoryItemInputs).where(MemoryItemInputs.id == mirror.id))
 
 
 async def _mirror_pages(session: AsyncSession, page_ids: list[uuid.UUID]) -> None:

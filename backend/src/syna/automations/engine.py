@@ -31,7 +31,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, limits, llm, permissions
+from syna import derived, events, jobs, limits, llm, permissions
 from syna.auth.principal import principal_of_user
 from syna.automations import actions, living
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
@@ -61,7 +61,7 @@ from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages.models import Page
 from syna.permissions import Principal, Role
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
 
 logger = logging.getLogger("syna.automations")
@@ -490,6 +490,41 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
         ctx.checkpoint = position
 
 
+async def _inactive_project(
+    session: AsyncSession,
+    rule: AutomationRule,
+    item_id: uuid.UUID | None,
+    page_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """Identify the restore that should wake this invocation."""
+    projects = {
+        rule.project_id,
+        *rule.conditions.get("project_ids", []),
+        *rule.action.get("project_ids", []),
+    } - {None}
+    inputs = derived.block_inputs
+    candidates = select(inputs.c.project_id).where(inputs.c.rule_id == rule.id)
+    candidates = candidates.union_all(
+        select(Page.project_id)
+        .join(AutomationPageBlock, AutomationPageBlock.page_id == Page.id)
+        .where(AutomationPageBlock.rule_id == rule.id),
+        select(MemoryItem.project_id).where(MemoryItem.id == item_id),
+        select(derived.item_inputs.c.project_id).where(derived.item_inputs.c.item_id == item_id),
+        select(Page.project_id).where(Page.id.in_([page_id, rule.action.get("page_id")])),
+        select(inputs.c.project_id).where(inputs.c.page_id == page_id),
+    )
+    return await session.scalar(
+        select(Project.id)
+        .where(
+            Project.workspace_id == rule.workspace_id,
+            Project.trashed_at.is_not(None),
+            or_(Project.id.in_(projects), Project.id.in_(candidates)),
+        )
+        .order_by(Project.id)
+        .limit(1)
+    )
+
+
 async def run_rule(
     *,
     rule_id: uuid.UUID,
@@ -499,15 +534,21 @@ async def run_rule(
     key: str | None = None,
 ) -> None:
     """The job: run a rule once for an event, a scheduled time or a request."""
-    async with SessionLocal() as session:
+    # Project trash and restore lock the workspace first. Keep its share lock across
+    # the run's internal commits (claim, model budget, and document writes).
+    async with SessionLocal() as tenancy, SessionLocal() as session:
         rule = await session.get(AutomationRule, rule_id)
         if rule is None or not rule.enabled or rule.paused_at is not None:
             return
-        if not await permissions.lock_active_tenancy(session, rule.workspace_id, rule.project_id):
+        active = await permissions.lock_active_tenancy(tenancy, rule.workspace_id, None)
+        blocked = None
+        if active:
+            blocked = await _inactive_project(session, rule, item_id, page_id)
+        if not active or blocked is not None:
             await jobs.enqueue(
                 session,
                 RUN_TASK,
-                idempotency_key=deferred_key_prefix(rule.workspace_id, rule.project_id)
+                idempotency_key=deferred_key_prefix(rule.workspace_id, blocked or rule.project_id)
                 + job_key(rule, trigger, item_id=item_id, page_id=page_id, key=key),
                 # Restore makes it due immediately. A job left after purge sees no rule.
                 delay=timedelta(days=30),
@@ -718,16 +759,22 @@ async def recover_abandoned(session: AsyncSession) -> int:
             .with_for_update(of=AutomationRun, skip_locked=True)
         )
     )
+    recovered = 0
     for run in runs:
-        run.status = RunStatus.FAILED
-        run.error = ABANDONED
-        run.finished_at = datetime.now(UTC)
         rule = await session.get(AutomationRule, run.rule_id)
         if rule is None:
             continue
         item_id = run.target_id if run.target_type == "memory_item" else None
         page_id = run.target_id if run.target_type == "page" else None
         key = None
+        if not await permissions.lock_active_tenancy(
+            session, rule.workspace_id, rule.project_id
+        ) or await _inactive_project(session, rule, item_id, page_id):
+            continue
+        recovered += 1
+        run.status = RunStatus.FAILED
+        run.error = ABANDONED
+        run.finished_at = datetime.now(UTC)
         if run.trigger in ("schedule", "manual"):
             key = run.dedupe_key.split(":", 1)[1]
         await jobs.enqueue(
@@ -741,7 +788,7 @@ async def recover_abandoned(session: AsyncSession) -> int:
             key=key,
         )
     await session.flush()
-    return len(runs)
+    return recovered
 
 
 # --- Dry run --------------------------------------------------------------------

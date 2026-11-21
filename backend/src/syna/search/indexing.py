@@ -75,7 +75,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, llm
+from syna import derived, events, jobs, llm, permissions
 from syna.db import SessionLocal
 from syna.llm import config as llm_config
 from syna.llm import providers as llm_providers
@@ -83,7 +83,7 @@ from syna.llm import settings as llm_settings
 from syna.memory.models import MemoryItem
 from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
 from syna.search.text import chunk_hash, chunk_text, document_vector, embedding_input
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
 
 logger = logging.getLogger("syna.search")
@@ -414,12 +414,28 @@ async def _set_state(
         )
 
 
+def _active_item():
+    return permissions.active_project(MemoryItem.project_id) & derived.active_item(MemoryItem.id)
+
+
+async def _resume_embeddings(session: AsyncSession, event: events.Event) -> None:
+    if event.workspace_id is None:
+        return
+    await _enqueue_reconcile(session, event.workspace_id)
+    if await session.scalar(_pending_of(event.workspace_id).limit(1)):
+        await enqueue_embedding(session, event.workspace_id)
+
+
+events.subscribe(_resume_embeddings, actions=("workspace.restore", "project.restore"))
+
+
 def _pending_of(workspace_id: uuid.UUID) -> Select:
     return (
         select(IndexedItem.id)
         .join(MemoryItem, MemoryItem.id == IndexedItem.item_id)
         .where(
             MemoryItem.workspace_id == workspace_id,
+            _active_item(),
             IndexedItem.embedding_state == EmbeddingState.PENDING,
         )
     )
@@ -514,16 +530,33 @@ async def _embed_request(
                 .where(Workspace.id == workspace_id)
                 .with_for_update(read=True, nowait=True)
             )
-            if workspace is None:
+            if workspace is None or workspace.trashed_at is not None:
                 return {}
+            ids = {chunk.item_id for chunk in chunks}
+            projects = (
+                select(MemoryItem.project_id)
+                .where(MemoryItem.id.in_(ids))
+                .union(
+                    select(derived.item_inputs.c.project_id).where(
+                        derived.item_inputs.c.item_id.in_(ids)
+                    )
+                )
+            )
+            await session.execute(
+                select(Project.id)
+                .where(Project.id.in_(projects))
+                .order_by(Project.id)
+                .with_for_update(read=True, nowait=True)
+            )
             ceiling = ceiling_of(workspace)
             items = {
                 row.id: row
                 for row in await session.execute(
                     select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
                     .where(
-                        MemoryItem.id.in_(list({chunk.item_id for chunk in chunks})),
+                        MemoryItem.id.in_(ids),
                         MemoryItem.trashed_at.is_(None),
+                        _active_item(),
                     )
                     .order_by(MemoryItem.id)
                     .with_for_update(read=True, nowait=True)
@@ -570,12 +603,22 @@ async def _embed_request(
     return received
 
 
+async def _active_entries(
+    session: AsyncSession, workspace_id: uuid.UUID, entry_ids: list[uuid.UUID]
+) -> list[uuid.UUID]:
+    if not await permissions.lock_active_tenancy(session, workspace_id, None):
+        return []
+    return list(
+        await session.scalars(_pending_of(workspace_id).where(IndexedItem.id.in_(entry_ids)))
+    )
+
+
 async def _embed_batch(workspace_id: uuid.UUID) -> bool:
     """Embed one batch of pending items of a workspace. False when nothing is left."""
     async with SessionLocal() as session:
-        workspace = await session.get(Workspace, workspace_id)
-        if workspace is None:
+        if not await permissions.lock_active_tenancy(session, workspace_id, None):
             return False
+        workspace = await session.get_one(Workspace, workspace_id)
         target = await current_model(session, workspace)
         ceiling = ceiling_of(workspace)
         rows = (
@@ -590,6 +633,7 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                 .where(
                     MemoryItem.workspace_id == workspace_id,
                     MemoryItem.trashed_at.is_(None),
+                    _active_item(),
                     IndexedItem.embedding_state == EmbeddingState.PENDING,
                 )
                 .order_by(IndexedItem.embedding_requested_at, IndexedItem.id)
@@ -649,19 +693,26 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             break
         except llm.NotConfigured:
             async with SessionLocal() as session:
-                await _set_all_pending(session, workspace_id, EmbeddingState.NOT_CONFIGURED, None)
+                if await _active_entries(session, workspace_id, entry_ids):
+                    await _set_all_pending(
+                        session, workspace_id, EmbeddingState.NOT_CONFIGURED, None
+                    )
                 await session.commit()
             return False
         except llm.CeilingExceeded:
             async with SessionLocal() as session:
-                left = await _put_above_ceiling(session, entry_ids)
+                active = await _active_entries(session, workspace_id, entry_ids)
+                left = await _put_above_ceiling(session, active)
                 await session.commit()
             if left:
                 await asyncio.sleep(BUSY_RETRY_SECONDS)
             return True
         except llm.ProviderError as error:
             async with SessionLocal() as session:
-                free = await _free_entries(session, entry_ids)
+                active = await _active_entries(session, workspace_id, entry_ids)
+                if not active:
+                    return True
+                free = await _free_entries(session, active)
                 await session.execute(
                     update(IndexedItem)
                     .where(IndexedItem.id.in_(list(free)))
@@ -679,6 +730,7 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
 
     async with SessionLocal() as session:
+        entry_ids = await _active_entries(session, workspace_id, entry_ids)
         # Entries a change is updating are left for the next batch, never waited for.
         current = {
             entry.id: entry
@@ -753,12 +805,12 @@ async def reconcile_embeddings(session: AsyncSession, workspace_id: uuid.UUID) -
     with its vectors, and the result says that some were left, to reconcile
     again once the caller has committed.
     """
-    workspace = await session.get(Workspace, workspace_id)
-    if workspace is None:
+    if not await permissions.lock_active_tenancy(session, workspace_id, None):
         return False
+    workspace = await session.get_one(Workspace, workspace_id)
     ceiling = ceiling_of(workspace)
     target = await current_model(session, workspace)
-    in_workspace = MemoryItem.workspace_id == workspace_id
+    in_workspace = (MemoryItem.workspace_id == workspace_id) & _active_item()
     left = False
     if ceiling is not None:
         # Above the ceiling with a vector, or not marked so.
@@ -881,6 +933,7 @@ async def sweep(session: AsyncSession) -> int:
         .where(
             IndexedItem.item_id == MemoryItem.id,
             IndexedItem.embedding_state == EmbeddingState.FAILED,
+            _active_item(),
             IndexedItem.embedding_requested_at < func.now() - FAILED_RETRY_AFTER,
         )
         .values(embedding_state=EmbeddingState.PENDING, embedding_requested_at=func.now())
@@ -892,6 +945,7 @@ async def sweep(session: AsyncSession) -> int:
         .join(IndexedItem, IndexedItem.item_id == MemoryItem.id)
         .where(
             MemoryItem.trashed_at.is_(None),
+            _active_item(),
             IndexedItem.embedding_state == EmbeddingState.PENDING,
             IndexedItem.embedding_requested_at < func.now() - PENDING_GRACE,
         )

@@ -73,7 +73,7 @@ from sqlalchemy.dialects.postgresql import TSQUERY
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import llm, permissions
+from syna import derived, llm, permissions
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
@@ -265,6 +265,7 @@ class RetrievedChunk:
     occurred_at: datetime
     score: float
     page_verification: VerificationState | None = None
+    input_ids: tuple[uuid.UUID, ...] = ()
 
 
 # --- Candidates -------------------------------------------------------------
@@ -1205,9 +1206,20 @@ async def _passages(
         column("chunk_id", Uuid), column("position", Integer), name="ranked_passages"
     ).data([(entry.candidate.chunk_id, position) for position, entry in enumerate(scored)])
     verification = _page_verification(visibility)
+    inputs = (
+        select(derived.item_inputs.c.input_id)
+        .where(derived.item_inputs.c.item_id == MemoryItem.id)
+        .correlate(MemoryItem)
+    )
     stmt = _readable_chunks(
         visibility,
-        [MemoryItem, MemoryChunk.body, positions.c.position, verification],
+        [
+            MemoryItem,
+            MemoryChunk.body,
+            positions.c.position,
+            verification,
+            func.array(inputs.scalar_subquery()),
+        ],
         workspaces,
         project_ids,
         filters,
@@ -1221,7 +1233,7 @@ async def _passages(
         stmt = stmt.order_by(verified.is_(True).desc())
     rows = await session.execute(stmt.order_by(positions.c.position).limit(k))
     passages = []
-    for item, body, position, state in rows:
+    for item, body, position, state, input_ids in rows:
         entry = scored[position]
         passages.append(
             RetrievedChunk(
@@ -1242,6 +1254,7 @@ async def _passages(
                 verified=item.verified,
                 occurred_at=item.occurred_at,
                 score=entry.score,
+                input_ids=tuple(input_ids),
                 page_verification=VerificationState(state) if state else None,
             )
         )
@@ -1297,6 +1310,7 @@ async def _shared_visibility(
         item.project_id == scope.c.project_id,
         item.level_rank <= scope.c.clearance_rank,
         access.shown(),
+        derived.active_item(item.id),
         # Content of a private audience only when it is the given one ...
         item.audience_id.is_(None)
         if audience_id is None

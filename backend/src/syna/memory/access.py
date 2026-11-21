@@ -15,7 +15,7 @@ from sqlalchemy import CTE, ColumnElement, Select, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import permissions
+from syna import derived, permissions
 from syna.audiences.models import AudienceMember
 from syna.memory.errors import Conflict, ItemNotFound
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatus
@@ -63,6 +63,7 @@ def reachable(
             principal, scope, item.project_id, item.level_rank, audience_id=item.audience_id
         ),
         within_conversations_option(principal, item),
+        derived.active_item(item.id),
     )
 
 

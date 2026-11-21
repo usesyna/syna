@@ -1,0 +1,64 @@
+"""Read page text and its source tenancy from the same database snapshot."""
+
+import uuid
+from collections.abc import Collection
+from dataclasses import dataclass
+
+from sqlalchemy import case, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from syna import derived
+from syna.pages import document
+from syna.pages.models import Page, PageReference
+
+# Stored edges have one row per target and carry no block identity.
+ActivePageReference = aliased(
+    PageReference,
+    select(PageReference).where(~derived.hidden_rules(PageReference.page_id).exists()).subquery(),
+)
+
+
+@dataclass
+class Content:
+    version: int
+    text: str
+    snapshot: dict | None
+    project_ids: set[uuid.UUID]
+
+
+async def contents(
+    session: AsyncSession, page_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, Content]:
+    inputs = derived.block_inputs
+    hidden = derived.hidden_rules(Page.id).correlate(Page)
+    projects = (
+        select(inputs.c.project_id)
+        .distinct()
+        .where(inputs.c.page_id == Page.id, inputs.c.rule_id.not_in(hidden))
+        .correlate(Page)
+    )
+    rows = await session.execute(
+        select(
+            Page.id,
+            Page.version,
+            Page.content_text,
+            Page.content_json,
+            func.array(hidden.distinct().scalar_subquery()).label("hidden"),
+            func.array(projects.scalar_subquery()).label("projects"),
+            case((hidden.exists(), Page.state)).label("masked_state"),
+        ).where(Page.id.in_(page_ids))
+    )
+    result = {}
+    for row in rows:
+        text, snapshot = row.content_text, row.content_json
+        if row.hidden:
+            doc = document.load(row.masked_state)
+            document.blank_living_blocks(doc, {str(rule) for rule in row.hidden})
+            text, snapshot = document.derive(doc)
+        result[row.id] = Content(row.version, text, snapshot, set(row.projects))
+    return result
+
+
+async def content(session: AsyncSession, page_id: uuid.UUID) -> Content:
+    return (await contents(session, [page_id]))[page_id]

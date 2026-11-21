@@ -398,7 +398,9 @@ async def test_without_smtp_an_invitation_keeps_its_copyable_link(
 # --- Notification e-mails -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("change", ["current", "renewed", "expired_again", "new_owner"])
+@pytest.mark.parametrize(
+    "change", ["current", "renewed", "expired_again", "new_owner", "owner_returns"]
+)
 async def test_page_expiry_email_requires_the_current_verification_and_owner(
     db: AsyncSession, world: World, rita: Actor, smtp: Outbox, change: str
 ) -> None:
@@ -420,6 +422,18 @@ async def test_page_expiry_email_requires_the_current_verification_and_owner(
 
     if change == "renewed":
         assert (await client.post(f"{path}/verification")).is_success
+    elif change == "owner_returns":
+        for owner in (world.editor, rita):
+            assert (await client.put(f"{path}/owner", json={"owner_id": str(owner.id)})).is_success
+        assert await verification.notify_expired(db) == 1
+        await db.commit()
+        # Delivery must reject the old assignment even if its notice is still unread.
+        await db.execute(
+            update(Notification)
+            .where(Notification.source_id == uuid.UUID(page["id"]))
+            .values(read_at=None)
+        )
+        await db.commit()
     elif change != "current":
         # Keep the queued notice unread to exercise the delivery check on older rows.
         values = (
@@ -431,7 +445,7 @@ async def test_page_expiry_email_requires_the_current_verification_and_owner(
         await db.commit()
 
     sent = await send_due(db, rita, page["id"], source_type="page")
-    if change == "current":
+    if change in ("current", "owner_returns"):
         assert sent == 1
         [message] = smtp.messages
         assert message["Subject"] == "Page verification expired in Shared policy"

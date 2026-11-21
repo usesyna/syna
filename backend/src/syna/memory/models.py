@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
@@ -240,6 +241,16 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
         if self.kind is MemoryKind.FACT:
             return sha256(to_json([self.title, self.body])).hexdigest()
         return None
+
+
+class MemoryItemInputs(Base):
+    """Upstream inputs of a materialized page mirror or fact."""
+
+    __tablename__ = "memory_item_inputs"
+    id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memory_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    input_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
 
 
 class FactEvidence(Base):

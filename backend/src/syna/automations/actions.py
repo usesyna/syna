@@ -27,7 +27,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, llm, permissions
+from syna import derived, events, llm, permissions
 from syna.automations import living
 from syna.automations.models import (
     AutomationModelUsage,
@@ -1174,7 +1174,7 @@ async def _record_write(
     )
     if outcome == "written":
         binding.source_ids = sources
-        binding.input_ids = list(dict.fromkeys([*inputs, *sources]))
+        binding.input_ids = await derived.all_inputs(ctx.session, [*inputs, *sources])
         binding.content_hash = digest
         binding.generated_at = datetime.now(UTC)
         ctx.written += 1
@@ -1200,7 +1200,7 @@ async def _record_pending(
     await ctx.session.refresh(binding)
     if binding.suspended_content is not None:
         raise SourcesChanged()
-    pending = list(dict.fromkeys([*binding.input_ids, *inputs]))
+    pending = await derived.all_inputs(ctx.session, [*binding.input_ids, *inputs])
     if pending != list(binding.input_ids):
         binding.input_ids = pending
     await ctx.session.commit()
@@ -1290,10 +1290,14 @@ async def living_block(ctx: RunContext) -> None:
         Source(item_id, items[item_id].title, "\n".join(parts), items[item_id].level_rank)
         for item_id, parts in texts.items()
     ]
+    inputs = list(texts)
+    for passage in passages:
+        if passage.item_id in texts:
+            inputs.extend(passage.input_ids)
     ctx.read += len(sources)
     statements: list[tuple[str, list[uuid.UUID]]] = []
     if sources and binding is not None and not ctx.dry_run:
-        await _record_pending(ctx, binding, [source.item_id for source in sources])
+        await _record_pending(ctx, binding, inputs)
     if sources:
         zone = ZoneInfo(get_settings(ctx.workspace).time_zone)
         now = datetime.now(UTC).astimezone(zone)
@@ -1326,7 +1330,6 @@ async def living_block(ctx: RunContext) -> None:
         _preview_write(ctx, binding, statements)
         return
     assert binding is not None
-    inputs = [source.item_id for source in sources]
     await _record_write(ctx, binding, page, statements, NOTHING_FOUND, inputs)
 
 

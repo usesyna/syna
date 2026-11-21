@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
-from sqlalchemy import exists, func, literal, or_, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
@@ -42,7 +42,7 @@ from syna_connector_sdk import (
     open_context,
 )
 
-from syna import crypto, events, net, permissions
+from syna import crypto, events, jobs, net, permissions
 from syna.audiences.service import delete_audience
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
@@ -485,8 +485,8 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> Senten
 
 
 async def target_is_active(session: AsyncSession, connection: Connection) -> bool:
-    return bool(
-        await session.scalar(select(permissions.active_project(literal(connection.project_id))))
+    return await permissions.lock_active_tenancy(
+        session, connection.workspace_id, connection.project_id
     )
 
 
@@ -600,6 +600,9 @@ async def _checkpoint(
     if connection is None or connection.lease_token != run.token:
         await session.rollback()
         raise _lost(connection.lease_token if connection else None)
+    if not await target_is_active(session, connection):
+        await session.rollback()
+        raise _lost(None)
     if connection.state is not ConnectionState.ACTIVE:
         await session.rollback()
         raise _Stop(
@@ -643,7 +646,7 @@ async def _ensure_lease(session: AsyncSession, run: _Run) -> None:
     token = await session.scalar(
         select(Connection.lease_token).where(Connection.id == run.connection.id)
     )
-    if token != run.token:
+    if token != run.token or not await target_is_active(session, run.connection):
         await session.rollback()
         raise _lost(token)
 
@@ -1142,3 +1145,38 @@ async def removals_due(session: AsyncSession, older_than: timedelta) -> list[uui
         )
     )
     return list(rows)
+
+
+async def _resume(session: AsyncSession, event: events.Event) -> None:
+    connections = select(Connection.id).where(
+        Connection.workspace_id == event.workspace_id,
+        permissions.active_project(Connection.project_id),
+    )
+    if event.action == "project.restore":
+        connections = connections.where(Connection.project_id == event.target_id)
+    for delivery_id in await session.scalars(
+        select(WebhookDelivery.id).where(
+            WebhookDelivery.connection_id.in_(connections),
+            WebhookDelivery.status == DeliveryStatus.PENDING,
+        )
+    ):
+        await jobs.enqueue(
+            session,
+            "connections.apply_delivery",
+            delivery_id=delivery_id,
+            idempotency_key=f"connection-delivery:{delivery_id}",
+        )
+    for connection_id in await session.scalars(
+        connections.where(
+            Connection.state == ConnectionState.ACTIVE, Connection.next_sync_at <= func.now()
+        )
+    ):
+        await jobs.enqueue(
+            session,
+            "connections.sync",
+            connection_id=connection_id,
+            idempotency_key=f"connection-sync:{connection_id}",
+        )
+
+
+events.subscribe(_resume, actions=("project.restore", "workspace.restore"))

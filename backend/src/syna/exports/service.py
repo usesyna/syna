@@ -19,7 +19,7 @@ from fastapi import status
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, permissions
+from syna import derived, events, jobs, permissions
 from syna.audiences.models import AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
@@ -32,7 +32,7 @@ from syna.exports.models import Export, ExportStatus
 from syna.files.models import MemoryFile
 from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
-from syna.pages import document
+from syna.pages import document, reading
 from syna.pages.markdown import page_content_to_markdown
 from syna.pages.models import Page, PageKind
 from syna.pages.service import visible_pages
@@ -170,7 +170,11 @@ def _kept() -> ColumnElement[bool]:
     """Exports that hold, or will hold, a file: being prepared, or ready and not expired."""
     return or_(
         Export.status.in_((ExportStatus.QUEUED, ExportStatus.RUNNING)),
-        and_(Export.status == ExportStatus.READY, Export.expires_at > func.now()),
+        and_(
+            Export.status == ExportStatus.READY,
+            Export.expires_at > func.now(),
+            Export.contents.contains({"source_projects_recorded": True}),
+        ),
     )
 
 
@@ -236,7 +240,11 @@ async def list_exports(
             export.status is ExportStatus.READY and await still_covered(session, principal, export),
         )
         for export in rows
-        if str(export.project_id) not in trashed
+        if (
+            export.status != ExportStatus.READY
+            or (export.contents or {}).get("source_projects_recorded")
+        )
+        and str(export.project_id) not in trashed
         and not trashed.intersection((export.contents or {}).get("project_ids", ()))
     ]
 
@@ -274,7 +282,7 @@ async def still_covered(session: AsyncSession, principal: Principal, export: Exp
     is not covered.
     """
     contents = export.contents
-    if contents is None:
+    if not contents or not contents.get("source_projects_recorded"):
         return False
     clearances = {
         access_row.project_id: access_row.clearance_rank
@@ -360,7 +368,12 @@ async def expire(session: AsyncSession, *, now: datetime | None = None) -> int:
             select(Export.id, Export.storage_key)
             .where(
                 Export.status == ExportStatus.READY,
-                Export.expires_at <= (now or datetime.now(UTC)),
+                or_(
+                    Export.expires_at <= (now or datetime.now(UTC)),
+                    ~func.coalesce(
+                        Export.contents.contains({"source_projects_recorded": True}), False
+                    ),
+                ),
             )
             .with_for_update(skip_locked=True)
             .limit(500)
@@ -412,6 +425,7 @@ async def stale_builds(session: AsyncSession) -> list[uuid.UUID]:
         select(Export.id).where(
             Export.status.in_((ExportStatus.QUEUED, ExportStatus.RUNNING)),
             Export.updated_at < datetime.now(UTC) - STALE_BUILD,
+            permissions.active_tenancy(Export.workspace_id, Export.project_id),
         )
     )
     return list(rows)
@@ -422,6 +436,20 @@ async def requeue(session: AsyncSession, export_ids: list[uuid.UUID]) -> None:
         await jobs.enqueue(
             session, BUILD_TASK, export_id=export_id, idempotency_key=f"{BUILD_TASK}:{export_id}"
         )
+
+
+async def _resume(session: AsyncSession, event: events.Event) -> None:
+    pending = select(Export.id).where(
+        Export.workspace_id == event.workspace_id,
+        Export.status.in_((ExportStatus.QUEUED, ExportStatus.RUNNING)),
+        permissions.active_tenancy(Export.workspace_id, Export.project_id),
+    )
+    if event.action == "project.restore":
+        pending = pending.where(Export.project_id == event.target_id)
+    await requeue(session, list(await session.scalars(pending)))
+
+
+events.subscribe(_resume, actions=("workspace.restore", "project.restore"))
 
 
 # --- The archive ------------------------------------------------------------
@@ -496,6 +524,7 @@ class _Content:
     # The memory mirror of a whiteboard, to its whiteboard.
     board_mirrors: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     # Of the memory items written: their levels, and the private audiences they belong to.
+    source_projects: set[uuid.UUID] = field(default_factory=set)
     item_levels: set[int] = field(default_factory=set)
     audience_ids: set[uuid.UUID] = field(default_factory=set)
 
@@ -713,17 +742,11 @@ async def _write_pages(
     total = len(content.pages)
     for start in range(0, total, _BATCH):
         batch = content.pages[start : start + _BATCH]
-        snapshots = dict(
-            (
-                await session.execute(
-                    select(Page.id, Page.content_json).where(
-                        Page.id.in_([page.id for page in batch])
-                    )
-                )
-            ).all()
-        )
+        bodies = await reading.contents(session, [page.id for page in batch])
         for page in batch:
-            snapshot = snapshots.get(page.id)
+            body = bodies[page.id]
+            content.source_projects.update(body.project_ids)
+            snapshot = body.snapshot
             items, pages = document.references(snapshot)
             citations = sorted(str(i) for i in items if i in content.items)
             mentions = sorted(
@@ -793,13 +816,24 @@ async def _write_items(
     ids = sorted(content.items)
     with archive.open("memory/items.jsonl") as out:
         for start in range(0, len(ids), _BATCH):
-            batch = list(
-                await session.scalars(
-                    select(MemoryItem)
-                    .where(MemoryItem.id.in_(ids[start : start + _BATCH]))
-                    .order_by(MemoryItem.created_at, MemoryItem.id)
-                )
+            dependencies = (
+                select(derived.item_inputs.c.project_id)
+                .where(derived.item_inputs.c.item_id == MemoryItem.id)
+                .distinct()
+                .correlate(MemoryItem)
             )
+            rows = await session.execute(
+                select(MemoryItem, func.array(dependencies.scalar_subquery()))
+                .where(
+                    MemoryItem.id.in_(ids[start : start + _BATCH]),
+                    derived.active_item(MemoryItem.id),
+                )
+                .order_by(MemoryItem.created_at, MemoryItem.id)
+            )
+            batch = []
+            for item, projects in rows:
+                batch.append(item)
+                content.source_projects.update(projects)
             evidence = await _evidence(
                 session, content, [item.id for item in batch if item.kind is MemoryKind.FACT]
             )
@@ -1067,7 +1101,10 @@ def _contents(
     )
     return {
         "level_rank": max(levels, default=None),
-        "project_ids": sorted(str(project_id) for project_id in content.projects),
+        "source_projects_recorded": True,
+        "project_ids": sorted(
+            str(project_id) for project_id in content.projects.keys() | content.source_projects
+        ),
         "audience_ids": sorted(str(audience_id) for audience_id in content.audience_ids),
     }
 
@@ -1094,8 +1131,13 @@ async def _fail(export_id: uuid.UUID, code: str, message: str) -> None:
 
 async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | None:
     """Build the zip of an export as its requester may read the workspace today."""
+    lock = func.pg_try_advisory_xact_lock(func.hashtextextended(f"exports.build:{export_id}", 0))
+    if not await session.scalar(select(lock)):
+        return None
     export = await session.get(Export, export_id)
     if export is None or export.status not in (ExportStatus.QUEUED, ExportStatus.RUNNING):
+        return None
+    if not await permissions.lock_active_tenancy(session, export.workspace_id, export.project_id):
         return None
     principal = await principal_of_user(session, export.requested_by_id)
     if export.two_step_verified and not principal.two_step_verified:

@@ -46,7 +46,7 @@ from typing import Any, Literal
 from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import llm, permissions
+from syna import derived, llm, permissions
 from syna.audiences.preview import Readers, people_readers, project_readers
 from syna.automations.actions import (
     channel_has_guests,
@@ -588,7 +588,9 @@ async def _readable_batch(
         found = await session.execute(
             pages.visible_pages(principal)
             .where(
-                Page.id.in_(list(ids[SourceKind.PAGE])), or_(Page.trashed_at.is_(None), in_trash)
+                ~derived.hidden_rules(Page.id).exists(),
+                Page.id.in_(list(ids[SourceKind.PAGE])),
+                or_(Page.trashed_at.is_(None), in_trash),
             )
             .execution_options(populate_existing=True)
         )

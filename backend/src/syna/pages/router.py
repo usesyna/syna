@@ -7,13 +7,21 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, WebSocket, status
 from pycrdt import Doc
-from sqlalchemy import select
 
 from syna import errors
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
-from syna.pages import document, duplicate, realtime, references, revisions, service, verification
+from syna.pages import (
+    document,
+    duplicate,
+    reading,
+    realtime,
+    references,
+    revisions,
+    service,
+    verification,
+)
 from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
@@ -353,12 +361,8 @@ async def list_trashed_pages(
 
 
 async def _content(session: SessionDep, page_id: uuid.UUID) -> PageContent:
-    row = (
-        await session.execute(
-            select(Page.version, Page.content_text, Page.content_json).where(Page.id == page_id)
-        )
-    ).one()
-    return PageContent(version=row.version, text=row.content_text, content=row.content_json)
+    body = await reading.content(session, page_id)
+    return PageContent(version=body.version, text=body.text, content=body.snapshot)
 
 
 @router.get("/pages/{page_id}/content")

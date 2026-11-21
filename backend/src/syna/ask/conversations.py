@@ -44,7 +44,7 @@ from fastapi import status
 from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, llm, permissions
+from syna import derived, events, llm, permissions
 from syna.ask.models import AskConversation, AskTurn
 from syna.ask.provenance import ContentRow, SourceKind, readable_rows
 from syna.ask.schemas import AskSourceOut, AskStepOut, AskTurnOut, TurnMode
@@ -232,6 +232,18 @@ async def record(
     else:
         conversation = await get_conversation(session, principal, conversation_id, lock=True)
         conversation.updated_at = func.now()
+    ids = list(
+        dict.fromkeys([*result.item_ids, *(source.passage.item_id for source in result.sources)])
+    )
+    inputs = await derived.input_map(session, ids)
+    sources = []
+    for source in result.sources:
+        stored = _stored_source(source.number, source.passage)
+        upstream = inputs.setdefault(source.passage.item_id, set())
+        upstream.update(source.passage.input_ids)
+        if upstream:
+            stored["input_ids"] = [str(value) for value in sorted(upstream)]
+        sources.append(stored)
     turn = AskTurn(
         id=turn_id,
         conversation_id=conversation.id,
@@ -239,9 +251,11 @@ async def record(
         mode=mode,
         outcome=result.outcome,
         answer=result.answer,
-        sources=[_stored_source(source.number, source.passage) for source in result.sources],
+        sources=sources,
         steps=list(result.steps),
-        item_ids=list(result.item_ids),
+        item_ids=list(
+            dict.fromkeys([*ids, *(item for values in inputs.values() for item in sorted(values))])
+        ),
         workspace_id=result.workspace_id,
         level_rank=result.level_rank,
         ceiling_limited=result.ceiling_limited,
@@ -373,7 +387,14 @@ async def turns_of(session: AsyncSession, conversation: AskConversation) -> list
 
 
 def _item_ids(turn: AskTurn) -> set[uuid.UUID]:
-    return {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}
+    return {
+        *turn.item_ids,
+        *(
+            uuid.UUID(value)
+            for source in turn.sources
+            for value in [source["item_id"], *source.get("input_ids", [])]
+        ),
+    }
 
 
 # The content rows an agent turn may depend on besides memory items.
@@ -433,6 +454,8 @@ def _sources(
 ) -> tuple[list[AskSourceOut], bool]:
     shown: list[AskSourceOut] = []
     for source in stored:
+        if any(not references.readable(uuid.UUID(value)) for value in source.get("input_ids", [])):
+            continue
         item_id = uuid.UUID(source["item_id"])
         row = references.rows.get(item_id)
         if row is not None and source.get("kind", SourceKind.ITEM.value) != SourceKind.ITEM:

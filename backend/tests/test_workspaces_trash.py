@@ -180,6 +180,19 @@ async def test_restore_retires_only_unused_default_replacements(world: World, ap
     assert (await world.owner.client.get(f"/pages/{kept['id']}")).status_code == 200
 
 
+async def test_restore_defaults_out_of_order(world: World, api: Api) -> None:
+    first = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(first, json={"name": "General"})).is_success
+    b = await api.default_project(world.owner, world.acme)
+    second = f"/trash/project/{b['id']}"
+    assert (await world.owner.client.post(second, json={"name": b["name"]})).is_success
+    c = await api.default_project(world.owner, world.acme)
+    assert (await world.owner.client.post(first + "/restore")).is_success
+    assert (await world.owner.client.post(second + "/restore")).is_success
+    entries = (await world.owner.client.get(f"/workspaces/{world.acme}/projects")).json()
+    assert c["id"] not in {entry["id"] for entry in entries}
+
+
 async def test_expired_project_is_purged_under_a_trashed_workspace(
     world: World, db: AsyncSession, monkeypatch, tmp_path
 ) -> None:

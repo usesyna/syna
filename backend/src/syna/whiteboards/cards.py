@@ -11,11 +11,11 @@ that does not exist gets one answer, with nothing in it but what the card holds.
 import uuid
 from typing import Any
 
-from sqlalchemy import func, literal, select
+from sqlalchemy import case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import limits, permissions
+from syna import derived, limits, permissions
 from syna.memory.access import ReferenceState
 from syna.memory.content import excerpt
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, ReferenceTarget
@@ -90,7 +90,14 @@ async def resolve_cards(
     if page_ids:
         rows = await session.execute(
             visible_pages(principal)
-            .add_columns(func.left(Page.content_text, EXCERPT_LENGTH * 2).label("text"))
+            .add_columns(
+                case(
+                    (
+                        ~derived.hidden_rules(Page.id).exists(),
+                        func.left(Page.content_text, EXCERPT_LENGTH * 2),
+                    )
+                ).label("text")
+            )
             .where(Page.id.in_(page_ids), Page.workspace_id == workspace_id)
         )
         for row in rows:

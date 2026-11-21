@@ -535,6 +535,29 @@ async def test_a_project_admin_exports_their_project(
     assert "viewer@example.com" in {member["email"] for member in manifest["members"]}
 
 
+@pytest.mark.parametrize("kind", ["project", "workspace"])
+async def test_queued_export_waits_for_restore(db: AsyncSession, world: World, kind: str) -> None:
+    export = await request(world.owner, world.acme, project_id=world.general)
+    target, name = (world.general, "General") if kind == "project" else (world.acme, "Acme")
+    path = f"/trash/{kind}/{target}"
+    assert (await world.owner.client.post(path, json={"name": name})).is_success
+    from .search_support import run_jobs
+
+    await run_jobs()
+    row = await db.get_one(Export, uuid.UUID(export["id"]))
+    assert row.status == "queued"
+    assert row.error_code is None
+    assert (await world.owner.client.post(path + "/restore")).is_success
+    await run_jobs()
+    await download(world.owner, export)
+    await db.refresh(row)
+    row.contents = {
+        key: value for key, value in row.contents.items() if key != "source_projects_recorded"
+    }
+    await db.commit()
+    await download(world.owner, export, 404)
+
+
 async def test_failures_are_explained(
     db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

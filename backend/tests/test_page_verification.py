@@ -191,6 +191,14 @@ async def test_expiry_is_listed_and_notifies_only_the_owner_once(
     await db.commit()
     assert await total(world.viewer) == 1
 
+    for owner in (world.editor, world.viewer):
+        assert (await client.put(f"{path}/owner", json={"owner_id": str(owner.id)})).is_success
+    assert await verification.notify_expired(db) == 1
+    await db.commit()
+    notices = (await centre(world.viewer))["items"]
+    assert len(notices) == 1
+    assert await total(world.viewer) == 1
+
     await open_thread(world.owner, page["id"], [comment_mention(world.viewer)])
     renewed = await world.viewer.client.post(f"{path}/verification")
     assert renewed.json()["verification"]["state"] == "verified"

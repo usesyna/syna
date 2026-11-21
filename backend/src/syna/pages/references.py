@@ -17,13 +17,13 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import derived, permissions
 from syna.audiences.models import AudienceMember
 from syna.memory import access
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.memory.schemas import RelatedItem
-from syna.pages import document
+from syna.pages import document, reading
 from syna.pages.models import Page, PageReference, ReferenceTarget
 from syna.pages.schemas import (
     PageCitation,
@@ -103,7 +103,9 @@ async def references_of(session: AsyncSession, page: Page) -> list[PageReference
     """
     rows = await session.scalars(
         select(PageReference)
-        .where(PageReference.page_id == page.id)
+        .where(
+            PageReference.page_id == page.id, ~derived.hidden_rules(PageReference.page_id).exists()
+        )
         .order_by(PageReference.target_type, PageReference.created_at, PageReference.id)
     )
     return list(rows)
@@ -287,7 +289,7 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     pages = [row.target_id for row in stored if row.target_type is ReferenceTarget.PAGE]
     page = found.page
     # In document order, from the stored content rather than the rows.
-    snapshot = await session.scalar(select(Page.content_json).where(Page.id == page.id))
+    snapshot = (await reading.content(session, page.id)).snapshot
     stored_boards = {
         row.target_id for row in stored if row.target_type is ReferenceTarget.WHITEBOARD
     }
@@ -364,6 +366,7 @@ async def backlinks_of(
             )
         )
     citing = select(PageReference.page_id).where(
+        ~derived.hidden_rules(PageReference.page_id).exists(),
         or_(
             and_(
                 PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
@@ -377,7 +380,7 @@ async def backlinks_of(
                 PageReference.target_type == ReferenceTarget.WHITEBOARD,
                 PageReference.target_id.in_(board_ids),
             ),
-        )
+        ),
     )
     rows = await session.execute(
         visible_pages(principal)

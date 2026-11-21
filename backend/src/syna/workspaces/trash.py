@@ -11,9 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, mail, permissions, realtime
 from syna.ask import conversations as ask_conversations
 from syna.auth.models import PersonalAccessToken, User, UserKind
+from syna.automations import provenance
 from syna.automations.models import AutomationRule
 from syna.config import get_settings
-from syna.connections.models import Connection
 from syna.connections.service import list_connections
 from syna.db import Base
 from syna.errors import ApiError
@@ -355,26 +355,21 @@ async def move_to_trash(
         target.was_default_when_trashed = target.is_default
         target.is_default = False
     await session.flush()
-    connections = update(Connection).where(Connection.workspace_id == workspace_id)
-    if isinstance(target, Project):
-        connections = connections.where(Connection.project_id == target.id)
-        if target.was_default_when_trashed:
-            # Keep an implicit destination without moving anything out of the deleted project.
-            replacement = await service.create_project(
-                session,
-                permissions.WorkspaceAccess(
-                    principal.user_id, workspace_id, Role.ADMIN, permissions.UNLIMITED_CLEARANCE
-                ),
-                name=service.DEFAULT_PROJECT_NAME,
-                slug=None,
-                visibility=ProjectVisibility.WORKSPACE,
-                default_level_rank=target.default_level_rank,
-                fact_review_mode=FactReviewMode.AUTO,
-            )
-            replacement.is_default = True
-            target.trash_replacement_id = replacement.id
-    # Clear just the running lease. States, schedules and delivery payloads survive restore.
-    await session.execute(connections.values(lease_token=None, lease_until=None))
+    if isinstance(target, Project) and target.was_default_when_trashed:
+        # Keep an implicit destination without moving anything out of the deleted project.
+        replacement = await service.create_project(
+            session,
+            permissions.WorkspaceAccess(
+                principal.user_id, workspace_id, Role.ADMIN, permissions.UNLIMITED_CLEARANCE
+            ),
+            name=service.DEFAULT_PROJECT_NAME,
+            slug=None,
+            visibility=ProjectVisibility.WORKSPACE,
+            default_level_rank=target.default_level_rank,
+            fact_review_mode=FactReviewMode.AUTO,
+        )
+        replacement.is_default = True
+        target.trash_replacement_id = replacement.id
     await _record(session, target, kind, "trash")
     await enqueue_purge(session, kind, target_id, delay=RETENTION)
     if isinstance(target, Workspace):
@@ -451,7 +446,6 @@ async def _retire_replacement(session: AsyncSession, target: Project) -> None:
             Project.id == replacement_id,
             Project.workspace_id == target.workspace_id,
             Project.trashed_at.is_(None),
-            Project.is_default,
             Project.updated_at == Project.created_at,
         )
         .with_for_update()
@@ -523,7 +517,7 @@ async def restore(
                 Project.trashed_at.is_(None),
                 Project.is_default,
             )
-            .values(is_default=False)
+            .values(is_default=False, updated_at=Project.updated_at)
         )
         target.is_default = True
         target.was_default_when_trashed = False
@@ -607,6 +601,11 @@ async def purge(session: AsyncSession, kind: TrashKind, target_id: uuid.UUID) ->
             or_(
                 Export.project_id == project_id,
                 Export.contents["project_ids"].contains([str(project_id)]),
+                # Older ZIPs may hold a block derived from any project in this workspace.
+                (
+                    Export.storage_key.is_not(None)
+                    & ~func.coalesce(Export.contents.has_key("source_projects_recorded"), False)
+                ),
             )
         )
     # Blob deletion is idempotent. Keep the expired root and its keys until all deletes succeed.
@@ -631,6 +630,8 @@ async def purge(session: AsyncSession, kind: TrashKind, target_id: uuid.UUID) ->
         if project_id is not None:
             stmt = stmt.where(content.project_id == project_id)
         references.extend(await session.scalars(stmt))
+    if project_id is not None:
+        await provenance.purge_project_inputs(session, project_id)
     await ask_conversations.forget_items(session, references)
     if project_id is None:
         await session.execute(

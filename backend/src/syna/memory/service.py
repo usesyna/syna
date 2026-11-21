@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.orm.attributes import set_committed_value
 
-from syna import events, permissions
+from syna import derived, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.errors import ApiError
@@ -41,6 +41,7 @@ from syna.memory.models import (
     FactEvidence,
     FactOrigin,
     MemoryItem,
+    MemoryItemInputs,
     MemoryKind,
     MemoryReport,
     ReportReason,
@@ -1201,6 +1202,16 @@ async def create_fact(
         )
         for item in evidence
     )
+    if evidence:
+        indirect = list(
+            await session.scalars(
+                select(derived.item_inputs.c.input_id)
+                .where(derived.item_inputs.c.item_id.in_([item.id for item in evidence]))
+                .distinct()
+            )
+        )
+        if indirect:
+            session.add(MemoryItemInputs(id=fact.id, input_ids=indirect))
     await session.flush()
     await _emit(
         session,

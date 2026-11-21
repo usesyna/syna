@@ -131,20 +131,6 @@ def find_block(doc: Doc, rule_id: uuid.UUID) -> XmlElement | None:
     return found[3] if found else None
 
 
-def suspend_content(doc: Doc, rule_id: uuid.UUID) -> Json | None:
-    found = _find(doc.get(document.FRAGMENT, type=XmlFragment), str(rule_id))
-    if found is None:
-        return None
-    _, _, container, block = found
-    group = next((child for _, child in _children(container) if child.tag == GROUP), None)
-    content = {
-        "attrs": dict(block.attributes),
-        "blocks": [document.node_json(child) for _, child in _children(group)] if group else [],
-    }
-    document.blank_living_blocks(doc, {str(rule_id)})
-    return content
-
-
 def restore_content(doc: Doc, rule_id: uuid.UUID, content: Json) -> bool:
     found = _find(doc.get(document.FRAGMENT, type=XmlFragment), str(rule_id))
     if found is None:

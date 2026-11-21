@@ -22,13 +22,14 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs
+from syna import derived, events, jobs
 from syna.automations import living
 from syna.automations.actions import inputs_in_scope, page_scope
 from syna.automations.engine import RUN_TASK, job_key
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.automations.origin import rule_writes
 from syna.memory import service as memory
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.models import Page
@@ -50,10 +51,7 @@ SCOPE_EVENTS = (
     "page.trash",
     "page.purge",
     "project.change_visibility",
-    "project.trash",
-    "project.restore",
     "project.purge",
-    "workspace.restore",
 )
 
 
@@ -65,7 +63,6 @@ async def _store(session: AsyncSession, page_id: uuid.UUID, doc: document.Doc) -
         )
     # The page may be open elsewhere. Its old mirror and derived index leave at commit.
     await session.execute(select(func.pg_notify(STORED_CHANNEL, str(page_id))))
-    await memory.remove_page_mirror(session, page_id, purge=True)
 
 
 async def _document(session: AsyncSession, page_id: uuid.UUID) -> document.Doc:
@@ -84,6 +81,7 @@ async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
     doc = await _document(session, binding.page_id)
     if document.blank_living_blocks(doc, {str(binding.rule_id)}):
         await _store(session, binding.page_id, doc)
+        await memory.remove_page_mirror(session, binding.page_id, purge=True)
     rule = await session.get(AutomationRule, binding.rule_id)
     if rule is not None:
         await jobs.enqueue(
@@ -111,24 +109,50 @@ async def recheck(
             await _blank(session, binding)
             continue
         place = (page.workspace_id, page.project_id, page.level_rank, page.id)
-        scope = await page_scope(session, *place)
-        if await inputs_in_scope(session, binding.input_ids, scope):
-            if binding.suspended_content is not None:
+        retained = await page_scope(session, *place, include_trashed_projects=True)
+        if not await inputs_in_scope(session, binding.input_ids, retained):
+            await _blank(session, binding)
+        elif binding.suspended_content is not None:
+            # Only installations upgraded from physical suspension have saved blocks.
+            scope = await page_scope(session, *place)
+            if await inputs_in_scope(session, binding.input_ids, scope):
                 doc = await _document(session, page.id)
                 content = binding.suspended_content
                 binding.suspended_content = None
                 if living.restore_content(doc, binding.rule_id, content):
                     await _store(session, page.id, doc)
-            continue
-        retained_scope = await page_scope(session, *place, include_trashed_projects=True)
-        if not await inputs_in_scope(session, binding.input_ids, retained_scope):
+
+
+async def purge_project_inputs(session: AsyncSession, project_id: uuid.UUID) -> None:
+    inputs = derived.item_inputs
+    derived_items = await session.execute(
+        select(MemoryItem.id, MemoryItem.kind)
+        .where(
+            MemoryItem.project_id != project_id,
+            MemoryItem.id.in_(select(inputs.c.item_id).where(inputs.c.project_id == project_id)),
+        )
+        .order_by(MemoryItem.kind, MemoryItem.id)
+    )
+    blocks = derived.block_inputs
+    bindings = list(
+        await session.scalars(
+            select(AutomationPageBlock)
+            .join(Page)
+            .where(
+                Page.project_id != project_id,
+                AutomationPageBlock.page_id == blocks.c.page_id,
+                AutomationPageBlock.rule_id == blocks.c.rule_id,
+                blocks.c.project_id == project_id,
+            )
+            .distinct()
+        )
+    )
+    for binding in bindings:
+        if binding.input_ids:
             await _blank(session, binding)
-        elif scope.project_ids and binding.suspended_content is None:
-            # A readable page hides the block until its sources return.
-            doc = await _document(session, page.id)
-            binding.suspended_content = living.suspend_content(doc, binding.rule_id)
-            if binding.suspended_content is not None:
-                await _store(session, page.id, doc)
+    for item_id, kind in derived_items:
+        if kind in (MemoryKind.FACT, MemoryKind.PAGE):
+            await memory.purge_item(session, item_id, reason="source_project_purged")
 
 
 async def on_source_change(session: AsyncSession, event: events.Event) -> None:
@@ -161,3 +185,16 @@ async def on_scope_change(session: AsyncSession, event: events.Event) -> None:
 
 events.subscribe(on_source_change, actions=SOURCE_EVENTS)
 events.subscribe(on_scope_change, actions=SCOPE_EVENTS)
+
+
+async def restore_legacy_blocks(session: AsyncSession, event: events.Event) -> None:
+    bindings = await session.scalars(
+        select(AutomationPageBlock).where(
+            AutomationPageBlock.workspace_id == event.workspace_id,
+            AutomationPageBlock.suspended_content.is_not(None),
+        )
+    )
+    await recheck(session, list(bindings))
+
+
+events.subscribe(restore_legacy_blocks, actions=("project.restore", "workspace.restore"))

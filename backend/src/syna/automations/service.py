@@ -23,7 +23,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, permissions
+from syna import derived, events, jobs, permissions
 from syna.automations import actions, defaults, engine, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.automations.schedule import next_run_at
@@ -588,6 +588,12 @@ async def delete_rule(
             select(AutomationPageBlock.page_id).where(AutomationPageBlock.rule_id == rule.id)
         )
     )
+    if await session.scalar(
+        select(derived.block_inputs.c.rule_id)
+        .where(derived.block_inputs.c.rule_id == rule.id, derived.inactive(derived.block_inputs))
+        .limit(1)
+    ):
+        raise _conflict("sources_unreadable", "The sources of this block are unavailable")
     await _emit(session, "delete", rule, name=rule.name)
     await session.delete(rule)
     await session.flush()
@@ -960,17 +966,22 @@ async def list_living_blocks(
     ).all()
     ready = await model_configured(session, found.page.workspace_id)
     states = await living.block_states(session, found.page.id)
+    hidden = set(await session.scalars(derived.hidden_rules(page_id)))
     cited = {
         source
         for binding, _ in rows
-        if binding.suspended_content is None
+        if binding.suspended_content is None and binding.rule_id not in hidden
         for source in binding.source_ids
     }
     references = await resolve_references(session, principal, cited)
     blocks = []
     for binding, rule in rows:
         sources = []
-        for source in binding.source_ids if binding.suspended_content is None else ():
+        for source in (
+            binding.source_ids
+            if binding.suspended_content is None and binding.rule_id not in hidden
+            else ()
+        ):
             reference = references[source]
             title = None
             if reference.state is ReferenceState.AVAILABLE and reference.item is not None:
@@ -987,8 +998,10 @@ async def list_living_blocks(
                 instruction=rule.action.get("instruction"),
                 action=rule.action["type"],
                 state=state_of(rule, ready),
-                content_state=states.get(rule.id, "pending"),
-                generated_at=binding.generated_at if binding.suspended_content is None else None,
+                content_state="pending" if rule.id in hidden else states.get(rule.id, "pending"),
+                generated_at=binding.generated_at
+                if binding.suspended_content is None and binding.rule_id not in hidden
+                else None,
                 sources=sources,
             )
         )
