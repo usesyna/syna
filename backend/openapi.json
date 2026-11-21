@@ -18834,6 +18834,63 @@
         "title": "PageRevisionAgent",
         "type": "string"
       },
+      "PageRevisionBlockRestore": {
+        "properties": {
+          "base_version": {
+            "minimum": 0.0,
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "block_id": {
+            "minLength": 1,
+            "title": "Block Id",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "block_id",
+          "base_version"
+        ],
+        "title": "PageRevisionBlockRestore",
+        "type": "object"
+      },
+      "PageRevisionComparison": {
+        "properties": {
+          "current_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Version"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionBlockChange"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "rows",
+          "current_version"
+        ],
+        "title": "PageRevisionComparison",
+        "type": "object"
+      },
       "PageRevisionCreate": {
         "properties": {
           "label": {
@@ -22053,6 +22110,142 @@
         ],
         "title": "ReviewStatus",
         "type": "string"
+      },
+      "RevisionBlockChange": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionBlockPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionChangeAuthor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionBlockPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_restore": {
+            "default": false,
+            "title": "Can Restore",
+            "type": "boolean"
+          },
+          "can_restore_section": {
+            "default": false,
+            "title": "Can Restore Section",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "same",
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "before",
+          "after",
+          "author",
+          "can_restore",
+          "can_restore_section"
+        ],
+        "title": "RevisionBlockChange",
+        "type": "object"
+      },
+      "RevisionBlockPreview": {
+        "properties": {
+          "checked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text",
+          "checked"
+        ],
+        "title": "RevisionBlockPreview",
+        "type": "object"
+      },
+      "RevisionChangeAuthor": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRevisionAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "name",
+          "agent",
+          "at"
+        ],
+        "title": "RevisionChangeAuthor",
+        "type": "object"
       },
       "RevisionOut": {
         "properties": {
@@ -52778,6 +52971,95 @@
         ]
       }
     },
+    "/api/v1/pages/{page_id}/revision-comparison": {
+      "get": {
+        "description": "Compare two readable revisions, or one revision and the current document.",
+        "operationId": "compare_page_revisions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "From Revision Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_revision_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To Revision Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageRevisionComparison"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Compare Page Revisions",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
     "/api/v1/pages/{page_id}/revisions": {
       "get": {
         "description": "Past states of the page, newest first.\n\nA revision kept while the page was more confidential than the caller's\nclearance is left out without a trace.",
@@ -53072,6 +53354,91 @@
           }
         ],
         "summary": "Restore Page Revision",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/revisions/{revision_id}/restore-block": {
+      "post": {
+        "description": "Restore a block or heading section as a new version of the current document.",
+        "operationId": "restore_page_revision_block",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Revision Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageRevisionBlockRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Restore Page Revision Block",
         "tags": [
           "pages"
         ]

@@ -322,6 +322,40 @@ class PageRevisionCreate(BaseModel):
     label: Label | None = None
 
 
+class RevisionChangeAuthor(BaseModel):
+    name: str | None
+    agent: PageRevisionAgent | None
+    at: datetime
+
+
+class RevisionBlockPreview(BaseModel):
+    type: str
+    text: str
+    checked: bool | None = None
+
+
+class RevisionBlockChange(BaseModel):
+    id: str
+    kind: Literal["same", "added", "removed", "changed"]
+    before: RevisionBlockPreview | None = None
+    after: RevisionBlockPreview | None = None
+    author: RevisionChangeAuthor | None = None
+    can_restore: bool = False
+    can_restore_section: bool = False
+
+
+class PageRevisionComparison(BaseModel):
+    title: str
+    rows: list[RevisionBlockChange]
+    current_version: int | None
+
+
+class PageRevisionBlockRestore(BaseModel):
+    block_id: Annotated[str, Field(min_length=1)]
+    base_version: Annotated[int, Field(ge=0)]
+    section: bool = False
+
+
 # --- References -------------------------------------------------------------
 
 

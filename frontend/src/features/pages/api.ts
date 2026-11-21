@@ -18,6 +18,9 @@ export type TrashedPage = Schemas['TrashedPage']
 export type PageLevelChange = Schemas['PageLevelChange']
 export type PageRevision = Schemas['PageRevisionOut']
 export type PageRevisionDetail = Schemas['PageRevisionDetail']
+export type PageRevisionComparison = Schemas['PageRevisionComparison']
+export type RevisionBlockChange = Schemas['RevisionBlockChange']
+export type RevisionBlockPreview = Schemas['RevisionBlockPreview']
 
 /** Query keys of the pages domain. Everything starts with 'pages' or the project. */
 export const pageKeys = {
@@ -405,6 +408,37 @@ export function useRevision(pageId: string, revisionId: string | null) {
       ),
     enabled: revisionId !== null,
     staleTime: Infinity,
+  })
+}
+
+export function useRevisionComparison(pageId: string, from: string, to: string | null) {
+  return useQuery({
+    queryKey: [...pageKeys.revisions(pageId), 'comparison', from, to],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/pages/{page_id}/revision-comparison', {
+          params: {
+            path: { page_id: pageId },
+            query: { from_revision_id: from, to_revision_id: to ?? undefined },
+          },
+        }),
+      ),
+  })
+}
+
+export function useRestoreRevisionBlock(pageId: string, revisionId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['PageRevisionBlockRestore']) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/revisions/{revision_id}/restore-block', {
+          params: { path: { page_id: pageId, revision_id: revisionId } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: pageKeys.revisions(pageId) })
+    },
   })
 }
 

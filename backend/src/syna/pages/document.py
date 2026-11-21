@@ -588,6 +588,21 @@ def node_json(node: XmlElement) -> Json:
     return _element(node)
 
 
+def node_text(node: XmlElement) -> str:
+    """Readable text of one element, without resolving references or embeds."""
+    return "\n".join(_lines(node))
+
+
+def insert_node(parent: XmlElement | XmlFragment, index: int, node: Json) -> XmlElement:
+    """Insert one ProseMirror element, without replacing its siblings."""
+    element = parent.children.insert(index, XmlElement(node["type"]))
+    assert isinstance(element, XmlElement)
+    for key, value in node.get("attrs", {}).items():
+        element.attributes[key] = value
+    _append(element, node.get("content", []))
+    return element
+
+
 def append_nodes(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:
     """Append ProseMirror JSON nodes to an element of the document; call inside a transaction."""
     _append(parent, nodes)
@@ -604,10 +619,7 @@ def _append(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:
             text.insert(len(text), node["text"], marks)
             continue
         text = None
-        element = parent.children.append(XmlElement(node["type"]))
-        for key, value in node.get("attrs", {}).items():
-            element.attributes[key] = value
-        _append(element, node.get("content", []))
+        insert_node(parent, len(parent.children), node)
 
 
 # --- Living blocks ----------------------------------------------------------

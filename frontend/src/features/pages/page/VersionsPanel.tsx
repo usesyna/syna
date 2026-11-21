@@ -1,4 +1,4 @@
-import { History, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, GitCompareArrows, History, RotateCcw, X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { lazy, Suspense, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -7,6 +7,7 @@ import { ApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
 import { LoadError } from '@/components/LoadError'
+import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
 import { DotSeparator } from '@/components/ui/Citation'
@@ -28,41 +29,115 @@ import { useToast } from '@/lib/toast'
 import { useRestoreRevision, useRevision, useRevisions, useSaveVersion } from '../api'
 import type { PageRevision } from '../api'
 import { fullDate, timeAgo } from '../time'
+import { RevisionComparison } from './RevisionComparison'
+import type { ComparisonSelection } from './RevisionComparison'
+import { attribution, versionName } from './versionLabels'
 
 const RevisionDocument = lazy(() => import('../editor/RevisionDocument'))
 
 interface VersionsPanelProps {
   pageId: string
   canEdit: boolean
+  canCompare?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 /** Past versions of the page: when, by whom, what it said; restore or save one. */
-export function VersionsPanel({ pageId, canEdit, open, onOpenChange }: VersionsPanelProps) {
+export function VersionsPanel({
+  pageId,
+  canEdit,
+  canCompare,
+  open,
+  onOpenChange,
+}: VersionsPanelProps) {
   const { t } = useTranslation('pages')
   const [previewing, setPreviewing] = useState<PageRevision | null>(null)
+  const [comparison, setComparison] = useState<ComparisonSelection | null>(null)
+  const revisions = useRevisions(pageId, open)
+  const first = revisions.data?.[0]
+  const startComparison = (revision: PageRevision) => {
+    setPreviewing(null)
+    setComparison({ from: revision.id, to: null })
+  }
   return (
     <>
-      <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Root
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) setComparison(null)
+          onOpenChange(next)
+        }}
+      >
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className={veilClasses} />
           <DialogPrimitive.Content
             aria-describedby={undefined}
-            className={cn(overlaySheetClasses, 'overflow-hidden')}
+            className={cn(
+              comparison
+                ? 'glass-modal fixed inset-0 z-(--z-modal) flex flex-col overflow-hidden outline-none sm:inset-(--shell-gap) sm:rounded-xl'
+                : cn(overlaySheetClasses, 'overflow-hidden'),
+            )}
           >
             <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-glass-divider pr-2 pl-4">
-              <History aria-hidden className="text-fg-subtle" />
+              {comparison ? (
+                <IconButton
+                  label={t('versions.backToVersions')}
+                  icon={<ArrowLeft aria-hidden />}
+                  onClick={() => setComparison(null)}
+                />
+              ) : (
+                <History aria-hidden className="text-fg-subtle" />
+              )}
               <DialogPrimitive.Title className="mr-auto font-display text-lg font-semibold tracking-heading">
-                {t('versions.title')}
+                {t(comparison ? 'versions.compare' : 'versions.title')}
               </DialogPrimitive.Title>
               <DialogPrimitive.Close asChild>
                 <IconButton label={t('versions.close')} icon={<X aria-hidden />} tooltip={false} />
               </DialogPrimitive.Close>
             </header>
-            {open ? (
-              <VersionList pageId={pageId} canEdit={canEdit} onPreview={setPreviewing} />
-            ) : null}
+            {open && (
+              <div className="flex min-h-0 flex-1">
+                <div
+                  className={cn(
+                    'flex min-h-0 min-w-0 flex-col',
+                    comparison
+                      ? 'w-(--panel-width) shrink-0 border-r border-glass-divider max-[760px]:hidden'
+                      : 'flex-1',
+                  )}
+                >
+                  {canCompare && first && !comparison && !revisions.isError && (
+                    <Button className="mx-4 mt-3 self-start" onClick={() => startComparison(first)}>
+                      <GitCompareArrows aria-hidden className={iconSm} />
+                      {t('versions.compare')}
+                    </Button>
+                  )}
+                  <VersionList
+                    pageId={pageId}
+                    canEdit={canEdit}
+                    revisions={revisions}
+                    comparison={comparison}
+                    onPreview={(revision) => {
+                      if (comparison) {
+                        setComparison({
+                          from: revision.id,
+                          to: comparison.to === revision.id ? null : comparison.to,
+                        })
+                      } else setPreviewing(revision)
+                    }}
+                  />
+                </div>
+                {comparison && (
+                  <RevisionComparison
+                    pageId={pageId}
+                    canEdit={canEdit}
+                    revisions={revisions}
+                    selection={comparison}
+                    onSelectionChange={setComparison}
+                  />
+                )}
+              </div>
+            )}
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
@@ -72,6 +147,7 @@ export function VersionsPanel({ pageId, canEdit, open, onOpenChange }: VersionsP
           revision={previewing}
           canEdit={canEdit}
           onClose={() => setPreviewing(null)}
+          onCompare={canCompare ? () => startComparison(previewing) : undefined}
           onRestored={() => {
             setPreviewing(null)
             onOpenChange(false)
@@ -85,14 +161,17 @@ export function VersionsPanel({ pageId, canEdit, open, onOpenChange }: VersionsP
 function VersionList({
   pageId,
   canEdit,
+  revisions,
+  comparison,
   onPreview,
 }: {
   pageId: string
   canEdit: boolean
+  revisions: ReturnType<typeof useRevisions>
+  comparison: ComparisonSelection | null
   onPreview: (revision: PageRevision) => void
 }) {
   const { t } = useTranslation('pages')
-  const revisions = useRevisions(pageId)
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {canEdit ? <SaveVersionForm pageId={pageId} /> : null}
@@ -115,9 +194,29 @@ function VersionList({
           />
         ) : (
           <ol aria-label={t('versions.listLabel')} className="grid gap-px">
+            {comparison && (
+              <li className="px-2 py-2 text-sm font-semibold text-fg">
+                {t('versions.current')}
+                {!comparison.to && (
+                  <Badge className="ml-2" tone="info">
+                    {t('versions.to')}
+                  </Badge>
+                )}
+              </li>
+            )}
             {revisions.data.map((revision) => (
               <li key={revision.id}>
-                <VersionRow revision={revision} onPreview={() => onPreview(revision)} />
+                <VersionRow
+                  revision={revision}
+                  onPreview={() => onPreview(revision)}
+                  selected={
+                    comparison?.from === revision.id
+                      ? t('versions.from')
+                      : comparison?.to === revision.id
+                        ? t('versions.to')
+                        : undefined
+                  }
+                />
               </li>
             ))}
           </ol>
@@ -130,20 +229,28 @@ function VersionList({
 export function VersionRow({
   revision,
   onPreview,
+  selected,
 }: {
   revision: PageRevision
   onPreview: () => void
+  selected?: string
 }) {
   const { t, i18n } = useTranslation('pages')
   const name = versionName(revision, t)
-  const by = attribution(revision, t)
+  const by = attribution(revision.created_by_name, revision.agent, t)
   return (
     <button
       type="button"
       onClick={onPreview}
-      className="grid w-full cursor-pointer gap-0.5 rounded-md px-2 py-2 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover active:bg-glass-active"
+      className={cn(
+        'grid w-full cursor-pointer gap-0.5 rounded-md px-2 py-2 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover active:bg-glass-active focus-visible:outline-none focus-visible:shadow-focus',
+        selected && 'bg-glass-active',
+      )}
     >
-      <span className="truncate text-md font-semibold text-fg">{name}</span>
+      <span className="flex min-w-0 items-center gap-2 text-md font-semibold text-fg">
+        {selected && <Badge tone="info">{selected}</Badge>}
+        <span className="truncate">{name}</span>
+      </span>
       <span className="text-xs text-fg-subtle" title={fullDate(revision.created_at, i18n.language)}>
         {timeAgo(revision.created_at, i18n.language)}
         {by ? (
@@ -155,25 +262,6 @@ export function VersionRow({
       </span>
     </button>
   )
-}
-
-type Translate = ReturnType<typeof useTranslation<'pages'>>['t']
-
-/** Who kept the version: the person, or the agent or assistant that wrote it for them. */
-export function attribution(revision: PageRevision, t: Translate): string | null {
-  const name = revision.created_by_name
-  if (revision.agent === 'mcp')
-    return name ? t('versions.byAgent', { name }) : t('versions.byAgentNameless')
-  if (revision.agent === 'assistant')
-    return name ? t('versions.byAssistant', { name }) : t('versions.byAssistantNameless')
-  return name
-}
-
-function versionName(revision: PageRevision, t: Translate) {
-  if (revision.label) return revision.label
-  if (revision.kind === 'manual') return t('versions.manual')
-  if (revision.kind === 'restore') return t('versions.restore')
-  return t('versions.auto')
 }
 
 function SaveVersionForm({ pageId }: { pageId: string }) {
@@ -221,12 +309,14 @@ function VersionPreview({
   revision,
   canEdit,
   onClose,
+  onCompare,
   onRestored,
 }: {
   pageId: string
   revision: PageRevision
   canEdit: boolean
   onClose: () => void
+  onCompare?: () => void
   onRestored: () => void
 }) {
   const { t, i18n } = useTranslation('pages')
@@ -234,7 +324,7 @@ function VersionPreview({
   const detail = useRevision(pageId, revision.id)
   const restore = useRestoreRevision(pageId)
   const when = fullDate(revision.created_at, i18n.language)
-  const by = attribution(revision, t)
+  const by = attribution(revision.created_by_name, revision.agent, t)
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -274,6 +364,12 @@ function VersionPreview({
           {canEdit ? <Callout tone="note">{t('versions.restoreHelp')}</Callout> : null}
         </DialogBody>
         <DialogFooter>
+          {onCompare && (
+            <Button variant="ghost" className="mr-auto" onClick={onCompare}>
+              <GitCompareArrows aria-hidden className={iconSm} />
+              {t('versions.compare')}
+            </Button>
+          )}
           <DialogClose asChild>
             <Button>{t('versions.closePreview')}</Button>
           </DialogClose>

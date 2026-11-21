@@ -249,6 +249,7 @@ class Room:
         self.dirty = False
         # What must be stored with the pending changes (see `store`).
         self.unrecorded: list[_Unrecorded] = []
+        self.restored_from_id: uuid.UUID | None = None
         self.last_editor_id: uuid.UUID | None = None
         self.lock = asyncio.Lock()
         self._origin: Connection | None = None
@@ -470,7 +471,9 @@ class Room:
         With ``session``, the document is stored and committed in its transaction; with
         ``record``, what is written with it (see :meth:`RoomManager.write`).
         """
-        if not self.dirty and restored_from_id is None:
+        if restored_from_id is not None:
+            self.restored_from_id = restored_from_id
+        if not self.dirty and self.restored_from_id is None:
             return self.version
         if record is not None:
             self.unrecorded.append(_Unrecorded(record, contextvars.copy_context()))
@@ -496,7 +499,7 @@ class Room:
         try:
             version = await self.persist(
                 self.doc.get_update(),
-                restored_from_id,
+                self.restored_from_id,
                 session,
                 record=record_pending if pending else None,
             )
@@ -511,6 +514,7 @@ class Room:
                 entry.xid = attempt[0] if attempt else entry.xid
             raise
         self.unrecorded = []
+        self.restored_from_id = None
         if version is None:
             self.disconnect(CLOSE_FORBIDDEN)
             raise PageGone(self.page_id)
@@ -738,6 +742,7 @@ class RoomManager:
         *,
         base_version: int | None = None,
         editor_id: uuid.UUID | None = None,
+        restored_from_id: uuid.UUID | None = None,
         store_context: Callable[
             [], contextlib.AbstractContextManager[Any]
         ] = contextlib.nullcontext,
@@ -788,7 +793,9 @@ class RoomManager:
                     room.last_editor_id = editor_id
                 room.dirty = True
                 with store_context():
-                    version = await room.store(session=session, record=record)
+                    version = await room.store(
+                        session=session, record=record, restored_from_id=restored_from_id
+                    )
         await announce_stored(page_id)
         return version
 

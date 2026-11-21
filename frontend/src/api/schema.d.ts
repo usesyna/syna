@@ -5197,6 +5197,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/revision-comparison': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Compare Page Revisions
+     * @description Compare two readable revisions, or one revision and the current document.
+     */
+    get: operations['compare_page_revisions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/revisions': {
     parameters: {
       query?: never
@@ -5260,6 +5280,26 @@ export interface paths {
      *     old content to more people than could read it.
      */
     post: operations['restore_page_revision']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/revisions/{revision_id}/restore-block': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Restore Page Revision Block
+     * @description Restore a block or heading section as a new version of the current document.
+     */
+    post: operations['restore_page_revision_block']
     delete?: never
     options?: never
     head?: never
@@ -15288,6 +15328,24 @@ export interface components {
      * @enum {string}
      */
     PageRevisionAgent: 'mcp' | 'assistant'
+    /** PageRevisionBlockRestore */
+    PageRevisionBlockRestore: {
+      /** Base Version */
+      base_version: number
+      /** Block Id */
+      block_id: string
+      /** Section */
+      section?: boolean
+    }
+    /** PageRevisionComparison */
+    PageRevisionComparison: {
+      /** Current Version */
+      current_version: number | null
+      /** Rows */
+      rows: components['schemas']['RevisionBlockChange'][]
+      /** Title */
+      title: string
+    }
     /** PageRevisionCreate */
     PageRevisionCreate: {
       /** Label */
@@ -16612,6 +16670,49 @@ export interface components {
      * @enum {string}
      */
     ReviewStatus: 'approved' | 'pending' | 'rejected'
+    /** RevisionBlockChange */
+    RevisionBlockChange: {
+      after: components['schemas']['RevisionBlockPreview'] | null
+      author: components['schemas']['RevisionChangeAuthor'] | null
+      before: components['schemas']['RevisionBlockPreview'] | null
+      /**
+       * Can Restore
+       * @default false
+       */
+      can_restore: boolean
+      /**
+       * Can Restore Section
+       * @default false
+       */
+      can_restore_section: boolean
+      /** Id */
+      id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'same' | 'added' | 'removed' | 'changed'
+    }
+    /** RevisionBlockPreview */
+    RevisionBlockPreview: {
+      /** Checked */
+      checked: boolean | null
+      /** Text */
+      text: string
+      /** Type */
+      type: string
+    }
+    /** RevisionChangeAuthor */
+    RevisionChangeAuthor: {
+      agent: components['schemas']['PageRevisionAgent'] | null
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string
+      /** Name */
+      name: string | null
+    }
     /** RevisionOut */
     RevisionOut: {
       /** Body */
@@ -35960,6 +36061,49 @@ export interface operations {
       }
     }
   }
+  compare_page_revisions: {
+    parameters: {
+      query: {
+        from_revision_id: string
+        to_revision_id?: string | null
+      }
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageRevisionComparison']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_page_revisions: {
     parameters: {
       query?: never
@@ -36114,6 +36258,58 @@ export interface operations {
         content: {
           'application/json': components['schemas']['PageRevisionOut']
         }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_page_revision_block: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        revision_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageRevisionBlockRestore']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {

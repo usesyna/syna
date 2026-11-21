@@ -18,7 +18,7 @@ step, and deletes the ones a purge detached.
 """
 
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -27,6 +27,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import (
     CTE,
     ColumnElement,
+    Row,
     Select,
     Text,
     and_,
@@ -41,6 +42,7 @@ from sqlalchemy import (
     union_all,
     update,
 )
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, undefer
 
@@ -64,6 +66,7 @@ from syna.pages.schemas import (
     PageNode,
     PageOut,
     PageRevisionOut,
+    RevisionChangeAuthor,
     TrashedPage,
     WhiteboardNode,
 )
@@ -1655,7 +1658,10 @@ def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
             permissions.content_visible(principal, scope, Page.project_id, PageRevision.level_rank),
         )
         .outerjoin(User, User.id == PageRevision.created_by_id)
-        .where(PageRevision.page_id == page_id)
+        .where(
+            PageRevision.page_id == page_id,
+            permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+        )
     )
 
 
@@ -1700,6 +1706,62 @@ async def get_revision(
     if row is None:
         raise _not_found("Revision not found")
     return row.PageRevision, row.name, row.restored_from_shown
+
+
+async def current_revision_state(session: AsyncSession, found: PageAccess) -> Row:
+    scope = permissions.access_scope_cte(found.principal, project_id=found.page.project_id)
+    row = (
+        await session.execute(
+            select(
+                Page.state, Page.version, Page.updated_at, User.name, Page.level_rank, Page.title
+            )
+            .join(
+                scope,
+                permissions.content_visible(
+                    found.principal, scope, Page.project_id, Page.level_rank
+                ),
+            )
+            .outerjoin(User, User.id == Page.updated_by_id)
+            .where(Page.id == found.page.id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise ApiError(404, "page.not_found", "Page not found.")
+    return row
+
+
+async def revision_checkpoints(
+    session: AsyncSession,
+    found: PageAccess,
+    after_version: int,
+    through_version: int,
+) -> AsyncIterator[tuple[bytes, RevisionChangeAuthor]]:
+    """One readable checkpoint per version, preferring recorded authorship over other saves."""
+    rows = await session.stream(
+        _revisions(found.principal, found.page.id)
+        .where(
+            PageRevision.page_version > after_version, PageRevision.page_version <= through_version
+        )
+        .options(undefer(PageRevision.state))
+        .ext(distinct_on(PageRevision.page_version))
+        .order_by(
+            PageRevision.page_version,
+            PageRevision.agent.is_not(None).desc(),
+            (PageRevision.kind == PageRevisionKind.RESTORE).desc(),
+            (PageRevision.kind == PageRevisionKind.AUTO).desc(),
+            PageRevision.created_at,
+            PageRevision.id,
+        )
+        .execution_options(yield_per=10)
+    )
+    try:
+        async for revision, name, _ in rows:
+            yield (
+                revision.state,
+                RevisionChangeAuthor(name=name, agent=revision.agent, at=revision.created_at),
+            )
+    finally:
+        await rows.close()
 
 
 # --- The audit log ----------------------------------------------------------

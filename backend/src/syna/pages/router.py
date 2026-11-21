@@ -12,7 +12,7 @@ from syna import errors
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
-from syna.pages import document, duplicate, realtime, references, service
+from syna.pages import document, duplicate, realtime, references, revisions, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision, PageRevisionKind
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
@@ -30,12 +30,15 @@ from syna.pages.schemas import (
     PageNode,
     PageOut,
     PageReferences,
+    PageRevisionBlockRestore,
+    PageRevisionComparison,
     PageRevisionCreate,
     PageRevisionDetail,
     PageRevisionOut,
     PageSkipped,
     PageUpdate,
     ReferenceCandidate,
+    RevisionChangeAuthor,
     TrashedPage,
     TreeNode,
 )
@@ -417,6 +420,99 @@ def _without_generated(state: bytes | None) -> Doc:
     doc = document.load(state)
     document.blank_living_blocks(doc)
     return doc
+
+
+@router.get("/pages/{page_id}/revision-comparison")
+async def compare_page_revisions(
+    found: Readable,
+    session: SessionDep,
+    from_revision_id: uuid.UUID,
+    to_revision_id: uuid.UUID | None = None,
+) -> PageRevisionComparison:
+    """Compare two readable revisions, or one revision and the current document."""
+    _require_doc(found)
+    source, source_name, _ = await service.get_revision(
+        session, found.principal, found.page.id, from_revision_id
+    )
+    reverse = False
+    current_version = None
+    can_restore = False
+    if to_revision_id is None:
+        await rooms.flush(found.page.id)
+        current = await service.current_revision_state(session, found)
+        state, version, title = current.state, current.version, current.title
+        author = RevisionChangeAuthor(name=current.name, agent=None, at=current.updated_at)
+        current_version = version
+        can_restore = (
+            found.access.role.at_least(Role.EDITOR)
+            and found.page.trashed_at is None
+            and source.level_rank <= current.level_rank
+            and version > source.page_version
+        )
+    else:
+        target, target_name, _ = await service.get_revision(
+            session, found.principal, found.page.id, to_revision_id
+        )
+        title = target.title
+        reverse = source.page_version > target.page_version
+        if reverse:
+            source, target = target, source
+            target_name = source_name
+        state, version = target.state, target.page_version
+        author = RevisionChangeAuthor(name=target_name, agent=target.agent, at=target.created_at)
+    rows = await revisions.compare(
+        source.state,
+        state,
+        history=service.revision_checkpoints(session, found, source.page_version, version),
+        final_author=author,
+        reverse=reverse,
+        can_restore=can_restore,
+    )
+    return PageRevisionComparison(title=title, rows=rows, current_version=current_version)
+
+
+@router.post(
+    "/pages/{page_id}/revisions/{revision_id}/restore-block", status_code=status.HTTP_204_NO_CONTENT
+)
+async def restore_page_revision_block(
+    revision_id: uuid.UUID, payload: PageRevisionBlockRestore, found: Editable, session: SessionDep
+) -> None:
+    """Restore a block or heading section as a new version of the current document."""
+    _require_doc(found)
+    found = await service.lock_for_content(session, found)
+    source, _, _ = await service.get_revision(session, found.principal, found.page.id, revision_id)
+    if source.level_rank > found.page.level_rank:
+        raise errors.ApiError(
+            409, "page.revision_level", "Raise the page's confidentiality to restore this block."
+        )
+
+    def restore(doc: Doc) -> bool:
+        if payload.base_version > source.page_version and revisions.restore(
+            doc, source.state, payload.block_id, section=payload.section
+        ):
+            return True
+        raise errors.ApiError(
+            409, "page.revision_block_unchanged", "This content is already current."
+        )
+
+    try:
+        await rooms.write(
+            found.page.id,
+            restore,
+            base_version=payload.base_version,
+            editor_id=found.access.user_id,
+            restored_from_id=source.id,
+        )
+    except realtime.VersionConflict as conflict:
+        raise errors.ApiError(
+            409, "page.revision_stale", "The page changed. Refresh the comparison and try again."
+        ) from conflict
+    except realtime.DocumentTooLarge as too_large:
+        raise errors.ApiError(
+            413, "request.too_large", "The page would be too large."
+        ) from too_large
+    except realtime.PageGone as gone:
+        raise errors.ApiError(404, "page.not_found", "Page not found.") from gone
 
 
 @router.post(

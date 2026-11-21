@@ -1216,3 +1216,192 @@ async def test_background_work_cannot_move_content_into_a_wider_project(
     assert refused.value.code == "auth.session_required"
     await db.rollback()
     assert (await world.editor.client.get(f"/pages/{root['id']}")).status_code == 404
+
+
+def revision_block(block_id: str, text: str, *, kind: str = "paragraph") -> dict:
+    block = document.from_text(text)["content"][0]["content"][0]
+    block["attrs"]["id"] = block_id
+    if kind == "heading":
+        block["content"][0].update(type="heading", attrs={"level": 2})
+    return block
+
+
+async def store_revision_blocks(db: AsyncSession, actor: Actor, page: dict, *blocks: dict) -> None:
+    doc = document.load(None)
+    snapshot = {"type": "doc", "content": [{"type": "blockGroup", "content": list(blocks)}]}
+    document.replace_content(doc, snapshot)
+    text, snapshot = document.derive(doc)
+    await service.store_content(
+        db,
+        uuid.UUID(page["id"]),
+        state=doc.get_update(),
+        text=text,
+        snapshot=snapshot,
+        editor_id=actor.id,
+    )
+    await db.commit()
+
+
+async def test_revision_comparison_attributes_each_block_and_excludes_living_output(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Release plan")
+    url = f"/pages/{page['id']}"
+    editor, owner = world.editor.client, world.owner.client
+    first = revision_block("milestone", "April")
+    obsolete = revision_block("obsolete", "Legacy rollout")
+    unchanged = revision_block("keep", "Keep this")
+    live = revision_block("live", "source placeholder")
+    live["content"] = [
+        {"type": "livingBlock", "attrs": {"ruleId": "hidden-rule", "sources": "secret-source"}},
+        {"type": "blockGroup", "content": [revision_block("generated", "Confidential generation")]},
+    ]
+    await store_revision_blocks(db, world.editor, page, first, obsolete, unchanged, live)
+    old = (await editor.post(f"{url}/revisions", json={"label": "Before launch"})).json()
+
+    updated = revision_block("milestone", "May")
+    await store_revision_blocks(db, world.editor, page, updated, obsolete, unchanged, live)
+    found = await service.get_page(db, world.editor.principal, uuid.UUID(page["id"]))
+    await service.save_version(db, found, None, agent=PageRevisionAgent.MCP)
+    await db.commit()
+
+    extra = revision_block("support", "Staff the support desk")
+    live["content"][1]["content"] = [revision_block("generated-again", "New secret output")]
+    await store_revision_blocks(db, world.editor, page, updated, extra, unchanged, live)
+    latest = await service.save_version(db, found, None, agent=PageRevisionAgent.ASSISTANT)
+    await db.commit()
+
+    for destination in ({}, {"to_revision_id": str(latest.id)}):
+        response = await owner.get(
+            f"{url}/revision-comparison",
+            params={"from_revision_id": old["id"], **destination},
+        )
+        assert response.status_code == 200, response.text
+        rows = {row["id"]: row for row in response.json()["rows"]}
+        assert {key: row["kind"] for key, row in rows.items()} == {
+            "milestone": "changed",
+            "obsolete": "removed",
+            "support": "added",
+            "keep": "same",
+        }
+        assert rows["milestone"]["before"]["text"] == "April"
+        assert rows["milestone"]["after"]["text"] == "May"
+        assert rows["milestone"]["author"]["agent"] == "mcp"
+        assert rows["obsolete"]["author"]["agent"] == "assistant"
+        assert rows["support"]["author"]["agent"] == "assistant"
+        assert rows["support"]["author"]["name"] == "Editor"
+        assert rows["obsolete"]["can_restore"] == (not destination)
+        for secret in (
+            "hidden-rule",
+            "secret-source",
+            "Confidential generation",
+            "New secret output",
+        ):
+            assert secret not in response.text
+
+    denied = await editor.post(
+        f"{url}/revisions/{old['id']}/restore-block",
+        json={"block_id": "generated", "base_version": 3},
+    )
+    assert denied.status_code == 404
+
+    reversed_response = await owner.get(
+        f"{url}/revision-comparison",
+        params={"from_revision_id": str(latest.id), "to_revision_id": old["id"]},
+    )
+    reverse_rows = {row["id"]: row for row in reversed_response.json()["rows"]}
+    assert reverse_rows["milestone"]["before"]["text"] == "May"
+    assert reverse_rows["obsolete"]["kind"] == "added"
+    assert reverse_rows["obsolete"]["author"]["agent"] == "assistant"
+
+
+async def test_restore_revision_block_and_section_keep_newer_content(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Plan", level_rank=0)
+    url = f"/pages/{page['id']}"
+    editor = world.editor.client
+    heading = revision_block("heading", "Launch", kind="heading")
+    draft = revision_block("draft", "Pilot first")
+    removed = revision_block("date", "Start in May")
+    boundary = revision_block("boundary", "Budget", kind="heading")
+    await store_revision_blocks(db, world.editor, page, heading, draft, removed, boundary)
+    old = (await editor.post(f"{url}/revisions", json={})).json()
+    restore = f"{url}/revisions/{old['id']}/restore-block"
+    comparison_url = f"{url}/revision-comparison"
+    await store_revision_blocks(
+        db,
+        world.owner,
+        page,
+        heading,
+        revision_block("draft", "Go live at once"),
+        revision_block("new", "New checklist"),
+        boundary,
+        revision_block("budget", "10,000"),
+    )
+
+    comparison = await editor.get(comparison_url, params={"from_revision_id": old["id"]})
+    assert comparison.status_code == 200, comparison.text
+    rows = {row["id"]: row for row in comparison.json()["rows"]}
+    assert rows["heading"]["can_restore_section"]
+    assert rows["draft"]["author"]["name"] == "Olivia Owner"
+    assert rows["date"]["can_restore"]
+    assert not rows["new"]["can_restore"]
+    payload = {"block_id": "date", "base_version": comparison.json()["current_version"]}
+    assert (await world.viewer.client.post(restore, json=payload)).status_code == 403
+    assert (await editor.post(restore, json={**payload, "base_version": 1})).status_code == 409
+    response = await editor.post(restore, json=payload)
+    assert response.status_code == 204, response.text
+    text = (await editor.get(f"{url}/content")).json()["text"]
+    assert text == "Launch\nGo live at once\nStart in May\nNew checklist\nBudget\n10,000"
+
+    response = await editor.post(
+        restore, json={"block_id": "heading", "base_version": 3, "section": True}
+    )
+    assert response.status_code == 204, response.text
+    text = (await editor.get(f"{url}/content")).json()["text"]
+    assert text == "Launch\nPilot first\nStart in May\nNew checklist\nBudget\n10,000"
+    listed = (await editor.get(f"{url}/revisions")).json()
+    assert [item["kind"] for item in listed] == ["restore", "restore", "auto", "manual"]
+    assert [item["restored_from_id"] for item in listed[:2]] == [old["id"], old["id"]]
+    snapshot = (await editor.get(f"{url}/revisions/{listed[2]['id']}")).json()
+    assert "Go live at once" in snapshot["text"]
+    assert "Start in May" not in snapshot["text"]
+    audit = await api.audit(world.owner, world.acme, action="page_revision.create")
+    assert len([entry for entry in audit if entry["metadata"]["kind"] == "restore"]) == 2
+    assert all("Pilot first" not in str(entry["metadata"]) for entry in audit)
+
+
+async def test_selective_restore_and_compare_respect_revision_level(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.owner, world.general, "Release", level_rank=30)
+    url = f"/pages/{page['id']}"
+    owner = world.owner.client
+    await store_revision_blocks(db, world.owner, page, revision_block("plan", "Secret plan"))
+    secret = (await owner.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(db, world.owner, page, revision_block("plan", "Public plan"))
+    lowered = await owner.put(f"{url}/level", json={"level_rank": 0, "confirm_lowering": True})
+    assert lowered.status_code == 200
+    public = (await owner.post(f"{url}/revisions", json={})).json()
+    compare_url = f"{url}/revision-comparison"
+    assert (
+        await world.viewer.client.get(compare_url, params={"from_revision_id": secret["id"]})
+    ).status_code == 404
+    assert (
+        await world.viewer.client.get(
+            compare_url, params={"from_revision_id": public["id"], "to_revision_id": secret["id"]}
+        )
+    ).status_code == 404
+    comparison = await owner.get(compare_url, params={"from_revision_id": secret["id"]})
+    assert comparison.status_code == 200, comparison.text
+    assert not comparison.json()["rows"][0]["can_restore"]
+    refused = await owner.post(
+        f"{url}/revisions/{secret['id']}/restore-block",
+        json={"block_id": "plan", "base_version": comparison.json()["current_version"]},
+    )
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "page.revision_level"
+    assert await level_of(world.owner, page) == 0
+    response = await world.viewer.client.get(f"{url}/content")
+    assert response.json()["text"] == "Public plan"

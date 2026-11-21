@@ -571,8 +571,10 @@ function PageView({
       </CommentsColumn>
 
       <VersionsPanel
+        key={page.id}
         pageId={page.id}
         canEdit={canEdit}
+        canCompare={page.kind === 'doc' || page.kind === 'row'}
         open={versionsOpen}
         onOpenChange={setVersionsOpen}
       />
