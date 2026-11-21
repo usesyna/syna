@@ -237,7 +237,7 @@ async def list_memory_items(
 async def create_memory_item(
     payload: ItemCreate, principal: PrincipalDep, session: SessionDep
 ) -> MemoryItemOut:
-    """Write a note or a fact by hand (editors).
+    """Write a note or a fact (editors). Token-authored facts follow the project review mode.
 
     A fact lives in the project of its evidence and takes the highest level
     among it; evidence from more than one project is refused.
@@ -307,7 +307,8 @@ async def update_memory_item(
     """Edit a note, an ingested item or a fact (editors).
 
     Imported items are changed in their source. Editing a verified fact clears
-    its verification.
+    its verification. In queue projects, token edits to approved fact text
+    send the fact back for review.
     """
     item = await service.update_item(
         session, principal, item_id, payload.model_dump(exclude_unset=True)
@@ -346,7 +347,7 @@ async def change_memory_item_level(
 async def set_memory_item_verified(
     item_id: uuid.UUID, payload: VerifiedUpdate, principal: PrincipalDep, session: SessionDep
 ) -> MemoryItemOut:
-    """Mark a fact as confirmed by a human, or take the mark back (editors)."""
+    """Mark a fact as confirmed by a human, or take the mark back (browser session only)."""
     fact = await service.set_verified(session, principal, item_id, payload.verified)
     await session.commit()
     return MemoryItemOut.of(fact)
@@ -474,7 +475,10 @@ async def count_memory_review(
 async def review_memory_fact(
     item_id: uuid.UUID, payload: ReviewRequest, principal: PrincipalDep, session: SessionDep
 ) -> MemoryItemOut:
-    """Approve or reject a fact, optionally correcting its text first (editors)."""
+    """Approve or reject a fact (editors).
+
+    Approving with changes to the text needs a browser session.
+    """
     fact = await service.review_fact(
         session, principal, item_id, payload.decision, title=payload.title, body=payload.body
     )

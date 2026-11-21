@@ -3932,7 +3932,7 @@ export interface paths {
     put?: never
     /**
      * Create Memory Item
-     * @description Write a note or a fact by hand (editors).
+     * @description Write a note or a fact (editors). Token-authored facts follow the project review mode.
      *
      *     A fact lives in the project of its evidence and takes the highest level
      *     among it; evidence from more than one project is refused.
@@ -3973,7 +3973,8 @@ export interface paths {
      * @description Edit a note, an ingested item or a fact (editors).
      *
      *     Imported items are changed in their source. Editing a verified fact clears
-     *     its verification.
+     *     its verification. In queue projects, token edits to approved fact text
+     *     send the fact back for review.
      */
     patch: operations['update_memory_item']
     trace?: never
@@ -4133,7 +4134,9 @@ export interface paths {
     put?: never
     /**
      * Review Memory Fact
-     * @description Approve or reject a fact, optionally correcting its text first (editors).
+     * @description Approve or reject a fact (editors).
+     *
+     *     Approving with changes to the text needs a browser session.
      */
     post: operations['review_memory_fact']
     delete?: never
@@ -4152,7 +4155,7 @@ export interface paths {
     get?: never
     /**
      * Set Memory Item Verified
-     * @description Mark a fact as confirmed by a human, or take the mark back (editors).
+     * @description Mark a fact as confirmed by a human, or take the mark back (browser session only).
      */
     put: operations['set_memory_item_verified']
     post?: never

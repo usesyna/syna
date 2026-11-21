@@ -46390,7 +46390,7 @@
         ]
       },
       "post": {
-        "description": "Write a note or a fact by hand (editors).\n\nA fact lives in the project of its evidence and takes the highest level\namong it; evidence from more than one project is refused.",
+        "description": "Write a note or a fact (editors). Token-authored facts follow the project review mode.\n\nA fact lives in the project of its evidence and takes the highest level\namong it; evidence from more than one project is refused.",
         "operationId": "create_memory_item",
         "requestBody": {
           "content": {
@@ -46583,7 +46583,7 @@
         ]
       },
       "patch": {
-        "description": "Edit a note, an ingested item or a fact (editors).\n\nImported items are changed in their source. Editing a verified fact clears\nits verification.",
+        "description": "Edit a note, an ingested item or a fact (editors).\n\nImported items are changed in their source. Editing a verified fact clears\nits verification. In queue projects, token edits to approved fact text\nsend the fact back for review.",
         "operationId": "update_memory_item",
         "parameters": [
           {
@@ -47172,7 +47172,7 @@
     },
     "/api/v1/memory/items/{item_id}/review": {
       "post": {
-        "description": "Approve or reject a fact, optionally correcting its text first (editors).",
+        "description": "Approve or reject a fact (editors).\n\nApproving with changes to the text needs a browser session.",
         "operationId": "review_memory_fact",
         "parameters": [
           {
@@ -47254,7 +47254,7 @@
     },
     "/api/v1/memory/items/{item_id}/verified": {
       "put": {
-        "description": "Mark a fact as confirmed by a human, or take the mark back (editors).",
+        "description": "Mark a fact as confirmed by a human, or take the mark back (browser session only).",
         "operationId": "set_memory_item_verified",
         "parameters": [
           {

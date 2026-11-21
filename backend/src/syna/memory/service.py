@@ -95,6 +95,7 @@ UPLOAD_SOURCE_TYPE = "upload"
 
 # What an editor may change on an item that is not imported by a connection.
 EDITABLE_FIELDS = frozenset({"title", "body", "url", "labels"})
+_FACT_TEXT_FIELDS = frozenset({"title", "body"})
 
 
 # --- Building blocks --------------------------------------------------------
@@ -948,7 +949,7 @@ async def set_extracted_text(
     return item
 
 
-def _apply_edit(item: MemoryItem, changes: Mapping[str, Any]) -> list[str]:
+def _apply_edit(item: MemoryItem, changes: Mapping[str, Any], principal: Principal) -> list[str]:
     """Set the changed fields; an edited fact is no longer the text someone verified."""
     unknown = changes.keys() - EDITABLE_FIELDS
     if unknown:
@@ -956,6 +957,11 @@ def _apply_edit(item: MemoryItem, changes: Mapping[str, Any]) -> list[str]:
     changed = [field for field, value in changes.items() if getattr(item, field) != value]
     for field in changed:
         setattr(item, field, changes[field])
+    if item.kind is MemoryKind.FACT and (text_fields := _FACT_TEXT_FIELDS.intersection(changed)):
+        author = {"user_id": str(principal.user_id)}
+        if principal.token_id is not None:
+            author["token_id"] = str(principal.token_id)
+        item.fact_text_authors = item.fact_text_authors | dict.fromkeys(text_fields, author)
     if changed:
         item.content_hash = _item_hash(item)
         if item.verified:
@@ -970,14 +976,23 @@ async def update_item(
 
     Items imported by a connection are changed in their source, page mirrors
     through their page. Editing a verified fact clears its verification; editing
-    evidence flags the facts derived from it.
+    evidence flags the facts derived from it. In a queue project, token edits to
+    the text of an approved fact send it back for review.
     """
     item, _ = await get_manageable(session, principal, item_id)
     _ensure_not_page(item)
     if item.connection_id is not None:
         raise RuleViolation("This item is imported by a connection: change it in its source")
     before = list(item.labels)
-    changed = _apply_edit(item, changes)
+    changed = _apply_edit(item, changes, principal)
+    if (
+        principal.token_id is not None
+        and item.review_status is ReviewStatus.APPROVED
+        and not _FACT_TEXT_FIELDS.isdisjoint(changed)
+        and (await _project(session, item.project_id)).fact_review_mode is FactReviewMode.QUEUE
+    ):
+        item.review_status = ReviewStatus.PENDING
+        changed.append("review_status")
     if "labels" in changed:
         _track_labels(item, before, user_id=principal.user_id)
     if changed:
@@ -1080,9 +1095,9 @@ async def create_fact(
       never lower it. Without evidence it defaults to the project's.
     * It takes the audience of its evidence: restricted evidence makes a fact
       for the same audience only. Evidence of two different audiences is refused.
-    * ``origin=MANUAL`` (a person wrote it) is saved approved. ``origin=AUTO``
-      (extraction, or an agent through MCP) follows the ``fact_review_mode`` of
-      the project: approved in ``auto``, pending in ``queue``.
+    * A manual fact from a browser session is saved approved. Token-authored
+      facts and facts with ``origin=AUTO`` follow the project's review mode:
+      approved in ``auto``, pending in ``queue``.
 
     With a ``principal`` the caller must be an editor of the project, read all
     the evidence and stay within their clearance; the fact records their
@@ -1121,13 +1136,17 @@ async def create_fact(
     else:
         level_rank = await _level_for_new_item(session, project, level_rank, access)
 
-    if origin is FactOrigin.MANUAL or project.fact_review_mode is FactReviewMode.AUTO:
+    if source_type is None:
+        source_type = MANUAL_SOURCE_TYPE if origin is FactOrigin.MANUAL else AUTOMATION_SOURCE_TYPE
+    written_by_hand = (
+        principal is not None and principal.token_id is None and origin is FactOrigin.MANUAL
+    )
+    if not written_by_hand:
+        origin = FactOrigin.AUTO
+    if written_by_hand or project.fact_review_mode is FactReviewMode.AUTO:
         review_status = ReviewStatus.APPROVED
     else:
         review_status = ReviewStatus.PENDING
-    if source_type is None:
-        source_type = MANUAL_SOURCE_TYPE if origin is FactOrigin.MANUAL else AUTOMATION_SOURCE_TYPE
-    written_by_hand = principal is not None and origin is FactOrigin.MANUAL
     fact = MemoryItem(
         kind=MemoryKind.FACT,
         workspace_id=project.workspace_id,
@@ -1194,23 +1213,28 @@ async def review_fact(
 
     Only approved facts are readable outside the review inbox. Deciding again
     is allowed: a rejected fact can be approved later and the other way round.
-    A token cannot approve a fact it created or one its owner wrote through an agent.
+    Token approval requires independence from the fact's creation and text edits.
     """
     fact, _ = await get_manageable(session, principal, fact_id)
     _ensure_fact(fact)
+    edits = {key: value for key, value in (("title", title), ("body", body)) if value is not None}
     if decision is ReviewDecision.APPROVE and principal.token_id is not None:
-        own_agent_fact = fact.created_by_user_id == principal.user_id and fact.source_type in (
-            MCP_SOURCE_TYPE,
-            ASSISTANT_SOURCE_TYPE,
+        own_fact = fact.created_by_user_id == principal.user_id and (
+            fact.created_by_token_id is not None
+            or fact.source_type in (MCP_SOURCE_TYPE, ASSISTANT_SOURCE_TYPE)
         )
-        if fact.created_by_token_id == principal.token_id or own_agent_fact:
+        own_edit = any(
+            "token_id" in author and author["user_id"] == str(principal.user_id)
+            for author in fact.fact_text_authors.values()
+        )
+        replaces_text = any(getattr(fact, field) != value for field, value in edits.items())
+        if fact.created_by_token_id == principal.token_id or own_fact or own_edit or replaces_text:
             raise ApiError(
                 status.HTTP_403_FORBIDDEN,
                 "fact.self_review",
                 "You cannot approve this fact with your token.",
             )
-    edits = {key: value for key, value in (("title", title), ("body", body)) if value is not None}
-    changed = _apply_edit(fact, edits)
+    changed = _apply_edit(fact, edits, principal)
     previous = fact.review_status
     fact.review_status = (
         ReviewStatus.APPROVED if decision is ReviewDecision.APPROVE else ReviewStatus.REJECTED
@@ -1231,6 +1255,7 @@ async def set_verified(
     """
     fact, _ = await get_manageable(session, principal, fact_id)
     _ensure_fact(fact)
+    permissions.ensure_browser_session(principal)
     if verified and fact.review_status is not ReviewStatus.APPROVED:
         raise RuleViolation("Approve the fact before verifying it")
     if verified:

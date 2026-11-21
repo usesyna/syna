@@ -214,6 +214,10 @@ class MemoryItem(UpdatedAtMixin, Base):
 
     # Facts only.
     origin: Mapped[FactOrigin | None] = mapped_column(string_enum(FactOrigin, "origin"))
+    # Title and body edits record their writer separately from the original creator.
+    fact_text_authors: Mapped[dict[str, dict[str, str]]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )
     review_status: Mapped[ReviewStatus | None] = mapped_column(
         string_enum(ReviewStatus, "review_status")
     )

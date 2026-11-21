@@ -369,6 +369,150 @@ async def test_deactivated_account_reads_nothing(api: Api, world: World) -> None
 # --- Facts: review status ---------------------------------------------------
 
 
+@pytest.mark.parametrize("mode", ["auto", "queue"])
+async def test_http_token_fact_follows_project_review_mode(
+    api: Api, world: World, mode: str
+) -> None:
+    if mode == "queue":
+        await queue_reviews(world, world.general)
+    author, _ = await api.token(world.editor)
+    created = await author.post(
+        "/memory/items",
+        json={"kind": "fact", "project_id": world.general, "level_rank": 0, "body": "A fact"},
+    )
+    assert created.status_code == 201, created.text
+    item = created.json()
+    assert (item["origin"], item["review_status"]) == (
+        "auto",
+        "pending" if mode == "queue" else "approved",
+    )
+    assert item["verified"] is False
+    if mode == "auto":
+        assert await status_of(world.viewer, item["id"]) == 200
+        return
+
+    url = f"/memory/items/{item['id']}/review"
+    sibling, _ = await api.token(world.editor)
+    for same_author in (author, sibling):
+        denied = await same_author.post(url, json={"decision": "approve"})
+        assert denied.status_code == 403
+        assert denied.json()["code"] == "fact.self_review"
+    assert await status_of(world.viewer, item["id"]) == 404
+
+    reviewer, _ = await api.token(world.admin)
+    approved = await reviewer.post(url, json={"decision": "approve"})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["review_status"] == "approved"
+    assert await status_of(world.viewer, item["id"]) == 200
+
+
+async def test_verification_requires_a_browser_session(api: Api, world: World) -> None:
+    item = await fact(world.editor, "A fact", project_id=world.general)
+    url = f"/memory/items/{item['id']}"
+    token, _ = await api.token(world.editor)
+
+    assert (await token.get(url)).json()["can"]["verify"] is False
+    assert (await get(world.editor, item["id"]))["can"]["verify"] is True
+    denied = await token.put(f"{url}/verified", json={"verified": True})
+    assert denied.status_code == 403
+    assert denied.json()["code"] == "auth.session_required"
+    assert (await get(world.editor, item["id"]))["verified"] is False
+
+    verified = await world.editor.client.put(f"{url}/verified", json={"verified": True})
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["verified"] is True
+    denied = await token.put(f"{url}/verified", json={"verified": False})
+    assert denied.status_code == 403
+    assert denied.json()["code"] == "auth.session_required"
+    assert (await get(world.editor, item["id"]))["verified"] is True
+
+
+@pytest.mark.parametrize("field", ["title", "body"])
+async def test_token_approval_cannot_replace_fact_text(api: Api, world: World, field: str) -> None:
+    await queue_reviews(world, world.general)
+    author, _ = await api.token(world.admin)
+    created = await author.post(
+        "/memory/items",
+        json={"kind": "fact", "project_id": world.general, "title": "Title", "body": "Body"},
+    )
+    assert created.status_code == 201, created.text
+    item_id = created.json()["id"]
+    reviewer, _ = await api.token(world.editor)
+    decision = {"decision": "approve", field: "Replacement"}
+
+    refused = await reviewer.post(f"/memory/items/{item_id}/review", json=decision)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "fact.self_review"
+    batch = await reviewer.post(
+        "/memory/review/decisions", json={"decisions": [{"item_id": item_id, **decision}]}
+    )
+    assert batch.status_code == 200, batch.text
+    assert batch.json()["results"][0]["ok"] is False
+    pending = await get(world.editor, item_id)
+    assert (pending["title"], pending["body"], pending["review_status"]) == (
+        "Title",
+        "Body",
+        "pending",
+    )
+
+    approved = await reviewer.post(
+        f"/memory/items/{item_id}/review", json={"decision": "approve", field: pending[field]}
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["review_status"] == "approved"
+
+
+async def test_token_text_edit_returns_approved_fact_to_queue(api: Api, world: World) -> None:
+    await queue_reviews(world, world.general)
+    item = await fact(world.admin, "Original text", project_id=world.general, level_rank=0)
+    url = f"/memory/items/{item['id']}"
+    verified = await world.admin.client.put(f"{url}/verified", json={"verified": True})
+    assert verified.status_code == 200, verified.text
+    writer, _ = await api.token(world.editor)
+
+    edited = await writer.patch(url, json={"body": "Revised text"})
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["review_status"], edited.json()["verified"]) == ("pending", False)
+    assert await status_of(world.viewer, item["id"]) == 404
+
+    # Editing the title leaves the token's body subject to independent review.
+    retitled = await world.admin.client.patch(url, json={"title": "New title"})
+    assert retitled.status_code == 200, retitled.text
+    sibling, _ = await api.token(world.editor)
+    for same_writer in (writer, sibling):
+        denied = await same_writer.post(f"{url}/review", json={"decision": "approve"})
+        assert denied.status_code == 403
+        assert denied.json()["code"] == "fact.self_review"
+
+    reviewer, _ = await api.token(world.owner)
+    approved = await reviewer.post(f"{url}/review", json={"decision": "approve"})
+    assert approved.status_code == 200, approved.text
+    visible = await get(world.viewer, item["id"])
+    assert (visible["title"], visible["body"]) == ("New title", "Revised text")
+
+
+async def test_rejecting_with_an_edit_records_the_writer(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    await queue_reviews(world, world.general)
+    item = await extracted(db, "Original text", project_id=uuid.UUID(world.general))
+    url = f"/memory/items/{item.id}/review"
+    token, _ = await api.token(world.editor)
+
+    rejected = await token.post(url, json={"decision": "reject", "body": "Revised text"})
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["review_status"] == "rejected"
+    denied = await token.post(url, json={"decision": "approve"})
+    assert denied.status_code == 403
+    assert denied.json()["code"] == "fact.self_review"
+
+    revised = await world.admin.client.patch(f"/memory/items/{item.id}", json={"body": "Fixed"})
+    assert revised.status_code == 200, revised.text
+    approved = await token.post(url, json={"decision": "approve"})
+    assert approved.status_code == 200, approved.text
+    assert (approved.json()["review_status"], approved.json()["excerpt"]) == ("approved", "Fixed")
+
+
 async def test_pending_and_rejected_facts_are_invisible_outside_the_inbox(
     db: AsyncSession, world: World
 ) -> None:

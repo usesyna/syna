@@ -349,6 +349,7 @@ async def abilities(
         "restore": editor and not live and editable_kind,
         "purge": False,
         "verify": editor
+        and principal.token_id is None
         and live
         and item.kind is MemoryKind.FACT
         and item.review_status is ReviewStatus.APPROVED,
