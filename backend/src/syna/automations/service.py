@@ -24,6 +24,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
+from syna.auth.principal import principal_of_user
 from syna.automations import actions, defaults, engine, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.automations.schedule import next_run_at
@@ -68,6 +69,10 @@ def _invalid(code: str, detail: str, **params: Any) -> ApiError:
 
 def _conflict(code: str, detail: str) -> ApiError:
     return ApiError(status.HTTP_409_CONFLICT, f"automation_rule.{code}", detail)
+
+
+def _database_of(rule: AutomationRule) -> str | None:
+    return rule.action.get("database_id") or (rule.action.get("rows") or {}).get("database_id")
 
 
 def _page_of(rule: AutomationRule) -> uuid.UUID | None:
@@ -117,9 +122,7 @@ class _Reach:
             await conversation_access.get_access(session, principal, channel_id) is None
         ):
             return False
-        database_id = rule.action.get("database_id") or (rule.action.get("rows") or {}).get(
-            "database_id"
-        )
+        database_id = _database_of(rule)
         if database_id:
             found = await pages.find_page(session, principal, uuid.UUID(database_id))
             if not found or found.page.trashed_at or found.page.project_id != rule.project_id:
@@ -400,6 +403,25 @@ async def _time_zone(session: AsyncSession, workspace_id: uuid.UUID) -> str:
     return get_settings(workspace).time_zone
 
 
+async def _check_enabled_owner(
+    session: AsyncSession, rule: AutomationRule, definition: RuleDefinition
+) -> None:
+    if (
+        rule.enabled
+        and definition.action.type == "database_action"
+        and definition.action.operation == "create_onboarding_project"
+    ):
+        access = None
+        if rule.owner_id:
+            owner = await principal_of_user(session, rule.owner_id)
+            access = await permissions.get_workspace_access(session, owner, rule.workspace_id)
+        if access is None or not access.role.at_least(Role.ADMIN):
+            raise _invalid(
+                "admin_owner_required",
+                "A workspace admin must take ownership before enabling this rule.",
+            )
+
+
 async def _schedule(
     session: AsyncSession, rule: AutomationRule, definition: RuleDefinition
 ) -> None:
@@ -411,6 +433,8 @@ async def _schedule(
 
 
 async def _emit(session: AsyncSession, verb: str, rule: AutomationRule, **metadata: Any) -> None:
+    if database_id := _database_of(rule):
+        metadata["database_id"] = database_id
     await events.emit(
         session,
         f"automation_rule.{verb}",
@@ -477,6 +501,7 @@ async def create_rule(
         action=values["action"],
         owner_id=principal.user_id,
     )
+    await _check_enabled_owner(session, rule, definition)
     session.add(rule)
     await session.flush()
     await _schedule(session, rule, definition)
@@ -581,6 +606,8 @@ async def update_rule(
     if behaviour:
         # The rule now does what this person configured: it runs with their access.
         rule.owner_id = principal.user_id
+    if behaviour or payload.enabled:
+        await _check_enabled_owner(session, rule, definition)
     await _schedule(session, rule, definition)
     await session.flush()
     await _emit(session, "update", rule, changed=changed)

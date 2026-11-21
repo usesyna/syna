@@ -12,6 +12,7 @@ import { useEffect } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import { useMembers } from '@/features/people/api'
 import { useProjects } from '@/api/hooks'
 import {
   CITE_LINK_GAP,
@@ -323,5 +324,18 @@ export const whiteboardMention = createReactInlineContentSpec(
         <WhiteboardMentionView whiteboardId={inlineContent.props.whiteboardId} />
       </Atom>
     ),
+  },
+)
+
+export const userMention = createReactInlineContentSpec(
+  { type: 'userMention', propSchema: { userId: { default: '' } }, content: 'none' },
+  {
+    render: function PersonMention({ inlineContent }) {
+      const workspace = useReferences()?.workspace
+      const members = useMembers(workspace?.id ?? '', Boolean(workspace))
+      const { t } = useTranslation('pages')
+      const person = members.data?.find((member) => member.user_id === inlineContent.props.userId)
+      return <span className="text-secondary-text">@{person?.name ?? t('references.person')}</span>
+    },
   },
 )

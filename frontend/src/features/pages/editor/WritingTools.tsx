@@ -30,7 +30,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { pageKeys } from '../api'
 import { PageQuestionCard } from './PageQuestionCard'
-import { sendWritingEdit } from './realtimeSession'
+import { sendAnswerInsertion, sendWritingEdit } from './realtimeSession'
 import type { PageBlock, PageEditor } from './schema'
 import { isolateUndo } from './undo'
 import {
@@ -200,7 +200,7 @@ export function WritingTools({
         selection: snapshot.whole ? null : [snapshot.selection.from, snapshot.selection.to],
       })
       if (request !== revision.current) return
-      checkedProposal(editor, result.replace)
+      if (result.replace) checkedProposal(editor, result.replace)
       checkedProposal(editor, result.insert)
       setPanel({ snapshot, action, result })
     } catch (cause) {
@@ -226,7 +226,6 @@ export function WritingTools({
       view?.setProps({ editable: editorEditable })
     }
     void client.invalidateQueries({ queryKey: pageKeys.revisions(pageId), refetchType: 'none' })
-    void client.invalidateQueries({ queryKey: ['page-writing-answer', pageId] })
   }
 
   const blocks =
@@ -242,9 +241,9 @@ export function WritingTools({
       if (request !== revision.current || !editor.isEditable) return
       if (!editor.prosemirrorState.doc.eq(panel.snapshot.doc)) return failed('changed')
       const { result } = panel
-      const error = await apply(result.proposal, () => {
-        applyProposal(editor, replace ? result.replace : result.insert)
-      })
+      const plan = replace ? result.replace : result.insert
+      if (!plan) return failed('changed')
+      const error = await apply(result.proposal, () => applyProposal(editor, plan))
       if (error) return failed(error)
       dismiss()
       editor.focus()
@@ -327,7 +326,7 @@ export function WritingTools({
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
                 {panel.result ? (
                   <>
-                    {panel.action !== 'continue' ? (
+                    {panel.result.replace && panel.action !== 'continue' ? (
                       <Button
                         size="xs"
                         variant="primary"
@@ -339,7 +338,11 @@ export function WritingTools({
                     ) : null}
                     <Button
                       size="xs"
-                      variant={panel.action === 'continue' ? 'primary' : 'secondary'}
+                      variant={
+                        !panel.result.replace || panel.action === 'continue'
+                          ? 'primary'
+                          : 'secondary'
+                      }
                       disabled={panel.busy}
                       onClick={() => void confirm(false)}
                     >
@@ -390,7 +393,16 @@ export function WritingTools({
             setAsking(false)
             editor.focus()
           }}
-          apply={apply}
+          apply={async (proposal, anchor) => {
+            const error = await sendAnswerInsertion(provider, proposal, anchor, (edit) =>
+              isolateUndo(editor, edit),
+            )
+            if (error) return error
+            void client.invalidateQueries({
+              queryKey: pageKeys.revisions(pageId),
+              refetchType: 'none',
+            })
+          }}
         />
       ) : null}
     </WritingControls.Provider>

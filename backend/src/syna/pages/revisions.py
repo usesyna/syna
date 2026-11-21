@@ -52,7 +52,7 @@ def _layout(doc: Doc) -> Layout:
                 visit(child)
                 continue
             body = _block_body(child)
-            if body is None or body.tag == document.WRITING_ANSWER:
+            if body is None:
                 continue
             if key is not None:
                 layout.blocks.setdefault(key[1], Block(child, body))

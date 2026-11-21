@@ -153,7 +153,7 @@ async def _create_tasks(ctx: actions.RunContext, database: DatabaseAccess, page:
     ctx.read += 1
     source = document.load(await ctx.session.scalar(select(Page.state).where(Page.id == page.id)))
     document.blank_living_blocks(source)
-    for node in document.nodes(document.without_writing_answers(document.to_json(source))):
+    for node in document.nodes(document.to_json(source)):
         if node["type"] != "checkListItem" or node.get("attrs", {}).get("checked"):
             continue
         inline = node.get("content", [])

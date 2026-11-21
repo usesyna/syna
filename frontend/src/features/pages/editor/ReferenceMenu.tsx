@@ -1,3 +1,5 @@
+import { UserRound } from 'lucide-react'
+import { useMembers } from '@/features/people/api'
 import { SuggestionMenu } from '@blocknote/core/extensions'
 import { SuggestionMenuController, useBlockNoteEditor, useExtensionState } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
@@ -42,7 +44,7 @@ export function openReferencePicker(editor: PageEditor, next: Exclude<PickerMode
 
 interface ReferenceItem extends DefaultReactSuggestionItem {
   key: string
-  target: 'page' | 'memory'
+  target: 'page' | 'memory' | 'person'
   id: string
   kind?: MemoryKind
   sourceType?: string
@@ -67,6 +69,7 @@ export function ReferenceMenu() {
   const references = useReferences()
   const queryClient = useQueryClient()
   const workspace = references?.workspace
+  const members = useMembers(workspace?.id ?? '', Boolean(workspace)).data
   // The mode chosen in the slash menu lasts until the picker closes.
   const open = useExtensionState(SuggestionMenu, {
     selector: (state) => Boolean(state?.show) && state?.triggerCharacter === TRIGGER,
@@ -116,6 +119,25 @@ export function ReferenceMenu() {
       await new Promise((resolve) => setTimeout(resolve, TYPING_MS))
       const kinds =
         mode === 'memory' ? MEMORY_KINDS : mode === 'page' ? ['page' as const] : undefined
+      const people: ReferenceItem[] =
+        mode === 'all'
+          ? (members ?? [])
+              .filter(
+                (member) =>
+                  member.account_active &&
+                  member.status === 'active' &&
+                  member.name.toLocaleLowerCase().includes(text.toLocaleLowerCase()),
+              )
+              .slice(0, RECENT)
+              .map((member) => ({
+                key: `person-${member.user_id}`,
+                target: 'person',
+                id: member.user_id,
+                title: member.name,
+                group: t('references.people'),
+                onItemClick: () => {},
+              }))
+          : []
       try {
         const found = await suggest({ q: text, workspaceId: workspace.id, kinds, limit: 8 })
         const items: ReferenceItem[] = found
@@ -151,18 +173,23 @@ export function ReferenceMenu() {
           )
         // Pages first, then memories, keeping the order of relevance inside each.
         return [
+          ...people,
           ...items.filter((item) => item.target === 'page'),
           ...items.filter((item) => item.target === 'memory'),
         ]
       } catch {
-        return []
+        return people
       }
     },
-    [workspace, references, queryClient, t],
+    [workspace, references, queryClient, members, t],
   )
 
   const insert = useCallback(
     (item: ReferenceItem) => {
+      if (item.target === 'person') {
+        editor.insertInlineContent([{ type: 'userMention', props: { userId: item.id } }, ' '])
+        return
+      }
       references?.remember(item.id, {
         title: item.title,
         kind: item.kind,
@@ -248,7 +275,9 @@ function ReferenceList({
                   index === selected ? 'bg-glass-accent' : 'hover:bg-glass-hover',
                 )}
               >
-                {item.target === 'page' ? (
+                {item.target === 'person' ? (
+                  <UserRound aria-hidden className={iconSm} />
+                ) : item.target === 'page' ? (
                   <PageIcon
                     kind="doc"
                     icon={item.pageIcon}

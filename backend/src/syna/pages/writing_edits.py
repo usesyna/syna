@@ -37,7 +37,6 @@ _LEAVES = {
     "userMention",
     "video",
     "whiteboard",
-    document.WRITING_ANSWER,
 }
 _DEFAULTS = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 Json = document.Json
@@ -92,6 +91,7 @@ class Part:
     start: int
     end: int
     text: str
+    partial_table: bool
 
 
 def passage(snapshot: Json, selection: tuple[int, int] | None) -> list[Part]:
@@ -108,7 +108,8 @@ def passage(snapshot: Json, selection: tuple[int, int] | None) -> list[Part]:
                     start = max(start, selection[0] - position - 1)
                     end = min(end, selection[1] - position - 1)
                 if start < end and (text := _passage(body, start, end)).strip():
-                    yield Part(node["attrs"]["id"], start, end, text)
+                    partial_table = body["type"] == "table" and (start > 0 or end < size)
+                    yield Part(node["attrs"]["id"], start, end, text, partial_table)
             children = children[1:]
         for child, position in children:
             yield from walk(child, position + 1)
@@ -177,7 +178,7 @@ def proposal_blocks(action: str, text: str) -> list[Json]:
 
 def edits(
     snapshot: Json, parts: list[Part], blocks: list[Json], *, whole: bool
-) -> tuple[Json, Json]:
+) -> tuple[Json | None, Json]:
     """Keep the structure around the passage and every block excluded from the preview."""
     first, last = parts[0].id, parts[-1].id
     targets = {part.id: part for part in parts}
@@ -206,9 +207,6 @@ def edits(
         if body["type"] != "table":
             before = _slice_inline(body, 0, part.start)
             after = _slice_inline(body, part.end, _size(body) - 2)
-        elif part.start or part.end < _size(body) - 2:
-            # A partial table selection supplies text without deleting unselected cells.
-            return [current, *blocks] if id == first else [current]
         selected = [body] if body["type"] == "table" else _slice_inline(body, part.start, part.end)
         references = [
             reference
@@ -246,7 +244,10 @@ def edits(
                 trailing[0] = _block(tail)
         return [*leading, *(blocks if id == first else []), *trailing]
 
-    return apply(snapshot, True)[0], apply(snapshot, False)[0]
+    insert = apply(snapshot, False)[0]
+    if any(part.partial_table for part in parts):
+        return None, insert
+    return apply(snapshot, True)[0], insert
 
 
 def fingerprint(snapshot: Json) -> str:

@@ -43,7 +43,7 @@ from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
-from syna.pages import document, reading, writing_answers
+from syna.pages import document, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent
@@ -1113,24 +1113,6 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
     return _RenderedPage(markdown, citations, mentions, whiteboards)
 
 
-async def _editable_answers(call: Call, found: pages.PageAccess, ids: set[uuid.UUID]):
-    page_id = found.page.id
-    answers = await writing_answers.readable_answers(call.session, call.principal, page_id, ids)
-    if answers:
-
-        async def recheck():
-            if (
-                await writing_answers.readable_answers(
-                    call.session, call.principal, page_id, set(answers)
-                )
-                != answers
-            ):
-                raise ToolError("page.answer_changed", "The answer reference is unavailable.")
-
-        call.authorization.guard(recheck)
-    return answers
-
-
 class GetPage(Arguments):
     id: Id
 
@@ -1145,13 +1127,12 @@ class GetPage(Arguments):
         "paragraph [title](syna://whiteboard/<id>), a database shown in it [title]"
         "(syna://database/<id>) (with /views/<view id> for a saved view); one you cannot read "
         "shows 'restricted'. "
+        "A paragraph with nested blocks is a :::paragraph block. "
         "A toggle list is a :::toggle block, a callout a :::callout block (tone=decision or "
         "tone=warning; note by default) and columns a ::::columns block of :::column blocks "
         "(width=<share of the row>), each closed by a line of colons: its first paragraph is "
         "its own text, the blocks after it are nested in it. The list of a page's sub-pages is "
         "an empty :::child-pages block (its titles are never written in the page). "
-        "Keep those links and blocks, including standalone syna://answer/ links, when writing "
-        "the editable Markdown back. readable_markdown expands those answers for reading. "
         "'version' is what update_page takes as base_version. A database row starts with its "
         "values, then its body ('body': what update_page writes; values change with "
         "update_row); a database shows its description and properties."
@@ -1163,19 +1144,10 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
     page = found.page
     body = await reading.content(call.session, page.id)
     version = body.version
-    snapshot = await writing_answers.stored_snapshot(call.session, found, body)
-    ids = {id for node in document.nodes(snapshot) if (id := document.writing_answer_id(node))}
-    answers = await _editable_answers(call, found, ids)
+    snapshot = body.snapshot if page.kind in DOCUMENT_KINDS else None
     crumbs = await pages.breadcrumbs(call.session, call.principal, page)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
-    projected = document.project_writing_answers(snapshot, answers) if snapshot else None
-    rendered = await _render(call, page, projected, names)
-    editable = rendered.markdown
-    if answers:
-        markers = {id: content.answer_reference(id) for id in answers}
-        editable = (
-            await _render(call, page, document.project_writing_answers(snapshot, markers), names)
-        ).markdown
+    rendered = await _render(call, page, snapshot, names)
     structure, heading = await _database_part(call, page)
     data = {
         "page": {
@@ -1185,9 +1157,8 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind in DOCUMENT_KINDS,
         },
         **structure,
-        **({"body": editable.strip()} if page.kind is PageKind.ROW else {}),
-        "markdown": "\n\n".join(part for part in (heading, editable.strip()) if part),
-        **({"readable_markdown": rendered.markdown} if answers else {}),
+        **({"body": rendered.markdown.strip()} if page.kind is PageKind.ROW else {}),
+        "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
         "citations": rendered.citations,
         "mentions": rendered.mentions,
         "whiteboards": rendered.whiteboards,
@@ -1274,7 +1245,7 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
             call.session, call.principal, found.page
         )
         await rooms.flush(found.page.id)
-        snapshot = (await writing_answers.content(call.session, found)).snapshot
+        snapshot = (await reading.content(call.session, found.page.id)).snapshot
         item_ids, page_ids = content.references(snapshot)
         related_items["cites"] = list(
             (await _readable_items(call.session, call.principal, item_ids)).values()
@@ -2162,27 +2133,9 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         )
     found = await pages.lock_for_content(call.session, found)
     page_id = found.page.id
-    stored = await call.session.scalar(select(Page.state).where(Page.id == found.page.id))
-    ids = {
-        id
-        for node in document.nodes(document.to_json(document.load(stored)))
-        if (id := document.writing_answer_id(node))
-    }
-    answers = await _editable_answers(call, found, ids)
-    page_content = content.from_markdown(
-        args.markdown, answers=set(answers) if args.mode == "replace" else set()
-    )
-    retained = {
-        id for node in document.nodes(page_content) if (id := document.writing_answer_id(node))
-    }
+    page_content = content.from_markdown(args.markdown)
 
     def write(doc: Doc) -> bool:
-        if retained and not retained <= {
-            id
-            for node in document.nodes(document.to_json(doc))
-            if (id := document.writing_answer_id(node))
-        }:
-            raise ToolError("page.answer_changed", "The answer reference is unavailable.")
         if args.mode == "append":
             document.append_content(doc, page_content)
         else:

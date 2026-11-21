@@ -394,8 +394,10 @@
     "recent": "Recent pages"
   },
   "references": {
+    "people": "People",
+    "person": "Person",
     "group": "References",
-    "label": "Insert a link or a citation",
+    "label": "Mention a person or page, or cite a memory",
     "cite": "Cite a memory",
     "citeHelp": "An issue, a fact or a note, shown to each reader as they may see it",
     "link": "Link a page",
@@ -403,9 +405,9 @@
     "pages": "Pages",
     "memories": "Memories",
     "recent": "Recent pages",
-    "type": "Type to find a page or a memory",
+    "type": "Type to find a person, page or memory",
     "typeMemory": "Type the title of an issue, a fact or a note",
-    "empty": "Nothing with that title. Try another word.",
+    "empty": "No matches. Try another word.",
     "searching": "Searching",
     "insert": "to insert",
     "loading": "Finding the reference",
@@ -453,6 +455,7 @@
     "skipped_other": "{{count}} items were left out of the copy: whiteboards, and databases that lead to other databases, are not copied."
   },
   "writing": {
+    "audience": "Every page reader must be able to read every source before you can insert this answer.",
     "title": "Assistant",
     "ask": "Ask about this page",
     "search": "Find an action",

@@ -3,7 +3,9 @@ import { withCollaboration } from '@blocknote/core/yjs'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import { pageSchema } from './schema'
-import { collaborativeUndo } from './undo'
+import type { WebsocketProvider } from 'y-websocket'
+import { sendAnswerInsertion } from './realtimeSession'
+import { collaborativeUndo, isolateUndo } from './undo'
 
 const FRAGMENT = 'document-store'
 const mounted: HTMLElement[] = []
@@ -92,4 +94,32 @@ describe('collaborativeUndo', () => {
     expect(text(mine)).toBe('Theirs. Again.')
     expect(text(theirs)).toBe('Theirs. Again.')
   })
+})
+
+it('keeps a refused answer out of undo history and undoes a committed insertion once', async () => {
+  const doc = pageWith('Base')
+  const { editor } = editorOn(doc)
+  const draft = new Y.Doc()
+  Y.applyUpdate(draft, Y.encodeStateAsUpdate(doc))
+  const origin = editorOn(draft).editor
+  origin.insertBlocks([{ type: 'paragraph', content: 'Accepted' }], origin.document[0]!, 'after')
+  const update = Y.encodeStateAsUpdate(draft, Y.encodeStateVector(doc))
+  const socket = Object.assign(new EventTarget(), { readyState: WebSocket.OPEN, send: () => {} })
+  const provider = { ws: socket, synced: true, doc } as unknown as WebsocketProvider
+  const insert = () =>
+    sendAnswerInsertion(provider, 'signed proposal', editor.document[0]!.id, (edit) =>
+      isolateUndo(editor, edit),
+    )
+  const refused = insert()
+  socket.dispatchEvent(new CustomEvent('answer-result', { detail: new Uint8Array([7, 2]) }))
+  expect(await refused).toBe('audience')
+  expect(text(doc)).toBe('Base')
+  const accepted = insert()
+  socket.dispatchEvent(
+    new CustomEvent('answer-result', { detail: new Uint8Array([7, 1, ...update]) }),
+  )
+  expect(await accepted).toBeUndefined()
+  expect(text(doc)).toBe('BaseAccepted')
+  editor.undo()
+  expect(text(doc)).toBe('Base')
 })

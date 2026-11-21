@@ -215,8 +215,6 @@ DATABASE_ATTRIBUTE = "databaseId"
 VIEW_ATTRIBUTE = "viewId"
 # The block that lists the sub-pages of the page (see "Child pages").
 CHILD_PAGES_BLOCK = "childPages"
-# Only an opaque block id is synced. The server resolves the answer for each reader.
-WRITING_ANSWER = "writingAnswer"
 # The layout blocks of columns (see "Columns").
 COLUMN_LIST = "columnList"
 COLUMN = "column"
@@ -366,7 +364,7 @@ def derive(doc: Doc) -> tuple[str, Json | None]:
     A document nested too deeply to walk yields nothing: its state is still stored.
     """
     try:
-        return plain_text(doc), without_writing_answers(to_json(doc))
+        return plain_text(doc), to_json(doc)
     except RecursionError:
         return "", None
 
@@ -380,8 +378,6 @@ def _lines(node: _Node) -> list[str]:
     if isinstance(node, XmlText):
         return [_text(node)]
     children = list(node.children)
-    if isinstance(node, XmlElement) and node.tag == WRITING_ANSWER:
-        return []
     if any(isinstance(child, XmlText) for child in children):
         # A block of inline content: its text and inline nodes read as one line.
         line = "".join(_inline(child) for child in children)
@@ -489,47 +485,6 @@ def nodes(snapshot: Any) -> Iterator[Json]:
             content = node.get("content")
             if isinstance(content, list):
                 pending.extend(reversed(content))
-
-
-def writing_answer_id(node: Json) -> uuid.UUID | None:
-    if node.get("type") != "blockContainer" or not any(
-        child.get("type") == WRITING_ANSWER for child in node.get("content", [])
-    ):
-        return None
-    try:
-        return uuid.UUID(str((node.get("attrs") or {}).get("id")))
-    except ValueError:
-        return None
-
-
-def project_writing_answers(snapshot: Json, answers: Mapping[uuid.UUID, list[Json]]) -> Json:
-    """Project only the protected body. Promote ordinary children of omitted answers."""
-
-    def project(node: Json) -> list[Json]:
-        children = node.get("content", [])
-        if node.get("type") == "blockContainer" and any(
-            child.get("type") == WRITING_ANSWER for child in children
-        ):
-            content = answers.get(writing_answer_id(node))
-            groups = [
-                part
-                for child in children
-                if child.get("type") == "blockGroup"
-                for part in project(child)
-            ]
-            if content is None:
-                return [block for group in groups for block in group.get("content", [])]
-            return [{**node, "content": [{"type": "paragraph", "content": content}, *groups]}]
-        if not children:
-            return [node]
-        projected = [part for child in children for part in project(child)]
-        return [{**node, "content": projected}]
-
-    return project(snapshot)[0]
-
-
-def without_writing_answers(snapshot: Json) -> Json:
-    return project_writing_answers(snapshot, {})
 
 
 def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:

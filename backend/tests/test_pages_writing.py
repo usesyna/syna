@@ -5,6 +5,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,7 @@ from pycrdt import (
     create_update_message,
     handle_sync_message,
 )
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import ClientConnection, connect
 
@@ -27,13 +28,16 @@ from syna.audiences import service as audiences
 from syna.auth.principal import SESSION_COOKIE
 from syna.config import get_settings
 from syna.llm.models import LlmUsage
-from syna.pages import document, mirror, writing, writing_edits
-from syna.pages.models import Page, PageWritingAnswer
+from syna.mcp import content as mcp_content
+from syna.pages import document, mirror, revisions, writing, writing_edits
+from syna.pages.models import Page
+from syna.pages.schemas import RevisionChangeAuthor
+from syna.templates.models import PageTemplate
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, install_models
-from .conftest import BACKEND_DIR, Actor, Api, World
-from .mcp_support import call, ok
+from .conftest import BACKEND_DIR, PASSWORD, Actor, Api, World
 from .mcp_support import connect as connect_mcp
+from .mcp_support import ok
 from .search_support import imported, note, run_jobs
 from .test_exports import build, download, request
 from .test_llm import set_ceiling
@@ -104,7 +108,7 @@ async def test_ceiling_blocks_both_operations_before_any_provider_call(
 
 
 async def test_memory_respects_page_level_project_and_audience(
-    world: World, db: AsyncSession, model: FakeChat
+    world: World, db: AsyncSession, model: FakeChat, server: Server
 ) -> None:
     page = await create(world.owner, world.general, "Falcon report", level_rank=0)
     await write(world.owner, page, "Falcons migrate in March.")
@@ -117,7 +121,9 @@ async def test_memory_respects_page_level_project_and_audience(
         db, allowed.workspace_id, [world.owner.id, world.admin.id]
     )
     await db.commit()
-    await imported(db, world.general, "Falcon private", "Falcon private.", audience_id=audience.id)
+    private = await imported(
+        db, world.general, "Falcon private", "Falcon private.", audience_id=audience.id
+    )
     await run_jobs()
     url = f"/pages/{page['id']}"
     model.reply = "The page says March [1]. The note says delta [2]. Unsupported [99]."
@@ -129,15 +135,17 @@ async def test_memory_respects_page_level_project_and_audience(
     assert response.status_code == 200, response.text
     answer = response.json()
     assert answer["material_left_out"] is True
-    assert [source["item_id"] for source in answer["sources"]] == [None, str(allowed.id)]
+    assert {str(allowed.id), str(private.id)} == set(answer["context"]["item_ids"])
     assert "[99]" not in answer["text"]
     [prompt] = model.prompts(CHAT_MODEL)
     assert "Falcons migrate in March" in prompt
     assert "Falcon delta" in prompt
-    for secret in ("Falcon upper", "Falcon nearby", "Falcon private"):
+    for secret in ("Falcon upper", "Falcon nearby"):
         assert secret not in prompt
         assert secret not in response.text
 
+    async with connected(server, world.owner, page) as (socket, doc):
+        assert await insert(socket, doc, answer["proposal"]) == 2
     result = await owner.post(f"{url}/writing/check", json=answer["context"])
     assert result.status_code == 204
     changed = await owner.put(f"/memory/items/{allowed.id}/level", json={"level_rank": 10})
@@ -217,6 +225,27 @@ async def submit(
             message = await socket.recv()
             if message[0] == 5:
                 return bool(message[1])
+
+
+async def insert(socket: ClientConnection, doc: Doc, proposal: str) -> int:
+    anchor = next(
+        node["attrs"]["id"]
+        for node in document.nodes(document.to_json(doc))
+        if node["type"] == "blockContainer"
+    )
+    frame = Encoder()
+    frame.write_var_uint(6)
+    frame.write_var_uint(YSyncMessageType.SYNC_UPDATE)
+    frame.write_var_string(proposal)
+    frame.write_var_string(anchor)
+    await socket.send(frame.to_bytes())
+    async with asyncio.timeout(5):
+        while True:
+            message = await socket.recv()
+            if message[0] == 7:
+                if message[1] == 1:
+                    doc.apply_update(message[2:])
+                return message[1]
 
 
 def marker(block_id: str) -> dict:
@@ -375,20 +404,11 @@ async def test_insertion_revalidates_even_uncited_inputs_in_the_websocket_transa
     async with connected(server, world.owner, page) as (socket, doc):
         raised = await owner.put(f"/memory/items/{uncited.id}/level", json={"level_rank": 30})
         assert raised.status_code == 200, raised.text
-        assert not await submit(
-            socket,
-            doc,
-            answer["proposal"],
-            lambda draft: document.append_content(
-                draft,
-                marker(answer["block_id"]),
-            ),
-        )
-    assert await db.get(PageWritingAnswer, uuid.UUID(answer["block_id"])) is None
+        assert await insert(socket, doc, answer["proposal"]) == 2
     assert (await owner.get(f"{url}/content")).json()["text"] == "The ordinary page text."
 
 
-async def test_answer_provenance_is_enforced_in_all_page_read_paths(
+async def test_committed_answer_is_authored_page_content_across_reads_and_round_trips(
     world: World,
     api: Api,
     db: AsyncSession,
@@ -400,74 +420,54 @@ async def test_answer_provenance_is_enforced_in_all_page_read_paths(
     monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
     page, answer, uncited = await ask_with_sources(world, db, model)
     url = f"/pages/{page['id']}"
-    block_url = f"{url}/writing-answers/{answer['block_id']}"
     async with connected(server, world.owner, page) as (socket, doc):
-        assert await submit(
-            socket,
-            doc,
-            answer["proposal"],
-            lambda draft: document.append_content(
-                draft,
-                marker(answer["block_id"]),
-            ),
-        )
-    stored = await db.get(PageWritingAnswer, uuid.UUID(answer["block_id"]))
-    assert set(stored.source_ids) == set(answer["context"]["item_ids"])
+        assert await insert(socket, doc, answer["proposal"]) == 1
+        assert "Derived answer marker" in document.plain_text(doc)
     admin = world.admin.client
     derived = "Derived answer marker"
     before = await admin.get(f"{url}/content")
     assert derived in before.json()["text"]
     assert "memoryCitation" in before.text
-    assert (await admin.get(block_url)).status_code == 200
+    history = (await admin.get(f"{url}/revisions")).json()
+    assert history[0]["agent"] is None
+    assert history[0]["created_by_id"] == str(world.owner.id)
 
     token = (await api.token(world.admin))[1]["token"]
     async with connect_mcp(token) as client:
         result = await ok(client, "get_page", id=page["id"])
-        editable = result.data["markdown"]
-        assert derived not in editable
-        assert derived in result.data["readable_markdown"]
-        assert answer["block_id"] in editable
-        update = {"id": page["id"], "base_version": result.data["page"]["version"]}
-        forged = await call(
+        assert derived in result.data["markdown"]
+        await ok(
             client,
             "update_page",
-            **update,
-            markdown=editable.replace(answer["block_id"], str(uuid.uuid4())),
+            id=page["id"],
+            base_version=result.data["page"]["version"],
+            markdown=result.data["markdown"].replace("ordinary", "edited"),
         )
-        assert forged.error["code"] == "page.answer_changed"
-        await ok(client, "update_page", **update, markdown=editable.replace("ordinary", "edited"))
-    assert derived in (await admin.get(f"{url}/content")).json()["text"]
-
-    raised = await world.owner.client.put(
-        f"/memory/items/{uncited.id}/level", json={"level_rank": 30}
-    )
-    assert raised.status_code == 200, raised.text
-    after = await admin.get(f"{url}/content")
-    assert after.json()["text"] == "The edited page text."
-    [group] = after.json()["content"]["content"]
-    assert len(group["content"]) == 1
-    assert (await admin.get(block_url)).status_code == 404
-    assert derived in (await world.owner.client.get(f"{url}/content")).json()["text"]
-
+    cited = answer["sources"][0]["item_id"]
+    for id in (uncited.id, cited):
+        raised = await world.owner.client.put(f"/memory/items/{id}/level", json={"level_rank": 30})
+        assert raised.status_code == 200, raised.text
+    after = (await admin.get(f"{url}/content")).json()
+    assert derived in after["text"]
+    assert "memoryCitation" in str(after["content"])
+    async with connect_mcp(token) as client:
+        result = await ok(client, "get_page", id=page["id"])
+        assert derived in result.data["markdown"]
+        assert "restricted" in result.data["markdown"]
     page_id = uuid.UUID(page["id"])
     assert await mirror.sync_page(db, page_id)
     await db.commit()
-    mirrored = await mirror_of(db, page_id)
-    assert mirrored.body == "The edited page text."
-    token = (await api.token(world.admin, read_only=True))[1]["token"]
-    async with connect_mcp(token) as client:
-        result = await ok(client, "get_page", id=page["id"])
-    assert result.data["markdown"] == "The edited page text."
-    export = await build(await request(world.admin, world.acme))
-    archive = await download(world.admin, export)
-    content = archive.read("pages/general/Falcon plan.md").decode()
-    assert content.endswith("The edited page text.\n")
-    assert derived not in content
-    assert "writingAnswer" not in content
+    assert derived in (await mirror_of(db, page_id)).body
+    archive = await download(world.admin, await build(await request(world.admin, world.acme)))
+    assert derived in archive.read("pages/general/Falcon plan.md").decode()
     async with connected(server, world.admin, page) as (_, doc):
-        assert derived.encode() not in doc.get_update()
-        assert derived not in json.dumps(document.to_json(doc))
-        assert document.plain_text(doc) == "The edited page text."
+        assert derived in document.plain_text(doc)
+    saved = await admin.put(
+        f"{url}/content",
+        json={"text": after["text"].replace("edited", "updated"), "base_version": after["version"]},
+    )
+    assert saved.status_code == 200
+    assert derived in saved.json()["text"]
 
 
 async def test_whole_page_replacement_preserves_omitted_blocks(
@@ -625,68 +625,177 @@ def test_replacing_column_text_keeps_layout_and_inline_references():
     assert [node["text"] for node in document.nodes(replace) if node["type"] == "text"] == ["Short"]
 
 
-def test_nested_text_survives_answer_projection_and_indexing():
-    id = uuid.uuid4()
-    snapshot = marker(str(id))
-    child = paragraph(t("Indented note"))
-    snapshot["content"][0]["content"][0]["content"].append(
-        {"type": "blockGroup", "content": [child]}
+def test_partial_table_selection_offers_only_insert_below():
+    blocks = writing_edits.proposal_blocks("table", "| first cell | second cell |")
+    snapshot = {"type": "doc", "content": [{"type": "blockGroup", "content": blocks}]}
+    parts = writing_edits.passage(snapshot, (6, 11))
+    assert [part.text for part in parts] == ["first"]
+    replace, below = writing_edits.edits(
+        snapshot, parts, writing_edits.proposal_blocks("shorter", "new"), whole=False
     )
-    doc = document.load(None)
-    document.replace_content(doc, snapshot)
-    text, index = document.derive(doc)
-    assert text == "Indented note"
-    assert index["content"][0]["content"] == [child]
-    visible = document.project_writing_answers(snapshot, {id: [t("Protected")]})
-    assert child in list(document.nodes(visible))
-    assert [part.text for part in writing_edits.passage(snapshot, None)] == ["Indented note"]
+    assert replace is None
+    assert below["content"][0]["content"][0] == blocks[0]
 
 
-async def test_backfill_indexes_existing_children_without_the_answer(
-    world: World, db: AsyncSession
+async def test_private_project_requires_every_reader_and_credential(world, db, api, server, model):
+    page = await create(world.owner, world.secret, "Private draft", level_rank=0)
+    await write(world.owner, page, "Ordinary")
+    audience = await audiences.create_audience(
+        db, uuid.UUID(world.acme), [world.owner.id, world.admin.id]
+    )
+    await imported(db, world.secret, "Private falcon", "Falcon.", audience_id=audience.id)
+    await run_jobs()
+    model.reply = "Falcon [2]."
+    answer = (
+        await world.owner.client.post(
+            f"/pages/{page['id']}/question", json={"question": "falcon", "include_memory": True}
+        )
+    ).json()
+    assert answer["context"]["item_ids"]
+    _, pat = await api.token(world.admin, project_ids=[world.secret], read_only=True)
+    async with connected(server, world.owner, page) as (socket, doc):
+        assert await insert(socket, doc, answer["proposal"]) == 2
+        assert document.plain_text(doc) == "Ordinary"
+        assert (await world.admin.client.delete(f"/auth/tokens/{pat['id']}")).status_code == 204
+        assert await insert(socket, doc, answer["proposal"]) == 1
+
+
+@pytest.mark.parametrize("operation", ["question", "writing"])
+@pytest.mark.parametrize("credential", ["session", "token"])
+async def test_credentials_ended_during_completion(
+    world, api, model, monkeypatch, operation, credential
 ):
     page = await create(world.editor, world.general)
+    saved = await write(world.editor, page, "Draft")
+    if credential == "token":
+        client, token = await api.token(world.editor)
+        revoke = f"/auth/tokens/{token['id']}"
+    else:
+        client = api.client()
+        await client.post("/auth/login", json={"email": world.editor.email, "password": PASSWORD})
+        session = next(s for s in (await client.get("/auth/sessions")).json() if s["current"])
+        revoke = f"/auth/sessions/{session['id']}"
+    complete = writing.llm.complete
+
+    async def ended(*args, **kwargs):
+        result = await complete(*args, **kwargs)
+        assert (await world.editor.client.delete(revoke)).status_code == 204
+        return result
+
+    monkeypatch.setattr(writing.llm, "complete", ended)
+    model.reply = "Revoked completion"
+    payload = (
+        {"question": "What?"}
+        if operation == "question"
+        else {"action": "shorter", "version": saved["version"]}
+    )
+    response = await client.post(f"/pages/{page['id']}/{operation}", json=payload)
+    assert response.status_code == 401
+    assert model.reply not in response.text
+
+
+async def test_migrate_legacy_answers_and_keep_nested_blocks(world, db):
+    page = await create(world.editor, world.general, level_rank=10)
     page_id, answer_id = uuid.UUID(page["id"]), uuid.uuid4()
     snapshot = marker(str(answer_id))
-    child = paragraph(t("Ordinary nested note"))
+    child = paragraph(t("Nested note"))
     snapshot["content"][0]["content"][0]["content"].append(
         {"type": "blockGroup", "content": [child]}
     )
     doc = document.load(None)
     document.replace_content(doc, snapshot)
-    db.add(
-        PageWritingAnswer(
-            id=answer_id,
-            page_id=page_id,
-            level_rank=10,
-            source_ids=[],
-            content=[t("Protected answer")],
-        )
+    template = PageTemplate(
+        workspace_id=uuid.UUID(world.acme),
+        project_id=uuid.UUID(world.general),
+        source_id=page_id,
+        created_by_id=world.editor.id,
+        name="Saved columns",
+        description="",
+        shared=False,
+        level_rank=10,
+        content={
+            "type": "doc",
+            "content": [
+                {
+                    "type": "blockGroup",
+                    "content": [
+                        {
+                            "type": "columnList",
+                            "content": [
+                                {"type": "column", "content": [paragraph(t("Left"))]},
+                                {"type": "column", "content": []},
+                            ],
+                        }
+                    ],
+                }
+            ],
+        },
     )
-    await db.execute(
-        update(Page)
-        .where(Page.id == page_id)
-        .values(
-            state=doc.get_update(),
-            content_text="",
-            content_json={"type": "doc"},
-            memory_sync_requested_at=None,
-        )
-    )
+    db.add(template)
     await db.commit()
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, "dd473e739dcf")
-    await asyncio.to_thread(command.upgrade, config, "head")
+    await asyncio.to_thread(command.downgrade, config, "c3439d323acf")
+    try:
+        await db.execute(
+            text(
+                "INSERT INTO page_writing_answers(id,page_id,level_rank,source_ids,content) "
+                "VALUES (:id,:page,10,'[]', CAST(:body AS jsonb))"
+            ),
+            {"id": answer_id, "page": page_id, "body": json.dumps([t("Saved answer")])},
+        )
+        await db.execute(update(Page).where(Page.id == page_id).values(state=doc.get_update()))
+        await db.commit()
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
     saved = (
         await db.execute(
-            select(Page.content_text, Page.content_json, Page.memory_sync_requested_at).where(
-                Page.id == page_id
-            )
+            select(Page.state, Page.content_text, Page.content_json).where(Page.id == page_id)
         )
     ).one()
-    assert saved.content_text == "Ordinary nested note"
-    assert saved.content_json["content"][0]["content"] == [child]
-    assert saved.memory_sync_requested_at is not None
-    assert await mirror.sync_page(db, page_id)
-    await db.commit()
-    assert (await mirror_of(db, page_id)).body == saved.content_text
+    await db.refresh(template)
+    columns = [node for node in document.nodes(template.content) if node["type"] == "column"]
+    assert columns[1]["content"][0]["content"][0]["type"] == "paragraph"
+    made = await world.editor.client.post(
+        f"/projects/{world.general}/pages/from-template", json={"template_id": str(template.id)}
+    )
+    assert made.status_code == 201, made.text
+    copied = (await world.editor.client.get(f"/pages/{made.json()['id']}/content")).json()
+    copied_columns = [
+        node for node in document.nodes(copied["content"]) if node["type"] == "column"
+    ]
+    assert copied_columns[1]["content"][0]["content"][0]["type"] == "paragraph"
+    assert saved.content_text == "Saved answer\nNested note"
+    assert "writingAnswer" not in str(saved.content_json)
+    changed = document.load(saved.state)
+    original_child = child["attrs"]["id"]
+    child["content"][0]["content"] = [t("Changed note")]
+    saved.content_json["content"][0]["content"][0]["content"][1]["content"] = [child]
+    document.replace_content(changed, saved.content_json)
+    author = RevisionChangeAuthor(name=None, agent=None, at=datetime.now(UTC))
+
+    async def history():
+        yield changed.get_update(), author
+
+    changes = await revisions.compare(
+        saved.state, changed.get_update(), history=history(), final_author=author, can_restore=True
+    )
+    entry = next(entry for entry in changes if entry.id == original_child)
+    assert (entry.kind, entry.can_restore, entry.after.text) == ("changed", True, "Changed note")
+    assert revisions.restore(changed, saved.state, original_child, section=False)
+    assert document.plain_text(changed) == saved.content_text
+
+
+def test_nested_answer_paragraph_round_trips_with_unavailable_inline_citation():
+    id = uuid.uuid4()
+    parent = paragraph(t("Parent"))
+    parent["content"].append(
+        {"type": "blockGroup", "content": [paragraph(t("Answer "), cite(str(id)))]}
+    )
+    snapshot = {"type": "doc", "content": [{"type": "blockGroup", "content": [parent]}]}
+    markdown = mcp_content.to_markdown(snapshot, {}, {})
+    restored = mcp_content.from_markdown(markdown)
+    [outer] = restored["content"][0]["content"]
+    [nested] = outer["content"][1]["content"]
+    assert nested["content"][0]["type"] == "paragraph"
+    assert nested["content"][0]["content"] == [t("Answer "), cite(str(id))]

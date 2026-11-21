@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { useMe, useProjects } from '@/api/hooks'
+import { isAdminRole, useMe, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
@@ -29,7 +29,7 @@ import { cn } from '@/lib/cn'
 import { formatCost, formatDateTime, formatNumber } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import type { Rule, Run } from './api'
-import { useDeleteRule, useRule, useRuns, useRunNow } from './api'
+import { useDeleteRule, useRule, useRuns, useRunNow, useRuleCommand } from './api'
 import { DeleteDialog, RestoreDialog } from './AutomationsPage'
 import { RuleMarkers, SentenceView, StateLabel, StateNote } from './parts'
 import { paths } from '@/lib/paths'
@@ -89,6 +89,7 @@ function DetailSkeleton() {
 
 function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
   const { t, i18n } = useTranslation('automations')
+  const { t: common } = useTranslation('common')
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
   const notify = useToast()
@@ -98,15 +99,19 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
   const ctx = useSentenceContext(workspace, [rule])
   const run = useRunNow()
   const remove = useDeleteRule()
+  const takeOver = useRuleCommand('take-ownership')
   const [restoring, setRestoring] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const now = useNow()
   const segments = describeRule(rule, ctx)
   const isScheduled = rule.trigger.type === 'schedule'
-  const owner =
-    rule.owner_id === me?.user.id
-      ? t('detail.you')
-      : (members.find((member) => member.user_id === rule.owner_id)?.name ?? null)
+  const ownerMember = members.find((member) => member.user_id === rule.owner_id)
+  const needsAdmin =
+    rule.action.type === 'database_action' &&
+    rule.action.operation === 'create_onboarding_project' &&
+    workspace.kind !== 'personal' &&
+    (rule.owner_id === null || (ownerMember && !isAdminRole(ownerMember.role)))
+  const owner = rule.owner_id === me?.user.id ? t('detail.you') : (ownerMember?.name ?? null)
   const project = projects.find((item) => item.id === rule.project_id)
   const pageId = rule.action.type === 'living_block' ? rule.action.page_id : null
   const channelId = 'conversation_id' in rule.action ? rule.action.conversation_id : null
@@ -193,6 +198,25 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
               </>
             ) : (
               t('detail.noOwner')
+            )}
+            {needsAdmin && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {common('errors.adminRuleOwner')}
+                {isAdminRole(workspace.role) && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    loading={takeOver.isPending}
+                    onClick={() =>
+                      takeOver.mutate(rule.id, {
+                        onError: (error) => notify({ tone: 'error', title: errorMessage(error) }),
+                      })
+                    }
+                  >
+                    {t('fix.takeOwnership')}
+                  </Button>
+                )}
+              </div>
             )}
           </dd>
           <dt className="font-semibold text-fg-subtle">{t('detail.scope')}</dt>

@@ -65,6 +65,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'database_property.mapping_too_many_values': 'mappingTooManyValues',
   'database_property.conversion_undo_conflict': 'conversionUndoConflict',
   'database_view.filter_revision_conflict': 'filterRevisionConflict',
+  'automation_rule.admin_owner_required': 'adminRuleOwner',
   'database.conflict': 'databaseConflict',
   'fact.revision_conflict': 'factRevisionConflict',
   'status.expiry_in_past': 'expiryInPast',
@@ -137,6 +138,7 @@ type ErrorKey =
   | 'mappingTooManyValues'
   | 'conversionUndoConflict'
   | 'filterRevisionConflict'
+  | 'adminRuleOwner'
   | 'databaseConflict'
   | 'factRevisionConflict'
   | 'withDetail'

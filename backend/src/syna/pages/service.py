@@ -1757,7 +1757,12 @@ def _revision_visible(
 
 
 async def keep_writing_version(
-    session: AsyncSession, page_id: uuid.UUID, version: int, user_id: uuid.UUID
+    session: AsyncSession,
+    page_id: uuid.UUID,
+    version: int,
+    user_id: uuid.UUID,
+    *,
+    agent: PageRevisionAgent | None,
 ) -> None:
     """Keep the result of a confirmed writing edit in the transaction that stores it."""
     page = (
@@ -1777,7 +1782,7 @@ async def keep_writing_version(
         page_version=version,
         level_rank=page.level_rank,
         user_id=user_id,
-        agent=PageRevisionAgent.ASSISTANT,
+        agent=agent,
     )
 
 

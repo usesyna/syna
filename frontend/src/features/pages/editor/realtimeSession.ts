@@ -1,4 +1,5 @@
 import { WebsocketProvider } from 'y-websocket'
+import { ySyncPluginKey } from 'y-prosemirror'
 import * as Y from 'yjs'
 
 /** The shared document of one page or whiteboard and its connection to the server. */
@@ -30,9 +31,11 @@ class PageSocket extends WebSocket {
     this.addEventListener('message', (event: MessageEvent) => {
       if (!(event.data instanceof ArrayBuffer)) return
       const data = new Uint8Array(event.data)
-      if (data[0] !== 5) return
+      if (data[0] !== 5 && data[0] !== 7) return
       event.stopImmediatePropagation()
-      this.dispatchEvent(new CustomEvent('writing-result', { detail: data[1] === 1 }))
+      this.dispatchEvent(
+        new CustomEvent(data[0] === 7 ? 'answer-result' : 'writing-result', { detail: data }),
+      )
     })
   }
 
@@ -50,6 +53,52 @@ class PageSocket extends WebSocket {
       super.send(data)
     }
   }
+}
+
+const inserting = new WeakSet<WebSocket>()
+
+/** The server inserts the paragraph after checking its readers. Only a committed edit
+ * enters this document and its local undo history. */
+export async function sendAnswerInsertion(
+  provider: WebsocketProvider,
+  proposal: string,
+  anchor: string,
+  capture: (edit: () => void) => void,
+): Promise<'offline' | 'changed' | 'audience' | undefined> {
+  const socket = provider.ws
+  if (!provider.synced || socket?.readyState !== WebSocket.OPEN) return 'offline'
+  if (inserting.has(socket)) return 'changed'
+  inserting.add(socket)
+  const encoder = new TextEncoder()
+  const token = encoder.encode(proposal)
+  const id = encoder.encode(anchor)
+  return new Promise((resolve) => {
+    const closed = () => finish('offline')
+    const timeout = setTimeout(() => socket.close(), 10_000)
+    function finish(error?: 'offline' | 'changed' | 'audience') {
+      clearTimeout(timeout)
+      socket!.removeEventListener('close', closed)
+      socket!.removeEventListener('answer-result', received)
+      inserting.delete(socket!)
+      resolve(error)
+    }
+    function received(event: Event) {
+      const data = (event as CustomEvent<Uint8Array>).detail
+      if (data[1] !== 1) return finish(data[1] === 2 ? 'audience' : 'changed')
+      capture(() => Y.applyUpdate(provider.doc, data.subarray(2), ySyncPluginKey))
+      finish()
+    }
+    socket.addEventListener('close', closed)
+    socket.addEventListener('answer-result', received)
+    const header = [6, 2, ...lengthBytes(token.length)]
+    const size = lengthBytes(id.length)
+    const frame = new Uint8Array(header.length + token.length + size.length + id.length)
+    frame.set(header)
+    frame.set(token, header.length)
+    frame.set(size, header.length + token.length)
+    frame.set(id, header.length + token.length + size.length)
+    socket.send(frame)
+  })
 }
 
 /** Send one local transaction with its proposal and wait for the server to store it. */
@@ -74,7 +123,7 @@ export function sendWritingEdit(
       }
       resolve(accepted)
     }
-    const result = (event: Event) => finish((event as CustomEvent<boolean>).detail)
+    const result = (event: Event) => finish((event as CustomEvent<Uint8Array>).detail[1] === 1)
     const closed = () => finish(false)
     const timeout = setTimeout(closed, 10_000)
     socket.addEventListener('writing-result', result)

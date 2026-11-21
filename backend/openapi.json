@@ -25183,9 +25183,16 @@
             "type": "string"
           },
           "replace": {
-            "additionalProperties": true,
-            "title": "Replace",
-            "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace"
           },
           "text": {
             "title": "Text",
@@ -61229,92 +61236,6 @@
           }
         ],
         "summary": "Rewrite Page",
-        "tags": [
-          "pages"
-        ]
-      }
-    },
-    "/api/v1/pages/{page_id}/writing-answers/{block_id}": {
-      "get": {
-        "operationId": "get_writing_answer",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "block_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Block Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "page_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Page Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  "title": "Response Get Writing Answer",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found, or out of the caller's reach."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Get Writing Answer",
         "tags": [
           "pages"
         ]

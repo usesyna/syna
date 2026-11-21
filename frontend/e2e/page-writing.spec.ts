@@ -183,6 +183,9 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
       return JSON.stringify(content).match(/"type":"memoryCitation"/g)?.length ?? 0
     })
     .toBe(1)
+  await expect(peerEditor).toContainText('Launch in March')
+  await card.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(peerEditor).not.toContainText('Launch in March')
   const followUp = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' && response.url().endsWith(`${base}/question`),
@@ -190,5 +193,11 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   await card.getByRole('textbox').fill('When?')
   await card.getByRole('button', { name: 'Ask', exact: true }).click()
   expect((await followUp).ok()).toBe(true)
+  await card.getByRole('button', { name: /close/i }).click()
+  await editor.click()
+  await editor.press('End')
+  await page.keyboard.type('@Page Writer')
+  await page.getByRole('option', { name: 'Page Writer', exact: true }).click()
+  await expect(peerEditor).toContainText('@Page Writer')
   await context.close()
 })

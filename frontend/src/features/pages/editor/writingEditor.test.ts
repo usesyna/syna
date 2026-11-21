@@ -4,7 +4,7 @@ import { pageSchema } from './schema'
 import {
   applyProposal,
   checkedProposal,
-  insertAnswer,
+  answerAnchor,
   proposalBlocks,
   writingSnapshot,
 } from './writingEditor'
@@ -67,15 +67,31 @@ describe('writing proposals', () => {
     expect(() => checkedProposal(editor, snapshot)).not.toThrow()
   })
 
-  it('inserts an opaque answer block next to the cursor and keeps the original paragraph', () => {
+  it('anchors a cited insertion at the selected block', () => {
     const editor = BlockNoteEditor.create({
       schema: pageSchema,
-      initialContent: [{ id: 'original', content: 'Ordinary text' }],
+      initialContent: [
+        {
+          id: 'original',
+          content: 'Ordinary text',
+          children: [{ id: 'nested', content: 'Nested' }],
+        },
+      ],
     })
-    editor.setTextCursorPosition('original', 'start')
-    insertAnswer(editor, editor.prosemirrorState.selection.from, 'answer')
-    expect(editor.document[0]?.id).toBe('original')
-    expect(editor.document[1]).toMatchObject({ id: 'answer', type: 'writingAnswer' })
-    expect(writingSnapshot(editor).text).toBe('Ordinary text')
+    editor.setTextCursorPosition('nested', 'start')
+    expect(answerAnchor(editor, editor.prosemirrorState.selection.from)).toBe('nested')
+  })
+
+  it('stores an assigned checklist action with the person id used by meeting rules', () => {
+    const editor = BlockNoteEditor.create({
+      schema: pageSchema,
+      initialContent: [{ type: 'checkListItem', content: 'Send minutes ' }],
+    })
+    editor.setTextCursorPosition(editor.document[0]!, 'end')
+    editor.insertInlineContent([{ type: 'userMention', props: { userId: 'member-id' } }, ' '])
+    expect(editor.prosemirrorState.doc.toJSON().content[0].content[0].content[0]).toMatchObject({
+      type: 'checkListItem',
+      content: expect.arrayContaining([{ type: 'userMention', attrs: { userId: 'member-id' } }]),
+    })
   })
 })

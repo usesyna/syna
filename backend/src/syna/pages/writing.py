@@ -1,26 +1,28 @@
 """Generate writing proposals and grounded answers without changing the document."""
 
 import json
+import re
 import time
 import uuid
 from typing import Annotated, Literal
 
+from pycrdt import Doc, XmlFragment
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, llm
 from syna.ask.service import clean_answer
-from syna.automations.actions import PageScope, inputs_in_scope
+from syna.auth.principal import still_valid
 from syna.errors import ApiError
 from syna.llm.settings import resolve
 from syna.memory.models import MemoryItem
-from syna.pages import document, service, writing_edits
-from syna.pages.models import DOCUMENT_KINDS, Page, PageWritingAnswer
+from syna.pages import document, service, writing_edits, writing_scope
+from syna.pages.models import DOCUMENT_KINDS, Page
 from syna.pages.realtime import rooms
 from syna.pages.service import PageAccess
-from syna.pages.writing_answers import inline_answer
 from syna.search import service as search
+from syna.sharing.service import share_state
 from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.settings import get_settings
 
@@ -93,7 +95,7 @@ class WritingResult(BaseModel):
 
 
 class RewriteProposal(WritingResult):
-    replace: dict
+    replace: dict | None
     insert: dict
 
 
@@ -238,7 +240,7 @@ async def _sources_fit(session: AsyncSession, found: PageAccess, ids: list[uuid.
     if not ids:
         return True
     page = found.page
-    if service.public_link_lookup and await service.public_link_lookup(session, page.id):
+    if (await share_state(session, page.id)).published:
         return False
     readable = await search.readable_now(
         session,
@@ -247,8 +249,10 @@ async def _sources_fit(session: AsyncSession, found: PageAccess, ids: list[uuid.
         workspace_ids=[page.workspace_id],
         project_ids=[page.project_id],
     )
-    scope = PageScope(frozenset({page.project_id}), page.level_rank, page.id)
-    return len(readable) == len(set(ids)) and await inputs_in_scope(session, ids, scope)
+    return (
+        len(readable) == len(set(ids))
+        and await writing_scope.source_items(session, page, ids) is not None
+    )
 
 
 async def check_context(
@@ -260,6 +264,8 @@ async def check_context(
 async def _checked_context(
     session: AsyncSession, found: PageAccess, context: WritingContext, *, editing: bool
 ) -> PageAccess:
+    if not await still_valid(session, found.principal):
+        raise ApiError(401, "auth.required", "Sign in again to continue.")
     fresh = await service.get_page(
         session,
         found.principal,
@@ -278,7 +284,12 @@ async def _checked_context(
 
 
 async def _lock_context(
-    session: AsyncSession, found: PageAccess, context: WritingContext, *, editing: bool
+    session: AsyncSession,
+    found: PageAccess,
+    context: WritingContext,
+    *,
+    editing: bool,
+    inserting: bool = False,
 ) -> PageAccess:
     # The tree lock also covers page-backed sources in this project. Memory items can
     # change independently, so hold their rows through dispatch or the insertion commit.
@@ -297,6 +308,8 @@ async def _lock_context(
             .order_by(MemoryItem.id)
             .with_for_update(read=True)
         )
+    if inserting and not await writing_scope.fits_page(session, found.page, context.item_ids):
+        raise audience_error()
     return await _checked_context(session, found, context, editing=editing)
 
 
@@ -353,10 +366,7 @@ async def rewrite(
         found,
         stored.version,
         context,
-        edits=[
-            writing_edits.fingerprint(replace),
-            writing_edits.fingerprint(insert),
-        ],
+        edits=[writing_edits.fingerprint(edit) for edit in (replace, insert) if edit is not None],
     )
     return RewriteProposal(
         text=text, context=context, proposal=proposal, replace=replace, insert=insert
@@ -371,64 +381,77 @@ async def lock_proposal(session: AsyncSession, found: PageAccess, token: str) ->
         or proposal.expires_at < time.time()
     ):
         raise changed()
-    await _lock_context(session, found, proposal.context, editing=True)
+    await _lock_context(
+        session, found, proposal.context, editing=True, inserting=proposal.answer_id is not None
+    )
     return proposal
 
 
+def audience_error() -> ApiError:
+    return ApiError(
+        409,
+        "page.writing_audience",
+        "Every page reader must be able to read every source before inserting this answer.",
+    )
+
+
+def insert_answer(doc: Doc, proposal: _Proposal, version: int, anchor: str) -> None:
+    if not proposal.answer_id or version != proposal.version:
+        raise changed()
+    block = {
+        "type": "blockContainer",
+        "attrs": {"id": str(proposal.answer_id)},
+        "content": [{"type": "paragraph", "content": proposal.answer_content}],
+    }
+    root = doc.get(document.FRAGMENT, type=XmlFragment)
+    for parent, index, container in document.block_containers(root):
+        if container.attributes.get("id") == anchor:
+            document.insert_node(parent, index + 1, block)
+            return
+    raise changed()
+
+
 def authorize_edit(
-    session: AsyncSession,
     proposal: _Proposal,
     version: int,
     before: document.Json,
     after: document.Json,
 ) -> None:
-    if proposal.version != version:
+    if proposal.answer_id is not None or proposal.version != version:
         raise changed()
-    if proposal.answer_id is None:
-        fingerprint = writing_edits.fingerprint(after)
-        if fingerprint not in proposal.edits or fingerprint == writing_edits.fingerprint(before):
-            raise changed()
-        return
-
-    matches = [
-        node
-        for node in document.nodes(after)
-        if document.writing_answer_id(node) == proposal.answer_id
-    ]
-    marker = {
-        "type": "blockContainer",
-        "attrs": {"id": str(proposal.answer_id)},
-        "content": [{"type": document.WRITING_ANSWER}],
-    }
-    if matches != [marker]:
+    fingerprint = writing_edits.fingerprint(after)
+    if fingerprint not in proposal.edits or fingerprint == writing_edits.fingerprint(before):
         raise changed()
 
-    def remove(node: document.Json) -> document.Json:
-        if not node.get("content"):
-            return node
-        return {
-            **node,
-            "content": [remove(child) for child in node["content"] if child is not matches[0]],
-        }
 
-    if writing_edits.fingerprint(remove(after)) != writing_edits.fingerprint(before):
-        raise changed()
-    session.add(
-        PageWritingAnswer(
-            id=proposal.answer_id,
-            page_id=proposal.page,
-            level_rank=proposal.context.level_rank,
-            source_ids=[str(id) for id in proposal.context.item_ids],
-            content=proposal.answer_content,
-        )
-    )
+def inline_answer(text: str, citations: dict[int, uuid.UUID]) -> list[document.Json]:
+    content: list[document.Json] = []
+    for index, part in enumerate(re.split(r"(\[\d+(?:, \d+)*\])", text)):
+        if not part:
+            continue
+        if index % 2:
+            for number in part[1:-1].split(", "):
+                if item_id := citations.get(int(number)):
+                    content.append(
+                        {
+                            "type": document.MEMORY_CITATION,
+                            "attrs": {document.CITATION_ATTRIBUTE: str(item_id)},
+                        }
+                    )
+        else:
+            for line_index, line in enumerate(part.split("\n")):
+                if line_index:
+                    content.append({"type": "hardBreak"})
+                if line:
+                    content.append({"type": "text", "text": line})
+    return content
 
 
 async def _memory(
     session: AsyncSession, found: PageAccess, query: str
 ) -> tuple[list[search.RetrievedChunk], uuid.UUID | None]:
     page = found.page
-    if service.public_link_lookup and await service.public_link_lookup(session, page.id):
+    if (await share_state(session, page.id)).published:
         return [], None
     args = {
         "workspace_ids": [page.workspace_id],
@@ -442,7 +465,6 @@ async def _memory(
         filters=search.SearchFilters(
             max_level_rank=page.level_rank,
             exclude_page_id=page.id,
-            unrestricted_audience=True,
         ),
         k=8,
         **args,
@@ -454,7 +476,6 @@ async def _memory(
         filters=search.SearchFilters(
             min_level_rank=page.level_rank + 1,
             exclude_page_id=page.id,
-            unrestricted_audience=True,
         ),
         k=1,
         within_ceiling=False,

@@ -5,10 +5,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import Text, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.audit import router as audit
+from syna.audit.models import AuditEvent
 from syna.automations.models import AutomationRule
 from syna.automations.schemas import RuleDefinition
 from syna.databases import rows, service, views
@@ -17,9 +19,36 @@ from syna.databases.models import DatabaseViewLayout
 from syna.databases.preset_catalog import PRESETS, DatabasePreset, Filter, Preset, Suggestion
 from syna.databases.properties import TITLE_ID, Property
 from syna.databases.properties import PropertyType as T
+from syna.pages.models import Page
 from syna.pages.template_catalog import BUILT_INS, Language
 from syna.permissions import Principal, ProjectAccess
 from syna.workspaces.models import Project, Role
+
+
+async def _legacy_rule_audit(session: AsyncSession, principal: Principal, workspace_id: uuid.UUID):
+    # Earlier preset creation events named only the project. The immutable entry
+    # can be shown when its rule still identifies a database the reader can open.
+    scope = permissions.access_scope(principal, workspace_id=workspace_id).cte("preset_rule_scope")
+    readable = select(cast(Page.id, Text)).join(
+        scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+    )
+    database_id = func.coalesce(
+        AutomationRule.action["database_id"].astext,
+        AutomationRule.action["rows"]["database_id"].astext,
+    )
+    return or_(
+        AuditEvent.action != "automation_rule.create",
+        AuditEvent.details.has_key("database_id"),
+        AuditEvent.details.has_key("action"),
+        AuditEvent.target_id.in_(
+            select(cast(AutomationRule.id, Text)).where(
+                AutomationRule.workspace_id == workspace_id, database_id.in_(readable)
+            )
+        ),
+    )
+
+
+audit.restrict_to_readers("automation_rule", _legacy_rule_audit)
 
 
 class CreateFromDatabasePreset(BaseModel):
@@ -268,7 +297,7 @@ async def create_from_database_preset(
             workspace_id=access.workspace_id,
             target_type="automation_rule",
             target_id=rule.id,
-            metadata={"project_id": access.project_id},
+            metadata={"project_id": access.project_id, "database_id": found.id},
         )
     await events.emit(
         session,

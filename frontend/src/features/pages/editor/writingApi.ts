@@ -13,14 +13,6 @@ export function writingPageContent(pageId: string) {
   return unwrap(api.GET('/api/v1/pages/{page_id}/content', { params: pagePath(pageId) }))
 }
 
-export function readWritingAnswer(pageId: string, blockId: string) {
-  return unwrap(
-    api.GET('/api/v1/pages/{page_id}/writing-answers/{block_id}', {
-      params: { path: { page_id: pageId, block_id: blockId } },
-    }),
-  )
-}
-
 export function proposeWriting(pageId: string, body: Schemas['WritingRequest']) {
   return unwrap(api.POST('/api/v1/pages/{page_id}/writing', { params: pagePath(pageId), body }))
 }
@@ -36,7 +28,7 @@ export function checkWriting(pageId: string, body: Schemas['WritingContext']) {
 }
 
 export type WritingError =
-  'changed' | 'ceiling' | 'modelRequired' | 'tooLong' | 'failed' | 'offline'
+  'audience' | 'changed' | 'ceiling' | 'modelRequired' | 'tooLong' | 'failed' | 'offline'
 
 export function writingError(error: unknown): WritingError {
   if (error instanceof ApiError) {

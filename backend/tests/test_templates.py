@@ -11,6 +11,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
+from syna.audit.models import AuditEvent
 from syna.automations import engine
 from syna.automations.models import AutomationRule
 from syna.notifications.models import Notification
@@ -384,3 +385,54 @@ async def test_existing_preset_rules_survive_migration(world: World, db: AsyncSe
             assert rule.trigger["weekday"] == trigger["weekday"]
         updated = await world.editor.client.patch(f"/automation-rules/{id}", json={"enabled": True})
         assert updated.status_code == 200, updated.text
+
+
+async def test_crm_needs_admin_ownership_to_enable(world, db):
+    await world.editor.client.post(
+        f"/projects/{world.general}/databases/from-preset", json={"preset": "crm"}
+    )
+    rule = await db.scalar(
+        select(AutomationRule).where(
+            AutomationRule.action["operation"].astext == "create_onboarding_project"
+        )
+    )
+    url = f"/automation-rules/{rule.id}"
+    for actor in (world.editor, world.admin):
+        refused = await actor.client.patch(url, json={"enabled": True})
+        assert refused.status_code == 422
+        assert refused.json()["code"] == "automation_rule.admin_owner_required"
+    taken = await world.admin.client.post(f"{url}/take-ownership")
+    assert taken.status_code == 200, taken.text
+    enabled = await world.editor.client.patch(url, json={"enabled": True})
+    assert enabled.status_code == 200
+    assert enabled.json()["enabled"]
+
+
+async def test_confidential_preset_rule_audit_follows_database(world, api, db):
+    parent = await create(world.owner, world.general, level_rank=30)
+    made = await world.owner.client.post(
+        f"/projects/{world.general}/databases/from-preset",
+        json={"preset": "issue-tracker", "parent_id": parent["id"]},
+    )
+    assert made.status_code == 201
+    visible = await api.audit(world.owner, world.acme, action="automation_rule.create")
+    ids = {
+        entry["target_id"]
+        for entry in visible
+        if entry["metadata"].get("database_id") == made.json()["id"]
+    }
+    assert len(ids) == 2
+    legacy = AuditEvent(
+        action="automation_rule.create",
+        target_type="automation_rule",
+        target_id=next(iter(ids)),
+        workspace_id=uuid.UUID(world.acme),
+        outcome="success",
+        details={"project_id": world.general},
+    )
+    db.add(legacy)
+    await db.commit()
+    visible = await api.audit(world.owner, world.acme, action="automation_rule.create")
+    assert str(legacy.id) in {event["id"] for event in visible}
+    limited = await api.audit(world.admin, world.acme, action="automation_rule.create")
+    assert ids.isdisjoint(entry["target_id"] for entry in limited)

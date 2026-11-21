@@ -84,19 +84,11 @@ export function applyProposal(editor: PageEditor, snapshot: Record<string, unkno
   })
 }
 
-export function insertAnswer(editor: PageEditor, position: number, id: string) {
-  editor.transact((tr) => {
-    const cursor = tr.doc.resolve(position)
-    for (let depth = cursor.depth; depth > 0; depth--) {
-      const node = cursor.node(depth)
-      if (node.type.name !== 'blockContainer') continue
-      editor.insertBlocks([{ id, type: 'writingAnswer' }], node.attrs.id as string, 'after')
-      return
-    }
-    editor.insertBlocks(
-      [{ id, type: 'writingAnswer' }],
-      editor.getTextCursorPosition().block,
-      'after',
-    )
-  })
+export function answerAnchor(editor: PageEditor, position: number): string {
+  const cursor = editor.prosemirrorState.doc.resolve(position)
+  for (let depth = cursor.depth; depth > 0; depth--) {
+    const node = cursor.node(depth)
+    if (node.type.name === 'blockContainer') return node.attrs.id as string
+  }
+  return editor.getTextCursorPosition().block.id
 }

@@ -92,7 +92,7 @@ _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "text
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _DIRECTIVE_OPEN = re.compile(
-    r"^(:{3,})[ \t]*(toggle|callout|columns|column|child-pages)"
+    r"^(:{3,})[ \t]*(paragraph|toggle|callout|columns|column|child-pages)"
     r"((?:[ \t]+[a-z]+(?:=[\w.-]+)?)*)[ \t]*$"
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
@@ -379,13 +379,13 @@ class _Converter:
         children = list(node.children)
         if name == "child-pages":
             return [_container({"type": CHILD_PAGES})]
-        if name in ("toggle", "callout"):
+        if name in ("paragraph", "toggle", "callout"):
             inline: list[Json] = []
             if "empty" not in attributes and children and children[0].type == "paragraph":
                 first = children.pop(0)
                 inline = self._flatten(self.inline(first.children[0])) if first.children else []
-            if name == "toggle":
-                own = _block(TOGGLE, inline)
+            if name != "callout":
+                own = _block(TOGGLE if name == "toggle" else "paragraph", inline)
             else:
                 tone = attributes.get("tone")
                 own = {
@@ -775,12 +775,13 @@ def _directive_markdown(header: str, body: str) -> str:
 
 
 def _text_directive(block: Json, nested: Json | None) -> str:
-    """A toggle list item or a callout, with the blocks nested in it."""
+    """An inline body and its child group, kept together across a Markdown round trip."""
     inline = _escape_line_starts(_inline_markdown(block.get("content", [])))
     children = _group_markdown(nested, True) if nested is not None else ""
-    header = ["toggle"] if block.get("type") == TOGGLE else ["callout"]
+    name = {TOGGLE: "toggle", CALLOUT: "callout", "paragraph": "paragraph"}[block["type"]]
+    header = [name]
     tone = (block.get("attrs") or {}).get("tone")
-    if header == ["callout"] and tone in CALLOUT_TONES and tone != "note":
+    if name == "callout" and tone in CALLOUT_TONES and tone != "note":
         header.append(f"tone={tone}")
     if not inline:
         header.append("empty")
@@ -835,7 +836,7 @@ def _group_markdown(group: Json, directives: bool = False) -> str:
         number = number + 1 if kind == "numberedListItem" and previous == kind else 1
         if kind == CHILD_PAGES:
             text = _child_pages_markdown(nested, directives)
-        elif directives and kind in (TOGGLE, CALLOUT):
+        elif directives and (kind in (TOGGLE, CALLOUT) or (kind == "paragraph" and nested)):
             text = _text_directive(block, nested)
         else:
             text, indent = _block_markdown(block, number)

@@ -321,6 +321,7 @@ NAMES_NO_CONTENT = {
     "include_conversations", "include_subpages", "is_manager", "is_private", "issuer",
     "item_type", "items", "kind", "language", "layout", "level_rank", "lost", "lost_access",
     "max_level_rank", "method", "mode", "model_calls", "name", "names", "origin", "own", "pages",
+    "preset",
     "passkey_id", "presented_sign_count", "previous", "previous_host", "previous_owner_id",
     "private", "project_id", "project_ids", "projects", "proposal_id", "provider", "purged",
     "raised_descendants", "rank", "read", "read_only",

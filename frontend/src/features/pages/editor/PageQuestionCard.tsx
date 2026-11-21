@@ -9,8 +9,8 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { paths } from '@/lib/paths'
 import type { Schemas } from '@/api/client'
 import type { PageEditor } from './schema'
-import { askPage, checkWriting, writingError, type WritingError } from './writingApi'
-import { insertAnswer } from './writingEditor'
+import { askPage, writingError, type WritingError } from './writingApi'
+import { answerAnchor } from './writingEditor'
 
 interface Props {
   editor: PageEditor
@@ -21,7 +21,7 @@ interface Props {
   levels: Level[]
   blocked: string | null
   close: () => void
-  apply: (proposal: string, edit: () => void) => Promise<WritingError | undefined>
+  apply: (proposal: string, anchor: string) => Promise<WritingError | undefined>
 }
 
 export function PageQuestionCard({
@@ -126,16 +126,12 @@ export function PageQuestionCard({
     setInserting(true)
     setError('')
     try {
-      await checkWriting(pageId, answer.context)
       if (!open.current || !editor.isEditable) return
       if (!editor.prosemirrorState.doc.eq(presented.current)) {
         setError(t('writing.cursorChanged'))
         return
       }
-      const position = anchored.current
-      const error = await apply(answer.proposal, () =>
-        insertAnswer(editor, position, answer.block_id),
-      )
+      const error = await apply(answer.proposal, answerAnchor(editor, anchored.current))
       if (error) {
         setError(t(`writing.${error}`))
         return

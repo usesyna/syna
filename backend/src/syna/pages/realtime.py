@@ -68,7 +68,7 @@ from syna.db import SessionLocal, after_outer_commit
 from syna.errors import ApiError
 from syna.events import Event
 from syna.pages import document, reading, service
-from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision, PageRevisionAgent
 from syna.workspaces.models import Role
 
 log = logging.getLogger(__name__)
@@ -108,6 +108,8 @@ _QUERY_AWARENESS = 3
 _STORED_SNAPSHOT = b"\x04"
 _WRITING_UPDATE = 4
 _WRITING_RESULT = 5
+_INSERT_ANSWER = 6
+_INSERT_RESULT = 7
 _MAX_WRITING_PROPOSAL = 128 * 1024
 _EMPTY_UPDATE = b"\x00\x00"
 
@@ -391,10 +393,15 @@ class Room:
     async def validate_client_update(self, update: bytes) -> None:
         """Check domain-specific rules before applying and broadcasting a client update."""
 
-    async def apply_writing(self, connection: Connection, token: str, update: bytes) -> None:
+    async def apply_writing(
+        self, connection: Connection, token: str, update: bytes, *, answer: bool
+    ) -> bytes:
         from syna.pages import writing
 
         async with SessionLocal() as session:
+            if answer:
+                # Resolve readers, tokens and sources against one snapshot through commit.
+                await session.connection(execution_options={"isolation_level": "SERIALIZABLE"})
             cookie = connection.websocket.cookies.get(SESSION_COOKIE)
             principal = await principal_from_session_token(session, cookie) if cookie else None
             if principal is None or principal.user_id != connection.user_id:
@@ -417,14 +424,16 @@ class Room:
                 if len(update) > get_settings().realtime_max_update_bytes:
                     raise UpdateRejected("Writing update is too large", CLOSE_TOO_LARGE)
                 draft = document.load(self.doc.get_update())
-                draft.apply_update(update)
-                writing.authorize_edit(
-                    session,
-                    proposal,
-                    self.version,
-                    document.to_json(self.doc),
-                    document.to_json(draft),
-                )
+                if answer:
+                    writing.insert_answer(draft, proposal, self.version, update.decode())
+                else:
+                    draft.apply_update(update)
+                    writing.authorize_edit(
+                        proposal,
+                        self.version,
+                        document.to_json(self.doc),
+                        document.to_json(draft),
+                    )
                 before_guards = draft.get_state()
                 for guard in document_guards:
                     await guard(session, self.page_id, draft)
@@ -444,13 +453,18 @@ class Room:
                 if version is None:
                     raise writing.changed()
                 await service.keep_writing_version(
-                    session, self.page_id, version, connection.user_id
+                    session,
+                    self.page_id,
+                    version,
+                    connection.user_id,
+                    agent=None if answer else PageRevisionAgent.ASSISTANT,
                 )
                 await session.commit()
                 self._apply_stored_edit(connection, update, state, version)
                 if server_update != _EMPTY_UPDATE:
                     connection.send(create_update_message(server_update))
         await announce_stored(self.page_id)
+        return update if answer else b""
 
     def _apply_stored_edit(
         self, connection: Connection, update: bytes, state: bytes, version: int
@@ -1255,7 +1269,7 @@ async def _receive(connection: Connection, room: Room) -> None:
             continue
         # Checked before anything is decoded, whatever the kind of message.
         limit = get_settings().realtime_max_update_bytes
-        envelope = _MAX_WRITING_PROPOSAL if data[0] == _WRITING_UPDATE else 0
+        envelope = _MAX_WRITING_PROPOSAL if data[0] in (_WRITING_UPDATE, _INSERT_ANSWER) else 0
         if len(data) > limit + _FRAME_OVERHEAD + envelope:
             connection.close(CLOSE_TOO_LARGE, f"Update too large: the limit is {limit} bytes")
             return
@@ -1266,8 +1280,9 @@ async def _receive(connection: Connection, room: Room) -> None:
             await connection.checked.wait()
             await room.client_updates_allowed.wait()
         try:
-            if data[0] == _WRITING_UPDATE and room.kind in DOCUMENT_KINDS:
-                accepted = False
+            if data[0] in (_WRITING_UPDATE, _INSERT_ANSWER) and room.kind in DOCUMENT_KINDS:
+                result = 0
+                committed = b""
                 if (
                     connection.can_write
                     and len(data) > 2
@@ -1278,11 +1293,19 @@ async def _receive(connection: Connection, room: Room) -> None:
                         proposal = decoder.read_var_string()
                         update = decoder.read_message()
                         if proposal and len(proposal) <= _MAX_WRITING_PROPOSAL and update:
-                            await room.apply_writing(connection, proposal, update)
-                            accepted = True
+                            committed = await room.apply_writing(
+                                connection, proposal, update, answer=data[0] == _INSERT_ANSWER
+                            )
+                            result = 1
+                    except ApiError as error:
+                        result = 2 if error.code == "page.writing_audience" else 0
+                    except SQLAlchemyError as error:
+                        if getattr(getattr(error, "orig", None), "sqlstate", None) != "40001":
+                            raise
                     except (HTTPException, UnicodeDecodeError, IndexError, RuntimeError):
                         pass
-                connection.send(bytes((_WRITING_RESULT, accepted)))
+                reply = _INSERT_RESULT if data[0] == _INSERT_ANSWER else _WRITING_RESULT
+                connection.send(bytes((reply, result)) + committed)
             elif room.kind in DOCUMENT_KINDS:
                 # In turn with writing edits, which store under the lock.
                 async with room.lock:
