@@ -38,7 +38,9 @@
 /* ── Spacing between blocks ────────────────────────────────── */
 
 .syna-editor .bn-block-content {
-  padding-block: 0;
+  --block-space-before: 0px;
+  --block-space-after: 0px;
+  padding-block: var(--block-space-before) var(--block-space-after);
 }
 
 .syna-editor
@@ -48,7 +50,7 @@
     [data-content-type='codeBlock'],
     [data-content-type='table']
   ) {
-  padding-top: var(--space-3);
+  --block-space-before: var(--space-3);
 }
 
 .syna-editor
@@ -58,7 +60,8 @@
     [data-content-type='checkListItem'],
     [data-content-type='toggleListItem']
   ) {
-  padding-block: calc(var(--space-1) * 0.75);
+  --block-space-before: calc(var(--space-1) * 0.75);
+  --block-space-after: calc(var(--space-1) * 0.75);
 }
 
 /* A list starts a little apart from the paragraph before it. */
@@ -82,11 +85,11 @@
     [data-content-type='checkListItem'],
     [data-content-type='toggleListItem']
   ) {
-  padding-top: var(--space-2);
+  --block-space-before: var(--space-2);
 }
 
 .syna-editor .bn-block-content[data-content-type='callout'] {
-  padding-top: var(--space-5);
+  --block-space-before: var(--space-5);
 }
 
 /* The first block sits right under the title's meta line. */
@@ -96,7 +99,7 @@
   > .bn-block-outer:first-child
   > .bn-block
   > .bn-block-content {
-  padding-top: 0;
+  --block-space-before: 0px;
 }
 
 /* ── Headings ──────────────────────────────────────────────── */
@@ -109,7 +112,7 @@
   --level: var(--text-2xl);
 }
 .syna-editor [data-content-type='heading'] {
-  padding-top: var(--space-10);
+  --block-space-before: var(--space-10);
   line-height: var(--leading-snug);
 }
 .syna-editor
@@ -120,7 +123,10 @@
     [data-level='6']
   ) {
   --level: var(--text-xl);
-  padding-top: var(--space-8);
+  --block-space-before: var(--space-8);
+}
+.syna-editor .bn-toggle-slot > .bn-block-content[data-content-type='heading'] {
+  --block-space-before: 0px;
 }
 .syna-editor [data-content-type='heading'] > :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--font-display);
@@ -138,7 +144,7 @@
   + .bn-block-outer
   > .bn-block
   > .bn-block-content {
-  padding-top: var(--space-2);
+  --block-space-before: var(--space-2);
 }
 
 /* ── Lists ─────────────────────────────────────────────────── */
@@ -291,7 +297,7 @@
 }
 /* The first block of a column lines up with the first block of the others. */
 .syna-editor .bn-block-column > .bn-block-outer:first-child > .bn-block > .bn-block-content {
-  padding-top: 0;
+  --block-space-before: 0px;
 }
 .syna-editor .bn-block-column-list {
   margin-top: var(--space-3);
@@ -359,7 +365,7 @@
     > .bn-block-outer:first-child
     > .bn-block
     > .bn-block-content {
-    padding-top: var(--space-3);
+    --block-space-before: var(--space-3);
   }
   .syna-editor .bn-block-column:not(:last-child)::after {
     display: none;
@@ -367,6 +373,25 @@
 }
 
 /* ── Links, colors, placeholders ───────────────────────────── */
+
+/* BlockNote also paints the wrapper, which spans the block's children and gaps. */
+.syna-editor
+  .bn-block:is([data-background-color], :has(> .bn-block-content[data-background-color])) {
+  background-color: transparent;
+}
+
+.syna-editor .bn-block-content[data-background-color] {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  margin-block: var(--block-space-before) var(--block-space-after);
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-xs);
+}
+
+.syna-editor .bn-block-content[data-background-color] > .bn-inline-content {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 
 /* Whiteboards and databases shown in the page draw their own links (features/embeds). */
 .syna-editor .bn-editor a:not(.syna-embed a, .syna-reference a) {

@@ -12,7 +12,7 @@ import {
   usePortalElement,
 } from '@blocknote/react'
 import type { SideMenuProps } from '@blocknote/react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PageBlock, PageEditor } from './schema'
 
@@ -140,7 +140,33 @@ function PageSideMenu(props: SideMenuProps) {
   return <SideMenu {...props} dragHandleMenu={PageDragHandleMenu} />
 }
 
+const headingSideMenuPosition = {
+  useFloatingOptions: {
+    middleware: [
+      {
+        name: 'alignWithHeading',
+        fn({ elements: { reference }, rects, y }) {
+          const block = reference instanceof Element ? reference : reference.contextElement
+          const heading = block?.querySelector('[data-content-type="heading"] > .bn-inline-content')
+          if (!heading) return {}
+
+          const lineTop =
+            heading.getBoundingClientRect().top - reference.getBoundingClientRect().top
+          const lineHeight = parseFloat(getComputedStyle(heading).lineHeight)
+          return { y: y + lineTop + (lineHeight - rects.floating.height) / 2 }
+        },
+      },
+    ],
+  },
+} satisfies ComponentProps<typeof SideMenuController>['floatingUIOptions']
+
 /** The drag handle of every block, with its menu: turn into, duplicate, colours, delete. */
 export function BlockSideMenu() {
-  return <SideMenuController sideMenu={PageSideMenu} />
+  const block = useMenuBlock()
+  return (
+    <SideMenuController
+      sideMenu={PageSideMenu}
+      floatingUIOptions={block?.type === 'heading' ? headingSideMenuPosition : undefined}
+    />
+  )
 }
