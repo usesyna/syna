@@ -26,15 +26,13 @@ export function useInbox(workspaceId: string | undefined) {
   const feedKey = [...key, 'feed', params, today]
   const query = usePagedFeed(
     feedKey,
-    (offset, signal) =>
+    (cursor, signal) =>
       unwrap(
         api.GET('/api/v1/me/inbox', {
-          params: { query: { ...params, offset, limit: pageSize } },
+          params: { query: { ...params, cursor, limit: pageSize } },
           signal,
         }),
       ),
-    (page) => Boolean(page.has_more),
-    (page) => entries(page, page.captures ?? [], me.workspaces).at(-1)?.id,
     enabled && open,
   )
   const counts = useQuery({

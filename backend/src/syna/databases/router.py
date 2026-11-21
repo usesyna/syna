@@ -21,7 +21,15 @@ from syna.databases.access import (
     get_row,
     not_found,
 )
-from syna.databases.assigned import AssignedTask, TaskFacet, assigned_rows, task_facets
+from syna.databases.assigned import (
+    AssignedTask,
+    TaskCursor,
+    TaskFacet,
+    TaskFeed,
+    assigned_rows,
+    task_facets,
+    task_feed,
+)
 from syna.databases.models import DatabaseTemplate, DatabaseView
 from syna.databases.properties import Property, Schema
 from syna.databases.query import QuerySpec, query
@@ -248,6 +256,30 @@ async def list_my_tasks(
         zone=_task_zone(time_zone),
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/me/tasks/feed")
+async def list_my_task_feed(
+    session: SessionDep,
+    principal: PrincipalDep,
+    workspace_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    database_id: uuid.UUID | None = None,
+    status_name: str | None = None,
+    time_zone: str = "UTC",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: str | None = None,
+) -> TaskFeed:
+    return await task_feed(
+        session,
+        principal,
+        access_scope_cte(principal, workspace_id=workspace_id, project_id=project_id),
+        database_id=database_id,
+        status_name=status_name,
+        zone=_task_zone(time_zone),
+        limit=limit,
+        cursor=TaskCursor.decode(cursor) if cursor is not None else None,
     )
 
 

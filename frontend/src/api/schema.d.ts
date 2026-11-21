@@ -4424,6 +4424,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/tasks/feed': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List My Task Feed */
+    get: operations['list_my_task_feed']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/memory/items': {
     parameters: {
       query?: never
@@ -13672,8 +13689,12 @@ export interface components {
        * @default false
        */
       has_more: boolean
+      /** Next Cursor */
+      next_cursor: string | null
       /** Notices */
       notices: components['schemas']['InboxNotice'][]
+      /** Revision */
+      revision: string
       /** Tasks */
       tasks: components['schemas']['HomeAssignedRow'][]
     }
@@ -19380,6 +19401,15 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** TaskFeed */
+    TaskFeed: {
+      /** Next Cursor */
+      next_cursor: string | null
+      /** Revision */
+      revision: string
+      /** Tasks */
+      tasks: components['schemas']['AssignedTask'][]
     }
     /** TaskSettings */
     TaskSettings: {
@@ -34578,6 +34608,7 @@ export interface operations {
         time_zone?: string
         limit?: number
         offset?: number
+        cursor?: string | null
         kind?: ('people' | 'review' | 'task' | 'file') | null
         hidden?: string[] | null
       }
@@ -34941,6 +34972,52 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['TaskFacet'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_my_task_feed: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        project_id?: string | null
+        database_id?: string | null
+        status_name?: string | null
+        time_zone?: string
+        limit?: number
+        cursor?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TaskFeed']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

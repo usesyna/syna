@@ -1,5 +1,4 @@
 import { useRealtime } from '@/api/RealtimeProvider'
-import { RESYNC } from '@/api/realtime'
 import { notificationKeys } from '@/features/notifications/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
@@ -94,20 +93,7 @@ function useSidebarSection(
 export function useSidebarData(me: string, solo?: string, current?: string) {
   const navigation = useSidebarSection('navigation', me, solo)
   const live = useSidebarSection('conversations', me, solo, current)
-  return {
-    data: navigation.data &&
-      live.data && {
-        ...navigation.data,
-        conversations: live.data.conversations,
-        participants: live.data.participants,
-      },
-    isFetching: navigation.isFetching || live.isFetching,
-    isPending: navigation.isPending || live.isPending,
-    isSuccess: navigation.isSuccess && live.isSuccess,
-    isError: navigation.isError || live.isError,
-    error: navigation.error ?? live.error,
-    refetch: () => Promise.all([navigation.refetch(), live.refetch()]),
-  }
+  return { navigation, live }
 }
 
 export function useSidebarContents(
@@ -136,7 +122,8 @@ export function useSidebarContents(
   useRealtime<{ workspace_id: string }>('access.changed', (event) =>
     refreshAccess(event.workspace_id),
   )
-  useRealtime(RESYNC, () => refreshAccess())
+  // Access changes can be ephemeral, even when the server successfully replays the stream.
+  useRealtime('hello', () => refreshAccess())
   const refresh = () => client.invalidateQueries({ queryKey: ['sidebar', 'contents'] })
   const refreshLive = () =>
     client.invalidateQueries({ queryKey: ['sidebar', 'contents', 'conversations'] })
@@ -181,46 +168,45 @@ export function useSidebarContents(
       clearTimeout(timer)
     }
   }, [client])
-  const query = useSidebarData(me, solo, current)
+  const { navigation, live } = useSidebarData(me, solo, current)
   const names = useProjectNames()
   const directories = new Map<string, DirectoryEntry[]>()
-  for (const person of query.data?.participants ?? []) {
+  for (const person of live.data?.participants ?? []) {
     const people = directories.get(person.workspace_id) ?? []
     people.push(person)
     directories.set(person.workspace_id, people)
   }
-  const live = query.data?.conversations ?? []
-  const stars = (query.data?.favourites ?? []).flatMap((item) => {
+  const conversations = live.data?.conversations ?? []
+  const stars = (navigation.data?.favourites ?? []).flatMap((item) => {
     const workspace = workspaces.find((w) => w.id === item.workspace_id)
-    return workspace
-      ? [{ workspace, item, conversation: live.find((c) => c.id === item.target_id) }]
-      : []
+    if (!workspace) return []
+    const conversation =
+      item.kind === 'conversation' ? conversations.find((c) => c.id === item.target_id) : undefined
+    if (item.kind === 'conversation' && item.conversation_kind !== 'channel' && !conversation)
+      return []
+    return [{ workspace, item, conversation }]
   })
   const threads = sidebarThreads(
     workspaces,
-    live,
+    conversations,
     new Set(stars.filter((s) => s.item.kind === 'conversation').map((s) => s.item.target_id)),
     directories,
     me,
     solo,
   )
   return {
-    projects: names(query.data?.projects ?? []).filter((p) =>
+    projects: names(navigation.data?.projects ?? []).filter((p) =>
       workspaces.some((w) => w.id === p.workspace_id),
     ),
-    complete: query.isSuccess,
-    pending: query.isPending,
-    failed: query.isError,
-    retry: () => void query.refetch(),
-    favourites: stars.filter(
-      ({ item }) =>
-        item.kind !== 'conversation' ||
-        threads.some((thread) => thread.ids.includes(item.target_id)),
-    ),
+    complete: navigation.isSuccess,
+    pending: navigation.isPending,
+    failed: navigation.isError,
+    retry: () => void navigation.refetch(),
+    favourites: stars,
     threads,
     directories,
     waiting: new Set(
-      live
+      conversations
         .filter((c) => !c.archived_at && !c.membership?.muted && c.membership?.unread_count)
         .map((c) => c.workspace_id),
     ),

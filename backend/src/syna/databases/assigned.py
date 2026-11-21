@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 
 from pydantic import BaseModel
-from sqlalchemy import CTE, Date, DateTime, and_, case, cast, func, or_, select
+from sqlalchemy import CTE, Date, DateTime, and_, case, cast, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, load_only
@@ -12,6 +12,7 @@ from sqlalchemy.orm import aliased, load_only
 from syna import permissions
 from syna.databases.models import Database, DatabaseRow
 from syna.databases.properties import PropertyType, Schema
+from syna.feed_pagination import FeedCursor, feed_page
 from syna.pages.models import Page
 from syna.permissions import Principal
 from syna.workspaces.models import Project, Role
@@ -40,6 +41,18 @@ class AssignedTask(HomeAssignedRow):
     database_id: uuid.UUID
     project_id: uuid.UUID
     status_name: str | None
+
+
+class TaskFeed(BaseModel):
+    tasks: list[AssignedTask]
+    next_cursor: str | None
+    revision: str
+
+
+class TaskCursor(FeedCursor):
+    due_day: date | None
+    title: str
+    id: uuid.UUID
 
 
 def _first_property(kind: PropertyType):
@@ -242,6 +255,83 @@ async def task_facets(
     return [TaskFacet(**row) for row in (await session.execute(stmt)).mappings()]
 
 
+def _filter_tasks(stmt, database_id, status_name):
+    if database_id is not None:
+        stmt = stmt.where(Database.id == database_id)
+    if status_name is not None:
+        stmt = stmt.where(_status_name() == status_name)
+    return stmt
+
+
+async def task_feed(
+    session: AsyncSession,
+    principal: Principal,
+    scope: CTE,
+    *,
+    database_id: uuid.UUID | None,
+    status_name: str | None,
+    zone: str,
+    limit: int,
+    cursor: TaskCursor | None,
+) -> TaskFeed:
+    parent = aliased(Page)
+    stmt = _filter_tasks(assigned_query(principal, scope, parent=parent), database_id, status_name)
+    entries = (
+        stmt.order_by(None)
+        .with_only_columns(
+            Page.id,
+            Page.title,
+            Page.updated_at,
+            _due_day(zone).label("due_day"),
+            parent.id.label("database_id"),
+            parent.title.label("database_title"),
+            Project.id.label("project_id"),
+            Project.slug.label("project_slug"),
+            Project.name.label("project_name"),
+            DatabaseRow.version,
+            Database.schema_version,
+            scope.c.role,
+        )
+        .cte()
+    )
+    after = None
+    if cursor is not None:
+        tail = tuple_(entries.c.title, entries.c.id) > (cursor.title, cursor.id)
+        day = entries.c.due_day
+        if cursor.due_day is None:
+            after = and_(day.is_(None), tail)
+        else:
+            after = or_(day > cursor.due_day, day.is_(None), and_(day == cursor.due_day, tail))
+
+    rows, revision = await feed_page(
+        session,
+        entries,
+        lambda c: (c.due_day.asc().nulls_last(), c.title, c.id),
+        limit=limit,
+        after=after,
+    )
+    next_cursor = None
+    if len(rows) > limit:
+        last = rows[limit - 1]
+        next_cursor = TaskCursor(due_day=last.due_day, title=last.title, id=last.id).encode()
+    ids = [row.id for row in rows[:limit]]
+    tasks = (
+        await assigned_rows(
+            session,
+            principal,
+            scope,
+            ids=ids,
+            database_id=database_id,
+            status_name=status_name,
+            zone=zone,
+            order_by_due=True,
+        )
+        if ids
+        else []
+    )
+    return TaskFeed(tasks=tasks, next_cursor=next_cursor, revision=revision)
+
+
 async def assigned_rows(
     session: AsyncSession,
     principal: Principal,
@@ -259,10 +349,7 @@ async def assigned_rows(
     stmt = assigned_query(principal, scope, due_by=due_by, zone=zone).limit(limit).offset(offset)
     if ids is not None:
         stmt = stmt.where(Page.id.in_(ids))
-    if database_id is not None:
-        stmt = stmt.where(Database.id == database_id)
-    if status_name is not None:
-        stmt = stmt.where(_status_name() == status_name)
+    stmt = _filter_tasks(stmt, database_id, status_name)
     if order_by_due:
         stmt = stmt.order_by(None).order_by(_due_day(zone).asc().nulls_last(), Page.title, Page.id)
     schemas = {}

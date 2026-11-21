@@ -89,7 +89,6 @@ function TaskList({ scope }: { scope?: string }) {
     project_id: project || undefined,
     database_id: database || undefined,
     status_name: status || undefined,
-    order: 'due' as const,
     time_zone,
   }
   const key = ['tasks', me.user.id]
@@ -104,17 +103,13 @@ function TaskList({ scope }: { scope?: string }) {
       ),
     refetchInterval: 60_000,
   })
-  const query = usePagedFeed(
-    [...key, 'rows', params],
-    (offset, signal) =>
-      unwrap(
-        api.GET('/api/v1/me/tasks', {
-          params: { query: { ...params, offset, limit: pageSize } },
-          signal,
-        }),
-      ),
-    (rows) => rows.length === pageSize,
-    (rows) => rows.at(-1)?.id,
+  const query = usePagedFeed([...key, 'rows', params], (cursor, signal) =>
+    unwrap(
+      api.GET('/api/v1/me/tasks/feed', {
+        params: { query: { ...params, cursor, limit: pageSize } },
+        signal,
+      }),
+    ),
   )
   const all = facets.data ?? []
   const spaces = me.workspaces.filter((w) => all.some((row) => row.workspace_id === w.id))
@@ -130,7 +125,7 @@ function TaskList({ scope }: { scope?: string }) {
     totals.set(group, (totals.get(group) ?? 0) + row.count)
   }
   const groups = groupTasks(
-    query.pages.flat().filter((row) => byId.has(row.workspace_id)),
+    query.pages.flatMap((page) => page.tasks.filter((row) => byId.has(row.workspace_id))),
     by,
     today,
   )

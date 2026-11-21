@@ -1,5 +1,5 @@
 from .conftest import Actor, Api, World
-from .database_support import add_property, create_database, create_row, get_row
+from .database_support import add_property, create_database, create_row, get_row, update_row
 from .mcp_support import connect, ok
 
 
@@ -172,3 +172,51 @@ async def test_due_order_filters_and_counts_precede_pagination(world):
         ("Partner", ready["name"], "overdue", 1),
         ("Studio", None, "undated", 1),
     }
+
+
+async def test_task_cursor_and_revision_survive_completion_on_an_older_page(world):
+    table = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, table, "Owner", "person")
+    due = await add_property(world.owner, table, "Due", "date")
+    status = await add_property(world.owner, table, "State", "status")
+    done = next(
+        option["id"] for option in status["config"]["options"] if option["group"] == "complete"
+    )
+    mine = {person["id"]: [str(world.editor.id)]}
+    first_row = await create_row(
+        world.owner, table, "Dated", values={**mine, due["id"]: "2001-01-01"}
+    )
+    second_row = await create_row(world.owner, table, "Same title", values=mine)
+    third_row = await create_row(world.owner, table, "Same title", values=mine)
+    second_row, third_row = sorted((second_row, third_row), key=lambda row: row["id"])
+    last_row = await create_row(world.owner, table, "Zebra", values=mine)
+
+    async def feed(cursor=None):
+        params = {"limit": 1, "project_id": world.general}
+        if cursor is not None:
+            params["cursor"] = cursor
+        response = await world.editor.client.get("/me/tasks/feed", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = await feed()
+    second = await feed(first["next_cursor"])
+    assert first["tasks"][0]["id"] == first_row["id"]
+    assert second["tasks"][0]["id"] == second_row["id"]
+    assert first["revision"] == second["revision"]
+
+    restricted = await create_row(world.owner, table, "Restricted", values=mine, level_rank=30)
+    assert restricted["id"] != first_row["id"]
+    assert (await feed())["revision"] == first["revision"]
+
+    await update_row(world.owner, second_row, {status["id"]: done})
+    refreshed = await feed()
+    assert refreshed["tasks"] == first["tasks"]
+    assert refreshed["revision"] != first["revision"]
+    third = await feed(second["next_cursor"])
+    assert third["tasks"][0]["id"] == third_row["id"]
+    assert third["tasks"] == (await feed(refreshed["next_cursor"]))["tasks"]
+    assert third["revision"] == refreshed["revision"]
+    last = await feed(third["next_cursor"])
+    assert last["tasks"][0]["id"] == last_row["id"]
+    assert last["next_cursor"] is None

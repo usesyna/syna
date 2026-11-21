@@ -163,10 +163,15 @@ async def test_inbox_pages_and_badges_apply_scope_before_rendering(world, db, mo
     monkeypatch.setattr(service, "render", record)
     params = {"workspace_id": world.acme, "limit": 1}
     first = (await world.editor.client.get("/me/inbox", params=params)).json()
-    second = (await world.editor.client.get("/me/inbox", params={**params, "offset": 1})).json()
+    second = (
+        await world.editor.client.get(
+            "/me/inbox", params={**params, "cursor": first["next_cursor"]}
+        )
+    ).json()
     assert first["has_more"]
     assert second["has_more"]
     assert first["notices"][0]["id"] != second["notices"][0]["id"]
+    assert first["revision"] == second["revision"]
     assert first["notices"][0]["workspace_id"] == second["notices"][0]["workspace_id"] == world.acme
     badges = await world.editor.client.get("/me/inbox/counts", params={"workspace_id": world.acme})
     assert badges.json() == [
@@ -196,3 +201,27 @@ async def test_inbox_pages_and_badges_apply_scope_before_rendering(world, db, mo
         )
     ).json()
     assert (counts["count"], counts["people"], counts["review"]) == (3, 2, 1)
+
+    # Reading an older notice changes the revision while leaving page one's boundary in place.
+    assert (
+        await world.editor.client.patch(
+            f"/notifications/{second['notices'][0]['id']}", json={"read": True}
+        )
+    ).status_code == 200
+    refreshed = (await world.editor.client.get("/me/inbox", params=params)).json()
+    assert refreshed["notices"] == first["notices"]
+    assert refreshed["revision"] != first["revision"]
+    # The removed notice can still be used as a position. The next notice is not skipped.
+    tail = (
+        await world.editor.client.get(
+            "/me/inbox", params={**params, "cursor": second["next_cursor"]}
+        )
+    ).json()
+    new_second = (
+        await world.editor.client.get(
+            "/me/inbox", params={**params, "cursor": refreshed["next_cursor"]}
+        )
+    ).json()
+    assert tail["notices"] == new_second["notices"]
+    assert len(tail["notices"]) == 1
+    assert tail["revision"] == refreshed["revision"]

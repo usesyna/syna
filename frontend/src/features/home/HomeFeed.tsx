@@ -160,10 +160,17 @@ export function HomeFeed({
   const inbox = useCaptureInbox()
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
   const personal = selected.some((w) => w.kind === 'personal')
-  const favourites = useSidebarData(userId, workspaceId)
+  const { navigation: favourites, live } = useSidebarData(userId, workspaceId)
   const stars = (favourites.data?.favourites ?? []).flatMap((item) => {
     const workspace = selected.find((w) => w.id === item.workspace_id)
-    return workspace ? [{ item, workspace }] : []
+    if (!workspace) return []
+    const conversation =
+      item.kind === 'conversation'
+        ? live.data?.conversations.find((c) => c.id === item.target_id)
+        : undefined
+    if (item.kind === 'conversation' && item.conversation_kind !== 'channel' && !conversation)
+      return []
+    return [{ item, workspace, conversation }]
   })
   const [expanded, setExpanded] = useState(false)
   const queries = [query, ...(personal ? [inbox] : []), favourites]
@@ -210,16 +217,10 @@ export function HomeFeed({
           </h2>
           {stars.length ? (
             <ul className="mt-2 divide-y divide-border">
-              {stars.map(({ item, workspace }) => (
+              {stars.map(({ item, workspace, conversation }) => (
                 <li key={favouriteKey(item)}>
                   <WorkspaceScope workspace={workspace}>
-                    <MixedFavourite
-                      item={item}
-                      workspace={workspace}
-                      conversation={favourites.data?.conversations.find(
-                        (c) => c.id === item.target_id,
-                      )}
-                    />
+                    <MixedFavourite item={item} workspace={workspace} conversation={conversation} />
                   </WorkspaceScope>
                 </li>
               ))}

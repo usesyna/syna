@@ -234,7 +234,7 @@ function useDrawn(
   const current = new RegExp(`/c/${item.target_id}(/|$)`).test(pathname)
   const channel = item.conversation_kind === 'channel'
   if (channel) {
-    const name = conversation?.name ?? item.title
+    const name = item.title
     const { unread, count } = conversation ? unreadOf(conversation) : { unread: false, count: 0 }
     const isPrivate = conversation?.is_private ?? item.is_private
     return {
@@ -467,6 +467,7 @@ export function MixedFavourite({
   workspace: Workspace
   conversation?: Conversation
 }) {
+  const { t } = useTranslation('sidebar')
   const me = useMe().data!.user.id
   const drawn = useDrawn(item, workspace, { me, name: () => undefined }, conversation)
   const label = useWorkspaceLabel()(workspace)
@@ -475,10 +476,22 @@ export function MixedFavourite({
       to={drawn.href}
       title={label}
       aria-current={drawn.current ? 'page' : undefined}
-      className={rowClasses}
+      aria-label={[
+        drawn.name,
+        drawn.kind,
+        drawn.countLabel ?? (drawn.unread ? t('favourites.unread') : ''),
+      ]
+        .filter(Boolean)
+        .join(', ')}
+      className={cn(
+        rowClasses,
+        drawn.unread && !drawn.muted && 'font-semibold text-fg',
+        drawn.muted && !drawn.current && 'opacity-60',
+      )}
     >
       {drawn.icon}
       <span className="flex-1 truncate">{drawn.name}</span>
+      {drawn.count && !drawn.muted ? <Count value={drawn.count} tone="accent" aria-hidden /> : null}
       <Avatar name={label} icon={workspace.icon} shape="square" size="xs" decorative />
     </Link>
   )

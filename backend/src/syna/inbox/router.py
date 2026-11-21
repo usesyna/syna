@@ -7,7 +7,20 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
-from sqlalchemy import and_, func, literal, or_, select, true, union_all
+from sqlalchemy import (
+    DateTime,
+    Integer,
+    and_,
+    cast,
+    func,
+    literal,
+    null,
+    or_,
+    select,
+    true,
+    tuple_,
+    union_all,
+)
 
 from syna import permissions
 from syna.auth.models import User
@@ -15,8 +28,10 @@ from syna.auth.principal import Principal, PrincipalDep
 from syna.capture.models import Capture
 from syna.capture.router import CaptureOut
 from syna.databases.assigned import HomeAssignedRow, assigned_query, assigned_rows
+from syna.databases.models import Database, DatabaseRow
 from syna.db import SessionDep
 from syna.errors import ApiError
+from syna.feed_pagination import FeedCursor, feed_page
 from syna.memory import access
 from syna.memory.models import MemoryItem, ReviewStatus
 from syna.notifications import service as notifications
@@ -46,6 +61,14 @@ class InboxFeed(BaseModel):
     tasks: list[HomeAssignedRow]
     captures: list[CaptureOut] = []
     has_more: bool = False
+    next_cursor: str | None = None
+    revision: str
+
+
+class InboxCursor(FeedCursor):
+    at: datetime
+    id: uuid.UUID
+    kind: Literal["notice", "fact", "task", "capture"]
 
 
 class InboxCount(BaseModel):
@@ -100,6 +123,9 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
         Notification.workspace_id,
         Notification.created_at.label("at"),
         literal("notice").label("kind"),
+        cast(null(), DateTime(timezone=True)).label("changed_at"),
+        cast(null(), Integer).label("row_version"),
+        cast(null(), Integer).label("schema_version"),
     ).where(
         or_(*notifications.visible(principal, workspace_id, targets=True)),
         Notification.read_at.is_(None),
@@ -109,18 +135,40 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
         ),
     )
     facts = _facts(principal, scope).with_only_columns(
-        MemoryItem.id, MemoryItem.workspace_id, MemoryItem.created_at, literal("fact")
+        MemoryItem.id,
+        MemoryItem.workspace_id,
+        MemoryItem.created_at,
+        literal("fact"),
+        MemoryItem.updated_at,
+        literal(None),
+        literal(None),
     )
     tasks = (
         assigned_query(principal, scope, due_by=datetime.now(zone).date(), zone=zone.key)
         .order_by(None)
-        .with_only_columns(Page.id, Page.workspace_id, Page.updated_at, literal("task"))
+        .with_only_columns(
+            Page.id,
+            Page.workspace_id,
+            Page.updated_at,
+            literal("task"),
+            Page.updated_at,
+            DatabaseRow.version,
+            Database.schema_version,
+        )
     )
     branches = [notices, facts, tasks]
     if principal.token_id is None:
         spaces = permissions.workspace_scope(principal, workspace_id=workspace_id).subquery()
         branches.append(
-            select(Capture.id, Workspace.id, Capture.created_at, literal("capture"))
+            select(
+                Capture.id,
+                Workspace.id,
+                Capture.created_at,
+                literal("capture"),
+                Capture.updated_at,
+                literal(None),
+                literal(None),
+            )
             .join_from(Workspace, spaces, spaces.c.workspace_id == Workspace.id)
             .join(Capture, Capture.owner_id == principal.user_id)
             .where(Workspace.kind == WorkspaceKind.PERSONAL)
@@ -159,6 +207,7 @@ async def get_inbox(
     time_zone: str = "UTC",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    cursor: str | None = None,
     kind: Literal["people", "review", "task", "file"] | None = None,
     hidden: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> InboxFeed:
@@ -173,13 +222,29 @@ async def get_inbox(
             entries.c.kind
             == {"people": "notice", "review": "fact", "task": "task", "file": "capture"}[kind]
         )
-    rows = (
-        await session.execute(
-            stmt.order_by(entries.c.at.desc(), entries.c.id, entries.c.kind)
-            .offset(offset)
-            .limit(limit + 1)
+    entries = stmt.cte()
+    after = None
+    if cursor is not None:
+        position = InboxCursor.decode(cursor)
+        after = or_(
+            entries.c.at < position.at,
+            and_(
+                entries.c.at == position.at,
+                tuple_(entries.c.id, entries.c.kind) > (position.id, position.kind),
+            ),
         )
-    ).all()
+    rows, revision = await feed_page(
+        session,
+        entries,
+        lambda c: (c.at.desc(), c.id, c.kind),
+        limit=limit,
+        offset=offset if cursor is None else 0,
+        after=after,
+    )
+    next_cursor = None
+    if len(rows) > limit:
+        last = rows[limit - 1]
+        next_cursor = InboxCursor(at=last.at, id=last.id, kind=last.kind).encode()
     ids: dict[str, list[uuid.UUID]] = {}
     for row in rows[:limit]:
         ids.setdefault(row.kind, []).append(row.id)
@@ -222,5 +287,7 @@ async def get_inbox(
         captures=[CaptureOut.of(c) for c in await session.scalars(captures)]
         if "capture" in ids
         else [],
-        has_more=len(rows) > limit,
+        has_more=next_cursor is not None,
+        next_cursor=next_cursor,
+        revision=revision,
     )

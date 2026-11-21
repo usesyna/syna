@@ -15,6 +15,8 @@ const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company
 const at = '2026-11-21T12:00:00Z'
 const items = entries(
   {
+    revision: 'fixture',
+    next_cursor: null,
     captures: [],
     has_more: false,
     facts: [
@@ -189,7 +191,7 @@ it('fetches badges alone in the shell and requests only the Solo feed when Inbox
     return Response.json(
       url.pathname.endsWith('/counts')
         ? []
-        : { facts: [], tasks: [], notices: [], captures: [], has_more: false },
+        : { facts: [], tasks: [], notices: [], captures: [], revision: 'fixture' },
     )
   })
   const { result, unmount } = renderHook(
@@ -229,7 +231,8 @@ it('uses server filters and refreshes only counts and page one on notification e
             notices: [],
             tasks: [],
             captures: [],
-            has_more: true,
+            revision: 'fixture',
+            next_cursor: url.searchParams.get('cursor') === 'older' ? 'oldest' : 'older',
           },
     )
   })
@@ -246,9 +249,9 @@ it('uses server filters and refreshes only counts and page one on notification e
       result.current.hide('hidden', 'dismissed')
     })
     await waitFor(() => expect(result.current.loadMore).toBeDefined())
-    for (const offset of ['50', '100']) {
+    for (const cursor of ['older', 'oldest']) {
       act(() => result.current.loadMore!())
-      await waitFor(() => expect(calls.at(-1)?.searchParams.get('offset')).toBe(offset))
+      await waitFor(() => expect(calls.at(-1)?.searchParams.get('cursor')).toBe(cursor))
       await waitFor(() => expect(result.current.loadMore).toBeDefined())
     }
     calls.length = 0
@@ -264,10 +267,10 @@ it('uses server filters and refreshes only counts and page one on notification e
     await waitFor(() => expect(calls).toHaveLength(2))
     const feed = calls.find((c) => c.pathname.endsWith('/inbox'))!
     expect(Object.fromEntries(feed.searchParams)).toMatchObject({
-      offset: '0',
       kind: 'review',
       hidden: 'hidden',
     })
+    expect(feed.searchParams.has('cursor')).toBe(false)
   } finally {
     act(() => result.current.hide('hidden'))
     unmount()

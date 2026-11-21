@@ -5,6 +5,7 @@ import * as realtime from '@/api/RealtimeProvider'
 import { describe, expect, it, vi } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
 import type { Conversation } from '@/features/conversations/api'
+import i18n from '@/i18n'
 import { createWorkspaces } from './CreateDestination'
 import { sidebarThreads, useSidebarContents } from './navigation'
 
@@ -91,7 +92,9 @@ it('refreshes conversations independently and drops access-dependent data before
     expect(calls).toEqual(['navigation', 'conversations'])
     for (const type of ['message.created', 'read.updated']) {
       const signal = subscription.mock.calls.find(([name]) => name === type)![1]
-      act(() => signal({}, { type, data: {}, workspace_id: '0', seq: null, at: null }))
+      await act(async () => {
+        await signal({}, { type, data: {}, workspace_id: '0', seq: null, at: null })
+      })
       await waitFor(() => expect(client.isFetching()).toBe(0))
     }
     expect(calls).toEqual(['navigation', 'conversations', 'conversations', 'conversations'])
@@ -124,6 +127,127 @@ it('refreshes conversations independently and drops access-dependent data before
     unmount()
     client.clear()
     subscription.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('clears cached shell titles on a successful WebSocket resume', async () => {
+  await i18n.changeLanguage('en')
+  class Socket {
+    static instances: Socket[] = []
+    onmessage?: (event: { data: string }) => void
+    onclose?: (event: { code: number }) => void
+    close() {}
+    constructor(readonly url: string) {
+      Socket.instances.push(this)
+    }
+    hello(resumed: boolean) {
+      this.onmessage?.({
+        data: JSON.stringify({
+          type: 'hello',
+          seq: 12,
+          data: { user_id: 'me', resumed },
+        }),
+      })
+    }
+  }
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'me' }, workspaces: [space('0')] })
+  const empty = { projects: [], favourites: [], conversations: [], participants: [] }
+  vi.stubGlobal('WebSocket', Socket)
+  vi.stubGlobal('fetch', async (request: Request) =>
+    Response.json(
+      new URL(request.url).pathname.endsWith('/auth/me')
+        ? { user: { id: 'me' }, workspaces: [space('0')] }
+        : empty,
+    ),
+  )
+  const { unmount } = renderHook(() => useSidebarContents([space('0')], 'me'), {
+    wrapper: ({ children }: PropsWithChildren) =>
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(realtime.RealtimeProvider, { children }),
+      ),
+  })
+  try {
+    await waitFor(() => expect(Socket.instances).toHaveLength(1))
+    const keys = [
+      ['home', 'me'],
+      ['inbox', 'me', 'feed'],
+      ['tasks', 'me', 'rows'],
+      ['sidebar', 'contents', 'navigation', 'me', 'revoked'],
+    ]
+    for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
+    act(() => Socket.instances[0]!.hello(false))
+    for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+    for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
+    act(() => {
+      Socket.instances[0]!.onclose?.({ code: 1006 })
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(Socket.instances[1]?.url).toContain('?cursor=12')
+    act(() => Socket.instances[1]!.hello(true))
+    for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+  } finally {
+    unmount()
+    client.clear()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('keeps navigation visible while an uncached conversation loads', async () => {
+  await i18n.changeLanguage('en')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const spaces = [space('0')]
+  const calls: URLSearchParams[] = []
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const params = new URL(request.url).searchParams
+    calls.push(params)
+    if (params.has('conversation_id')) return new Promise<Response>(() => {})
+    return Response.json({
+      projects: [{ id: 'project', workspace_id: '0', name: 'Operations' }],
+      favourites: [
+        { kind: 'project', target_id: 'project', workspace_id: '0', title: 'Operations' },
+        {
+          kind: 'conversation',
+          conversation_kind: 'channel',
+          target_id: 'unjoined',
+          workspace_id: '0',
+          title: 'Announcements',
+        },
+      ],
+      conversations: [],
+      participants: [],
+    })
+  })
+  const { result, rerender, unmount } = renderHook(
+    ({ current }: { current?: string }) => useSidebarContents(spaces, 'me', undefined, current),
+    {
+      initialProps: {},
+      wrapper: ({ children }: PropsWithChildren) =>
+        createElement(QueryClientProvider, { client }, children),
+    },
+  )
+  try {
+    await waitFor(() => expect(result.current.complete).toBe(true))
+    expect(result.current.favourites.map(({ item }) => item.title)).toEqual([
+      'Operations',
+      'Announcements',
+    ])
+    expect(result.current.threads).toEqual([])
+    rerender({ current: 'unjoined' })
+    await waitFor(() => expect(calls.at(-1)?.get('conversation_id')).toBe('unjoined'))
+    expect(result.current.pending).toBe(false)
+    expect(result.current.projects.map((project) => project.name)).toEqual(['Operations'])
+    expect(result.current.favourites.map(({ item }) => item.title)).toEqual([
+      'Operations',
+      'Announcements',
+    ])
+  } finally {
+    unmount()
+    client.clear()
     vi.unstubAllGlobals()
   }
 })
