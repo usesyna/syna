@@ -13,6 +13,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 from syna.memory.access import ReferenceState
 from syna.messaging.models import AuthorKind, ConversationKind, NotificationKind, NotifyLevel
+from syna.permissions import Role
 from syna.realtime import Presence
 
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -543,3 +544,60 @@ class TypingIn(BaseModel):
 class MessageSearchPage(BaseModel):
     items: list[MessageOut] = Field(description="Newest first.")
     has_more: bool
+
+
+class CommonWorkspace(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+    role: Role
+
+
+class GlobalConversationRow(BaseModel):
+    conversation: ConversationOut
+    source_ids: list[uuid.UUID]
+    workspace_name: str
+    activity_at: datetime
+    unread_count: int
+    favourite: bool
+    preview: str | None
+
+
+class GlobalConversationPage(BaseModel):
+    items: list[GlobalConversationRow]
+    next_cursor: str | None
+
+
+class GlobalConversation(BaseModel):
+    conversation_id: uuid.UUID
+    workspace_id: uuid.UUID
+    workspace_name: str
+    unread_count: int
+    last_read_seq: int | None
+    last_seq: int
+
+
+class GlobalThread(BaseModel):
+    id: uuid.UUID
+    target: ConversationOut
+    sources: list[GlobalConversation]
+    project_name: str | None
+    group_workspaces: list[str]
+    participants: list[ConversationParticipantOut]
+    writable: bool
+    muted_in: str | None
+    notify: NotifyLevel | None
+
+
+class GlobalDirectOpen(DirectOpen):
+    current_workspace_id: uuid.UUID | None = None
+
+
+class GlobalMessagePage(MessagePage):
+    positions: dict[uuid.UUID, int] = Field(
+        description="Per-conversation read ceilings of the loaded history."
+    )
+
+
+class GlobalReadPosition(BaseModel):
+    positions: dict[uuid.UUID, Annotated[int, Field(ge=0)]] = Field(default_factory=dict)

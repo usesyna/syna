@@ -182,6 +182,8 @@
     "sessionEnded": "Your session has ended. Sign in again to continue.",
     "forbidden": "You don't have permission to do this. Ask a workspace admin if you need it.",
     "notFound": "This no longer exists, or you don't have access to it.",
+    "conversationReadOnly": "This conversation is read only because a guest no longer has access.",
+    "conversationParticipantsChanged": "The participants changed. Open the conversation again and retry.",
     "conflict": "Something changed in the meantime. Reload the page and try again.",
     "invalid": "Some of the details aren't valid. Check the fields and try again.",
     "server": "Something went wrong on the server. Try again in a moment; if it keeps happening, tell whoever runs Syna.",

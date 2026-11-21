@@ -29,6 +29,8 @@ export interface Timeline {
   hasOlder: boolean
   /** True when the newest messages are not loaded, after jumping back to an old one. */
   hasNewer: boolean
+  sourceIds?: readonly string[]
+  positions?: Record<string, number>
 }
 
 export interface ThreadSummary {
@@ -45,12 +47,31 @@ export function inTimeline(message: Pick<Message, 'thread_root_id' | 'broadcast'
   return message.thread_root_id === null || message.broadcast
 }
 
-export function fromPage(page: MessagePage): Timeline {
-  return { items: page.items, hasOlder: page.has_older, hasNewer: page.has_newer }
+type HistoryPage = MessagePage & { positions?: Record<string, number> }
+
+export function fromPage(page: HistoryPage): Timeline {
+  return {
+    items: page.items,
+    hasOlder: page.has_older,
+    hasNewer: page.has_newer,
+    positions: page.positions,
+  }
 }
 
-function bySeq(items: TimelineMessage[]): TimelineMessage[] {
-  const known = items.filter((item) => !isOutgoing(item)).sort((a, b) => a.seq - b.seq)
+function compare(timeline: Timeline, a: Message, b: Message): number {
+  if (!timeline.sourceIds || timeline.sourceIds.length < 2) return a.seq - b.seq
+  const timestamp = (stamp: string) =>
+    stamp.replace(
+      /(?:\.(\d+))?Z$/,
+      (_, fraction: string | undefined) => `.${(fraction ?? '').padEnd(6, '0')}Z`,
+    )
+  const first = timestamp(a.created_at)
+  const second = timestamp(b.created_at)
+  return first < second ? -1 : first > second ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+}
+
+function inOrder(timeline: Timeline, items: TimelineMessage[]): TimelineMessage[] {
+  const known = items.filter((item) => !isOutgoing(item)).sort((a, b) => compare(timeline, a, b))
   return [...known, ...items.filter(isOutgoing)]
 }
 
@@ -60,30 +81,35 @@ function unique(items: TimelineMessage[]): TimelineMessage[] {
   return [...seen.values()]
 }
 
-export function prependOlder(timeline: Timeline, page: MessagePage): Timeline {
+export function prependOlder(timeline: Timeline, page: HistoryPage): Timeline {
   return {
     ...timeline,
-    items: bySeq(unique([...page.items, ...timeline.items])),
+    items: inOrder(timeline, unique([...page.items, ...timeline.items])),
     hasOlder: page.has_older,
   }
 }
 
-export function appendNewer(timeline: Timeline, page: MessagePage): Timeline {
+export function appendNewer(timeline: Timeline, page: HistoryPage): Timeline {
   return {
     ...timeline,
-    items: bySeq(unique([...timeline.items, ...page.items])),
+    items: inOrder(timeline, unique([...timeline.items, ...page.items])),
     hasNewer: page.has_newer,
+    positions: page.positions,
   }
 }
 
 /** The newest page loaded again after a gap: kept as is when it joins what is loaded. */
-export function mergeLatest(timeline: Timeline, page: MessagePage): Timeline {
+export function mergeLatest(timeline: Timeline, page: HistoryPage): Timeline {
   const known = timeline.items.filter((item) => !isOutgoing(item))
   const last = known.at(-1)
   const first = page.items[0]
-  const joins = !last || !first || first.seq <= last.seq || !page.has_older
+  const joins = !last || !first || compare(timeline, first, last) <= 0 || !page.has_older
   if (!joins || timeline.hasNewer) {
-    return { ...fromPage(page), items: [...page.items, ...timeline.items.filter(isOutgoing)] }
+    return {
+      ...timeline,
+      ...fromPage(page),
+      items: [...page.items, ...timeline.items.filter(isOutgoing)],
+    }
   }
   return { ...appendNewer(timeline, page), hasNewer: false }
 }
@@ -107,10 +133,10 @@ export function upsert(timeline: Timeline, message: Message): Timeline {
   if (pending) return timeline
   const last = timeline.items.filter((item) => !isOutgoing(item)).at(-1)
   // Past the newest loaded message while newer ones are not loaded: it shows when they are.
-  if (timeline.hasNewer && last && message.seq > last.seq) return timeline
+  if (timeline.hasNewer && last && compare(timeline, message, last) > 0) return timeline
   const first = timeline.items[0]
-  if (timeline.hasOlder && first && message.seq < first.seq) return timeline
-  return { ...timeline, items: bySeq([...timeline.items, message]) }
+  if (timeline.hasOlder && first && compare(timeline, message, first) < 0) return timeline
+  return { ...timeline, items: inOrder(timeline, [...timeline.items, message]) }
 }
 
 /**
@@ -195,7 +221,7 @@ export function settleOutgoing(timeline: Timeline, clientId: string, message: Me
     .map((item) =>
       item.outgoing?.clientId === clientId ? { ...message, localKey: clientId } : item,
     )
-  return { ...timeline, items: bySeq(items) }
+  return { ...timeline, items: inOrder(timeline, items) }
 }
 
 export function failOutgoing(timeline: Timeline, clientId: string, error: unknown): Timeline {

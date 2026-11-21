@@ -28,6 +28,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private_copy': 'pagePrivateCopy',
   'page.private_evidence': 'pagePrivateEvidence',
   'request.invalid': 'invalid',
+  'messaging.invalid_cursor': 'invalid',
+  'conversation.read_only': 'conversationReadOnly',
+  'conversation.participants_changed': 'conversationParticipantsChanged',
   'auth.invalid_credentials': 'invalidCredentials',
   'auth.throttled': 'throttled',
   'auth.account_deactivated': 'deactivated',
@@ -94,6 +97,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'conversationReadOnly'
+  | 'conversationParticipantsChanged'
   | 'pagePreviewChanged'
   | 'pageTreeClearance'
   | 'pageMoveClearance'

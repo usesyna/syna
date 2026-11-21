@@ -115,6 +115,7 @@ def absolute(path: str) -> str:
 
 
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_GLOBAL_CONVERSATION = re.compile(rf"^/messages/({_UUID})/?$", re.IGNORECASE)
 _REFERENCE = re.compile(
     rf"^/w/[^/]+/(?:c/(?P<conversation>{_UUID})(?:/t/{_UUID})?"
     rf"|p/[^/]+/pages/(?P<page>{_UUID})"
@@ -127,6 +128,8 @@ _REFERENCE = re.compile(
 def reference(path: str) -> tuple[str, uuid.UUID] | None:
     """What a path of the web app shows: ``("conversation" | "page" | "memory" |
     "whiteboard", id)``."""
+    if global_thread := _GLOBAL_CONVERSATION.fullmatch(path):
+        return "conversation", uuid.UUID(global_thread[1])
     match = _REFERENCE.match(path)
     if match is None:
         return None

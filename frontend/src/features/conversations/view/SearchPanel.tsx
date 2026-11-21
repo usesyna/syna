@@ -1,5 +1,9 @@
 import { SearchX, X } from 'lucide-react'
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { api, unwrap } from '@/api/client'
+import { isGuest } from '@/features/guests/access'
+import { globalKeys } from '../global/api'
 import { useTranslation } from 'react-i18next'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useDebouncedValue } from '@/features/search/api'
@@ -10,7 +14,7 @@ import { SearchField } from '@/components/ui/Input'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useConversations, useMessageSearch } from '../api'
-import type { Conversation, Message } from '../api'
+import type { Message } from '../api'
 import { MessageBody } from '../message/MessageBody'
 import { AuthorName } from '../message/author'
 import { conversationTitle } from '../names'
@@ -21,13 +25,13 @@ type Scope = 'here' | 'all'
 
 /** Words in this conversation or in all of them, with the message around each result. */
 export function SearchPanel({
-  conversation,
+  anchor,
   title,
   people,
   onClose,
   onOpen,
 }: {
-  conversation: Conversation
+  anchor: string
   title: string
   people: PeopleDirectory
   onClose: () => void
@@ -38,7 +42,19 @@ export function SearchPanel({
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<Scope>('here')
   const settled = useDebouncedValue(query.trim(), 200)
-  const results = useMessageSearch(workspace.id, settled, scope === 'here' ? conversation.id : null)
+  const searched = useQuery({
+    queryKey: [...globalKeys.all, 'search', anchor, settled],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/global-messages/conversations/{conversation_id}/search', {
+          params: { path: { conversation_id: anchor }, query: { q: settled } },
+          signal,
+        }),
+      ),
+    enabled: scope === 'here' && Boolean(settled),
+  })
+  const acrossWorkspace = useMessageSearch(workspace.id, settled, null, scope === 'all')
+  const results = scope === 'here' ? searched : acrossWorkspace
   const conversations = useConversations(workspace.id).data
   const nameOf = (id: string) => {
     const found = conversations?.find((item) => item.id === id)
@@ -70,17 +86,20 @@ export function SearchPanel({
               : t('search.placeholderAll')
           }
           value={query}
+          maxLength={200}
           onValueChange={setQuery}
         />
-        <SegmentedControl<Scope>
-          label={t('search.scope')}
-          value={scope}
-          onValueChange={setScope}
-          options={[
-            { value: 'here', label: t('search.here') },
-            { value: 'all', label: t('search.all') },
-          ]}
-        />
+        {!isGuest(workspace) && (
+          <SegmentedControl<Scope>
+            label={t('search.scope')}
+            value={scope}
+            onValueChange={setScope}
+            options={[
+              { value: 'here', label: t('search.here') },
+              { value: 'all', label: t('search.all') },
+            ]}
+          />
+        )}
       </div>
       <div
         className="min-h-0 flex-1 overflow-y-auto"

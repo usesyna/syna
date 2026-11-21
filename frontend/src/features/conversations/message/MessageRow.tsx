@@ -14,6 +14,9 @@ import {
   Trash2,
 } from 'lucide-react'
 import { lazy, memo, Suspense, useState } from 'react'
+import type { ReactNode } from 'react'
+import type { Workspace } from '@/api/hooks'
+import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { AvatarStack } from '@/components/ui/Avatar'
@@ -69,6 +72,10 @@ export interface RowContext {
   linkTo: (message: Message) => string
   /** Notifies with a short sentence. */
   say: (text: string) => void
+  origin?: (message: Message) => string | undefined
+  workspaceFor?: (message: Message) => Workspace | undefined
+  personName?: (id: string, name: string) => ReactNode
+  readOnly?: boolean
 }
 
 interface MessageRowProps {
@@ -88,7 +95,18 @@ interface MessageRowProps {
  * One message: who and when, the text with its chips, files, reactions and
  * thread, and the actions on hover or with the keyboard once focused.
  */
-export const MessageRow = memo(function MessageRow({
+export const MessageRow = memo(function MessageRow(props: MessageRowProps) {
+  const source = props.context.workspaceFor?.(props.message)
+  return source && source.id !== props.context.conversation.workspace_id ? (
+    <WorkspaceScope workspace={source}>
+      <MessageRowContent {...props} />
+    </WorkspaceScope>
+  ) : (
+    <MessageRowContent {...props} />
+  )
+})
+
+function MessageRowContent({
   message,
   grouped,
   context,
@@ -104,14 +122,25 @@ export const MessageRow = memo(function MessageRow({
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   if (message.author_kind === 'system' && message.system) {
-    return <SystemLine message={message} event={message.system} people={people} compact={compact} />
+    const source = context.origin?.(message)
+    return (
+      <>
+        <SystemLine message={message} event={message.system} people={people} compact={compact} />
+        {source && (
+          <span className="px-4 text-xs text-fg-subtle">
+            {t('global.origin', { space: source })}
+          </span>
+        )}
+      </>
+    )
   }
   const writer = authorOf(message, people, t('people.formerMember'), t('author.unnamedBot'))
   const author = writer.name
   const mine = message.author_id === people.me
   const deleted = Boolean(message.deleted_at)
   const outgoing = message.outgoing
-  const archived = Boolean(conversation.archived_at)
+  const archived = Boolean(conversation.archived_at) || context.readOnly
+  const origin = context.origin?.(message)
   const saved = context.savedIds.has(message.id)
   const mentionsMe = message.mentions.some(
     (mention) =>
@@ -120,7 +149,7 @@ export const MessageRow = memo(function MessageRow({
       mention.type === 'here',
   )
   const time = formatTime(message.created_at, i18n.language)
-  const canAct = !outgoing && !deleted
+  const canAct = !outgoing && !deleted && !context.readOnly
   // A call message has no text of its own to edit or copy.
   const editable = mine && !message.call
 
@@ -326,16 +355,20 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {grouped ? null : (
           <div className="flex items-baseline gap-2 leading-snug">
-            <PersonName
-              name={author}
-              status={
-                writer.kind === 'person' && message.author_id
-                  ? people.status(message.author_id)
-                  : null
-              }
-              className="self-center"
-              nameClassName="font-semibold text-fg"
-            />
+            {(writer.kind === 'person' &&
+              message.author_id &&
+              context.personName?.(message.author_id, author)) || (
+              <PersonName
+                name={author}
+                status={
+                  writer.kind === 'person' && message.author_id
+                    ? people.status(message.author_id)
+                    : null
+                }
+                className="self-center"
+                nameClassName="font-semibold text-fg"
+              />
+            )}
             <AuthorTag kind={writer.kind} className="self-center" />
             {writer.guest ? <GuestTag className="self-center" /> : null}
             <time
@@ -345,10 +378,18 @@ export const MessageRow = memo(function MessageRow({
             >
               {outgoing?.state === 'sending' ? t('message.sending') : time}
             </time>
+            {origin && (
+              <span className="truncate text-xs text-fg-subtle" title={origin}>
+                {t('global.origin', { space: origin })}
+              </span>
+            )}
             {message.broadcast ? (
               <span className="text-xs text-fg-subtle">{t('message.fromThread')}</span>
             ) : null}
           </div>
+        )}
+        {grouped && origin && (
+          <p className="text-xs text-fg-subtle">{t('global.origin', { space: origin })}</p>
         )}
         {deleted ? (
           <p className="mt-0.5 text-sm text-fg-subtle italic">{t('message.deleted')}</p>
@@ -437,7 +478,7 @@ export const MessageRow = memo(function MessageRow({
       </ConfirmDialog>
     </article>
   )
-})
+}
 
 function EditedMark({ message }: { message: Message }) {
   const { t, i18n } = useTranslation('conversations')

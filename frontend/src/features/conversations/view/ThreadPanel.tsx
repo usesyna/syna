@@ -2,6 +2,10 @@ import { Bell, BellOff, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
+import { useWorkspaces } from '@/api/hooks'
+import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
+import { useConversation } from '../api'
+import { useMessageActions } from '../actions'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
@@ -22,6 +26,8 @@ import { MessageReferencesProvider, targetsOf } from '../references'
 import { TypingLine } from './TypingLine'
 import { useThread } from './useTimeline'
 
+type GlobalReply = { anchor: string; sourceKey: string; writable: boolean }
+
 /** A thread next to its conversation: the first message, the replies, a composer. */
 export function ThreadPanel({
   conversation,
@@ -29,15 +35,68 @@ export function ThreadPanel({
   context,
   onClose,
   target,
+  global,
 }: {
   conversation: Conversation
   rootId: string
   context: RowContext
   onClose: () => void
   target?: string | null
+  global: GlobalReply
+}) {
+  const source = useThread(rootId).query.data?.root.conversation_id
+  const workspaces = useWorkspaces()
+  const allowed = source && global.sourceKey.split(',').includes(source)
+  const underlying = useConversation(allowed && source !== conversation.id ? source : undefined)
+  const home = workspaces.find((workspace) => workspace.id === underlying.data?.workspace_id)
+  if (source && !allowed) return null
+  if (allowed && source !== conversation.id) {
+    return home && underlying.data ? (
+      <WorkspaceScope workspace={home}>
+        <ReplyThread
+          conversation={underlying.data}
+          rootId={rootId}
+          context={context}
+          onClose={onClose}
+          target={target}
+          global={global}
+        />
+      </WorkspaceScope>
+    ) : (
+      <Skeleton className="m-4 h-24" />
+    )
+  }
+  return (
+    <ReplyThread
+      conversation={conversation}
+      rootId={rootId}
+      context={context}
+      onClose={onClose}
+      target={target}
+      global={global}
+    />
+  )
+}
+
+function ReplyThread({
+  conversation,
+  rootId,
+  context: parentContext,
+  onClose,
+  target,
+  global,
+}: {
+  conversation: Conversation
+  rootId: string
+  context: RowContext
+  onClose: () => void
+  target?: string | null
+  global: GlobalReply
 }) {
   const { t } = useTranslation('conversations')
-  const { people, actions } = context
+  const people = parentContext.people
+  const actions = useMessageActions(conversation, people.me, global.anchor, global.sourceKey)
+  const context = { ...parentContext, conversation, actions }
   const { query, loadOlder } = useThread(rootId)
   const [editingId, setEditingId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -75,7 +134,7 @@ export function ThreadPanel({
         <h2 className="font-display text-lg font-semibold tracking-heading">{t('thread.title')}</h2>
         <span className="min-w-0 truncate text-sm text-fg-subtle">{title}</span>
         <span className="ml-auto flex items-center gap-0.5">
-          <StartCallButton conversation={conversation} threadRootId={rootId} />
+          {global.writable && <StartCallButton conversation={conversation} threadRootId={rootId} />}
           {thread ? (
             <IconButton
               label={thread.following ? t('thread.unfollow') : t('thread.follow')}
@@ -178,7 +237,7 @@ export function ThreadPanel({
         people={people}
         className="px-4"
       />
-      {thread && !conversation.archived_at ? (
+      {thread && global.writable && !conversation.archived_at ? (
         <div className="shrink-0 px-3 pb-3">
           <EphemeralLines
             conversationId={conversation.id}

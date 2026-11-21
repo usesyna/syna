@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
+import { useMe, useWorkspaces } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
@@ -13,6 +14,9 @@ import {
   DialogFooter,
   DialogHeader,
 } from '@/components/ui/Dialog'
+import { Select } from '@/components/ui/Input'
+import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { paths } from '@/lib/paths'
 import { useOpenDirect } from '../api'
 import { usePeopleDirectory } from '../people'
@@ -25,23 +29,29 @@ const MAX_OTHERS = 8
 export function NewMessageDialog({
   workspace,
   onClose,
+  split = false,
 }: {
   workspace: Workspace
   onClose: () => void
+  split?: boolean
 }) {
   const { t } = useTranslation('conversations')
   const navigate = useNavigate()
-  const people = usePeopleDirectory()
+  const me = useMe().data!.user.id
+  const label = useWorkspaceLabel()
+  const workspaces = useWorkspaces()
+  const [directoryId, setDirectoryId] = useState(workspace.id)
+  const directory = workspaces.find((entry) => entry.id === directoryId) ?? workspace
   const open = useOpenDirect(workspace.id)
   const [picked, setPicked] = useState<string[]>([])
 
   function start(userIds = picked) {
     open.mutate(
-      userIds.filter((id) => id !== people.me),
+      userIds.filter((id) => id !== me),
       {
         onSuccess: (conversation) => {
           onClose()
-          void navigate(paths.conversation(workspace.slug, conversation.id))
+          void navigate(paths.messageThread(conversation.id, { split }))
         },
       },
     )
@@ -54,20 +64,37 @@ export function NewMessageDialog({
         <DialogBody className="grid gap-3">
           <p className="text-sm text-fg-muted">{t('direct.lead')}</p>
           {open.isError ? <FormAlert>{errorMessage(open.error)}</FormAlert> : null}
-          <PeoplePicker
-            people={people}
-            selected={picked}
-            label={t('direct.to')}
-            onToggle={(userId) =>
-              setPicked((current) =>
-                current.includes(userId)
-                  ? current.filter((id) => id !== userId)
-                  : current.length >= MAX_OTHERS
-                    ? current
-                    : [...current, userId],
-              )
-            }
-          />
+          {workspaces.length > 1 && (
+            <Select
+              aria-label={t('global.spaceFilter')}
+              value={directory.id}
+              onChange={(event) => {
+                setDirectoryId(event.target.value)
+                setPicked([])
+              }}
+            >
+              {workspaces.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {label(entry)}
+                </option>
+              ))}
+            </Select>
+          )}
+          <WorkspaceScope workspace={directory}>
+            <Recipients
+              key={directory.id}
+              selected={picked}
+              onToggle={(userId) =>
+                setPicked((current) =>
+                  current.includes(userId)
+                    ? current.filter((id) => id !== userId)
+                    : current.length >= MAX_OTHERS
+                      ? current
+                      : [...current, userId],
+                )
+              }
+            />
+          </WorkspaceScope>
           <p className="text-xs text-fg-subtle">
             {picked.length > 1
               ? t('direct.groupNote', { count: picked.length + 1 })
@@ -89,5 +116,19 @@ export function NewMessageDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function Recipients({
+  selected,
+  onToggle,
+}: {
+  selected: string[]
+  onToggle: (userId: string) => void
+}) {
+  const { t } = useTranslation('conversations')
+  const people = usePeopleDirectory()
+  return (
+    <PeoplePicker people={people} selected={selected} label={t('direct.to')} onToggle={onToggle} />
   )
 }

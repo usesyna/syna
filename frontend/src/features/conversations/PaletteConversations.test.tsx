@@ -71,7 +71,7 @@ describe('conversations in a personal workspace', () => {
 
     await waitFor(() =>
       expect(onResults.mock.lastCall?.[0].commands).toEqual([
-        expect.objectContaining({ label: '#partners', href: '/w/acme/c/c-partners' }),
+        expect.objectContaining({ label: '#partners', href: '/messages/c-partners' }),
       ]),
     )
   })

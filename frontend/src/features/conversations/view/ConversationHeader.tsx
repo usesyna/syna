@@ -10,6 +10,10 @@ import {
   Search,
 } from 'lucide-react'
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { api, unwrap } from '@/api/client'
+import { globalKeys, useGlobalPreferences } from '../global/api'
+import type { GlobalThread } from '../global/api'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -33,9 +37,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
+import { FavouritesProvider, FavouriteStar } from '@/features/sidebar/FavouriteControls'
+import { useFavouriteActions } from '@/features/sidebar/favouritesApi'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { markRead, useLeaveConversation, usePins, useSetPreferences } from '../api'
+import { useLeaveConversation } from '../api'
 import type { Conversation, Member, Message, NotifyLevel } from '../api'
 import { ConversationDetails } from '../manage/ConversationDetails'
 import type { DetailsTab } from '../manage/ConversationDetails'
@@ -56,6 +63,7 @@ interface HeaderProps {
   level: Level | undefined
   members: Member[] | undefined
   people: PeopleDirectory
+  global: { anchor: string; thread: GlobalThread; onRead: () => void }
   onSearch: () => void
   onJump: (message: Message) => void
 }
@@ -69,6 +77,7 @@ export function ConversationHeader({
   level,
   members,
   people,
+  global,
   onSearch,
   onJump,
 }: HeaderProps) {
@@ -76,10 +85,13 @@ export function ConversationHeader({
   const navigate = useNavigate()
   const notify = useToast()
   const [details, setDetails] = useState<DetailsTab | null>(null)
-  const preferences = useSetPreferences(conversation.id)
+  const preferences = useGlobalPreferences(global.anchor)
+  const workspace = useCurrentWorkspace()
+  const favourites = useFavouriteActions(workspace.role === 'guest' ? undefined : workspace.id)
   const leave = useLeaveConversation(conversation)
   const call = useStartCall(conversation)
   const membership = conversation.membership
+  const muted = Boolean(global.thread.muted_in)
   const showLevel = conversation.kind === 'channel' && level
   const others = othersOf(conversation, people.me)
   const peer = conversation.kind === 'direct' && others.length === 1 ? others[0]! : null
@@ -143,9 +155,12 @@ export function ConversationHeader({
         ) : null}
       </TopBarSlot>
       <TopBarSlot slot="actions">
-        <CallIconButton call={call} className="hidden sm:inline-flex" />
+        <FavouritesProvider value={favourites}>
+          <FavouriteStar target={{ kind: 'conversation', target_id: global.anchor }} name={title} />
+        </FavouritesProvider>
+        {global.thread.writable && <CallIconButton call={call} className="hidden sm:inline-flex" />}
         <IconButton label={t('header.search')} icon={<Search aria-hidden />} onClick={onSearch} />
-        <PinsButton conversation={conversation} people={people} onJump={onJump} />
+        <PinsButton anchor={global.anchor} people={people} onJump={onJump} />
         <IconButton
           label={t('header.details')}
           icon={<Info aria-hidden />}
@@ -158,20 +173,17 @@ export function ConversationHeader({
               <IconButton label={t('header.more')} icon={<MoreHorizontal aria-hidden />} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
-              <StartCallMenuItem call={call} className="sm:hidden" />
+              {global.thread.writable && <StartCallMenuItem call={call} className="sm:hidden" />}
               <DropdownMenuItem icon={<Info aria-hidden />} onSelect={() => setDetails('about')}>
                 {t('header.details')}
               </DropdownMenuItem>
-              <DropdownMenuItem
-                icon={<CheckCheck aria-hidden />}
-                onSelect={() => void markRead(conversation.id)}
-              >
+              <DropdownMenuItem icon={<CheckCheck aria-hidden />} onSelect={global.onRead}>
                 {t('header.markRead')}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t('header.notify')}</DropdownMenuLabel>
               <DropdownMenuRadioGroup
-                value={membership.notify}
+                value={global.thread.notify ?? membership.notify}
                 onValueChange={(value) => setPreference({ notify: value as NotifyLevel })}
               >
                 {(['all', 'mentions', 'nothing'] as const).map((value) => (
@@ -181,10 +193,10 @@ export function ConversationHeader({
                 ))}
               </DropdownMenuRadioGroup>
               <DropdownMenuItem
-                icon={membership.muted ? <Bell aria-hidden /> : <BellOff aria-hidden />}
-                onSelect={() => setPreference({ muted: !membership.muted })}
+                icon={muted ? <Bell aria-hidden /> : <BellOff aria-hidden />}
+                onSelect={() => setPreference({ muted: !muted })}
               >
-                {membership.muted ? t('header.unmute') : t('header.mute')}
+                {muted ? t('header.unmute') : t('header.mute')}
               </DropdownMenuItem>
               {conversation.kind === 'channel' ? (
                 <>
@@ -196,7 +208,7 @@ export function ConversationHeader({
                       leave.mutate(undefined, {
                         onSuccess: () => {
                           notify({ title: t('header.left', { name: title }) })
-                          void navigate(paths.conversations(people.workspaceSlug))
+                          void navigate(paths.allMessages())
                         },
                         onError: (error) =>
                           notify({
@@ -234,17 +246,26 @@ export function ConversationHeader({
 }
 
 function PinsButton({
-  conversation,
+  anchor,
   people,
   onJump,
 }: {
-  conversation: Conversation
+  anchor: string
   people: PeopleDirectory
   onJump: (message: Message) => void
 }) {
   const { t, i18n } = useTranslation('conversations')
   const [open, setOpen] = useState(false)
-  const pins = usePins(conversation.id, open)
+  const pins = useQuery({
+    queryKey: globalKeys.pins(anchor),
+    enabled: open,
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/global-messages/conversations/{conversation_id}/pins', {
+          params: { path: { conversation_id: anchor } },
+        }),
+      ),
+  })
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>

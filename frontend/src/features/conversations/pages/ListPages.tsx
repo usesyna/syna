@@ -172,11 +172,7 @@ export function ThreadsPage() {
             {threads.map((thread) => (
               <li key={thread.rootId}>
                 <Link
-                  to={paths.conversationThread(
-                    workspace.slug,
-                    thread.conversationId,
-                    thread.rootId,
-                  )}
+                  to={paths.messageThread(thread.conversationId, { reply: thread.rootId })}
                   className="grid gap-1 px-1 py-3 transition-colors duration-(--duration-fast) hover:bg-subtle"
                 >
                   <span className="flex items-center gap-2 text-xs text-fg-subtle">
@@ -238,9 +234,10 @@ export function SavedPage() {
   }
 
   const href = (message: Message) =>
-    message.thread_root_id
-      ? `${paths.conversationThread(workspace.slug, message.conversation_id, message.thread_root_id)}?message=${message.id}`
-      : paths.conversation(workspace.slug, message.conversation_id, message.id)
+    paths.messageThread(message.conversation_id, {
+      reply: message.thread_root_id ?? undefined,
+      message: message.id,
+    })
 
   return (
     <Page title={t('saved.title')} lead={t('saved.lead')}>

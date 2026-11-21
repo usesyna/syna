@@ -234,7 +234,7 @@ function useDrawn(
     : undefined
   const href = paths.conversation(home?.slug ?? ws, item.target_id)
   const elsewhere = home ? tConversations('elsewhere.in', { name: home.name }) : null
-  const current = new RegExp(`/c/${item.target_id}(/|$)`).test(pathname)
+  const current = pathname === paths.messageThread(item.target_id)
   const channel = item.conversation_kind === 'channel'
   if (channel) {
     const name = item.title

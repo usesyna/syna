@@ -293,6 +293,66 @@ async def member_ids(
     return set(await session.scalars(stmt))
 
 
+async def direct_participants_present(session: AsyncSession, conversation: Conversation) -> bool:
+    """Direct history stays readable when a guest can no longer take part."""
+    if conversation.kind is not ConversationKind.DIRECT:
+        return True
+    participants = set(conversation.participant_ids or [])
+    active = permissions.workspace_members_with_access(conversation.workspace_id, guests=True)
+    rows = (
+        await session.execute(
+            select(
+                WorkspaceMember.user_id,
+                WorkspaceMember.role,
+                WorkspaceMember.user_id.in_(active.with_only_columns(WorkspaceMember.user_id)),
+                ConversationMember.id,
+            )
+            .outerjoin(
+                ConversationMember,
+                and_(
+                    ConversationMember.user_id == WorkspaceMember.user_id,
+                    ConversationMember.conversation_id == conversation.id,
+                ),
+            )
+            .where(
+                WorkspaceMember.workspace_id == conversation.workspace_id,
+                WorkspaceMember.user_id.in_(participants),
+            )
+        )
+    ).all()
+    for user_id, role, allowed, member_id in rows:
+        if role is Role.GUEST and (not allowed or member_id is None):
+            return False
+        participants.remove(user_id)
+    # A removal deletes both membership rows. The audit log retains the former role
+    # without changing historical direct conversations or re-granting their access.
+    for user_id in participants:
+        former_role = await session.scalar(
+            select(AuditEvent.details["role"].astext)
+            .where(
+                AuditEvent.workspace_id == conversation.workspace_id,
+                AuditEvent.action == "member.remove",
+                AuditEvent.target_id == str(user_id),
+            )
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+            .limit(1)
+        )
+        if former_role == Role.GUEST:
+            return False
+    return True
+
+
+async def require_live_direct_participants(
+    session: AsyncSession, conversation: Conversation
+) -> None:
+    if not await direct_participants_present(session, conversation):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "conversation.read_only",
+            "A participant no longer has access to this conversation",
+        )
+
+
 async def readers_now(session: AsyncSession, conversation: Conversation) -> set[uuid.UUID]:
     """Every person who can read the conversation at this moment (bots are not people)."""
     if conversation.kind is ConversationKind.CHANNEL and not conversation.is_private:

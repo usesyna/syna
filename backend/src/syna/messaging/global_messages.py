@@ -1,0 +1,629 @@
+"""Account-wide views over conversations with their original access and storage."""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Literal
+
+from sqlalchemy import String, and_, any_, cast, func, literal, or_, select, true, tuple_
+from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from syna import permissions
+from syna.auth.models import User
+from syna.errors import ApiError
+from syna.favourites.models import Favourite
+from syna.messaging import conversations, messages
+from syna.messaging.access import (
+    ConversationAccess,
+    access_from_row,
+    direct_participants_present,
+    lock_person,
+    may_wake_assistant,
+    reaches_direct,
+    readable_conversations,
+    require_access,
+)
+from syna.messaging.models import (
+    AuthorKind,
+    Conversation,
+    ConversationKind,
+    ConversationMember,
+    Message,
+    NotifyLevel,
+)
+from syna.messaging.references import unreadable_pages, without_pages
+from syna.messaging.schemas import (
+    CommonWorkspace,
+    ConversationParticipantOut,
+    GlobalConversation,
+    GlobalConversationPage,
+    GlobalConversationRow,
+    GlobalThread,
+    MessageCreate,
+    MessagePage,
+)
+from syna.permissions import Principal, Role
+from syna.workspaces.models import Project, Workspace, WorkspaceMember
+
+Filter = Literal["all", "direct", "channel"]
+NOTIFY_RANK = {NotifyLevel.NOTHING: 0, NotifyLevel.MENTIONS: 1, NotifyLevel.ALL: 2}
+
+
+def _shared(principal: Principal, others: list[uuid.UUID]):
+    scope = permissions.workspace_scope(principal, guests=True).subquery()
+    active = permissions.workspace_members_with_access(Workspace.id, guests=True)
+    stmt = select(Workspace).join(scope, scope.c.workspace_id == Workspace.id)
+    if others:
+        present = (
+            active.with_only_columns(func.count())
+            .where(WorkspaceMember.user_id.in_(others))
+            .correlate(Workspace)
+            .scalar_subquery()
+        )
+        stmt = stmt.where(present == len(others))
+    return stmt.order_by(Workspace.created_at, Workspace.id)
+
+
+async def common_workspaces(
+    session: AsyncSession, principal: Principal, person_id: uuid.UUID
+) -> list[CommonWorkspace]:
+    if not permissions.reaches_conversations(principal):
+        return []
+    stmt = (
+        _shared(principal, [person_id])
+        .add_columns(WorkspaceMember.role)
+        .join(
+            WorkspaceMember,
+            and_(
+                WorkspaceMember.workspace_id == Workspace.id, WorkspaceMember.user_id == person_id
+            ),
+        )
+    )
+    guest_spaces = permissions.guest_scope(principal).subquery()
+    contact = aliased(ConversationMember)
+    contact_spaces = (
+        readable_conversations(principal)
+        .join(contact, contact.conversation_id == Conversation.id)
+        .where(contact.user_id == person_id, ConversationMember.user_id == principal.user_id)
+        .with_only_columns(Conversation.workspace_id)
+    )
+    stmt = stmt.where(
+        or_(
+            Workspace.id.not_in(select(guest_spaces.c.workspace_id)),
+            Workspace.id.in_(contact_spaces),
+        )
+    )
+    return [
+        CommonWorkspace(id=workspace.id, name=workspace.name, slug=workspace.slug, role=role)
+        for workspace, role in await session.execute(stmt)
+    ]
+
+
+async def open_direct(
+    session: AsyncSession,
+    principal: Principal,
+    user_ids: list[uuid.UUID],
+    current_workspace_id: uuid.UUID | None,
+) -> ConversationAccess:
+    ids = sorted({principal.user_id, *user_ids})
+    if not reaches_direct(principal):
+        raise ApiError(
+            403,
+            "conversation.token_not_allowed",
+            "This access token does not reach direct conversations",
+        )
+    key = conversations.direct_key(ids)
+    # Serialize account-wide opens of the same set of people, even with different active spaces.
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"messages:{key}", 0)))
+    )
+    found = (
+        await session.execute(
+            readable_conversations(principal)
+            .where(ConversationMember.user_id == principal.user_id, Conversation.direct_key == key)
+            .order_by(Conversation.id)
+            .limit(1)
+        )
+    ).first()
+    if found is not None:
+        return access_from_row(principal, found)
+    workspaces = list(
+        await session.scalars(_shared(principal, [uid for uid in ids if uid != principal.user_id]))
+    )
+    workspaces.sort(key=lambda workspace: workspace.id != current_workspace_id)
+    for workspace in workspaces:
+        access = await permissions.require_workspace_access(
+            session, principal, workspace.id, Role.GUEST
+        )
+        if access.role is Role.GUEST:
+            contacts = await conversations.shared_with(session, workspace.id, principal.user_id)
+            if set(user_ids) - contacts - {principal.user_id}:
+                continue
+        opened, _ = await conversations.open_direct(session, principal, access, user_ids)
+        return opened
+    raise ApiError(
+        404,
+        "conversation.participant_not_found",
+        "The participants do not share an accessible workspace",
+    )
+
+
+async def sources(
+    session: AsyncSession, principal: Principal, anchor: ConversationAccess
+) -> list[ConversationAccess]:
+    key = anchor.conversation.direct_key
+    if key is None:
+        return [anchor]
+    rows = await session.execute(
+        readable_conversations(principal)
+        .where(ConversationMember.user_id == principal.user_id, Conversation.direct_key == key)
+        .order_by(Conversation.id)
+    )
+    if not (result := [access_from_row(principal, row) for row in rows]):
+        raise ApiError(404, "conversation.not_found", "Conversation not found")
+    return result
+
+
+async def sources_for_update(
+    session: AsyncSession,
+    principal: Principal,
+    anchor: ConversationAccess,
+) -> list[ConversationAccess]:
+    allowed = await sources(session, principal, anchor)
+    await session.execute(
+        select(ConversationMember)
+        .where(ConversationMember.id.in_([item.member.id for item in allowed if item.member]))
+        .order_by(ConversationMember.conversation_id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    return await sources(session, principal, anchor)
+
+
+async def write_target(
+    session: AsyncSession, allowed: list[ConversationAccess]
+) -> ConversationAccess:
+    if len(allowed) == 1:
+        return allowed[0]
+    # Person-authored replies count as conversation activity even when they stay in a thread.
+    latest = (
+        select(Message.created_at)
+        .where(
+            Message.conversation_id == Conversation.id,
+            Message.author_kind == AuthorKind.PERSON,
+            Message.deleted_at.is_(None),
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+        .correlate(Conversation)
+        .scalar_subquery()
+    )
+    target_id = await session.scalar(
+        select(Conversation.id)
+        .join(Workspace, Workspace.id == Conversation.workspace_id)
+        .where(Conversation.id.in_([a.conversation.id for a in allowed]))
+        .order_by(latest.desc().nulls_last(), Workspace.created_at, Workspace.id, Conversation.id)
+        .limit(1)
+    )
+    return next(a for a in allowed if a.conversation.id == target_id)
+
+
+async def thread_info(
+    session: AsyncSession,
+    principal: Principal,
+    anchor: ConversationAccess,
+) -> GlobalThread:
+    allowed = await sources(session, principal, anchor)
+    target = await write_target(session, allowed)
+    ids = [a.conversation.id for a in allowed]
+    labels = dict(
+        (
+            await session.execute(
+                select(Workspace.id, Workspace.name).where(
+                    Workspace.id.in_([a.conversation.workspace_id for a in allowed])
+                )
+            )
+        ).all()
+    )
+    unread = dict(
+        (
+            await session.execute(
+                select(ConversationMember.conversation_id, conversations.unread_count()).where(
+                    ConversationMember.user_id == principal.user_id,
+                    ConversationMember.conversation_id.in_(ids),
+                )
+            )
+        ).all()
+    )
+    muted = next(
+        (
+            labels[a.conversation.workspace_id]
+            for a in allowed
+            if a.member
+            and (
+                a.member.muted
+                or a.member.notify is NotifyLevel.NOTHING
+                or (a.member.muted_until and a.member.muted_until > datetime.now(UTC))
+            )
+        ),
+        None,
+    )
+    writable = target.conversation.archived_at is None and not principal.read_only
+    if writable and target.conversation.direct_key is not None:
+        writable = await direct_participants_present(session, target.conversation)
+    project = None
+    if anchor.conversation.project_id and anchor.role is not None:
+        project = await session.scalar(
+            select(Project.name).where(Project.id == anchor.conversation.project_id)
+        )
+    group_workspaces = []
+    if target.conversation.kind is ConversationKind.GROUP:
+        guest = permissions.guest_scope(principal).subquery()
+        shared = _shared(
+            principal,
+            [
+                user_id
+                for user_id in target.conversation.participant_ids or []
+                if user_id != principal.user_id
+            ],
+        ).where(
+            or_(
+                Workspace.id.not_in(select(guest.c.workspace_id)),
+                Workspace.id.in_([source.conversation.workspace_id for source in allowed]),
+            )
+        )
+        group_workspaces = list(await session.scalars(shared.with_only_columns(Workspace.name)))
+    members = [a.member for a in allowed if a.member]
+    return GlobalThread(
+        id=ids[0],
+        target=await conversations.describe(session, target),
+        sources=[
+            GlobalConversation(
+                conversation_id=a.conversation.id,
+                workspace_id=a.conversation.workspace_id,
+                workspace_name=labels[a.conversation.workspace_id],
+                unread_count=unread.get(a.conversation.id, 0),
+                last_read_seq=a.member.last_read_seq if a.member else None,
+                last_seq=a.conversation.last_seq,
+            )
+            for a in allowed
+        ],
+        project_name=project,
+        group_workspaces=group_workspaces,
+        participants=await _people(session, target.conversation.participant_ids or []),
+        writable=writable,
+        muted_in=muted,
+        notify=min((m.notify for m in members), key=NOTIFY_RANK.__getitem__, default=None),
+    )
+
+
+async def _people(session: AsyncSession, ids: list[uuid.UUID]) -> list[ConversationParticipantOut]:
+    if not ids:
+        return []
+    return [
+        ConversationParticipantOut(user_id=user.id, name=user.name, avatar_url=user.avatar_url)
+        for user in await session.scalars(
+            select(User).where(User.id.in_(ids)).order_by(User.name, User.id)
+        )
+    ]
+
+
+async def list_conversations(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    kind: Filter,
+    workspace_id: uuid.UUID | None,
+    unread_only: bool,
+    sidebar: bool,
+    q: str | None,
+    cursor: str | None,
+    limit: int,
+) -> GlobalConversationPage:
+    is_favourite = (
+        select(Favourite.id)
+        .where(
+            Favourite.conversation_id == Conversation.id,
+            Favourite.user_id == principal.user_id,
+            Favourite.workspace_id.in_(
+                select(
+                    permissions.workspace_scope(principal, guests=True).subquery().c.workspace_id
+                )
+            ),
+        )
+        .correlate(Conversation)
+        .exists()
+    )
+    # Start at the caller's indexed memberships. Other public channels can be opened by ID.
+    candidates = readable_conversations(principal).where(
+        ConversationMember.user_id == principal.user_id, Conversation.archived_at.is_(None)
+    )
+    if kind != "all":
+        candidates = candidates.where(
+            Conversation.kind == ConversationKind.CHANNEL
+            if kind == "channel"
+            else Conversation.kind != ConversationKind.CHANNEL
+        )
+    rows = candidates.with_only_columns(
+        Conversation.id,
+        Conversation.direct_key,
+        Conversation.workspace_id,
+        func.coalesce(Conversation.last_message_at, Conversation.created_at).label("activity"),
+        (
+            conversations.unread_messages().exists() if sidebar or unread_only else literal(False)
+        ).label("has_unread"),
+        is_favourite.label("favourite"),
+    ).subquery()
+    key = func.coalesce(rows.c.direct_key, cast(rows.c.id, String))
+    grouped = (
+        select(
+            func.array_agg(aggregate_order_by(rows.c.id, rows.c.id))[1].label("id"),
+            func.max(rows.c.activity).label("activity"),
+            func.bool_or(rows.c.has_unread).label("has_unread"),
+            func.bool_or(rows.c.favourite).label("favourite"),
+            func.array_agg(rows.c.id).label("source_ids"),
+            func.array_agg(rows.c.workspace_id).label("workspace_ids"),
+        )
+        .group_by(key)
+        .subquery()
+    )
+    scope = permissions.workspace_scope(principal, guests=True).subquery()
+    favourite = grouped.c.favourite if sidebar else literal(False)
+    stmt = (
+        select(Conversation, Workspace.name.label("workspace_name"), *grouped.c)
+        .join(grouped, grouped.c.id == Conversation.id)
+        .join(Workspace, Workspace.id == Conversation.workspace_id)
+    )
+    if unread_only:
+        stmt = stmt.where(grouped.c.has_unread)
+    if sidebar:
+        stmt = stmt.where(or_(grouped.c.favourite, grouped.c.has_unread))
+    if workspace_id is not None:
+        peers = permissions.workspace_members_with_access(workspace_id, guests=True).where(
+            WorkspaceMember.user_id == any_(Conversation.participant_ids)
+        )
+        shared = peers.with_only_columns(func.count()).correlate(
+            Conversation
+        ).scalar_subquery() == func.cardinality(Conversation.participant_ids)
+        stmt = stmt.where(
+            select(scope.c.workspace_id).where(scope.c.workspace_id == workspace_id).exists(),
+            or_(func.array_position(grouped.c.workspace_ids, workspace_id).is_not(None), shared),
+        )
+    if q:
+        match = "%" + q.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_") + "%"
+        named_person = (
+            select(User.id)
+            .where(
+                User.id == any_(Conversation.participant_ids),
+                User.id != principal.user_id,
+                User.name.ilike(match),
+            )
+            .correlate(Conversation)
+            .exists()
+        )
+        named_space = (
+            select(Workspace.id)
+            .where(Workspace.id == any_(grouped.c.workspace_ids), Workspace.name.ilike(match))
+            .correlate(grouped)
+            .exists()
+        )
+        stmt = stmt.where(or_(Conversation.name.ilike(match), named_person, named_space))
+    order = (favourite, grouped.c.activity, grouped.c.id)
+    if cursor:
+        try:
+            flag, stamp, ident = cursor.split("|")
+            if flag not in {"0", "1"}:
+                raise ValueError
+            point = datetime.fromisoformat(stamp)
+            if point.tzinfo is None:
+                raise ValueError
+            ident = uuid.UUID(ident)
+        except ValueError as exc:
+            raise ApiError(
+                422, "messaging.invalid_cursor", "The messages cursor is invalid"
+            ) from exc
+        stmt = stmt.where(tuple_(*order) < tuple_(sidebar and flag == "1", point, ident))
+    stmt = stmt.order_by(*(column.desc() for column in (order if sidebar else order[1:]))).limit(
+        limit + 1
+    )
+    page = (await session.execute(stmt)).all()
+    source_ids = [id for row in page[:limit] for id in row.source_ids]
+    unread = (
+        dict(
+            (
+                await session.execute(
+                    select(ConversationMember.conversation_id, conversations.unread_count()).where(
+                        ConversationMember.user_id == principal.user_id,
+                        ConversationMember.conversation_id.in_(source_ids),
+                    )
+                )
+            ).all()
+        )
+        if source_ids
+        else {}
+    )
+    people = {
+        p.user_id: p
+        for p in await _people(
+            session, list({uid for row in page[:limit] for uid in row[0].participant_ids or []})
+        )
+    }
+    previews = await _previews(session, principal, source_ids) if source_ids and not sidebar else {}
+    tail = page[limit - 1] if len(page) > limit else None
+    return GlobalConversationPage(
+        items=[
+            GlobalConversationRow(
+                conversation=conversations.conversation_out(
+                    row[0],
+                    participants=[
+                        people[uid] for uid in row[0].participant_ids or [] if uid in people
+                    ],
+                ),
+                source_ids=row.source_ids,
+                workspace_name=row.workspace_name,
+                activity_at=row.activity,
+                unread_count=sum(unread.get(id, 0) for id in row.source_ids),
+                favourite=row.favourite,
+                preview=max(
+                    (previews[id] for id in row.source_ids if id in previews),
+                    default=(datetime.min.replace(tzinfo=UTC), None),
+                )[1],
+            )
+            for row in page[:limit]
+        ],
+        next_cursor=(
+            f"{int(tail.favourite)}|{tail.activity.isoformat()}|{tail.id}"
+            if tail is not None
+            else None
+        ),
+    )
+
+
+async def _previews(
+    session: AsyncSession,
+    principal: Principal,
+    source_ids: list[uuid.UUID],
+) -> dict[uuid.UUID, tuple[datetime, str]]:
+    latest = (
+        select(Message)
+        .where(
+            Message.conversation_id == Conversation.id,
+            conversations.IN_TIMELINE,
+            Message.deleted_at.is_(None),
+            Message.author_kind != AuthorKind.SYSTEM,
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+        .correlate(Conversation)
+        .lateral()
+    )
+    message = aliased(Message, latest)
+    found = list(
+        await session.scalars(
+            select(message)
+            .select_from(Conversation)
+            .join(message, true())
+            .where(Conversation.id.in_(source_ids))
+        )
+    )
+    hidden = await messages.withheld(session, found, principal)
+    readable = [item for item in found if item.body and item.id not in hidden]
+    hidden_pages = await unreadable_pages(session, principal, [item.body for item in readable])
+    return {
+        item.conversation_id: (item.created_at, without_pages(item.body, hidden_pages)[:160])
+        for item in readable
+    }
+
+
+async def history(
+    session: AsyncSession,
+    principal: Principal,
+    allowed: list[ConversationAccess],
+    *,
+    before: uuid.UUID | None,
+    after: uuid.UUID | None,
+    around: uuid.UUID | None,
+    limit: int,
+) -> MessagePage:
+    if len(allowed) == 1:
+        return await messages.history(
+            session,
+            allowed[0].conversation,
+            principal,
+            before=before,
+            after=after,
+            around=around,
+            limit=limit,
+        )
+    ids = [a.conversation.id for a in allowed]
+    anchor = before or after or around
+    bound = None
+    if anchor:
+        bound = (
+            await session.execute(
+                select(Message.created_at, Message.id).where(
+                    Message.id == anchor, Message.conversation_id.in_(ids)
+                )
+            )
+        ).one_or_none()
+        if bound is None:
+            raise ApiError(404, "message.not_found", "Message not found")
+
+    async def window(count: int, *, newer: bool = False, include: bool = False):
+        order = (Message.created_at, Message.id)
+        inner = select(Message).where(
+            Message.conversation_id == Conversation.id,
+            conversations.IN_TIMELINE,
+            messages.VISIBLE_IN_HISTORY,
+        )
+        if bound is not None:
+            position = tuple_(*order)
+            cursor = tuple_(*bound)
+            if newer:
+                inner = inner.where(position >= cursor if include else position > cursor)
+            else:
+                inner = inner.where(position <= cursor if include else position < cursor)
+        inner = inner.order_by(*(order if newer else [column.desc() for column in order])).limit(
+            count + 1
+        )
+        part = aliased(Message, inner.correlate(Conversation).lateral())
+        columns = (part.created_at, part.id)
+        stmt = (
+            select(part)
+            .select_from(Conversation)
+            .join(part, true())
+            .where(Conversation.id.in_(ids))
+            .order_by(*(columns if newer else [column.desc() for column in columns]))
+            .limit(count + 1)
+        )
+        rows = list(await session.scalars(stmt))
+        return (rows[:count] if newer else rows[:count][::-1]), len(rows) > count
+
+    if around:
+        first, older = await window(limit // 2 + 1, include=True)
+        last, newer = await window(limit - len(first), newer=True)
+        rows = first + last
+    elif after:
+        rows, newer = await window(limit, newer=True)
+        _, older = await window(0, include=True)
+    else:
+        rows, older = await window(limit)
+        newer = before is not None and (await window(0, newer=True, include=True))[1]
+    return MessagePage(
+        items=await messages.serialize(session, rows, principal), has_older=older, has_newer=newer
+    )
+
+
+async def post(
+    session: AsyncSession,
+    principal: Principal,
+    anchor: ConversationAccess,
+    payload: MessageCreate,
+) -> Message:
+    allowed = await sources(session, principal, anchor)
+    if payload.thread_root_id:
+        _, target = await messages.require_message(session, principal, payload.thread_root_id)
+        if target.conversation.id not in {item.conversation.id for item in allowed}:
+            raise ApiError(404, "message.not_found", "Message not found")
+    else:
+        target = await write_target(session, allowed)
+    key = anchor.conversation.direct_key
+    await lock_person(session, principal.user_id, target.conversation.workspace_id)
+    await session.refresh(target.conversation, with_for_update=conversations.ROW_LOCK)
+    target = await require_access(session, principal, target.conversation.id)
+    if target.conversation.direct_key != key:
+        raise ApiError(
+            409,
+            "conversation.participants_changed",
+            "The participants of this conversation changed",
+        )
+    return await messages.post_message(
+        session,
+        target,
+        body=payload.body,
+        thread_root_id=payload.thread_root_id,
+        broadcast=payload.broadcast,
+        attachment_ids=payload.attachment_ids,
+        wakes_assistant=may_wake_assistant(principal),
+    )

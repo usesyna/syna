@@ -28,7 +28,7 @@ interface RowOptions {
   /** True when the first loaded message is the first of the conversation. */
   complete: boolean
   /** Messages after this sequence, by others, are new to the person. */
-  unreadAfter: number | null
+  unreadAfter: number | null | Record<string, number | null>
   me: string
   joins: Join[]
   /** The day of a date in the person's time zone, such as 2026-11-17. */
@@ -97,12 +97,16 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
   for (const message of items) {
     if (!message.outgoing) flushJoins(message.created_at)
     pushDay(message.created_at)
+    const unreadAfter =
+      typeof options.unreadAfter === 'object' && options.unreadAfter !== null
+        ? (options.unreadAfter[message.conversation_id] ?? null)
+        : options.unreadAfter
     const isNew =
       !marked &&
-      options.unreadAfter !== null &&
+      unreadAfter !== null &&
       !message.outgoing &&
       !message.system &&
-      message.seq > options.unreadAfter &&
+      message.seq > unreadAfter &&
       message.author_id !== options.me
     if (isNew) {
       marked = true
@@ -112,6 +116,7 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
     const last = previous as TimelineMessage | null
     const grouped = Boolean(
       last &&
+      last.conversation_id === message.conversation_id &&
       sameAuthor(last, message) &&
       !last.deleted_at &&
       !message.deleted_at &&

@@ -98,18 +98,18 @@ describe('ConversationRows', () => {
     ])
 
     const here = screen.getByRole('link', { name: /#launch/ })
-    expect(here).toHaveAttribute('href', '/w/acme/c/c-here')
+    expect(here).toHaveAttribute('href', '/messages/c-here')
     expect(within(here).getByText('General')).toBeInTheDocument()
     expect(within(here).queryByText('Partners')).not.toBeInTheDocument()
 
     // Named by its people, whom Acme does not know, under the workspace it belongs to.
     const direct = screen.getByRole('link', { name: /Bea Partner/ })
-    expect(direct).toHaveAttribute('href', '/w/other/c/c-direct')
+    expect(direct).toHaveAttribute('href', '/messages/c-direct')
     expect(within(direct).getByText('Partners')).toBeInTheDocument()
 
     // A channel of another workspace names that workspace, never a project.
     const shown = screen.getByRole('link', { name: /#partners/ })
-    expect(shown).toHaveAttribute('href', '/w/other/c/c-shown')
+    expect(shown).toHaveAttribute('href', '/messages/c-shown')
     expect(within(shown).getByText('Partners')).toBeInTheDocument()
   })
 })

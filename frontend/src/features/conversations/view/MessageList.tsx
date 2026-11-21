@@ -44,7 +44,7 @@ interface MessageListProps {
   timeline: Timeline
   context: RowContext
   /** Messages after this sequence are marked as new; null: none. */
-  unreadAfter: number | null
+  unreadAfter: number | null | Record<string, number | null>
   joins: Join[]
   loadOlder: () => Promise<void>
   loadNewer: () => Promise<void>

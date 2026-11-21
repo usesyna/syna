@@ -6,6 +6,12 @@ function Nothing() {
 }
 
 export default {
+  shell: [
+    {
+      path: '/messages/:conversationId?',
+      lazy: async () => ({ Component: (await import('./global/MessagesPage')).MessagesPage }),
+    },
+  ],
   workspace: [
     {
       path: 'c',

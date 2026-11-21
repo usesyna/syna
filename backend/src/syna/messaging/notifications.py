@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, realtime, weblinks
 from syna.auth.models import User
+from syna.auth.principal import principal_of_user
 from syna.messaging.access import readable_conversations, readers
 from syna.messaging.models import (
     Conversation,
@@ -57,6 +58,42 @@ def _muted(member: ConversationMember) -> bool:
 
 def _wants(member: ConversationMember) -> bool:
     return not _muted(member) and member.notify is not NotifyLevel.NOTHING
+
+
+async def _quietest(
+    session: AsyncSession, conversation: Conversation, members: Collection[ConversationMember]
+) -> dict[uuid.UUID, tuple[bool, bool]]:
+    """Whether notifications are silenced and whether ordinary messages notify."""
+    settings = {
+        member.user_id: (not _wants(member), member.notify is NotifyLevel.ALL) for member in members
+    }
+    if not settings or conversation.direct_key is None:
+        return settings
+    others = await session.scalar(
+        select(Conversation.id)
+        .where(
+            Conversation.direct_key == conversation.direct_key,
+            Conversation.id != conversation.id,
+        )
+        .limit(1)
+    )
+    if others is None:
+        return settings
+    for member in members:
+        muted, all_messages = settings[member.user_id]
+        if muted:
+            continue
+        principal = await principal_of_user(session, member.user_id)
+        readable = readable_conversations(principal).where(
+            Conversation.direct_key == conversation.direct_key,
+            Conversation.id != conversation.id,
+            ConversationMember.user_id == member.user_id,
+        )
+        for _, peer, _, _ in await session.execute(readable):
+            muted = muted or not _wants(peer)
+            all_messages = all_messages and peer.notify is NotifyLevel.ALL
+        settings[member.user_id] = muted, all_messages
+    return settings
 
 
 async def _create(
@@ -120,15 +157,16 @@ async def notify_message(
         presence = await realtime.presence_of(session, list(members))
         present = {user_id for user_id, state in presence.items() if state == "online"}
 
+    settings = await _quietest(session, conversation, members.values())
     wanted: dict[uuid.UUID, NotificationKind] = {}
-    for user_id, member in members.items():
-        if not _wants(member):
+    for user_id, (silenced, all_messages) in settings.items():
+        if silenced:
             continue
         if user_id in mentioned or everyone or user_id in present:
             wanted[user_id] = NotificationKind.MENTION
         elif user_id in followers:
             wanted[user_id] = NotificationKind.THREAD_REPLY
-        elif member.notify is NotifyLevel.ALL and (direct or in_timeline):
+        elif all_messages and (direct or in_timeline):
             wanted[user_id] = (
                 NotificationKind.DIRECT_MESSAGE if direct else NotificationKind.MESSAGE
             )
@@ -152,7 +190,8 @@ async def notify_mentions(
             ConversationMember.user_id.in_(user_ids),
         )
     )
-    silenced = {member.user_id for member in members if not _wants(member)}
+    settings = await _quietest(session, conversation, members.all())
+    silenced = {user_id for user_id, (muted, _) in settings.items() if muted}
     wanted = dict.fromkeys(set(user_ids) - silenced, NotificationKind.MENTION)
     return await _create(session, conversation, message, wanted)
 

@@ -639,7 +639,7 @@ async def test_a_page_of_history_reads_an_index_at_any_depth(
             .where(
                 Message.conversation_id == conversation_id,
                 IN_TIMELINE,
-                messages_service._VISIBLE,
+                messages_service.VISIBLE_IN_HISTORY,
                 Message.seq < bound,
             )
             .order_by(Message.seq.desc())

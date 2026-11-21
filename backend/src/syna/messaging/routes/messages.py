@@ -162,7 +162,7 @@ async def edit_message(
 
 
 @router.delete(
-    "/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(403)
+    "/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(403, 409)
 )
 async def delete_message(found: MessageDep, session: SessionDep) -> None:
     message, access = found

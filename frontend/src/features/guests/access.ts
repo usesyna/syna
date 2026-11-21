@@ -12,6 +12,7 @@ export function isGuest(workspace: Pick<Workspace, 'role'> | undefined): boolean
  * workspace). Every other address is for members, and the server refuses it anyway.
  */
 export function guestMay(pathname: string, slug: string): boolean {
+  if (pathname === '/messages' || pathname.startsWith('/messages/')) return true
   const base = `/w/${slug}`
   if (pathname === `${base}/c` || pathname.startsWith(`${base}/c/`)) return true
   if (pathname === `${base}/notifications`) return true

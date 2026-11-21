@@ -656,5 +656,45 @@
     "optionHelp": "I membri lo trovano anche tra le conversazioni degli altri workspace che aprono, con il segno di questo workspace. Chi può leggerlo non cambia.",
     "shown": "Mostrato in tutti i workspace dei membri",
     "hidden": "Mostrato solo in questo workspace"
+  },
+  "global": {
+    "title": "Messaggi",
+    "allMessages": "Tutti i messaggi",
+    "chooseThread": "Scegli una conversazione",
+    "type": "Tipo di conversazione",
+    "tabs": {
+      "all": "Tutto",
+      "direct": "Diretti",
+      "channel": "Canali"
+    },
+    "spaceFilter": "Filtra per spazio",
+    "everySpace": "Ogni spazio",
+    "unreadOnly": "Solo da leggere",
+    "search": "Filtra le conversazioni",
+    "searchPlaceholder": "Persona, canale o spazio",
+    "unreadGroup": "Da leggere",
+    "rest": "Il resto",
+    "recent": "Recenti",
+    "noResults": "Niente con questi filtri",
+    "clearFilters": "Togli i filtri",
+    "more": "Carica altre conversazioni",
+    "profile": "Profilo",
+    "sharedSpaces": "Spazi in comune",
+    "inCommon": "In comune: {{names}}",
+    "groupCommon": "In comune a tutti: {{names}}",
+    "noCommon": "Non avete più spazi in comune",
+    "origin": "Da {{space}}",
+    "readOnly": "La conversazione è in sola lettura perché una persona ha perso l’accesso.",
+    "merge": "Da qui un solo filo: le conversazioni con {{name}} in {{spaces}} sono unite. I messaggi di prima portano il segno del loro spazio.",
+    "wasMuted": "Era silenziata in {{space}}: resta silenziata.",
+    "restoreNotifications": "Riattiva le notifiche",
+    "gotIt": "Ho capito",
+    "roles": {
+      "guest": "Ospite",
+      "viewer": "Lettore",
+      "editor": "Redattore",
+      "admin": "Amministratore",
+      "owner": "Titolare"
+    }
   }
 }

@@ -113,7 +113,7 @@ waiting for a slow client are checked again before they are sent, and a
 replay running meanwhile resolves its recipients again.
 """
 
-from syna.realtime.hub import Hub, client_message, hub
+from syna.realtime.hub import Hub, client_message, hub, refresh_access
 from syna.realtime.presence import HEARTBEAT_INTERVAL, Presence, presence_of, set_away
 from syna.realtime.publishing import EVENT_RETENTION, forget, publish, publish_ephemeral
 from syna.realtime.recipients import (
@@ -139,6 +139,7 @@ __all__ = [
     "presence_of",
     "publish",
     "publish_ephemeral",
+    "refresh_access",
     "register_recipients",
     "resolve",
     "set_away",

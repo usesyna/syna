@@ -2,6 +2,7 @@
 of the assistant withheld from the caller is never found."""
 
 import uuid
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 
@@ -19,10 +20,11 @@ from syna.storage.models import Attachment
 async def search_messages(
     session: AsyncSession,
     principal: Principal,
-    workspace_id: uuid.UUID,
+    workspace_id: uuid.UUID | None,
     *,
     query: str,
     conversation_id: uuid.UUID | None = None,
+    conversation_ids: Collection[uuid.UUID] | None = None,
     author_id: uuid.UUID | None = None,
     after: datetime | None = None,
     before: datetime | None = None,
@@ -60,6 +62,8 @@ async def search_messages(
     )
     if conversation_id is not None:
         stmt = stmt.where(Message.conversation_id == conversation_id)
+    if conversation_ids is not None:
+        stmt = stmt.where(Message.conversation_id.in_(conversation_ids))
     if author_id is not None:
         stmt = stmt.where(Message.author_id == author_id)
     if after is not None:

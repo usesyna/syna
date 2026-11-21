@@ -52,6 +52,7 @@ from syna.messaging.access import (
     readers,
     readers_now,
     recipients,
+    require_live_direct_participants,
     to_readers,
 )
 from syna.messaging.conversations import IN_TIMELINE, ROW_LOCK
@@ -100,7 +101,7 @@ MAX_REACTIONS = 50
 MAX_PINS = 100
 
 # A deleted message stays visible only as the placeholder a thread hangs from.
-_VISIBLE = or_(Message.deleted_at.is_(None), Message.reply_count > 0)
+VISIBLE_IN_HISTORY = or_(Message.deleted_at.is_(None), Message.reply_count > 0)
 
 
 def _not_found() -> ApiError:
@@ -579,7 +580,7 @@ async def history(
     """A page of the main timeline: the newest messages, or the ones before, after or
     around a message."""
     base = select(Message).where(
-        Message.conversation_id == conversation.id, IN_TIMELINE, _VISIBLE, *_for(reader)
+        Message.conversation_id == conversation.id, IN_TIMELINE, VISIBLE_IN_HISTORY, *_for(reader)
     )
     rows, has_older, has_newer = await _window(
         session,
@@ -970,6 +971,8 @@ async def create_message(
         raise _empty()
     # Posting locks the conversation: sequences follow the commit order.
     await session.refresh(conversation, with_for_update=ROW_LOCK)
+    if author_kind is AuthorKind.PERSON:
+        await require_live_direct_participants(session, conversation)
     root = None
     if thread_root_id is not None:
         root = await _thread_root(session, conversation, thread_root_id)
@@ -1074,6 +1077,7 @@ async def edit_message(
 ) -> None:
     """Replace the text of the caller's own message, keeping the previous one as history."""
     conversation = access.conversation
+    await require_live_direct_participants(session, conversation)
     await _lock(session, message)
     _require_live(message)
     _require_writable(conversation)
@@ -1153,6 +1157,7 @@ async def delete_message(
     a placeholder only while a thread hangs from it.
     """
     conversation = access.conversation
+    await require_live_direct_participants(session, conversation)
     await _lock(session, message)
     _require_live(message)
     if message.author_id != access.user_id and not access.can_manage:
@@ -1233,6 +1238,7 @@ async def set_reaction(
 ) -> None:
     """Add or remove the caller's reaction. Doing it twice changes nothing."""
     conversation = access.conversation
+    await require_live_direct_participants(session, conversation)
     _require_live(message)
     _require_writable(conversation)
     mine = (MessageReaction.message_id == message.id, MessageReaction.user_id == access.user_id)
@@ -1298,6 +1304,7 @@ async def set_pinned(
     session: AsyncSession, access: ConversationAccess, message: Message, pinned: bool
 ) -> None:
     conversation = access.conversation
+    await require_live_direct_participants(session, conversation)
     await _lock(session, message)
     _require_live(message)
     _require_writable(conversation)
@@ -1427,6 +1434,7 @@ async def upload_attachment(
     that moment.
     """
     conversation = access.conversation
+    await require_live_direct_participants(session, conversation)
     _require_writable(conversation)
     attachment = await storage.create_owned_attachment(
         session,

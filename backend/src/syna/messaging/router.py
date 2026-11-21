@@ -10,6 +10,7 @@ from syna.messaging.routes import (
     commands,
     conversations,
     emoji,
+    global_messages,
     guests,
     hooks,
     messages,
@@ -22,6 +23,7 @@ from syna.messaging.routes import (
 
 router = APIRouter(tags=["messaging"])
 router.include_router(conversations.router)
+router.include_router(global_messages.router)
 router.include_router(messages.router)
 router.include_router(reads.router)
 router.include_router(presence.router)

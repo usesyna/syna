@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
@@ -6,6 +7,8 @@ import { refreshMyStatus, statusKeys } from '@/features/account/status/api'
 import type { MyStatus } from '@/features/account/status/api'
 import type { Contact } from '@/features/guests/api'
 import { useRealtime } from '@/api/RealtimeProvider'
+import { globalKeys } from './global/api'
+import type { GlobalThread } from './global/api'
 import { addLine, settleInvocation } from './commands/ephemeral'
 import {
   conversationKeys,
@@ -97,13 +100,16 @@ export function useTyping(conversationId: string, rootId: string | null, me: str
 
 // --- Cache changes ----------------------------------------------------------
 
-function changeTimeline(
+export function changeTimelines(
   queryClient: QueryClient,
   conversationId: string,
   change: (timeline: Timeline) => Timeline,
 ) {
   queryClient.setQueryData<Timeline>(conversationKeys.timeline(conversationId), (current) =>
     current ? change(current) : current,
+  )
+  queryClient.setQueriesData<Timeline>({ queryKey: globalKeys.timelines }, (current) =>
+    current?.sourceIds?.includes(conversationId) ? change(current) : current,
   )
 }
 
@@ -120,7 +126,7 @@ function changeThread(
 /** A message as it now is, wherever it shows. */
 export function applyMessage(queryClient: QueryClient, message: Message) {
   if (inTimeline(message)) {
-    changeTimeline(queryClient, message.conversation_id, (timeline) => upsert(timeline, message))
+    changeTimelines(queryClient, message.conversation_id, (timeline) => upsert(timeline, message))
   }
   if (message.thread_root_id) {
     changeThread(queryClient, message.thread_root_id, (thread) =>
@@ -141,7 +147,7 @@ export function changeMessage(
   rootId: string | null,
   change: (message: Message) => Message,
 ) {
-  changeTimeline(queryClient, conversationId, (timeline) => replace(timeline, messageId, change))
+  changeTimelines(queryClient, conversationId, (timeline) => replace(timeline, messageId, change))
   if (rootId) {
     changeThread(queryClient, rootId, (thread) =>
       inThread(thread, (timeline) => replace(timeline, messageId, change)),
@@ -154,6 +160,12 @@ function threadRootOf(queryClient: QueryClient, conversationId: string, messageI
   const timeline = queryClient.getQueryData<Timeline>(conversationKeys.timeline(conversationId))
   const found = timeline?.items.find((item) => item.id === messageId)
   if (found) return found.thread_root_id
+  for (const [, merged] of queryClient.getQueriesData<Timeline>({
+    queryKey: globalKeys.timelines,
+  })) {
+    const message = merged?.items.find((item) => item.id === messageId)
+    if (message) return message.thread_root_id
+  }
   for (const [, thread] of queryClient.getQueriesData<ThreadState>({
     queryKey: ['messaging', 'thread'],
   })) {
@@ -206,8 +218,68 @@ export function useMessagingEvents(workspaceId: string, me: string) {
       .getQueryData<Conversation[]>(listKey)
       ?.some((conversation) => conversation.id === conversationId)
 
+  const listRefresh = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(listRefresh.current), [])
+  const refreshGlobalList = () => {
+    if (listRefresh.current) return
+    listRefresh.current = setTimeout(() => {
+      listRefresh.current = undefined
+      void queryClient.invalidateQueries({ queryKey: globalKeys.lists })
+    }, 120)
+  }
+  const refreshGlobalThread = (id: string) => {
+    for (const [key, data] of queryClient.getQueriesData<GlobalThread>({
+      queryKey: globalKeys.threads,
+    })) {
+      if (data?.sources.some((source) => source.conversation_id === id))
+        void queryClient.invalidateQueries({ queryKey: key })
+    }
+  }
+  useRealtime('read.updated', refreshGlobalList)
+  useRealtime('conversation.created', () => {
+    refreshGlobalList()
+    void queryClient.invalidateQueries({ queryKey: globalKeys.threads })
+  })
+  useRealtime('conversation.updated', () => {
+    refreshGlobalList()
+    void queryClient.invalidateQueries({ queryKey: globalKeys.threads })
+    void queryClient.invalidateQueries({ queryKey: globalKeys.timelines })
+  })
+  useRealtime<{ conversation_id: string }>('preferences.updated', (data) =>
+    refreshGlobalThread(data.conversation_id),
+  )
+  useRealtime('access.changed', () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
+  useRealtime('membership.added', () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
+  useRealtime(
+    'membership.removed',
+    () => void queryClient.resetQueries({ queryKey: globalKeys.all }),
+  )
+  useRealtime<{ resumed: boolean }>('hello', ({ resumed }) => {
+    if (resumed) void queryClient.resetQueries({ queryKey: globalKeys.all })
+  })
+  useRealtime(RESYNC, () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
+
   useRealtime<{ message: Message }>('message.created', ({ message }) => {
     applyMessage(queryClient, message)
+    refreshGlobalList()
+    for (const [key, data] of queryClient.getQueriesData<GlobalThread>({
+      queryKey: globalKeys.threads,
+    })) {
+      const source = data?.sources.find(
+        (source) => source.conversation_id === message.conversation_id,
+      )
+      if (!source || !data) continue
+      if (message.author_kind === 'person' && data.target.id !== message.conversation_id) {
+        void queryClient.invalidateQueries({ queryKey: key })
+      } else if (message.seq > source.last_seq && !queryClient.getQueryState(key)?.isInvalidated) {
+        queryClient.setQueryData<GlobalThread>(key, {
+          ...data,
+          sources: data.sources.map((item) =>
+            item === source ? { ...item, last_seq: message.seq } : item,
+          ),
+        })
+      }
+    }
     setTyping(typingKey(message.conversation_id, message.thread_root_id), message.author_id!, false)
     if (!findListed(queryClient, message.conversation_id)) {
       // A direct conversation someone just started with the person.
@@ -252,6 +324,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
 
   useRealtime<{ message: Message }>('message.updated', ({ message }) => {
     applyMessage(queryClient, message)
+    void queryClient.invalidateQueries({ queryKey: ['global-messages', 'pins'] })
     void queryClient.invalidateQueries({ queryKey: conversationKeys.pins(message.conversation_id) })
   })
 
@@ -260,8 +333,10 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     message_id: string
     thread_root_id: string | null
   }>('message.deleted', (data, frame) => {
+    refreshGlobalList()
+    void queryClient.invalidateQueries({ queryKey: ['global-messages', 'pins'] })
     const at = frame.at ?? new Date().toISOString()
-    changeTimeline(queryClient, data.conversation_id, (timeline) =>
+    changeTimelines(queryClient, data.conversation_id, (timeline) =>
       markDeleted(timeline, data.message_id, at),
     )
     if (data.thread_root_id) {

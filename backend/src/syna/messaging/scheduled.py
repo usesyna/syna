@@ -39,6 +39,7 @@ from syna.messaging.access import (
     lock_person,
     may_wake_assistant,
     readable_conversations,
+    require_live_direct_participants,
 )
 from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.models import (
@@ -149,6 +150,7 @@ async def _check_content(
     attachment_ids: list[uuid.UUID],
     thread_root_id: uuid.UUID | None,
 ) -> None:
+    await require_live_direct_participants(session, access.conversation)
     if not body.strip() and not attachment_ids:
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

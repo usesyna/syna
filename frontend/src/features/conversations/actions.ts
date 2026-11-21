@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import type { QueryClient } from '@tanstack/react-query'
+import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
@@ -19,13 +19,15 @@ import {
   setSaved,
 } from './api'
 import type { Attachment, Conversation, Message, SavedMessage } from './api'
-import { applyMessage, changeMessage } from './events'
+import { applyMessage, changeMessage, changeTimelines } from './events'
+import { globalKeys, postGlobalMessage } from './global/api'
 import {
   addOutgoing,
   dropOutgoing,
   failOutgoing,
   inThread,
   inTimeline,
+  markDeleted,
   retryOutgoing,
   settleOutgoing,
   withReaction,
@@ -63,12 +65,10 @@ interface SendInput {
 
 function changeTimeline(
   queryClient: QueryClient,
-  conversationId: string,
+  key: QueryKey,
   change: (timeline: Timeline) => Timeline,
 ) {
-  queryClient.setQueryData<Timeline>(conversationKeys.timeline(conversationId), (current) =>
-    current ? change(current) : current,
-  )
+  queryClient.setQueryData<Timeline>(key, (current) => (current ? change(current) : current))
 }
 
 function changeThread(
@@ -82,12 +82,24 @@ function changeThread(
 }
 
 /** Everything a person does to messages, with the screen updated before the server answers. */
-export function useMessageActions(conversation: Conversation, me: string) {
+export function useMessageActions(
+  conversation: Conversation,
+  me: string,
+  globalAnchor?: string,
+  sourceKey = '',
+) {
   const queryClient = useQueryClient()
   const notify = useToast()
   const { t } = useTranslation('conversations')
   const conversationId = conversation.id
   const workspaceId = conversation.workspace_id
+  const timelineKey = useMemo(
+    () =>
+      globalAnchor
+        ? globalKeys.timeline(globalAnchor, sourceKey)
+        : conversationKeys.timeline(conversationId),
+    [globalAnchor, sourceKey, conversationId],
+  )
 
   const fail = useCallback(
     (title: string) => (error: unknown) =>
@@ -117,7 +129,8 @@ export function useMessageActions(conversation: Conversation, me: string) {
     (stand: TimelineMessage) => {
       const outgoing = stand.outgoing!
       const rootId = stand.thread_root_id
-      postMessage(conversationId, {
+      const deliver = globalAnchor && !rootId ? postGlobalMessage : postMessage
+      deliver(globalAnchor && !rootId ? globalAnchor : conversationId, {
         body: stand.body ?? '',
         thread_root_id: rootId,
         broadcast: outgoing.broadcast,
@@ -125,7 +138,7 @@ export function useMessageActions(conversation: Conversation, me: string) {
       })
         .then((message) => {
           if (inTimeline(message)) {
-            changeTimeline(queryClient, conversationId, (timeline) =>
+            changeTimeline(queryClient, timelineKey, (timeline) =>
               settleOutgoing(timeline, outgoing.clientId, message),
             )
           }
@@ -140,13 +153,13 @@ export function useMessageActions(conversation: Conversation, me: string) {
             // Posting in a public channel joins it.
             void queryClient.invalidateQueries({ queryKey: conversationKeys.list(workspaceId) })
             void queryClient.invalidateQueries({ queryKey: conversationKeys.one(conversationId) })
-          } else if (!rootId || outgoing.broadcast) {
+          } else if (!globalAnchor && (!rootId || outgoing.broadcast)) {
             readUpTo(message.id)
           }
         })
         .catch((error: unknown) => {
           if (!rootId || outgoing.broadcast) {
-            changeTimeline(queryClient, conversationId, (timeline) =>
+            changeTimeline(queryClient, timelineKey, (timeline) =>
               failOutgoing(timeline, outgoing.clientId, error),
             )
           }
@@ -157,7 +170,15 @@ export function useMessageActions(conversation: Conversation, me: string) {
           }
         })
     },
-    [queryClient, conversationId, workspaceId, conversation.membership, readUpTo],
+    [
+      queryClient,
+      timelineKey,
+      globalAnchor,
+      conversationId,
+      workspaceId,
+      conversation.membership,
+      readUpTo,
+    ],
   )
 
   const send = useCallback(
@@ -199,53 +220,59 @@ export function useMessageActions(conversation: Conversation, me: string) {
         },
       }
       if (!rootId || stand.broadcast) {
-        changeTimeline(queryClient, conversationId, (timeline) => addOutgoing(timeline, stand))
+        changeTimeline(queryClient, timelineKey, (timeline) => addOutgoing(timeline, stand))
       }
       if (rootId) changeThread(queryClient, rootId, (timeline) => addOutgoing(timeline, stand))
       post(stand)
     },
-    [queryClient, conversationId, me, post],
+    [queryClient, conversationId, me, post, timelineKey],
   )
 
   const findOutgoing = useCallback(
     (clientId: string, rootId: string | null) => {
       const source = rootId
         ? queryClient.getQueryData<ThreadState>(conversationKeys.thread(rootId))
-        : queryClient.getQueryData<Timeline>(conversationKeys.timeline(conversationId))
+        : queryClient.getQueryData<Timeline>(timelineKey)
       return source?.items.find((item) => item.outgoing?.clientId === clientId)
     },
-    [queryClient, conversationId],
+    [queryClient, timelineKey],
   )
 
   const retry = useCallback(
     (clientId: string, rootId: string | null) => {
       const stand = findOutgoing(clientId, rootId)
       if (!stand) return
-      changeTimeline(queryClient, conversationId, (timeline) => retryOutgoing(timeline, clientId))
+      changeTimeline(queryClient, timelineKey, (timeline) => retryOutgoing(timeline, clientId))
       if (rootId) changeThread(queryClient, rootId, (timeline) => retryOutgoing(timeline, clientId))
       post(stand)
     },
-    [queryClient, conversationId, findOutgoing, post],
+    [queryClient, timelineKey, findOutgoing, post],
   )
 
   const discard = useCallback(
     (clientId: string, rootId: string | null) => {
-      changeTimeline(queryClient, conversationId, (timeline) => dropOutgoing(timeline, clientId))
+      changeTimeline(queryClient, timelineKey, (timeline) => dropOutgoing(timeline, clientId))
       if (rootId) changeThread(queryClient, rootId, (timeline) => dropOutgoing(timeline, clientId))
     },
-    [queryClient, conversationId],
+    [queryClient, timelineKey],
   )
 
   const edit = useCallback(
     (message: Message, body: string) => {
       const previous = message
       const now = new Date().toISOString()
-      changeMessage(queryClient, conversationId, message.id, message.thread_root_id, (item) => ({
-        ...item,
-        body,
-        mentions: mentionsOf(body),
-        edited_at: now,
-      }))
+      changeMessage(
+        queryClient,
+        message.conversation_id,
+        message.id,
+        message.thread_root_id,
+        (item) => ({
+          ...item,
+          body,
+          mentions: mentionsOf(body),
+          edited_at: now,
+        }),
+      )
       editMessage(message.id, body)
         .then((updated) => applyMessage(queryClient, updated))
         .catch((error: unknown) => {
@@ -253,7 +280,7 @@ export function useMessageActions(conversation: Conversation, me: string) {
           fail(t('actions.editFailed'))(error)
         })
     },
-    [queryClient, conversationId, fail, t],
+    [queryClient, fail, t],
   )
 
   const remove = useCallback(
@@ -261,20 +288,8 @@ export function useMessageActions(conversation: Conversation, me: string) {
       deleteMessage(message.id).then(
         () => {
           // The event confirms it; the person sees it go at once.
-          queryClient.setQueryData<Timeline>(
-            conversationKeys.timeline(conversationId),
-            (current) =>
-              current && {
-                ...current,
-                items:
-                  message.reply_count > 0
-                    ? current.items.map((item) =>
-                        item.id === message.id
-                          ? { ...item, body: null, deleted_at: new Date().toISOString() }
-                          : item,
-                      )
-                    : current.items.filter((item) => item.id !== message.id),
-              },
+          changeTimelines(queryClient, message.conversation_id, (timeline) =>
+            markDeleted(timeline, message.id, new Date().toISOString()),
           )
           if (message.thread_root_id) {
             changeThread(queryClient, message.thread_root_id, (timeline) => ({
@@ -285,7 +300,7 @@ export function useMessageActions(conversation: Conversation, me: string) {
         },
         (error: unknown) => fail(t('actions.deleteFailed'))(error),
       ),
-    [queryClient, conversationId, fail, t],
+    [queryClient, fail, t],
   )
 
   const react = useCallback(
@@ -294,8 +309,12 @@ export function useMessageActions(conversation: Conversation, me: string) {
         (reaction) => reaction.emoji === emoji && reaction.user_ids.includes(me),
       )
       const change = (on: boolean) =>
-        changeMessage(queryClient, conversationId, message.id, message.thread_root_id, (item) =>
-          withReaction(item, emoji, me, on),
+        changeMessage(
+          queryClient,
+          message.conversation_id,
+          message.id,
+          message.thread_root_id,
+          (item) => withReaction(item, emoji, me, on),
         )
       change(present)
       setReaction(message.id, emoji, present).catch((error: unknown) => {
@@ -303,27 +322,39 @@ export function useMessageActions(conversation: Conversation, me: string) {
         fail(t('actions.reactFailed'))(error)
       })
     },
-    [queryClient, conversationId, me, fail, t],
+    [queryClient, me, fail, t],
   )
 
   const removePreview = useCallback(
     (message: Message, url: string) => {
       const change = (keep: (preview: Message['link_previews'][number]) => boolean) =>
-        changeMessage(queryClient, conversationId, message.id, message.thread_root_id, (item) => ({
-          ...item,
-          link_previews: item.link_previews.filter(keep),
-        }))
+        changeMessage(
+          queryClient,
+          message.conversation_id,
+          message.id,
+          message.thread_root_id,
+          (item) => ({
+            ...item,
+            link_previews: item.link_previews.filter(keep),
+          }),
+        )
       change((preview) => preview.url !== url)
       removeLinkPreview(message.id, url).catch((error: unknown) => {
         // Put back what was taken away, then say why.
-        changeMessage(queryClient, conversationId, message.id, message.thread_root_id, (item) => ({
-          ...item,
-          link_previews: message.link_previews,
-        }))
+        changeMessage(
+          queryClient,
+          message.conversation_id,
+          message.id,
+          message.thread_root_id,
+          (item) => ({
+            ...item,
+            link_previews: message.link_previews,
+          }),
+        )
         fail(t('actions.previewFailed'))(error)
       })
     },
-    [queryClient, conversationId, fail, t],
+    [queryClient, fail, t],
   )
 
   const pin = useCallback(
@@ -332,12 +363,16 @@ export function useMessageActions(conversation: Conversation, me: string) {
       setPinned(message.id, pinned)
         .then((updated) => {
           applyMessage(queryClient, updated)
-          void queryClient.invalidateQueries({ queryKey: conversationKeys.pins(conversationId) })
+          void queryClient.invalidateQueries({
+            queryKey: conversationKeys.pins(message.conversation_id),
+          })
+          if (globalAnchor)
+            void queryClient.invalidateQueries({ queryKey: globalKeys.pins(globalAnchor) })
           notify({ title: pinned ? t('actions.pinned') : t('actions.unpinned') })
         })
         .catch(fail(t('actions.pinFailed')))
     },
-    [queryClient, conversationId, notify, fail, t],
+    [queryClient, globalAnchor, notify, fail, t],
   )
 
   const save = useCallback(
@@ -376,9 +411,9 @@ export function useMessageActions(conversation: Conversation, me: string) {
 
   const unreadFrom = useCallback(
     (message: Message) => {
-      markUnread(conversationId, message.id)
+      markUnread(message.conversation_id, message.id)
         .then((state) =>
-          patchConversation(queryClient, workspaceId, conversationId, (current) =>
+          patchConversation(queryClient, null, message.conversation_id, (current) =>
             current.membership
               ? {
                   ...current,
@@ -394,7 +429,7 @@ export function useMessageActions(conversation: Conversation, me: string) {
         )
         .catch(fail(t('actions.unreadFailed')))
     },
-    [queryClient, workspaceId, conversationId, fail, t],
+    [queryClient, fail, t],
   )
 
   return useMemo(

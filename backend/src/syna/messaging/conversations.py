@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ScalarSelect, and_, func, literal, or_, select
+from sqlalchemy import ScalarSelect, and_, any_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
@@ -321,9 +321,9 @@ async def publish_system(session: AsyncSession, conversation: Conversation) -> N
 # --- Unread counts ----------------------------------------------------------
 
 
-def unread_count() -> ScalarSelect[int]:
-    """Unread messages of the membership row it is correlated to, up to the cap."""
-    unread = (
+def unread_messages():
+    """Indexed unread range correlated to an existing membership."""
+    return (
         select(literal(1))
         .where(
             Message.conversation_id == ConversationMember.conversation_id,
@@ -333,10 +333,13 @@ def unread_count() -> ScalarSelect[int]:
             Message.author_kind != AuthorKind.SYSTEM,
             Message.author_id.is_distinct_from(ConversationMember.user_id),
         )
-        .limit(UNREAD_CAP)
         .correlate(ConversationMember)
-        .subquery()
     )
+
+
+def unread_count() -> ScalarSelect[int]:
+    """Unread messages of the membership row it is correlated to, up to the cap."""
+    unread = unread_messages().limit(UNREAD_CAP).subquery()
     return select(func.count()).select_from(unread).scalar_subquery()
 
 
@@ -688,6 +691,14 @@ async def open_direct(
             "Someone is not an active member of this workspace",
         )
     key = direct_key(participants)
+    # Concurrent opens in the same workspace share this key, including workspace-scoped clients.
+    await session.execute(
+        select(
+            func.pg_advisory_xact_lock(
+                func.hashtextextended(f"direct:{workspace.workspace_id}:{key}", 0)
+            )
+        )
+    )
     conversation = await session.scalar(
         select(Conversation)
         .where(Conversation.workspace_id == workspace.workspace_id, Conversation.direct_key == key)
@@ -1489,6 +1500,26 @@ async def _on_workspace_member_removed(session: AsyncSession, event: events.Even
 events.subscribe(_on_workspace_member_removed, actions=("member.remove",))
 
 
+async def _refresh_peer_access(session: AsyncSession, event: events.Event) -> None:
+    if event.workspace_id is None or event.target_id is None:
+        return
+    user_id = uuid.UUID(event.target_id)
+    affected = await session.scalars(
+        select(Conversation).where(
+            Conversation.workspace_id == event.workspace_id,
+            Conversation.direct_key.is_not(None),
+            user_id == any_(Conversation.participant_ids),
+        )
+    )
+    for conversation in affected:
+        realtime.refresh_access(session, conversation.workspace_id, recipients(conversation))
+
+
+events.subscribe(
+    _refresh_peer_access, actions=("member.remove", "member.change_status", "member.change_role")
+)
+
+
 async def set_preferences(
     session: AsyncSession,
     access: ConversationAccess,
@@ -1496,6 +1527,7 @@ async def set_preferences(
     notify: NotifyLevel | None,
     muted: bool | None,
     muted_until: datetime | None = None,
+    announce: bool = True,
 ) -> ConversationMember:
     member = require_member(access)
     if notify is not None:
@@ -1507,6 +1539,14 @@ async def set_preferences(
     if muted_until is not None:
         member.muted_until = muted_until
     await session.flush()
+    if announce:
+        await publish_preferences(session, access, member)
+    return member
+
+
+async def publish_preferences(
+    session: AsyncSession, access: ConversationAccess, member: ConversationMember
+) -> None:
     await realtime.publish(
         session,
         "preferences.updated",
@@ -1518,7 +1558,6 @@ async def set_preferences(
         },
         to_readers(access.conversation, [access.user_id]),
     )
-    return member
 
 
 def require_member(access: ConversationAccess) -> ConversationMember:

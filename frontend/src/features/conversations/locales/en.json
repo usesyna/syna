@@ -656,5 +656,45 @@
     "optionHelp": "Its members also find it among the conversations of the other workspaces they open, marked with this workspace. Who can read it doesn't change.",
     "shown": "Shown in all members' workspaces",
     "hidden": "Shown in this workspace only"
+  },
+  "global": {
+    "title": "Messages",
+    "allMessages": "All messages",
+    "chooseThread": "Select a conversation",
+    "type": "Conversation type",
+    "tabs": {
+      "all": "All",
+      "direct": "Direct",
+      "channel": "Channels"
+    },
+    "spaceFilter": "Filter by workspace",
+    "everySpace": "Every workspace",
+    "unreadOnly": "Unread only",
+    "search": "Filter conversations",
+    "searchPlaceholder": "Person, channel or workspace",
+    "unreadGroup": "Unread",
+    "rest": "The rest",
+    "recent": "Recent",
+    "noResults": "No conversations match",
+    "clearFilters": "Clear filters",
+    "more": "Load more",
+    "profile": "Profile",
+    "sharedSpaces": "Workspaces in common",
+    "inCommon": "In common: {{names}}",
+    "groupCommon": "In common to everyone: {{names}}",
+    "noCommon": "No workspaces in common",
+    "origin": "From {{space}}",
+    "readOnly": "This conversation is read only because a participant no longer has access.",
+    "merge": "Your conversations with {{name}} in {{spaces}} are now one thread. Earlier messages show their original workspace.",
+    "wasMuted": "It was muted in {{space}} and stays muted.",
+    "restoreNotifications": "Turn notifications back on",
+    "gotIt": "Got it",
+    "roles": {
+      "guest": "Guest",
+      "viewer": "Viewer",
+      "editor": "Editor",
+      "admin": "Admin",
+      "owner": "Owner"
+    }
   }
 }

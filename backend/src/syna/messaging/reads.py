@@ -78,6 +78,8 @@ async def set_read_position(
     *,
     read_up_to: uuid.UUID | None = None,
     unread_from: uuid.UUID | None = None,
+    observed_seq: int | None = None,
+    announce: bool = True,
 ) -> ReadStateOut:
     """Move the caller's read position: up to a message (the newest by default), or back
     to just before one. The notifications about the messages crossed follow."""
@@ -92,6 +94,8 @@ async def set_read_position(
         )
     else:
         seq = conversation.last_seq
+        if observed_seq is not None:
+            seq = max(member.last_read_seq, min(observed_seq, seq))
         if read_up_to is not None:
             seq = await _seq_of(session, conversation, read_up_to)
         change = (
@@ -115,11 +119,17 @@ async def set_read_position(
             .values(read_at=func.now())
         )
     state = await read_state(session, member)
-    # The other devices of the person follow.
-    await realtime.publish(
-        session, "read.updated", state, to_readers(conversation, [access.user_id])
-    )
+    if announce:
+        await publish_read_position(session, access, state)
     return state
+
+
+async def publish_read_position(
+    session: AsyncSession, access: ConversationAccess, state: ReadStateOut
+) -> None:
+    await realtime.publish(
+        session, "read.updated", state, to_readers(access.conversation, [access.user_id])
+    )
 
 
 # --- The notifications list (deprecated) ------------------------------------

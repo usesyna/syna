@@ -119,6 +119,11 @@ class Conversation(UpdatedAtMixin, Base):
         ),
         Index(None, "project_id"),
         Index(
+            "ix_conversations_direct_key",
+            "direct_key",
+            postgresql_where=text("direct_key IS NOT NULL"),
+        ),
+        Index(
             "ix_conversations_memory_rebuild",
             "memory_rebuild_requested_at",
             postgresql_where=text("memory_rebuild_requested_at IS NOT NULL"),
@@ -202,6 +207,7 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         UniqueConstraint("conversation_id", "seq"),
+        Index("ix_messages_conversation_time", "conversation_id", "created_at", "id"),
         # The main timeline of a conversation: everything but replies kept in their thread.
         Index(
             "ix_messages_timeline",

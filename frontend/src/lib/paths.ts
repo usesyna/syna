@@ -20,13 +20,20 @@ export const paths = {
   people: (workspace: string) => settingsPaths.workspace(workspace, 'people'),
   conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread' | 'scheduled') =>
     view ? `/w/${workspace}/c/${view}` : `/w/${workspace}/c`,
-  allMessages: (workspace: string) => `/w/${workspace}/c?scope=all&list=1`,
+  allMessages: () => '/messages',
+  messageThread: (
+    conversationId: string,
+    options?: { split?: boolean; message?: string; reply?: string },
+  ) => {
+    const query = new URLSearchParams()
+    if (options?.split) query.set('list', '1')
+    if (options?.message) query.set('message', options.message)
+    if (options?.reply) query.set('thread', options.reply)
+    return `/messages/${conversationId}${query.size ? `?${query}` : ''}`
+  },
   /** A conversation; with a message, opened at that message and highlighted. */
-  conversation: (workspace: string, conversationId: string, messageId?: string) =>
-    `/w/${workspace}/c/${conversationId}${messageId ? `?message=${encodeURIComponent(messageId)}` : ''}`,
-  /** A thread of a conversation, opened next to it. */
-  conversationThread: (workspace: string, conversationId: string, rootId: string) =>
-    `/w/${workspace}/c/${conversationId}/t/${rootId}`,
+  conversation: (_workspace: string, conversationId: string, messageId?: string): string =>
+    paths.messageThread(conversationId, { message: messageId }),
   /** The notification centre as a page: what a phone opens. */
   notifications: (workspace: string) => `/w/${workspace}/notifications`,
   /** "All projects": the projects the person can reach, above the workspace-wide tools. */

@@ -32,8 +32,6 @@ import { ConversationsRuntime } from '@/features/conversations/ConversationsRunt
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
 import { withConversations } from '@/features/conversations/PaletteConversations'
 import { useSidebarContents } from '@/features/sidebar/navigation'
-import { showsConversations } from '@/features/conversations/sidebar/groups'
-import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
 import { useSidebarConversations } from '@/features/conversations/sidebar/useSidebarConversations'
 import { SidebarMessages } from '@/features/sidebar/SidebarMessages'
 import { CreateDestination, createWorkspaces } from '@/features/sidebar/CreateDestination'
@@ -106,7 +104,6 @@ import { useWorkspaceLabel } from './workspaceLabel'
 // Sources live in their projects: a layout saved before may still name the section, and it is
 // left out with everything else that no longer exists.
 const SECTIONS: SectionKey[] = SECTION_KEYS.filter((key) => key !== 'sources')
-const PERSONAL_SECTIONS: SectionKey[] = SECTIONS.filter((key) => key !== 'conversations')
 
 const TemplateGallery = lazy(() =>
   import('@/features/pages/templates/TemplateGallery').then(({ TemplateGallery }) => ({
@@ -152,7 +149,10 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null)
 
   const { workspaces } = me
-  const fromUrl = slug ? workspaces.find((item) => item.slug === slug) : undefined
+  const legacyThread =
+    /^\/w\/[^/]+\/c\/[^/]+(?:\/t\/[^/]+)?\/?$/.test(pathname) &&
+    !/\/c\/(unread|threads|scheduled|saved)\/?$/.test(pathname)
+  const fromUrl = slug && !legacyThread ? workspaces.find((item) => item.slug === slug) : undefined
   const workspace: Workspace | undefined = fromUrl ?? landingWorkspace(workspaces)
   const modeKey = sidebarModeKey(me.user.id)
   const [solo, setSolo] = useState(() => readSoloSidebar(me.user.id))
@@ -217,7 +217,7 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
       /* Storage is optional. */
     }
   }, [recentKey, recents])
-  const unknownWorkspace = Boolean(slug) && !fromUrl
+  const unknownWorkspace = Boolean(slug) && !fromUrl && !legacyThread
 
   useEffect(() => {
     if (!fromUrl) return
@@ -358,9 +358,6 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
   const ws = workspace.slug
   const isPersonal = workspace.kind === 'personal'
   const guest = isGuest(workspace)
-  const withConversations = solo
-    ? showsConversations(workspace, soloConversations.data)
-    : workspaces.some((w) => w.kind === 'company')
   const guestSidebar = isGuest(navigationWorkspace)
   const navWs = navigationWorkspace?.slug ?? ws
   const createCommands: PaletteCommand[] = !solo
@@ -595,7 +592,7 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
           }
           workspace={workspace}
           conversations={soloConversations.data}
-          sections={withConversations ? SECTIONS : PERSONAL_SECTIONS}
+          sections={SECTIONS}
           tools={toolEntries}
           toolsSettled={instance.isSuccess && projects.isSuccess}
           canDrag={!phone}
@@ -638,19 +635,11 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
                   onCreateWorkspace={() => setCreatingWorkspace(true)}
                   nav={nav}
                   conversations={
-                    withConversations && solo ? (
-                      <ConversationsSection
-                        workspace={workspace}
-                        conversations={soloConversations}
-                      />
-                    ) : withConversations ? (
-                      <SidebarMessages
-                        contents={contents}
-                        workspace={navigationWorkspace ?? workspace}
-                        scope={scope ?? workspace.id}
-                        me={me.user.id}
-                      />
-                    ) : undefined
+                    <SidebarMessages
+                      workspace={workspace}
+                      scope={scope ?? workspace.id}
+                      me={me.user.id}
+                    />
                   }
                   favourites={
                     !solo ? (

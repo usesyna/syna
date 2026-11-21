@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { paths } from '@/lib/paths'
@@ -20,6 +20,10 @@ import { StatusDialog } from '@/features/account/status/StatusDialog'
 export function ConversationsRuntime({ workspace }: { workspace: Workspace }) {
   const me = useMe().data!.user.id
   const navigate = useNavigate()
+  const { pathname, search } = useLocation()
+  const split =
+    pathname === paths.allMessages() ||
+    (pathname.startsWith('/messages/') && new URLSearchParams(search).get('list') === '1')
   useMessagingEvents(workspace.id, me)
   useAssistantEvents()
   const { current, close } = useConversationDialogs()
@@ -41,7 +45,7 @@ export function ConversationsRuntime({ workspace }: { workspace: Workspace }) {
         <CreateChannelDialog workspace={workspace} projectId={current.projectId} onClose={close} />
       )
     case 'direct':
-      return <NewMessageDialog workspace={workspace} onClose={close} />
+      return <NewMessageDialog workspace={workspace} onClose={close} split={split} />
     case 'browse':
       return <ChannelBrowser workspace={workspace} onClose={close} />
     case 'status':

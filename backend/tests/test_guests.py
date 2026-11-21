@@ -56,6 +56,7 @@ async def guest(api: Api, world: World, channel: dict) -> Actor:
 
 # What a guest may call, by path template under /api/v1. Nothing else may succeed.
 ALLOWED_PREFIXES = (
+    "/global-messages/",
     "/auth/",
     "/notifications",
     "/conversations/",

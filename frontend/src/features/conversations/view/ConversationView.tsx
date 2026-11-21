@@ -3,11 +3,11 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { useLevels, useProjects } from '@/api/hooks'
+import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useFileDrag } from '@/features/files/FileDrop'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { ToolPage } from '@/features/shell/ToolPage'
@@ -34,6 +34,11 @@ import { SearchPanel } from './SearchPanel'
 import { TypingLine } from './TypingLine'
 import { useTimeline } from './useTimeline'
 import { LoadError } from '@/components/LoadError'
+import { readGlobalMessages } from '../global/api'
+import type { GlobalThread } from '../global/api'
+import { MergeExplanation, ThreadHeading } from '../global/ThreadHeading'
+import { PersonProfile, PersonProfileTrigger } from '../global/PersonProfile'
+import type { ProfilePerson } from '../global/PersonProfile'
 
 const Composer = lazy(() =>
   import('../composer/Composer').then(({ Composer }) => ({ default: Composer })),
@@ -46,18 +51,35 @@ interface ConversationViewProps {
   conversation: Conversation
   threadId: string | null
   target: string | null
+  global: { anchor: string; thread: GlobalThread; split: boolean }
 }
 
 /** A conversation: its messages, the composer, and a thread or a search beside it. */
-export function ConversationView({ conversation, threadId, target }: ConversationViewProps) {
+export function ConversationView({
+  conversation,
+  threadId,
+  target,
+  global,
+}: ConversationViewProps) {
   const { t } = useTranslation('conversations')
   const { t: tCommon } = useTranslation()
   const navigate = useNavigate()
   const notify = useToast()
   const workspace = useCurrentWorkspace()
-  const people = usePeopleDirectory()
+  const workspaces = useWorkspaces()
+  const directory = usePeopleDirectory()
+  const { anchor, thread, split } = global
+  const sourceKey = thread.sources.map((source) => source.conversation_id).join(',')
+  const people = useMemo(
+    () => ({
+      ...directory,
+      name: (id: string | null | undefined) =>
+        directory.name(id) ?? thread.participants.find((person) => person.user_id === id)?.name,
+    }),
+    [directory, thread.participants],
+  )
   const phone = useMediaQuery(PHONE)
-  const timeline = useTimeline(conversation.id)
+  const timeline = useTimeline(anchor, sourceKey)
   const members = useMembers(conversation.id)
   const saved = useSavedMessages(workspace.id)
   const list = useConversations(workspace.id)
@@ -65,12 +87,20 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
     (item) => item.id === conversation.project_id,
   )
   const level = useLevels(workspace.id).data?.find((item) => item.rank === conversation.level_rank)
-  const actions = useMessageActions(conversation, people.me)
+  const actions = useMessageActions(conversation, people.me, anchor, sourceKey)
   const join = useConversationAction(conversation.id, 'join')
   const unarchive = useConversationAction(conversation.id, 'unarchive')
   const composer = useRef<ComposerHandle | null>(null)
   const [composerHeight, setComposerHeight] = useState(120)
   const [searching, setSearching] = useState(false)
+  const [profile, setProfile] = useState<ProfilePerson | null>(null)
+  const showProfile = useCallback(
+    (person: ProfilePerson) => {
+      setSearching(false)
+      setProfile(person)
+    },
+    [setSearching, setProfile],
+  )
   const [announcement, setAnnouncement] = useState('')
   const [pendingTarget, setPendingTarget] = useState<string | null>(target)
   const [missingTarget, setMissingTarget] = useState(false)
@@ -81,35 +111,15 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
     conversation.kind === 'direct' && peers.length === 1 && people.paused(peers[0]!)
       ? peers[0]!
       : null
-  const ws = workspace.slug
   const archived = Boolean(conversation.archived_at)
   const member = Boolean(conversation.membership)
 
-  usePageTitle(
-    { label: t('nav.title'), href: paths.conversations(ws) },
-    conversation.kind === 'channel' ? `#${title}` : title,
+  const [unreadAfter] = useState(() =>
+    Object.fromEntries(
+      thread.sources.map((source) => [source.conversation_id, source.last_read_seq]),
+    ),
   )
-
-  // Where the unread messages start, as it was when the conversation opened.
-  const [unreadAfter, setUnreadAfter] = useState<number | null>(() => {
-    const membership = conversation.membership
-    return membership && membership.last_read_seq < conversation.last_seq
-      ? membership.last_read_seq
-      : null
-  })
-  const lastRead = conversation.membership?.last_read_seq
-  const previousRead = useRef(lastRead)
-  useEffect(() => {
-    // Marked unread from a message: the marker moves there.
-    if (
-      lastRead !== undefined &&
-      previousRead.current !== undefined &&
-      lastRead < previousRead.current
-    ) {
-      setUnreadAfter(lastRead)
-    }
-    previousRead.current = lastRead
-  }, [lastRead])
+  const readPositions = useRef<Record<string, number>>({})
 
   // A new link to a message: look for it again.
   const [linked, setLinked] = useState(target)
@@ -138,20 +148,57 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
   const readable = useReadable(conversation, project, members.data, people)
 
   const openThread = useCallback(
-    (rootId: string) => void navigate(paths.conversationThread(ws, conversation.id, rootId)),
-    [navigate, ws, conversation.id],
+    (rootId: string) => {
+      setProfile(null)
+      void navigate(paths.messageThread(anchor, { split, reply: rootId }))
+    },
+    [navigate, anchor, split, setProfile],
   )
-  // A question to Syna: its thread opens, where "Syna is answering…" and then the answer show.
   useOpenAnswerThread(conversation.id, openThread)
   const say = useCallback((text: string) => notify({ title: text }), [notify])
   const linkTo = useCallback(
     (message: Message) =>
-      message.thread_root_id
-        ? `${paths.conversationThread(ws, message.conversation_id, message.thread_root_id)}?message=${message.id}`
-        : paths.conversation(ws, message.conversation_id, message.id),
-    [ws],
+      paths.messageThread(
+        sourceKey.split(',').includes(message.conversation_id) ? anchor : message.conversation_id,
+        {
+          split,
+          reply: message.thread_root_id ?? undefined,
+          message: message.id,
+        },
+      ),
+    [anchor, split, sourceKey],
+  )
+  const origin = useCallback(
+    (message: Message) => {
+      if (message.conversation_id === conversation.id) return undefined
+      return thread.sources.find((item) => item.conversation_id === message.conversation_id)
+        ?.workspace_name
+    },
+    [conversation.id, thread.sources],
+  )
+  const personName = useCallback(
+    (id: string, name: string) =>
+      id !== people.me && (
+        <PersonProfileTrigger
+          person={{ id, name }}
+          onProfile={showProfile}
+          className="min-w-0 cursor-pointer truncate text-left font-semibold text-fg hover:underline"
+        >
+          {name}
+        </PersonProfileTrigger>
+      ),
+    [people.me, showProfile],
   )
 
+  const workspaceFor = useCallback(
+    (message: Message) => {
+      const source = thread.sources.find(
+        (source) => source.conversation_id === message.conversation_id,
+      )
+      return workspaces.find((entry) => entry.id === source?.workspace_id)
+    },
+    [thread.sources, workspaces],
+  )
   const context = useMemo<RowContext>(
     () => ({
       conversation,
@@ -163,8 +210,27 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
       openThread,
       linkTo,
       say,
+      origin,
+      workspaceFor,
+      personName,
+      readOnly: !thread.writable && !archived,
     }),
-    [conversation, people, actions, channels, readable, savedIds, openThread, linkTo, say],
+    [
+      conversation,
+      people,
+      actions,
+      channels,
+      readable,
+      savedIds,
+      openThread,
+      linkTo,
+      say,
+      origin,
+      workspaceFor,
+      personName,
+      thread.writable,
+      archived,
+    ],
   )
 
   const items = timeline.query.data?.items
@@ -181,17 +247,42 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
     [members.data, conversation.kind, conversation.created_at],
   )
 
+  const markRead = useCallback(
+    (observed: Record<string, number>) => {
+      if (document.visibilityState !== 'visible') return
+      const positions: Record<string, number> = {}
+      for (const { conversation_id: id, last_read_seq } of thread.sources) {
+        const seq = observed[id]
+        if (
+          last_read_seq !== null &&
+          seq !== undefined &&
+          seq > Math.max(last_read_seq, readPositions.current[id] ?? 0)
+        ) {
+          positions[id] = seq
+          readPositions.current[id] = seq
+        }
+      }
+      if (!Object.keys(positions).length) return
+      const allowRetry = () => {
+        for (const [id, seq] of Object.entries(positions)) {
+          if (readPositions.current[id] === seq) delete readPositions.current[id]
+        }
+      }
+      void readGlobalMessages(anchor, positions).then(({ error }) => {
+        if (error) allowRetry()
+      }, allowRetry)
+    },
+    [anchor, thread.sources],
+  )
+  const loadedPositions = timeline.query.data?.positions
   const readToEnd = useCallback(() => {
-    const membership = conversation.membership
-    if (!membership || document.visibilityState !== 'visible') return
-    if (
-      membership.unread_count > 0 ||
-      membership.mention_count > 0 ||
-      membership.last_read_seq < conversation.last_seq
-    ) {
-      actions.readUpTo()
+    const seen = { ...loadedPositions }
+    for (const message of items ?? []) {
+      const id = message.conversation_id
+      if (!message.outgoing) seen[id] = Math.max(seen[id] ?? 0, message.seq)
     }
-  }, [conversation.membership, conversation.last_seq, actions])
+    markRead(seen)
+  }, [items, loadedPositions, markRead])
 
   // New messages from others are said once, without flooding a screen reader.
   const heard = useRef<{
@@ -203,7 +294,8 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
     names: new Set(),
   })
   useRealtime<{ message: Message }>('message.created', ({ message }) => {
-    if (message.conversation_id !== conversation.id || message.author_id === people.me) return
+    if (!sourceKey.split(',').includes(message.conversation_id) || message.author_id === people.me)
+      return
     // A system line notifies nobody: it reads in the list, not aloud.
     if (!inTimeline(message) || message.system) return
     const state = heard.current
@@ -222,7 +314,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
 
   // Files dropped anywhere on the conversation go to the composer.
   const dragging = useFileDrag({
-    enabled: member && !archived,
+    enabled: member && thread.writable,
     onDrop: ({ files }) => composer.current?.addFiles(files),
   })
 
@@ -233,7 +325,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
     const observer = new ResizeObserver(() => setComposerHeight(element.offsetHeight + 16))
     observer.observe(element)
     return () => observer.disconnect()
-  }, [member, archived])
+  }, [member, archived, thread.writable])
 
   const startEditing = useRef<((messageId: string) => void) | null>(null)
   const editLast = useCallback(() => {
@@ -242,7 +334,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
   }, [timeline.query.data, people.me])
 
   const showThread = Boolean(threadId)
-  const closeThread = () => void navigate(paths.conversation(ws, conversation.id))
+  const closeThread = () => void navigate(paths.messageThread(anchor, { split }))
   const audience = audienceSentence(
     conversation,
     { project, level, memberCount: members.data?.length, people },
@@ -254,6 +346,18 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
     <Intro conversation={conversation} title={title} audience={audience} people={people} />
   )
 
+  const peer = peers.length === 1 ? { id: peers[0]!, name: title } : undefined
+  const panelPerson = showThread ? null : profile
+  useEffect(() => {
+    if (!panelPerson) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setProfile(null)
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  }, [panelPerson])
   return (
     <MessageReferencesProvider workspace={workspace} targets={targets}>
       <ConversationHeader
@@ -264,13 +368,32 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
         level={level}
         members={members.data}
         people={people}
+        global={{
+          anchor,
+          thread,
+          onRead: () =>
+            markRead(
+              Object.fromEntries(
+                thread.sources.map((source) => [source.conversation_id, source.last_seq]),
+              ),
+            ),
+        }}
         onSearch={() => {
+          setProfile(null)
           setSearching(true)
           if (showThread) closeThread()
         }}
         onJump={(message) => void navigate(linkTo(message))}
       />
-      <ToolPage>
+      <ThreadHeading thread={thread} title={title} peer={peer} onProfile={showProfile} />
+      <MergeExplanation
+        key={thread.id}
+        thread={thread}
+        anchor={anchor}
+        title={title}
+        me={people.me}
+      />
+      <ToolPage className="min-h-0 flex-1">
         <section aria-label={title} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <ConnectionNotice />
           {missingTarget ? (
@@ -292,8 +415,8 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
             </div>
           ) : (
             <MessageList
-              key={conversation.id}
-              conversationId={conversation.id}
+              key={anchor}
+              conversationId={anchor}
               timeline={timeline.query.data}
               context={context}
               unreadAfter={unreadAfter}
@@ -348,6 +471,14 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
                     </Button>
                   ) : null}
                 </div>
+              ) : !thread.writable ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-xl glass px-4 py-3 text-sm text-fg-muted"
+                >
+                  <Lock aria-hidden className="size-4 shrink-0" />
+                  {t('global.readOnly')}
+                </div>
               ) : !member && conversation.kind === 'channel' ? (
                 <div className="flex flex-wrap items-center gap-3 glass rounded-xl px-4 py-3 text-sm">
                   <span className="min-w-0 flex-1 text-fg-muted">
@@ -384,6 +515,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
                   ) : null}
                   <Suspense fallback={<div className="h-16" aria-busy />}>
                     <Composer
+                      key={conversation.id}
                       conversation={conversation}
                       people={people}
                       channels={channels}
@@ -394,7 +526,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
                       }
                       readable={readable}
                       // A phone keeps its keyboard down until the person asks for it.
-                      autoFocus={!threadId && !phone}
+                      autoFocus={!split && !threadId && !phone}
                       onEditLast={editLast}
                       handleRef={(handle) => {
                         composer.current = handle
@@ -423,6 +555,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
                 key={threadId}
                 conversation={conversation}
                 rootId={threadId!}
+                global={{ anchor, sourceKey, writable: thread.writable }}
                 context={context}
                 onClose={closeThread}
                 target={target}
@@ -430,6 +563,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
             </Suspense>
           ) : null}
         </DockedPanel>
+        <PersonProfile person={panelPerson} onClose={() => setProfile(null)} />
         <DockedPanel
           label={t('search.label')}
           open={searching && !showThread}
@@ -439,7 +573,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
           className="overflow-y-hidden"
         >
           <SearchPanel
-            conversation={conversation}
+            anchor={anchor}
             title={title}
             people={people}
             onClose={() => setSearching(false)}

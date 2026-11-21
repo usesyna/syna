@@ -11,6 +11,7 @@ import type { Schemas } from '@/api/client'
 import { useRealtimeStatus } from '@/api/RealtimeProvider'
 import { postForm } from '@/api/upload'
 import { useMembers as useWorkspaceMembers } from '@/features/people/api'
+import { globalKeys, openGlobalDirect } from './global/api'
 
 export type Conversation = Schemas['ConversationOut']
 export type Membership = Schemas['MembershipOut']
@@ -277,13 +278,12 @@ export function useCreateChannel(workspaceId: string) {
 export function useOpenDirect(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (userIds: string[]) =>
-      unwrap(
-        api.POST('/api/v1/workspaces/{workspace_id}/direct-conversations', {
-          params: { path: { workspace_id: workspaceId } },
-          body: { user_ids: userIds },
-        }),
-      ),
+    mutationFn: async (userIds: string[]) => {
+      const thread = await openGlobalDirect(workspaceId, userIds)
+      queryClient.setQueryData(globalKeys.thread(thread.id), thread)
+      void queryClient.invalidateQueries({ queryKey: globalKeys.lists })
+      return thread.target
+    },
     onSuccess: (conversation) => storeConversation(queryClient, conversation),
   })
 }

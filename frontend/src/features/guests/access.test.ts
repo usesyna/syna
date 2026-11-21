@@ -8,6 +8,8 @@ describe('guestMay', () => {
     expect(guestMay('/w/acme/c', slug)).toBe(true)
     expect(guestMay('/w/acme/c/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab', slug)).toBe(true)
     expect(guestMay('/w/acme/c/scheduled', slug)).toBe(true)
+    expect(guestMay('/messages', slug)).toBe(true)
+    expect(guestMay('/messages/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab', slug)).toBe(true)
     expect(guestMay('/w/acme/notifications', slug)).toBe(true)
     expect(guestMay('/account', slug)).toBe(true)
     expect(guestMay('/account/security', slug)).toBe(true)

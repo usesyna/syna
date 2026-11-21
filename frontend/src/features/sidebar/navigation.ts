@@ -220,6 +220,8 @@ export function useSidebarContents(
               ? ['sidebar', 'contents']
               : ['sidebar', 'contents', 'conversations'],
           })
+          if (navigationChanged)
+            void client.invalidateQueries({ queryKey: ['global-messages', 'list'] })
           navigationChanged = false
         }, 100)
       }

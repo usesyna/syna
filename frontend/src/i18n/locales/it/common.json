@@ -182,6 +182,8 @@
     "sessionEnded": "La sessione è scaduta. Accedi di nuovo per continuare.",
     "forbidden": "Non hai i permessi per farlo. Se ti servono, chiedi a un amministratore dello spazio di lavoro.",
     "notFound": "Questo elemento non esiste più, oppure non hai accesso.",
+    "conversationReadOnly": "La conversazione è in sola lettura perché un ospite ha perso l’accesso.",
+    "conversationParticipantsChanged": "I partecipanti sono cambiati. Riapri la conversazione e riprova.",
     "conflict": "Nel frattempo qualcosa è cambiato. Ricarica la pagina e riprova.",
     "invalid": "Alcuni dati non sono validi. Controlla i campi e riprova.",
     "server": "Qualcosa è andato storto sul server. Riprova tra poco; se continua a succedere, avvisa chi gestisce Syna.",

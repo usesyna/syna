@@ -1,0 +1,225 @@
+"""Account-wide conversation list, history and preferences."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, status
+from sqlalchemy import select
+
+from syna.auth.principal import PrincipalDep, allow_guests, endpoints_of
+from syna.db import SessionDep
+from syna.errors import responses
+from syna.messaging import conversations, global_messages, messages, reads, search
+from syna.messaging.access import ConversationDep
+from syna.messaging.models import Message, NotifyLevel
+from syna.messaging.routes.messages import PageSize, _one_anchor
+from syna.messaging.schemas import (
+    CommonWorkspace,
+    GlobalConversationPage,
+    GlobalDirectOpen,
+    GlobalMessagePage,
+    GlobalReadPosition,
+    GlobalThread,
+    MessageCreate,
+    MessageOut,
+    MessageSearchPage,
+    PreferencesUpdate,
+)
+
+router = APIRouter(prefix="/global-messages")
+
+
+@router.get("/conversations", responses=responses(422))
+async def list_global_conversations(
+    principal: PrincipalDep,
+    session: SessionDep,
+    kind: global_messages.Filter = "all",
+    workspace_id: uuid.UUID | None = None,
+    unread_only: bool = False,
+    sidebar: bool = False,
+    q: Annotated[str | None, Query(max_length=80)] = None,
+    cursor: Annotated[str | None, Query(max_length=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 40,
+) -> GlobalConversationPage:
+    return await global_messages.list_conversations(
+        session,
+        principal,
+        kind=kind,
+        workspace_id=workspace_id,
+        unread_only=unread_only,
+        sidebar=sidebar,
+        q=q,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.post("/direct", responses=responses(403, 404, 422))
+async def open_global_direct(
+    payload: GlobalDirectOpen,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> GlobalThread:
+    opened = await global_messages.open_direct(
+        session, principal, payload.user_ids, payload.current_workspace_id
+    )
+    result = await global_messages.thread_info(session, principal, opened)
+    await session.commit()
+    return result
+
+
+@router.get("/people/{person_id}/workspaces-in-common")
+async def workspaces_in_common(
+    person_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> list[CommonWorkspace]:
+    return await global_messages.common_workspaces(session, principal, person_id)
+
+
+@router.get("/conversations/{conversation_id}")
+async def get_global_thread(
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> GlobalThread:
+    return await global_messages.thread_info(session, principal, access)
+
+
+@router.get("/conversations/{conversation_id}/messages", responses=responses(404, 422))
+async def list_global_messages(
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+    before: uuid.UUID | None = None,
+    after: uuid.UUID | None = None,
+    around: uuid.UUID | None = None,
+    limit: PageSize = 50,
+) -> GlobalMessagePage:
+    if sum(anchor is not None for anchor in (before, after, around)) > 1:
+        raise _one_anchor("Use one of before, after and around")
+    allowed = await global_messages.sources(session, principal, access)
+    positions = {
+        source.conversation.id: source.conversation.last_seq for source in allowed if source.member
+    }
+    page = await global_messages.history(
+        session,
+        principal,
+        allowed,
+        before=before,
+        after=after,
+        around=around,
+        limit=limit,
+    )
+    return GlobalMessagePage(**page.model_dump(), positions=positions if not page.has_newer else {})
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(404, 409, 422, 429),
+)
+async def post_global_message(
+    payload: MessageCreate,
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> MessageOut:
+    message = await global_messages.post(session, principal, access, payload)
+    await session.commit()
+    return await messages.serialize_one(session, message, principal)
+
+
+@router.get("/conversations/{conversation_id}/search")
+async def search_global_thread(
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1000)] = 0,
+) -> MessageSearchPage:
+    allowed = await global_messages.sources(session, principal, access)
+    return await search.search_messages(
+        session,
+        principal,
+        None,
+        query=q,
+        conversation_ids=[source.conversation.id for source in allowed],
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/conversations/{conversation_id}/pins")
+async def list_global_pins(
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: PageSize = 100,
+) -> list[MessageOut]:
+    allowed = await global_messages.sources(session, principal, access)
+    rows = await session.scalars(
+        select(Message)
+        .where(
+            Message.conversation_id.in_([item.conversation.id for item in allowed]),
+            Message.pinned_at.is_not(None),
+        )
+        .order_by(Message.pinned_at.desc(), Message.id.desc())
+        .limit(limit)
+    )
+    return await messages.serialize(session, list(rows), principal)
+
+
+@router.put("/conversations/{conversation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_global_thread_read(
+    payload: GlobalReadPosition,
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> None:
+    changed = []
+    for source in await global_messages.sources_for_update(session, principal, access):
+        seq = payload.positions.get(source.conversation.id)
+        if source.member and seq is not None and seq > source.member.last_read_seq:
+            state = await reads.set_read_position(session, source, observed_seq=seq, announce=False)
+            changed.append((source, state))
+    for source, state in changed:
+        await reads.publish_read_position(session, source, state)
+    await session.commit()
+
+
+@router.patch("/conversations/{conversation_id}/preferences", responses=responses(409))
+async def update_global_preferences(
+    payload: PreferencesUpdate,
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> GlobalThread:
+    changed = []
+    for source in await global_messages.sources_for_update(session, principal, access):
+        notify = payload.notify
+        if (
+            payload.muted is False
+            and notify is None
+            and source.member
+            and source.member.notify is NotifyLevel.NOTHING
+        ):
+            notify = NotifyLevel.ALL
+        member = await conversations.set_preferences(
+            session,
+            source,
+            notify=notify,
+            muted=payload.muted,
+            muted_until=payload.muted_until,
+            announce=False,
+        )
+        changed.append((source, member))
+    for source, member in changed:
+        await conversations.publish_preferences(session, source, member)
+    result = await global_messages.thread_info(session, principal, access)
+    await session.commit()
+    return result
+
+
+allow_guests(*endpoints_of(router))
