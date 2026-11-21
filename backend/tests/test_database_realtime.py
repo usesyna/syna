@@ -20,6 +20,7 @@ SKIPPED = {"presence.changed", "test.end"}
 ROW_EVENTS = (
     "database_row.created",
     "database_row.updated",
+    "database_row.moved",
     "database_row.trashed",
     "database_row.restored",
     "database_rows.created",
@@ -59,6 +60,7 @@ async def test_rows_announce_their_changes_to_their_readers_only(
     # Level 10: the editor, the admin and the owner read it, the viewer (clearance 0) does not.
     database = await create_database(world.owner, world.general, "Deals", level_rank=10)
     notes = await add_property(world.owner, database, "Notes", "text")
+    first = await create_row(world.owner, database, "First deal")
     people = await watch(
         streams,
         owner=world.owner,
@@ -70,6 +72,10 @@ async def test_rows_announce_their_changes_to_their_readers_only(
 
     row = await create_row(world.owner, database, "Secret title", values={notes["id"]: "hidden"})
     await update_row(world.owner, row, {notes["id"]: "changed"})
+    moved = await world.owner.client.post(
+        f"/database-rows/{row['id']}/move", json={"before_id": first["id"]}
+    )
+    assert moved.status_code == 200, moved.text
     assert (await world.owner.client.delete(f"/database-rows/{row['id']}")).status_code == 204
     restored = await world.owner.client.post(f"/database-rows/{row['id']}/restore")
     assert restored.status_code == 200
@@ -80,6 +86,7 @@ async def test_rows_announce_their_changes_to_their_readers_only(
     expected = [
         event("database_row.created", database, row, 0),
         event("database_row.updated", database, row, 1),
+        event("database_row.moved", database, row, 1),
         event("database_row.trashed", database, row, 1),
         event("database_row.restored", database, row, version),
     ]
@@ -299,6 +306,27 @@ async def test_a_queued_row_event_is_dropped_once_the_row_is_raised(
         assert [type for type in sent if type.startswith("database_row")] == []
     finally:
         await realtime.hub.detach(waiting)
+
+
+async def test_replay_does_not_expose_the_move_of_a_purged_row(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    anchor = await create_row(world.owner, database, "Public deal", level_rank=0)
+    row = await create_row(world.owner, database, "Private deal", level_rank=10)
+    first = await streams.connect(world.viewer)
+    cursor = first.hello["seq"]
+    await first.socket.close()
+
+    url = f"/database-rows/{row['id']}"
+    moved = await world.owner.client.post(f"{url}/move", json={"before_id": anchor["id"]})
+    assert moved.status_code == 200, moved.text
+    assert (await world.owner.client.delete(url)).status_code == 204
+    assert (await world.owner.client.post(f"{url}/purge")).status_code == 204
+
+    resumed = await streams.connect(world.viewer, cursor=cursor)
+    assert resumed.hello["data"]["resumed"] is True
+    assert (await received(db, {"viewer": resumed}))["viewer"] == []
 
 
 async def test_a_large_batch_only_asks_to_load_the_view_again(

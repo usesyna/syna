@@ -1137,14 +1137,32 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     }
   }
 
-  function clipboardFromGrid(event: ClipboardEvent<HTMLDivElement>) {
-    if (event.target === event.currentTarget) return true
-    const target = event.target as HTMLElement
-    if (!target.closest('[data-grid-clipboard="true"]')) return false
-    // The first click opens an editor. Once the user selects or edits text, its native clipboard wins.
+  function isUntouchedEditor(target: EventTarget) {
+    if (!(target instanceof HTMLElement) || !target.closest('[data-grid-clipboard="true"]'))
+      return false
+    // The first click opens an editor. Selecting or editing text gives it the shortcuts.
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
       return target.selectionStart === target.selectionEnd
     return true
+  }
+
+  function onEditorKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (
+      !canEdit ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.altKey ||
+      event.shiftKey ||
+      event.key.toLowerCase() !== 'z' ||
+      !isUntouchedEditor(event.target) ||
+      offerTime(database.id) === null
+    )
+      return
+    event.preventDefault()
+    event.stopPropagation()
+    closeEditor()
+    void replayHistory('undo')
   }
 
   function copySelection(event: ClipboardEvent | globalThis.ClipboardEvent) {
@@ -1475,6 +1493,11 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     setAdding({ beforeId, viewBeforeId, anchor: prop.id })
   }
 
+  function restoreAddPropertyFocus(event: Event) {
+    // The popover can finish closing after the user has opened a column menu.
+    if (document.activeElement !== document.body) event.preventDefault()
+  }
+
   // --- Render -----------------------------------------------------------------
 
   const selectedRows = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected])
@@ -1524,11 +1547,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
             aria-busy={loading || undefined}
             data-database-grid=""
             onKeyDown={onKeyDown}
+            onKeyDownCapture={onEditorKeyDown}
             onCopy={(event) => {
-              if (clipboardFromGrid(event)) copySelection(event)
+              if (event.target === event.currentTarget || isUntouchedEditor(event.target))
+                copySelection(event)
             }}
             onPaste={(event) => {
-              if (clipboardFromGrid(event)) void pasteSelection(event)
+              if (event.target === event.currentTarget || isUntouchedEditor(event.target))
+                void pasteSelection(event)
             }}
             onContextMenu={(event) => {
               const cell = (event.target as HTMLElement).closest<HTMLElement>('[data-cell]')
@@ -1685,7 +1711,11 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                           <PopoverTrigger asChild>
                             <span aria-hidden className="absolute inset-0" />
                           </PopoverTrigger>
-                          <PopoverContent className="w-auto p-0" align="start">
+                          <PopoverContent
+                            className="w-auto p-0"
+                            align="start"
+                            onCloseAutoFocus={restoreAddPropertyFocus}
+                          >
                             <AddProperty
                               beforeId={adding.beforeId}
                               viewBeforeId={adding.viewBeforeId}
@@ -1734,7 +1764,11 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                           <Plus aria-hidden className="size-4" />
                         </button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0" align="end">
+                      <PopoverContent
+                        className="w-auto p-0"
+                        align="end"
+                        onCloseAutoFocus={restoreAddPropertyFocus}
+                      >
                         <AddProperty
                           onDone={() => setAdding(null)}
                           onSetup={(next) => {

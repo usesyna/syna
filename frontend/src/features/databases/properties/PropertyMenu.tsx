@@ -95,7 +95,10 @@ export function PropertyMenu({
   return (
     <DropdownMenuContent
       align={align}
-      className={canEdit && wrapLimit !== undefined ? 'w-72' : 'w-60'}
+      className={cn(
+        'max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto',
+        canEdit && wrapLimit !== undefined ? 'w-72' : 'w-60',
+      )}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
       {canEdit ? (

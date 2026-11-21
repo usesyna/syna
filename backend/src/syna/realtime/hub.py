@@ -862,7 +862,6 @@ _REVOKING = _ACCESS_CHANGED | {
     "page.trash",
     "page.purge",
     "database_row.bulk_trash",
-    "database_row.move",
     "whiteboard.change_level",
     "whiteboard.move",
     "whiteboard.trash",

@@ -1262,18 +1262,16 @@ test('wrap columns independently and keep variable-height rows aligned while scr
       ),
     )
     .toBeLessThan(1)
-  await titleText.dblclick()
+  await titleText.click()
   await expect(grid(page).getByRole('textbox', { name: 'Name' })).toHaveValue(title)
   await page.keyboard.press('Escape')
 
   const scroller = page.locator('[data-database-scroller]')
-  await expect
-    .poll(async () => {
-      await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight))
-      return rows.filter({ hasText: 'Task 90' }).count()
-    })
-    .toBe(1)
-  await expect(rows.filter({ hasText: 'Task 90' })).toBeInViewport()
+  // The page can have sub-pages below the table. Align the table's own bottom.
+  await expect(async () => {
+    await grid(page).evaluate((element) => element.scrollIntoView({ block: 'end' }))
+    await expect(rows.filter({ hasText: 'Task 90' })).toBeInViewport({ timeout: 500 })
+  }).toPass({ timeout: 10_000 })
   expect(await rows.count()).toBeLessThan(60)
   await scroller.evaluate((element) => element.scrollTo(0, 0))
   await expect(titleText).toBeInViewport()

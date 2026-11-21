@@ -20,16 +20,15 @@ Writing values
   again against the row as it is then: a level change, move or trash that
   committed while the request waited is seen, and none can start before the
   transaction ends.
-* Live updates: every created, changed, trashed or restored row publishes a
+* Live updates: every created, changed, reordered, trashed or restored row publishes a
   durable event on the realtime stream (``database_row.created``, ``.updated``,
-  ``.trashed``, ``.restored``: ``{database_id, row_id, version}``, no title and
+  ``.moved``, ``.trashed``, ``.restored``: ``{database_id, row_id, version}``, no title and
   no value), and a batch of new rows one ``database_rows.created``
   (``{database_id, count}``, or ``database_rows.changed`` with no count past
   ``limits.DATABASE_ROWS_EVENT_MAX`` rows: load the view again). They name their
   rows and are delivered, live, queued or replayed, to who reads every one of
-  them at that moment (the database's readers for a row that is gone), and
-  published as the last step of the change, in its transaction. A person who
-  cannot read a row never learns that it exists or changed.
+  them at that moment, and published as the last step of the change, in its
+  transaction. A person who cannot read a row never learns that it exists or changed.
 * Values are checked against the schema read under a share lock on the
   database (``load_database(for_share=True)``), taken after that lock and
   before the rows: a type change, which locks the database for update, never
@@ -554,7 +553,7 @@ async def _row_readers(
     session: AsyncSession, recipients: realtime.Recipients, user_ids: Collection[uuid.UUID]
 ) -> Collection[uuid.UUID]:
     """Who may hear of these rows of a database now (``recipients.ids``): the readers of
-    every one of them as it is at delivery, and of the database for a row that is gone.
+    every one as it is at delivery, or the database's readers for an event with no row ids.
 
     Resolved at every delivery, replay and recheck of a waiting frame, never with the
     level or project a row had when the event was published.
@@ -572,8 +571,11 @@ async def _row_readers(
             )
         )
     ).all()
+    # A purged row no longer has a scope to check.
+    if len(rows) != len(wanted):
+        return ()
     scopes = {(row.project_id, row.level_rank) for row in rows}
-    if len(rows) < len(wanted) or not wanted:
+    if not wanted:
         database = (
             await session.execute(
                 select(Page.project_id, Page.level_rank).where(
@@ -961,6 +963,7 @@ async def move_row(
         payload={"database_id": found.database_id, "position": row.position},
         audit=False,
     )
+    await _announce(session, "database_row.moved", [row.id])
     return row.position
 
 

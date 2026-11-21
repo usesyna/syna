@@ -1020,7 +1020,6 @@ def test_every_change_that_can_end_access_to_an_event_rechecks_the_streams() -> 
         "whiteboard.trash",
         "whiteboard.move",
         "whiteboard.purge",
-        "database_row.move",
         "memory_item.change_audience",
         "audience.change_members",
         "audience.delete",
@@ -1031,6 +1030,8 @@ def test_every_change_that_can_end_access_to_an_event_rechecks_the_streams() -> 
         "bot_token.revoke",
         "token.revoke",
     } <= _REVOKING
+    # A row move only reorders the row inside its database.
+    assert "database_row.move" not in _REVOKING
 
 
 async def test_page_clearance_change_refreshes_an_open_session(streams, world):

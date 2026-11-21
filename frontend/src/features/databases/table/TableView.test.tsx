@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { InfiniteData } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { uploadAttachment } from '@/features/pages/page/upload'
 import i18n from '@/i18n'
@@ -11,6 +11,7 @@ import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import { viewConfig } from '../model/types'
 import type { Property, QueryResult, Row, View } from '../model/types'
+import { clearOffer, offerUndo } from '../undoOffer'
 import type { DatabaseActions } from '../useDatabaseActions'
 import { ViewControlsContext } from '../viewContext'
 import type { ViewControls } from '../viewContext'
@@ -143,6 +144,28 @@ function enterText(editor: HTMLElement, value: string) {
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   vi.mocked(uploadAttachment).mockReset()
+})
+
+afterEach(clearOffer)
+
+it('uses the toast undo from an untouched cell and leaves native undo to a draft', async () => {
+  const { writeCells } = setup([row('First', 1)])
+  const restore = vi.fn()
+  const dismiss = vi.fn()
+  offerUndo('db', restore, dismiss)
+
+  const draft = edit(0, 0).getByRole('textbox')
+  enterText(draft, 'Draft title')
+  expect(fireEvent.keyDown(draft, { key: 'z', ctrlKey: true })).toBe(true)
+  expect(restore).not.toHaveBeenCalled()
+  fireEvent.keyDown(draft, { key: 'Escape' })
+
+  const untouched = edit(0, 0).getByRole('textbox')
+  expect(fireEvent.keyDown(untouched, { key: 'z', metaKey: true })).toBe(false)
+  await waitFor(() => expect(restore).toHaveBeenCalledOnce())
+  expect(dismiss).toHaveBeenCalledOnce()
+  expect(writeCells).not.toHaveBeenCalled()
+  expect(screen.getByRole('grid')).toHaveFocus()
 })
 
 describe('table edits during a refresh or another write', () => {
