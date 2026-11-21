@@ -90,6 +90,7 @@ class Page(ChangeSequence, Base):
         ),
         CheckConstraint("cover_offset BETWEEN 0 AND 100", name="cover_offset_range"),
         Index(None, "project_id", "parent_id", "position"),
+        Index(None, "project_id", "change_seq"),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
         Index(
             None,

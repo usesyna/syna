@@ -125,6 +125,7 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
         ),
         CheckConstraint("(trashed_at IS NULL) = (trash_reason IS NULL)", name="trash_fields"),
         Index(None, "project_id", "occurred_at", "id"),
+        Index(None, "project_id", "change_seq"),
         Index(None, "parent_id"),
         # Children that arrived before their parent.
         Index(

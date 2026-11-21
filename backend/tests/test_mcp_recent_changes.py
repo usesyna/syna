@@ -3,12 +3,15 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
+from alembic import command
 from pydantic_core import to_json
 from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto
-from syna.db import SessionLocal
+from syna.backup import alembic_config
+from syna.db import SessionLocal, engine
 from syna.mcp.tools import Call, RecentChanges, recent_changes
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
@@ -19,11 +22,10 @@ from syna.workspaces.models import Project, Workspace
 from .conftest import Api, World
 from .database_support import create_database, create_row
 from .mcp_support import Result, call, connect, ok
-from .migration_support import run_migration
 from .search_support import note
 from .test_memory_service import Connection
 
-WRITER_XID_REVISION = "668d24a45437"
+BEFORE_RECENT_CHANGES = "1a8e679fd821"
 
 
 def _compact_text(result: Result) -> dict:
@@ -266,48 +268,55 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
     assert invalid.error["code"] == "request.invalid"
 
 
+@pytest.mark.parametrize(
+    ("model", "kind", "source_fields"),
+    [
+        (Whiteboard, "whiteboard", {}),
+        (Page, "doc", {"kind": PageKind.DOC}),
+        (
+            MemoryItem,
+            "source",
+            {
+                "kind": MemoryKind.SOURCE,
+                "source_type": "manual",
+                "item_type": "note",
+                "content_hash": "",
+            },
+        ),
+    ],
+)
 async def test_recent_changes_watermark_seeks_the_requested_scope(
-    world: World, db: AsyncSession
+    world: World, db: AsyncSession, model, kind: str, source_fields: dict
 ) -> None:
     workspace_id, project_id = uuid.UUID(world.acme), uuid.UUID(world.general)
     fields = {"workspace_id": workspace_id, "project_id": project_id, "level_rank": 0}
-    db.add_all([Whiteboard(title=f"Board {index}", **fields) for index in range(1000)])
+    db.add_all([model(title=f"Entry {index}", **fields, **source_fields) for index in range(1000)])
     await db.commit()
-    last_board = await db.scalar(select(func.max(Whiteboard.change_seq)))
+    last_in_project = await db.scalar(select(func.max(model.change_seq)))
+    db.add(model(title="Above clearance", **(fields | {"level_rank": 30}), **source_fields))
+    other_fields = {
+        "workspace_id": uuid.UUID(world.other),
+        "project_id": uuid.UUID(world.other_general),
+        "level_rank": 0,
+    }
     db.add_all(
         [
-            MemoryItem(
-                kind=MemoryKind.SOURCE,
-                source_type="manual",
-                item_type="note",
-                content_hash="",
-                **fields,
-            )
-            for _ in range(1000)
-        ]
-    )
-    db.add_all(
-        [
-            Whiteboard(title="Above clearance", **(fields | {"level_rank": 30})),
-            Whiteboard(
-                title="Other workspace",
-                workspace_id=uuid.UUID(world.other),
-                project_id=uuid.UUID(world.other_general),
-                level_rank=0,
-            ),
+            model(title=f"Other entry {index}", **other_fields, **source_fields)
+            for index in range(2000)
         ]
     )
     await db.commit()
-    await db.execute(text("ANALYZE memory_items, whiteboards"))
+    last_overall = await db.scalar(select(func.max(model.change_seq)))
+    await db.execute(text(f"ANALYZE {model.__tablename__}"))
+    await db.commit()
 
     queries = []
 
     def capture(_conn, _cursor, statement, parameters, _context, _executemany):
-        if "pg_current_snapshot()" in statement:
+        if "greatest(" in statement:
             queries.append((statement, parameters))
 
-    conn = await db.connection()
-    event.listen(conn.sync_connection, "before_cursor_execute", capture)
+    event.listen(engine.sync_engine, "before_cursor_execute", capture)
     try:
         result = await recent_changes(
             Call(db, world.editor.principal, None, "recent_changes"),
@@ -315,27 +324,37 @@ async def test_recent_changes_watermark_seeks_the_requested_scope(
                 since=datetime.now(UTC),
                 workspace_id=workspace_id,
                 project_id=project_id,
-                kinds=["whiteboard"],
+                kinds=[kind],
             ),
         )
     finally:
-        event.remove(conn.sync_connection, "before_cursor_execute", capture)
+        event.remove(engine.sync_engine, "before_cursor_execute", capture)
 
     assert result.data["changes"] == []
-    assert int(crypto.decrypt(result.data["checkpoint"]).rsplit(":", 1)[1]) == last_board
+    assert int(crypto.decrypt(result.data["checkpoint"]).rsplit(":", 1)[1]) == last_in_project
+    everywhere = await recent_changes(
+        Call(db, world.editor.principal, None, "recent_changes"),
+        RecentChanges(since=datetime.now(UTC), kinds=[kind]),
+    )
+    assert int(crypto.decrypt(everywhere.data["checkpoint"]).rsplit(":", 1)[1]) == last_overall
+
     [(statement, parameters)] = queries
-    explained = await conn.exec_driver_sql(f"EXPLAIN (FORMAT JSON) {statement}", parameters)
+    conn = await db.connection()
+    explained = await conn.exec_driver_sql(
+        f"EXPLAIN (ANALYZE, FORMAT JSON) {statement}", parameters
+    )
 
     def nodes(plan: dict) -> list[dict]:
         return [plan, *(node for child in plan.get("Plans", []) for node in nodes(child))]
 
     plan = nodes(explained.scalar_one()[0]["Plan"])
-    assert all(node.get("Relation Name") != "memory_items" for node in plan)
-    assert any(
-        node.get("Index Name") == "ix_whiteboards_change_seq"
-        and node.get("Scan Direction") == "Backward"
-        for node in plan
-    ), plan
+    [seek] = [node for node in plan if node.get("Relation Name") == model.__tablename__]
+    assert seek.get("Index Name") == f"ix_{model.__tablename__}_project_id_change_seq", plan
+    assert seek.get("Scan Direction") == "Backward", plan
+    assert "project_id =" in seek["Index Cond"], plan
+    assert "change_seq >" in seek["Index Cond"], plan
+    assert "level_rank" in seek["Filter"], plan
+    assert seek["Rows Removed by Filter"] == 1, plan
 
 
 async def test_recent_changes_checkpoint_catches_late_commits_across_pages(
@@ -422,8 +441,8 @@ async def test_recent_changes_checkpoints_recover_a_batch_stamped_before_since(
             )
         ]
         assert all(poll.data["changes"] == [] and not poll.data["more"] for poll in polls)
-        # Advance the snapshot's upper bound with an independent commit. The writing
-        # session can see its own publication, and its XID is absent from the snapshot's list.
+        # Advance the snapshot's upper bound with an independent commit before
+        # polling again from the session that still holds the batch open.
         await api.token(world.editor)
         local = await recent_changes(
             Call(db, world.editor.principal, None, "recent_changes"),
@@ -499,6 +518,45 @@ async def test_recent_changes_checkpoint_recovers_own_insert_after_savepoint_rol
     ]
 
 
+async def test_recent_changes_reads_the_committed_title_during_a_savepoint(
+    world: World, db: AsyncSession
+) -> None:
+    since = datetime.now(UTC)
+    project_id = uuid.UUID(world.general)
+    page = Page(
+        title="Committed title",
+        workspace_id=uuid.UUID(world.acme),
+        project_id=project_id,
+        kind=PageKind.DOC,
+        level_rank=0,
+    )
+    db.add(page)
+    await db.commit()
+    await db.refresh(page)
+    committed_position = page.change_seq
+    page_id = page.id
+
+    call = Call(db, world.editor.principal, None, "recent_changes")
+    options = {"project_id": project_id, "kinds": ["doc"]}
+    savepoint = await db.begin_nested()
+    page.title = "Temporary title"
+    page.updated_at = await db.scalar(select(func.clock_timestamp()))
+    await db.flush()
+    assert page.change_seq == committed_position
+
+    poll = await recent_changes(call, RecentChanges(since=since, **options))
+    assert [(row["id"], row["title"]) for row in poll.data["changes"]] == [
+        (page_id, "Committed title"),
+    ]
+    assert (Page, (page_id,)) in call.authorization.loaded
+    assert page.title == "Temporary title"
+    await savepoint.rollback()
+    resumed = await recent_changes(
+        call, RecentChanges(checkpoint=poll.data["checkpoint"], **options)
+    )
+    assert resumed.data["changes"] == []
+
+
 async def test_recent_changes_rejects_legacy_cursors_and_checkpoints(
     api: Api, world: World, db: AsyncSession
 ) -> None:
@@ -558,10 +616,11 @@ async def test_recent_changes_rejects_previous_generation_after_sequence_recreat
         old_position = await db.scalar(select(func.max(Page.change_seq)))
         await db.commit()
 
-        await run_migration(WRITER_XID_REVISION, downgrade=True)
-        await run_migration("a5b1cf20e6d9", downgrade=True)
-        await run_migration("a5b1cf20e6d9")
-        await run_migration(WRITER_XID_REVISION)
+        config = alembic_config()
+        try:
+            await asyncio.to_thread(command.downgrade, config, BEFORE_RECENT_CHANGES)
+        finally:
+            await asyncio.to_thread(command.upgrade, config, "head")
 
         after = Page(title="After recreation", **fields)
         db.add(after)

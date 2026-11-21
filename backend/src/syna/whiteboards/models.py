@@ -64,6 +64,7 @@ class Whiteboard(ChangeSequence, Base):
             onupdate="CASCADE",
         ),
         Index(None, "project_id", "created_at"),
+        Index(None, "project_id", "change_seq"),
         Index(
             None, "parent_page_id", "position", postgresql_where=text("parent_page_id IS NOT NULL")
         ),

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,12 +14,9 @@ from syna.memory import service
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, ReviewStatus
 
 from .conftest import Api, World
-from .migration_support import run_migration
 from .test_memory_api import extracted, get, note, queue_reviews, status_of
 
-REVISION = "a5b1cf20e6d9"
 LEGACY_REVISION = "be6e6f13dae8"
-HEAD = "668d24a45437"
 BASE = "1a8e679fd821"
 
 
@@ -126,36 +124,37 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
 
     approved = await world.admin.client.post(review_url, json=decision)
     assert approved.status_code == 200, approved.text
-    await run_migration(HEAD, downgrade=True)
-    await run_migration(REVISION, downgrade=True)
-    restored = (
-        await db.execute(
-            select(
-                MemoryItem.origin,
-                MemoryItem.created_by_token_id,
-                MemoryItem.review_status,
-                MemoryItem.verified,
-                MemoryItem.verified_by_id,
-            ).where(MemoryItem.id == fact_ids[0])
-        )
-    ).one()
-    assert restored.origin is FactOrigin.AUTO
-    assert restored.created_by_token_id == token_id
-    assert restored.review_status is ReviewStatus.PENDING
-    assert not restored.verified
-    assert restored.verified_by_id is None
-    changed = (
-        await db.execute(
-            select(MemoryItem.review_status, MemoryItem.fact_text_authors).where(
-                MemoryItem.id == fact_ids[1]
+    config = alembic_config()
+    try:
+        await asyncio.to_thread(command.downgrade, config, BASE)
+        restored = (
+            await db.execute(
+                select(
+                    MemoryItem.origin,
+                    MemoryItem.created_by_token_id,
+                    MemoryItem.review_status,
+                    MemoryItem.verified,
+                    MemoryItem.verified_by_id,
+                ).where(MemoryItem.id == fact_ids[0])
             )
-        )
-    ).one()
-    assert changed.review_status is ReviewStatus.APPROVED
-    assert changed.fact_text_authors == authors
-    await db.commit()
-    await run_migration(REVISION)
-    await run_migration(HEAD)
+        ).one()
+        assert restored.origin is FactOrigin.AUTO
+        assert restored.created_by_token_id == token_id
+        assert restored.review_status is ReviewStatus.PENDING
+        assert not restored.verified
+        assert restored.verified_by_id is None
+        changed = (
+            await db.execute(
+                select(MemoryItem.review_status, MemoryItem.fact_text_authors).where(
+                    MemoryItem.id == fact_ids[1]
+                )
+            )
+        ).one()
+        assert changed.review_status is ReviewStatus.APPROVED
+        assert changed.fact_text_authors == authors
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 def token_event(
@@ -177,10 +176,11 @@ def token_event(
 
 
 async def run_consolidated_repair() -> None:
-    await run_migration(HEAD, downgrade=True)
-    await run_migration(REVISION, downgrade=True)
-    await run_migration(REVISION)
-    await run_migration(HEAD)
+    config = alembic_config()
+    try:
+        await asyncio.to_thread(command.downgrade, config, BASE)
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def install_legacy_schema(db: AsyncSession, *, published: bool) -> None:
@@ -313,7 +313,9 @@ async def test_upgrade_reconciles_both_layouts_of_the_previous_revision(
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
 
-    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == HEAD
+    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == (
+        ScriptDirectory.from_config(config).get_current_head()
+    )
     await db.refresh(fact)
     assert fact.change_at is not None
     assert fact.evidence_needs_confirmation
@@ -503,8 +505,9 @@ async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_ed
     assert edited.status_code == 200, edited.text
     assert edited.json()["review_status"] == "pending"
 
-    await run_migration(REVISION, downgrade=True)
+    config = alembic_config()
     try:
+        await asyncio.to_thread(command.downgrade, config, BASE)
         result = await db.execute(
             text(
                 """
@@ -520,7 +523,14 @@ async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_ed
         assert result.one() == ("pending", False, None, None, True, ["legacy"], pinned_hash)
     finally:
         await db.rollback()
-        await run_migration(REVISION)
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    published = await note(world.editor, world.general, "Published after restoring head")
+    writer_xid = await db.scalar(
+        select(MemoryItem.change_xid).where(MemoryItem.id == uuid.UUID(published["id"]))
+    )
+    assert writer_xid is not None
+    await db.rollback()
 
 
 @pytest.mark.parametrize(

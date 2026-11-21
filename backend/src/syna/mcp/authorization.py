@@ -195,8 +195,8 @@ class Authorization:
 
     async def start(self, session: AsyncSession, principal: Principal) -> Refusal | None:
         """Note what the credential allows now and follow what the session loads from here on."""
+        self.track_reads(session)
         sync = session.sync_session
-        event.listen(sync, "loaded_as_persistent", self._loaded)
         event.listen(sync, "after_flush", self._flushed)
         event.listen(sync, "do_orm_execute", self._executed)
         if not _checked(principal):
@@ -205,6 +205,10 @@ class Authorization:
             return "revoked"
         self.scope = await _scope(session, principal)
         return None
+
+    def track_reads(self, session: AsyncSession) -> None:
+        """Include rows loaded by this session in the call's final check."""
+        event.listen(session.sync_session, "loaded_as_persistent", self._loaded)
 
     async def verify(
         self,

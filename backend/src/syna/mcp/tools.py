@@ -24,8 +24,7 @@ from typing import Annotated, Any, Literal
 from pycrdt import Doc
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import to_json
-from sqlalchemy import Select, and_, cast, event, func, or_, select, tuple_
-from sqlalchemy import Text as SqlText
+from sqlalchemy import Select, event, func, or_, select, tuple_
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +36,7 @@ from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.compute import Used
 from syna.databases.properties import Schema
+from syna.db import SessionLocal
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
 from syna.memory import access as memory_access
@@ -1496,6 +1496,18 @@ def _compact_changes(
 async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
     if (args.since is None) == (args.checkpoint is None):
         raise ToolError("request.invalid", "Provide either since or a recent changes checkpoint.")
+
+    # The caller can have unstamped writes. Read only committed row versions, using
+    # the same snapshot for the watermark and every source in this page.
+    async with SessionLocal() as session:
+        await session.execute(
+            sql_text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        )
+        call.authorization.track_reads(session)
+        return await _read_recent_changes(dataclasses.replace(call, session=session), args)
+
+
+async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
     if args.project_id is not None:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
     if args.workspace_id is not None:
@@ -1519,35 +1531,25 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         if args.kinds is None or kind in args.kinds
     ]
     if memory_kinds:
-        stmt = (
-            select(MemoryItem)
-            .join(scope, memory_access.readable(call.principal, scope))
-            .where(MemoryItem.kind.in_(memory_kinds))
+        stmt = select(MemoryItem).where(
+            memory_access.readable(call.principal, scope),
+            MemoryItem.kind.in_(memory_kinds),
         )
         sources.append((MemoryItem, stmt))
     page_kinds = [kind for kind in PageKind if args.kinds is None or kind in args.kinds]
     if page_kinds:
-        stmt = (
-            select(Page)
-            .join(
-                scope,
-                permissions.content_visible(
-                    call.principal, scope, Page.project_id, Page.level_rank
-                ),
-            )
-            .where(Page.trashed_at.is_(None), Page.kind.in_(page_kinds))
+        stmt = select(Page).where(
+            permissions.content_visible(call.principal, scope, Page.project_id, Page.level_rank),
+            Page.trashed_at.is_(None),
+            Page.kind.in_(page_kinds),
         )
         sources.append((Page, stmt))
     if args.kinds is None or "whiteboard" in args.kinds:
-        stmt = (
-            select(Whiteboard)
-            .join(
-                scope,
-                permissions.content_visible(
-                    call.principal, scope, Whiteboard.project_id, Whiteboard.level_rank
-                ),
-            )
-            .where(Whiteboard.trashed_at.is_(None))
+        stmt = select(Whiteboard).where(
+            permissions.content_visible(
+                call.principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+            ),
+            Whiteboard.trashed_at.is_(None),
         )
         sources.append((Whiteboard, stmt))
 
@@ -1557,31 +1559,23 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         through = _decode_changes_checkpoint(checkpoint, generation)
     else:
         # The publication lock orders positions by commit. Seek backward in each
-        # change_seq index and ignore own writes, which a savepoint can rewind.
-        snapshot = func.pg_current_snapshot()
-        current_xid = func.pg_current_xact_id_if_assigned()
-        newest = []
-        for model, stmt in sources:
-            writer_xid = func.xid8(cast(model.change_xid, SqlText))
-            newest.append(
-                stmt.with_only_columns(model.change_seq)
-                .where(
-                    model.change_seq > after,
-                    or_(
-                        model.change_xid.is_(None),
-                        and_(
-                            writer_xid.is_distinct_from(current_xid),
-                            func.pg_visible_in_snapshot(writer_xid, snapshot),
-                        ),
-                    ),
+        # authorized project and apply the source's visibility filters before LIMIT.
+        newest = [
+            stmt.with_only_columns(model.change_seq)
+            .where(model.change_seq > after)
+            .order_by(model.change_seq.desc())
+            .limit(1)
+            .correlate(scope)
+            .scalar_subquery()
+            for model, stmt in sources
+        ]
+        through = after
+        if newest:
+            through = await call.session.scalar(
+                select(func.coalesce(func.max(func.greatest(after, *newest)), after)).select_from(
+                    scope
                 )
-                .order_by(model.change_seq.desc())
-                .limit(1)
-                .scalar_subquery()
             )
-        through = (
-            await call.session.scalar(select(func.greatest(after, *newest))) if newest else after
-        )
         checkpoint = _encode_changes_checkpoint(generation, through)
     entries: list[ChangeEntry] = []
 
