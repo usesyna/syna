@@ -414,7 +414,7 @@ async def expire(session: AsyncSession, *, now: datetime | None = None) -> int:
         await session.execute(
             update(Export)
             .where(Export.id == export_id)
-            .values(status=ExportStatus.EXPIRED, storage_key=None)
+            .values(status=ExportStatus.EXPIRED, storage_key=None, counts={}, size_bytes=None)
         )
     await _remove_orphans()
     return len(rows)

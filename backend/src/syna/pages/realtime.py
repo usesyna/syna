@@ -112,6 +112,9 @@ _WRITING_RESULT = 5
 _INSERT_ANSWER = 6
 _INSERT_RESULT = 7
 _MAX_WRITING_PROPOSAL = 128 * 1024
+# After the codes the writing protocol uses in either direction.
+_READ_ONLY = bytes([8])
+_WRITABLE = bytes([9])
 _EMPTY_UPDATE = b"\x00\x00"
 
 # Before a document is stored, each guard may put back what the server owns in it (the
@@ -189,6 +192,8 @@ class Connection:
         self.can_write = can_write
         self.wants_ack = False
         self.room: Room | None = None
+        self.report_capability = False
+        self.reported_write: bool | None = None
         self.projection: Doc | None = None
         self.projected_content = None
         self.sent_content = False
@@ -1279,7 +1284,8 @@ async def _frame_access(room: Room, connection: Connection, token: str | None):
     from syna.whiteboards import service as boards
     from syna.whiteboards.models import Whiteboard
 
-    # Under the room lock first: a store of this room locks the row after it.
+    # Under the room lock first: a store of this room locks the row after it, and commits
+    # its new version before updating the room in memory.
     async with room.lock, SessionLocal() as session:
         await connection.checked.wait()
         principal = await principal_from_session_token(session, token) if token else None
@@ -1421,6 +1427,7 @@ async def _delivery(
         return None
     if connection.projection is None:
         connection.projection = Doc()
+        connection.can_write = False
     projection = connection.projection
     before = projection.get_state()
     if visible != connection.projected_content:
@@ -1448,6 +1455,14 @@ async def _send(connection: Connection, room: Room, token: str | None) -> None:
                 if packet is None:
                     return
                 async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
+                    if (
+                        connection.report_capability
+                        and message[0] == YMessageType.SYNC
+                        and connection.reported_write != connection.can_write
+                    ):
+                        writable = connection.can_write
+                        await connection.websocket.send_bytes(_WRITABLE if writable else _READ_ONLY)
+                        connection.reported_write = writable
                     await connection.websocket.send_bytes(packet)
         except TimeoutError:
             connection.close(status.WS_1013_TRY_AGAIN_LATER)
@@ -1469,7 +1484,15 @@ async def _watch(
             return
         generation = connection.generation
         try:
-            _, connection.can_write = await authorize(token, page_id)
+            _, writable = await authorize(token, page_id)
+            connection.can_write = writable and connection.projection is None
+            if (
+                connection.report_capability
+                and connection.reported_write is not None
+                and connection.reported_write != connection.can_write
+                and connection.room
+            ):
+                connection.send(create_sync_message(connection.room.doc))
             # Not confirmed when another check was asked for in the meantime.
             if generation == connection.generation:
                 connection.checked.set()
@@ -1512,6 +1535,7 @@ async def serve(
     # before the connection is in its room is not caught by the room's recheck.
     connection = Connection(websocket, user_id, can_write)
     connection.wants_ack = websocket.query_params.get("ack") == "1"
+    connection.report_capability = websocket.query_params.get("capability") == "1"
     connection.identity = await manager.identify(user_id)
     try:
         async with manager.open(page_id) as room:

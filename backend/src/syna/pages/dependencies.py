@@ -11,30 +11,31 @@ from syna.errors import ApiError
 from syna.pages.models import ContentDependency, Page
 
 
-async def inherited_inputs(session, target_ids, placement):
+async def inherited_inputs(session, target_ids, placement, *, by_target=None):
     from syna.ask.provenance import LOOKUP_BATCH, Provenance
     from syna.automations.models import AutomationPageBlock
 
     inherited = set()
     for batch in itertools.batched(target_ids, LOOKUP_BATCH):
-        bindings = select(AutomationPageBlock.id).where(AutomationPageBlock.page_id.in_(batch))
-        records = await session.scalars(
-            select(ContentDependency).where(
-                ContentDependency.target_id.in_(batch)
-                | (
-                    (ContentDependency.target_kind == "living_block")
-                    & ContentDependency.target_id.in_(bindings)
-                )
+        records = await session.execute(
+            select(ContentDependency, AutomationPageBlock.page_id)
+            .outerjoin(
+                AutomationPageBlock,
+                (ContentDependency.target_kind == "living_block")
+                & (ContentDependency.target_id == AutomationPageBlock.id),
             )
+            .where(ContentDependency.target_id.in_(batch) | AutomationPageBlock.page_id.in_(batch))
         )
-        for dep in records:
+        for dep, host_id in records:
             inherited.update(dep.source_ids)
+            if by_target is not None:
+                by_target.setdefault(host_id or dep.target_id, set()).update(dep.source_ids)
             for source in Provenance.load(dep.provenance).sources.values():
                 placement.note(source)
     return inherited
 
 
-async def replace_block(session, binding, inputs):
+async def replace_block(session, binding, inputs, *, provenance=()):
     if session.info.get("legacy_page_sources"):
         return
     await session.execute(
@@ -43,7 +44,9 @@ async def replace_block(session, binding, inputs):
             ContentDependency.target_id == binding.id,
         )
     )
-    await record(session, binding.workspace_id, "living_block", binding.id, inputs)
+    await record(
+        session, binding.workspace_id, "living_block", binding.id, inputs, provenance=provenance
+    )
 
 
 async def record(

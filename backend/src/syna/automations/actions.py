@@ -12,7 +12,7 @@ import re
 import uuid
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from ipaddress import IPv6Address
@@ -797,9 +797,20 @@ async def channel_reads(
 
 
 async def _post(
-    ctx: RunContext, channel: Conversation, body: str, *, input_ids: list[uuid.UUID] | None = None
+    ctx: RunContext,
+    channel: Conversation,
+    body: str,
+    *,
+    input_ids: list[uuid.UUID] | None = None,
+    provenance=(),
 ) -> None:
     """Post as the rule: an integration message, which the memory leaves out."""
+    from syna.ask.provenance import InConversation, Provenance, check_target
+
+    if provenance and await check_target(
+        ctx.session, ctx.principal, Provenance.load(provenance), InConversation(channel.id)
+    ):
+        raise SourcesChanged()
     try:
         message = await conversation_hooks.post_integration_message(
             ctx.session,
@@ -810,7 +821,12 @@ async def _post(
             input_ids=input_ids,
         )
         await dependencies.record(
-            ctx.session, channel.workspace_id, "message", message.id, input_ids or ()
+            ctx.session,
+            channel.workspace_id,
+            "message",
+            message.id,
+            input_ids or (),
+            provenance=provenance,
         )
     except ApiError as refused:
         raise ActionFailed(f"The message could not be posted: {refused.detail}") from None
@@ -1172,6 +1188,7 @@ async def _record_write(
     statements: list[tuple[str, list[uuid.UUID]]],
     empty_message: str,
     inputs: list[uuid.UUID],
+    provenance,
 ) -> None:
     """Write the block, if the owner may still edit the page where the sources were chosen
     and every input is still readable by everyone who reads the page.
@@ -1179,6 +1196,8 @@ async def _record_write(
     The inputs and their projects are locked before the page, in the order a change of
     their level or audience takes them before it blanks the block.
     """
+    from syna.ask.provenance import Place, Provenance, check_target
+
     chosen_for = (page.project_id, page.level_rank)
     if not await permissions.lock_active_tenancy(ctx.session, page.workspace_id, page.project_id):
         return ctx.skip("page_unavailable")
@@ -1193,7 +1212,12 @@ async def _record_write(
     if fresh is None or (fresh.project_id, fresh.level_rank) != chosen_for:
         await ctx.session.commit()
         return ctx.skip("page_unavailable")
-    if not usable:
+    if not usable or await check_target(
+        ctx.session,
+        ctx.principal,
+        Provenance.load(provenance),
+        Place(page.workspace_id, *chosen_for),
+    ):
         raise SourcesChanged()
     status = "ready" if statements else "empty"
     blocks = (
@@ -1208,7 +1232,7 @@ async def _record_write(
         stored.input_ids = await derived.all_inputs(session, [*inputs, *sources])
         stored.content_hash = digest
         stored.generated_at = datetime.now(UTC)
-        await dependencies.replace_block(session, stored, stored.input_ids)
+        await dependencies.replace_block(session, stored, stored.input_ids, provenance=provenance)
 
     outcome = await living.write_block(
         binding.page_id,
@@ -1232,7 +1256,7 @@ async def _record_write(
 
 
 async def _record_pending(
-    ctx: RunContext, binding: AutomationPageBlock, inputs: list[uuid.UUID]
+    ctx: RunContext, binding: AutomationPageBlock, inputs: list[uuid.UUID], provenance
 ) -> None:
     """Record the inputs of a generation before the model is called: a change of one of
     them meanwhile finds the block (``provenance``), even before its first write."""
@@ -1246,7 +1270,14 @@ async def _record_pending(
     pending = await derived.all_inputs(ctx.session, [*binding.input_ids, *inputs])
     if pending != list(binding.input_ids):
         binding.input_ids = pending
-        await dependencies.replace_block(ctx.session, binding, pending)
+        await dependencies.record(
+            ctx.session,
+            binding.workspace_id,
+            "living_block",
+            binding.id,
+            inputs,
+            provenance=provenance,
+        )
     await ctx.session.commit()
 
 
@@ -1274,6 +1305,8 @@ async def living_block(ctx: RunContext) -> None:
     meaningful word of it and ranks by coverage (``match="any"``), like an answer;
     every-word matching is for exact look-ups in the search box.
     """
+    from syna.ask.provenance import Provenance, marked, private_projects, source_of
+
     action: RuleLivingBlockAction = ctx.action
     binding = await ctx.session.scalar(
         select(AutomationPageBlock).where(
@@ -1302,6 +1335,8 @@ async def living_block(ctx: RunContext) -> None:
         project_ids=frozenset(projects),
         max_level_rank=page.level_rank,
     )
+    private = await private_projects(ctx.session, ctx.principal.user_id)
+    read = Provenance()
     passages = await search.retrieve(
         ctx.session,
         reader,
@@ -1329,7 +1364,12 @@ async def living_block(ctx: RunContext) -> None:
         if not ctx.within_ceiling(item.level_rank):
             ctx.skip("confidentiality")
             continue
+        read.note(
+            replace(source_of(item), project_id=passage.project_id, level_rank=passage.level_rank)
+        )
+        read.add(item)
         texts.setdefault(item.id, []).append(passage.text)
+    provenance = marked(read, private).dump()
     sources = [
         Source(item_id, items[item_id].title, "\n".join(parts), items[item_id].level_rank)
         for item_id, parts in texts.items()
@@ -1341,7 +1381,7 @@ async def living_block(ctx: RunContext) -> None:
     ctx.read += len(sources)
     statements: list[tuple[str, list[uuid.UUID]]] = []
     if sources and binding is not None and not ctx.dry_run:
-        await _record_pending(ctx, binding, inputs)
+        await _record_pending(ctx, binding, inputs, provenance)
     if sources:
         zone = ZoneInfo(get_settings(ctx.workspace).time_zone)
         now = datetime.now(UTC).astimezone(zone)
@@ -1374,7 +1414,7 @@ async def living_block(ctx: RunContext) -> None:
         _preview_write(ctx, binding, statements)
         return
     assert binding is not None
-    await _record_write(ctx, binding, page, statements, NOTHING_FOUND, inputs)
+    await _record_write(ctx, binding, page, statements, NOTHING_FOUND, inputs, provenance)
 
 
 async def _digest_targets(
@@ -1487,6 +1527,9 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     projects = (
         scope.project_ids & {ctx.rule.project_id} if ctx.rule.project_id else scope.project_ids
     )
+    from syna.ask.provenance import private_projects
+
+    private = await private_projects(ctx.session, ctx.principal.user_id)
     changed = list(
         await ctx.session.scalars(
             readable_items(ctx.principal, workspace_id=ctx.workspace.id)
@@ -1504,7 +1547,8 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     changed = await _caller_reads(ctx, changed)
     ctx.read += len(changed)
     inputs = await derived.all_inputs(ctx.session, [item.id for item in changed])
-    statements = await _digest_statements(ctx, changed, channel=channel)
+    provenance = _digest_provenance(changed, private)
+    statements = await _digest_statements(ctx, changed, provenance, channel=channel)
     # What was read a while ago, as it is now: nothing of it is posted, or shown by a dry
     # run, unless every reader of the channel still reads all of it. Held until the post
     # is committed.
@@ -1528,13 +1572,23 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
                 channel,
                 f"**{literal(action.title)}**\n\n" + "\n".join(lines),
                 input_ids=inputs,
+                provenance=provenance,
             )
     ctx.written += 1
+
+
+def _digest_provenance(items, private):
+    from syna.ask.provenance import Provenance, marked
+
+    read = Provenance()
+    read.add(*items)
+    return marked(read, private).dump()
 
 
 async def _digest_statements(
     ctx: RunContext,
     changed: list[MemoryItem],
+    provenance,
     *,
     scope: PageScope | None = None,
     binding: AutomationPageBlock | None = None,
@@ -1555,7 +1609,7 @@ async def _digest_statements(
             "in source_ids the ids of the sources it is about."
         )
         if binding is not None:
-            await _record_pending(ctx, binding, [item.id for item in changed])
+            await _record_pending(ctx, binding, [item.id for item in changed], provenance)
         data = await ask(
             ctx,
             feature="automation.digest",
@@ -1574,6 +1628,8 @@ async def _digest_statements(
 
 
 async def digest(ctx: RunContext) -> None:
+    from syna.ask.provenance import private_projects
+
     action: RuleDigestAction = ctx.action
     database_level = None
     if action.rows:
@@ -1638,6 +1694,7 @@ async def digest(ctx: RunContext) -> None:
             )
         else:
             query = query.where(MemoryItem.updated_at >= since)
+        private = await private_projects(ctx.session, ctx.principal.user_id)
         changed = list(
             await ctx.session.scalars(
                 query.where(
@@ -1656,7 +1713,10 @@ async def digest(ctx: RunContext) -> None:
         ctx.inputs.update(item.id for item in changed)
         changed = await _caller_reads(ctx, changed)
         ctx.read += len(changed)
-        statements = await _digest_statements(ctx, changed, scope=scope, binding=binding)
+        provenance = _digest_provenance(changed, private)
+        statements = await _digest_statements(
+            ctx, changed, provenance, scope=scope, binding=binding
+        )
         ctx.preview.setdefault("statements", []).extend(statements)
         if ctx.dry_run:
             _preview_write(ctx, existing, statements)
@@ -1666,7 +1726,7 @@ async def digest(ctx: RunContext) -> None:
             continue
         assert page is not None
         inputs = [item.id for item in changed]
-        await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs)
+        await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs, provenance)
 
 
 PAGE_ACTIONS = {"living_block": living_block, "digest": digest}

@@ -52,6 +52,7 @@ class ExportOut(BaseModel):
     @classmethod
     def of(cls, export: Export, *, downloadable: bool = True) -> Self:
         ready = export.status is ExportStatus.READY and downloadable
+        show_counts = ready or export.status not in (ExportStatus.READY, ExportStatus.EXPIRED)
         return cls(
             id=export.id,
             workspace_id=export.workspace_id,
@@ -59,8 +60,8 @@ class ExportOut(BaseModel):
             status=export.status,
             stage=export.stage,
             progress=export.progress,
-            counts=export.counts if downloadable or export.status is not ExportStatus.READY else {},
-            size_bytes=export.size_bytes if downloadable else None,
+            counts=export.counts if show_counts else {},
+            size_bytes=export.size_bytes if ready else None,
             error=ExportError(code=export.error_code, message=export.error_message or "")
             if export.error_code
             else None,

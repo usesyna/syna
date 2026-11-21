@@ -189,6 +189,7 @@ function PageView({
   const focusWhenReady = useRef<(() => string) | null>(null)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [people, setPeople] = useState<PagePerson[]>([])
+  const [writable, setWritable] = useState(false)
   const [titlePending, setTitlePending] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
@@ -311,7 +312,7 @@ function PageView({
     <CommentsProvider
       workspace={workspace}
       page={page}
-      canAnchor={canEdit && !closed}
+      canAnchor={canEdit && writable && !closed}
       textReady={status.kind !== 'loading'}
       initialThreadId={new URLSearchParams(location.search).get('thread')}
     >
@@ -343,7 +344,7 @@ function PageView({
           <span className="hidden shrink-0 text-xs text-fg-subtle xl:inline-flex">
             <SyncIndicator
               status={shownStatus}
-              readOnly={!canEdit}
+              readOnly={!canEdit || !writable}
               uploadProgress={uploadProgress}
             />
           </span>
@@ -591,7 +592,7 @@ function PageView({
               <DotSeparator className="mx-1.5 align-middle" />
               <SyncIndicator
                 status={shownStatus}
-                readOnly={!canEdit}
+                readOnly={!canEdit || !writable}
                 uploadProgress={uploadProgress}
               />
             </span>
@@ -664,6 +665,7 @@ function PageView({
           canEdit={canEdit}
           editable={canEdit && !closed}
           onStatus={onStatus}
+          onWriteCapability={setWritable}
           onPeople={onPeople}
           controlsRef={controlsRef}
           onReady={onReady}

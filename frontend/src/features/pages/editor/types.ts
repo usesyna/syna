@@ -30,6 +30,7 @@ export interface CollaborativeEditorProps {
   canEdit: boolean
   /** False while the connection cannot be trusted with changes. */
   editable: boolean
+  onWriteCapability: (writable: boolean) => void
   onStatus: (status: SyncStatus) => void
   onPeople: (people: PagePerson[]) => void
   controlsRef: RefObject<EditorControls | null>

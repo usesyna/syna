@@ -341,6 +341,10 @@ async def test_saved_rewrite_follows_private_source_on_reload(world, fake, monke
     from .test_pages import create
     from .test_private_pages import change
 
+    granted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 30}
+    )
+    assert granted.status_code == 200
     source = await create(world.editor, world.general, "Falcon nesting", level_rank=0)
     await settle(source["id"], [NEST])
     await run_jobs()

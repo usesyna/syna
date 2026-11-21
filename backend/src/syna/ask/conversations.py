@@ -48,7 +48,14 @@ from syna import derived, events, llm, permissions
 from syna.ask.models import AskConversation, AskTurn
 from syna.ask.provenance import ContentRow, SourceKind, readable_rows
 from syna.ask.schemas import AskSourceOut, AskStepOut, AskTurnOut, TurnMode
-from syna.ask.service import MAX_HISTORY_TURNS, AskResult, HistoryTurn, ToolSource, remap_citations
+from syna.ask.service import (
+    MAX_HISTORY_TURNS,
+    AskResult,
+    AskSource,
+    HistoryTurn,
+    ToolSource,
+    remap_citations,
+)
 from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.access import ReferenceState
@@ -238,7 +245,7 @@ async def record(
     inputs = await derived.input_map(session, ids)
     sources = []
     for source in result.sources:
-        stored = _stored_source(source.number, source.passage)
+        stored = _stored_source(source)
         upstream = inputs.setdefault(source.passage.item_id, set())
         upstream.update(source.passage.input_ids)
         if upstream:
@@ -295,11 +302,13 @@ async def start(
     return conversation
 
 
-def _stored_source(number: int, passage: Any) -> dict[str, Any]:
+def _stored_source(source: AskSource) -> dict[str, Any]:
+    number, passage = source.number, source.passage
     if isinstance(passage, ToolSource):
         return {
             "number": number,
             "kind": passage.kind,
+            "excerpt_inputs": [str(i) for i in source.excerpt_inputs],
             "item_id": str(passage.item_id),
             "chunk_id": None,
             "excerpt": passage.text,
@@ -392,7 +401,11 @@ def _item_ids(turn: AskTurn) -> set[uuid.UUID]:
         *(
             uuid.UUID(value)
             for source in turn.sources
-            for value in [source["item_id"], *source.get("input_ids", [])]
+            for value in [
+                source["item_id"],
+                *source.get("input_ids", []),
+                *source.get("excerpt_inputs", []),
+            ]
         ),
     }
 
@@ -457,12 +470,17 @@ def _sources(turn: AskTurn, references: _References) -> tuple[list[AskSourceOut]
             continue
         if any(not references.readable(uuid.UUID(value)) for value in source.get("input_ids", [])):
             continue
+        # Older tool citations only identify their turn's inputs.
+        inputs = source.get("excerpt_inputs", turn.item_ids if "kind" in source else ())
+        excerpt = (
+            source["excerpt"]
+            if all(references.readable(uuid.UUID(str(i))) for i in inputs)
+            else None
+        )
         item_id = uuid.UUID(source["item_id"])
         row = references.rows.get(item_id)
         if row is not None and source.get("kind", SourceKind.ITEM.value) != SourceKind.ITEM:
-            shown.append(
-                AskSourceOut.of_tool(tool_source(row), source["number"], source["excerpt"])
-            )
+            shown.append(AskSourceOut.of_tool(tool_source(row), source["number"], excerpt))
             continue
         reference = references.items[item_id]
         if reference.state is not ReferenceState.AVAILABLE:
@@ -472,7 +490,7 @@ def _sources(turn: AskTurn, references: _References) -> tuple[list[AskSourceOut]
                 reference.item,
                 number=source["number"],
                 chunk_id=uuid.UUID(source["chunk_id"]) if source["chunk_id"] else None,
-                excerpt=source["excerpt"],
+                excerpt=excerpt,
                 page_id=mirrored(reference.item).page_id,
                 whiteboard_id=mirrored(reference.item).whiteboard_id,
                 page_verification=references.verification.get(item_id),
@@ -654,7 +672,10 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
                 turn.answer = None
             turn.sources = [
                 {**source, "excerpt": ""}
-                if source["item_id"] in gone or gone.intersection(source.get("input_ids", []))
+                if source["item_id"] in gone
+                or gone.intersection(
+                    [*source.get("input_ids", []), *source.get("excerpt_inputs", [])]
+                )
                 else source
                 for source in turn.sources
             ]

@@ -235,7 +235,10 @@ async def test_a_channel_with_a_guest_is_refused_and_checked_again_at_each_run(
     )
     await note(db, world.editor, world.general, "Status", "Outage in Milan.", level_rank=10)
     await run_due()
-    assert len(await rule_messages(db, channel)) == 1
+    [earlier] = await rule_messages(db, channel)
+    # The existing sourced post must be withdrawn before the channel can admit a guest.
+    removed = await world.owner.client.delete(f"/messages/{earlier.id}")
+    assert removed.status_code == 204, removed.text
     await invite_guest(api, world.owner, world.acme, "gus@partner.example.com", channel)
     await note(db, world.editor, world.general, "Status", "Outage in Rome.", level_rank=10)
     await run_due()
@@ -553,3 +556,34 @@ async def test_a_digest_is_not_posted_when_its_owner_lost_the_channel_while_it_w
     last = (await runs_of(rule["id"]))[-1]
     assert last.written_count == 0
     assert last.error == CHANGED
+
+
+async def test_digest_keeps_the_level_of_the_revision_it_read(world, db):
+    from sqlalchemy import update
+
+    channel = await create_channel(world.owner, world.general, "weekly", level_rank=30)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Weekly",
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    source = await note(
+        db, world.owner, world.general, "Acquisition", "Original revision", level_rank=30
+    )
+    assert (await world.owner.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+    [message] = await rule_messages(db, channel)
+    assert "Acquisition" in message.body
+    await db.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == source.id)
+        .values(title="News", body="Public revision", level_rank=0)
+    )
+    await db.commit()
+    lowered = await world.owner.client.patch(
+        f"/conversations/{channel['id']}", json={"level_rank": 0, "confirm_widening": True}
+    )
+    assert lowered.status_code == 409, lowered.text
+    assert lowered.json()["code"] == "content.source_audience"

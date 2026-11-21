@@ -1124,3 +1124,55 @@ async def test_access_resets_follow_savepoint_and_outer_rollback(world, db):
     await db.rollback()
     await db.commit()
     assert list(await db.scalars(resets)) == [recipient.to_json()]
+
+
+@pytest.mark.parametrize("replay", [False, True])
+async def test_withdrawn_message_is_discarded_before_delivery(world, db, replay):
+    from syna.pages.models import Page
+    from syna.realtime.hub import _greet, _write
+
+    from .messaging import create_channel, post
+    from .test_ask_proposals import _apply, _conversation, _propose
+    from .test_pages import create
+    from .test_private_pages import change
+
+    channel = await create_channel(world.owner, world.general, "plans")
+    source = await create(world.owner, world.general, "Source")
+    cursor = await publish(db, "test.start", realtime.to_users([world.editor.id]))
+    await post(world.owner, channel, "Before withdrawal")
+    conv = await _conversation(db, world.owner, world.acme)
+    proposal = await _propose(
+        world.owner,
+        conv,
+        "post_message",
+        {"conversation_id": channel["id"], "text": "Withdrawn detail"},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    applied = await _apply(world.owner, conv, proposal.proposal.id)
+    assert applied.status_code == 200
+    connection = Connection(world.editor.principal, "hash")
+    hub = realtime.Hub()
+    hub.last_seq = cursor
+    hub._connections[world.editor.id] = {connection}
+
+    class Socket:
+        frames = []
+
+        async def send_text(self, text):
+            self.frames.append(text)
+            if "Before withdrawal" in text:
+                await change(world.owner, source, "author")
+
+        async def close(self, code, reason):
+            pass
+
+    socket = Socket()
+    if replay:
+        await _greet(socket, connection, cursor)
+    else:
+        await hub._dispatch_stored()
+        connection.queue.put_nowait(None)
+        await _write(socket, connection)
+    assert "Before withdrawal" in str(socket.frames)
+    assert "Withdrawn detail" not in str(socket.frames)
+    assert (await world.editor.client.get(f"/conversations/{channel['id']}")).status_code == 200

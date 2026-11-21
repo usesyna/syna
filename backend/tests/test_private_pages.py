@@ -26,6 +26,16 @@ from .test_pages import create, write
 from .test_stale_pages import age, stale
 
 
+@pytest.fixture
+async def tree_sharing_clearance(world):
+    # Whole-tree sharing requires clearance at every configured level.
+    for actor in (world.editor, world.admin):
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{actor.id}", json={"clearance_rank": 30}
+        )
+        assert response.status_code == 200
+
+
 async def change(actor, page, mode, *, expect=200, confirm=True, members=()):
     token = None
     if mode == "project" and confirm and expect == 200:
@@ -43,6 +53,7 @@ async def change(actor, page, mode, *, expect=200, confirm=True, members=()):
     return response.json()
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_private_subtree_across_read_paths(api, world, db, monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
     install_embeddings(monkeypatch)
@@ -108,6 +119,7 @@ async def test_private_subtree_across_read_paths(api, world, db, monkeypatch, tm
                 assert draft["id"] not in str(listing.data)
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_create_share_clearance_and_departure(world, db):
     author = world.editor
     page = await create(author, world.general, "Notes", private=True)
@@ -134,6 +146,7 @@ async def test_create_share_clearance_and_departure(world, db):
     assert await db.scalar(stamp) is not None
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_admin_choice_and_content_free_notice(world):
     page = await create(world.editor, world.general, "Secret label")
     await change(world.admin, page, "author")
@@ -169,6 +182,7 @@ async def test_private_upload_move_and_copy_keep_the_page_closed(world):
     assert files.json() == []
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_import_report_and_audit_follow_privacy(api, world, monkeypatch, tmp_path):
     from .documents import make_zip
     from .test_imports import run_import
@@ -200,6 +214,7 @@ async def test_whiteboard_card_cannot_resolve_private_page(world):
     assert target["id"] not in scene.text
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_privatizing_a_source_withholds_earlier_ask_turns_and_queued_rules(world, db):
     await only_defaults(world.acme)
     page = await create(world.editor, world.general, "Draft")
@@ -226,6 +241,7 @@ async def test_privatizing_a_source_withholds_earlier_ask_turns_and_queued_rules
     assert not any(rule["id"] in job["queueing_lock"] for job in await waiting_jobs())
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_purging_private_evidence_retires_the_fact(world, db):
     private = await create(world.owner, world.general, "Personal", private=True)
     shared = await create(world.editor, world.general, "Public")
@@ -244,6 +260,7 @@ async def test_purging_private_evidence_retires_the_fact(world, db):
         assert (await actor.client.get(f"/memory/items/{fact.id}")).status_code == 404
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_saved_artifacts_close_with_the_source_after_the_conversation_is_deleted(
     world, api, db
 ):
@@ -282,6 +299,7 @@ async def test_saved_artifacts_close_with_the_source_after_the_conversation_is_d
         assert (await reader.client.get(f"/pages/{page_id}/content")).status_code == 404
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_content_reads_use_the_authorized_snapshot(world, db):
     from fastapi import HTTPException
 
@@ -305,6 +323,7 @@ async def test_content_reads_use_the_authorized_snapshot(world, db):
     assert error.value.status_code == 404
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_project_confirmation_expires_when_clearance_changes(world):
     page = await create(world.editor, world.general, "Private", private=True, level_rank=10)
     preview = await change(world.editor, page, "project", confirm=False)
@@ -323,6 +342,7 @@ async def test_project_confirmation_expires_when_clearance_changes(world):
     assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 200
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_private_mentions_vanish_from_snapshots_publication_mcp_and_export(
     api, world, monkeypatch, tmp_path
 ):
@@ -391,6 +411,7 @@ async def test_subtree_preview_and_copy_do_not_reveal_a_private_child(api, world
     assert (stayed["parent_id"], stayed["project_id"]) == (None, world.general)
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_cursors_require_a_still_visible_source(world):
     page = await create(world.editor, world.general, "Source")
     thread = await notices.open_thread(
@@ -409,8 +430,9 @@ async def test_cursors_require_a_still_visible_source(world):
     assert (await world.owner.client.get("/comment-threads/mine")).json()["next_cursor"] is None
 
 
-async def test_duplicate_saved_row_and_independent_child_follow_withdrawal(world, db, monkeypatch):
-    from .database_support import create_database
+@pytest.mark.usefixtures("tree_sharing_clearance")
+async def test_duplicate_saved_row_and_independent_child_follow_withdrawal(world, db):
+    from .database_support import create_database, create_row
     from .test_ask_proposals import _apply, _conversation, _propose
 
     actor = world.editor
@@ -431,36 +453,30 @@ async def test_duplicate_saved_row_and_independent_child_follow_withdrawal(world
     from alembic.script import ScriptDirectory
     from sqlalchemy import delete
 
-    from syna import events
     from syna.pages.models import ContentDependency
 
-    # Reproduce the old route that emitted page.create but no source-to-copy event.
-    emit = events.emit
-
-    async def legacy_emit(session, action, **kwargs):
-        if action != "database_row.duplicate":
-            return await emit(session, action, **kwargs)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(events, "emit", legacy_emit)
-        copied = await actor.client.post(f"/database-rows/{row['id']}/duplicate")
+    copied = await actor.client.post(f"/database-rows/{row['id']}/duplicate")
     assert copied.status_code == 201, copied.text
     await db.execute(
         delete(ContentDependency).where(
             ContentDependency.target_id == uuid.UUID(copied.json()["id"])
         )
     )
+    child = await create(actor, world.general, "Independent child", parent_id=row["id"])
+    independent = await create_row(actor, database, "Independent row")
+    await db.commit()
+    await change(actor, source, "author")
     migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("547263946591")
     await migration.module._recover(await db.connection())
     await db.commit()
-    child = await create(actor, world.general, "Independent", parent_id=row["id"])
-    await change(actor, source, "author")
+    assert (await world.owner.client.get(f"/database-rows/{independent['id']}")).status_code == 200
     for row_id in (row["id"], copied.json()["id"]):
         assert (await world.owner.client.get(f"/database-rows/{row_id}")).status_code == 404
     visible = await world.owner.client.get(f"/pages/{child['id']}")
     assert visible.json()["parent_id"] is None
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_updates_and_uncited_inputs_close_with_the_source(world, db):
     from .database_support import create_database, create_row
     from .test_ask_proposals import _apply, _conversation, _propose
@@ -524,6 +540,7 @@ async def test_saved_page_refuses_lowering_wider_move_and_publication(world, db)
     await sharing.preview(actor, page_id, expect=403)
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_comment_queries_recheck_a_thread_after_revocation(world, db, monkeypatch):
     from syna.comments import service
 
@@ -566,6 +583,7 @@ async def test_revoked_link_cannot_read_a_new_version(world, db):
     assert await service._publication(db, opened.link) is None
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_stalled_room_delivery_releases_revocation(world, monkeypatch):
     import asyncio
 
@@ -624,6 +642,7 @@ async def test_hidden_parent_is_omitted_from_metadata_and_archive(world, db, tmp
     assert all(parent["id"].encode() not in archive.read(path) for path in archive.namelist())
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_historical_rule_and_run_audit_follows_page_visibility(api, world, db):
     from syna import events
     from syna.audit.models import AuditEvent
@@ -671,6 +690,7 @@ async def test_historical_rule_and_run_audit_follows_page_visibility(api, world,
         assert rule["id"] not in str(await api.audit(world.owner, world.acme, action=action))
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_sourced_note_board_and_message_follow_withdrawal(world, db):
     from .messaging import open_direct
     from .test_ask_proposals import _apply, _conversation, _propose
@@ -720,6 +740,7 @@ async def test_sourced_note_board_and_message_follow_withdrawal(world, db):
         assert text not in response.text
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_migration_withdraws_existing_updates_from_a_revoked_source(world, db):
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -754,6 +775,7 @@ async def test_migration_withdraws_existing_updates_from_a_revoked_source(world,
     assert (await world.owner.client.get(f"/pages/{page['id']}")).status_code == 404
 
 
+@pytest.mark.usefixtures("tree_sharing_clearance")
 async def test_reads_of_rules_and_links_recheck_the_host(world, db, monkeypatch):
     from syna.automations import service as automations
     from syna.mcp import tools
@@ -807,3 +829,14 @@ async def test_public_body_rechecks_the_confirmer_in_its_query(world, db, monkey
 
     monkeypatch.setattr(service.content, "publication", after_demotion)
     assert await service._publication(db, opened.link) is None
+
+
+async def test_privacy_preview_does_not_reveal_a_higher_clearance_descendant(world):
+    roots = [await create(world.editor, world.general, name) for name in ("A", "B")]
+    await create(world.owner, world.general, "Hidden", parent_id=roots[1]["id"], level_rank=30)
+    for confirm in (False, True):
+        outcomes = [
+            await change(world.editor, root, "author", confirm=confirm, expect=403)
+            for root in roots
+        ]
+        assert outcomes[0] == outcomes[1]

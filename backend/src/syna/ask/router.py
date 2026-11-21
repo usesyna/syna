@@ -47,7 +47,7 @@ import logging
 import time
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated
@@ -61,6 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import errors, events, permissions
 from syna.ask import agent, conversations, health, proposals, provenance, service
 from syna.ask.models import AskConversation
+from syna.ask.provenance import recheck
 from syna.ask.schemas import (
     AskAnswerAction,
     AskConversationDetail,
@@ -99,6 +100,7 @@ from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
 from syna.permissions import Principal, ProjectAccess, require_project_role
+from syna.search import service as search
 from syna.search.service import readable_now
 
 router = APIRouter(tags=["ask"])
@@ -340,6 +342,48 @@ async def _discard_failed(session: AsyncSession, principal: Principal, turn_id: 
             logger.exception("Discarding the proposals of a failed turn failed")
 
 
+async def _stream_allowed(
+    principal: Principal,
+    ask: _Ask,
+    turn: agent.AgentTurn | None,
+    start: AskStart | None,
+    previews: Sequence[AskProposalOut] = (),
+) -> bool:
+    # Each delivery observes committed revocations, including changes made while
+    # the provider was producing its next chunk.
+    async with SessionLocal() as session:
+        if not await still_valid(session, principal):
+            return False
+        if ask.project_id and not await permissions.get_project_access(
+            session, principal, ask.project_id
+        ):
+            return False
+        if ask.workspace_id and not await permissions.get_workspace_access(
+            session, principal, ask.workspace_id
+        ):
+            return False
+        if previews:
+            current = await proposals.of_turns(session, principal, {p.turn_id for p in previews})
+            visible = {
+                p.proposal.id for entries in current.values() for p in entries if not p.restricted
+            }
+            if any(not p.restricted and p.id not in visible for p in previews):
+                return False
+        if turn is not None:
+            return not (await recheck(session, turn.principal, turn.held, in_trash=True)).unreadable
+        if start is None:
+            return True
+        inputs = {*start.history_items, *(source.passage.item_id for source in start.sources)}
+        current = await search.readable_now(
+            session,
+            principal,
+            inputs,
+            workspace_ids=[ask.workspace_id] if ask.workspace_id else None,
+            project_ids=[ask.project_id] if ask.project_id else None,
+        )
+        return inputs == current.keys()
+
+
 def _sse(event: str, data: BaseModel) -> bytes:
     return f"event: {event}\ndata: {data.model_dump_json()}\n\n".encode()
 
@@ -446,12 +490,21 @@ async def ask_question_stream(
                 while result is None:
                     unavailable = False
                     async for event in events:
+                        if isinstance(event, AskStart):
+                            await stream_session.rollback()
+                            start, written = event, []
+                        previews = [event.proposal] if isinstance(event, agent.Proposed) else ()
+                        if not isinstance(
+                            event, (AskResult, agent.Unavailable)
+                        ) and not await _stream_allowed(principal, ask, turn, start, previews):
+                            start = None
+                            await events.aclose()
+                            if turn is not None:
+                                await _discard_failed(stream_session, principal, turn.turn_id)
+                            yield _sse("error", AskStreamError())
+                            return
                         match event:
                             case AskStart():
-                                # Retrieval is over: no transaction stays open while the
-                                # model writes.
-                                await stream_session.rollback()
-                                start, written = event, []
                                 if not await readable():
                                     raise _StreamRevoked
                                 sources = [AskSourceOut.of(source) for source in event.sources]
@@ -520,6 +573,18 @@ async def ask_question_stream(
                     saved = _saved(payload, ask, turn)
                     await _save_stopped(stream_session, principal, ask, events, stopped, saved)
                 raise
+            # A withheld result contains the original question and fixed tool statuses.
+            # Its content-free terminal event still requires a live credential and scope.
+            if (
+                shown.withheld
+                and result.answer is None
+                and not shown.sources
+                and not shown.proposals
+            ):
+                turn = start = None
+            if not await _stream_allowed(principal, ask, turn, start, shown.proposals):
+                yield _sse("error", AskStreamError())
+                return
             yield _sse("result", shown)
 
     return StreamingResponse(

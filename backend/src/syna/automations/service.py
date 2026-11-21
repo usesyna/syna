@@ -1217,6 +1217,7 @@ async def _keep_detached_inputs(session, principal, binding):
     await provenance.recheck(session, [binding])
     inputs = {*binding.input_ids, *binding.source_ids}
     placement = Provenance()
+    inputs.update(await dependencies.inherited_inputs(session, [binding.id], placement))
     placement.add(*(await readable_by_id(session, principal, inputs)).values())
     await dependencies.record(
         session,

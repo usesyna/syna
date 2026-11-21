@@ -119,6 +119,7 @@ class Collaborator:
         self.socket = socket
         self.doc: Doc = Doc()
         self.synced = asyncio.Event()
+        self.writable = None
         # Awareness states as last relayed by the server, this client's own included.
         self.awareness: dict[int, Any] = {}
         self._clock = 0
@@ -148,6 +149,8 @@ class Collaborator:
                         await self.socket.send(reply)
                     if message[1] == YSyncMessageType.SYNC_STEP2:
                         self.synced.set()
+                elif message in (realtime._READ_ONLY, realtime._WRITABLE):
+                    self.writable = message == realtime._WRITABLE
                 elif message[0] == YMessageType.AWARENESS:
                     decoder = Decoder(read_message(message[1:]))
                     for _ in range(decoder.read_var_uint()):
@@ -1487,15 +1490,15 @@ async def test_private_page_disconnects_existing_admin(
     world: World, server: Server, monkeypatch
 ) -> None:
     monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
-    page = await create(world.editor, world.general, "Notes")
+    page = await create(world.owner, world.general, "Notes")
     admin = await Collaborator.join(server, world.admin, page)
     await admin.synced.wait()
-    response = await world.editor.client.put(
+    response = await world.owner.client.put(
         f"/pages/{page['id']}/privacy", json={"mode": "author", "confirm": True}
     )
     assert response.status_code == 200, response.text
     assert await admin.closed() == 4403
-    assert await (await Collaborator.join(server, world.owner, page)).closed() == 4403
+    assert await (await Collaborator.join(server, world.editor, page)).closed() == 4403
 
 
 async def test_frames_recheck_access_with_a_delayed_privacy_listener(world, server, monkeypatch):
@@ -1503,12 +1506,12 @@ async def test_frames_recheck_access_with_a_delayed_privacy_listener(world, serv
 
     monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
     monkeypatch.setattr(realtime.RoomManager, "recheck_all", lambda self: None)
-    page = await create(world.editor, world.general, "Shared")
+    page = await create(world.owner, world.general, "Shared")
     peer = await Collaborator.join(server, world.admin, page)
-    author = await Collaborator.join(server, world.editor, page)
+    author = await Collaborator.join(server, world.owner, page)
     await peer.delivered()
     await author.delivered()
-    await change(world.editor, page, "author")
+    await change(world.owner, page, "author")
     await author.type("Current private text")
     assert await peer.closed() == 4403
     assert "Current private text" not in peer.text
@@ -1521,8 +1524,14 @@ async def test_sync_omits_a_private_page_mention(world, server):
     target = await create(world.editor, world.general, "Draft", private=True)
     host = await create(world.editor, world.general, "Handbook")
     await settle(host["id"], ["Shared text", ("mention", target["id"])])
-    peer = await Collaborator.join(server, world.admin, host)
+    endpoint = host["id"] + "?capability=1"
+    author = await Collaborator.join(server, world.editor, endpoint)
+    await author.delivered()
+    assert author.writable is True
+    await author.leave()
+    peer = await Collaborator.join(server, world.admin, endpoint)
     await peer.delivered()
+    assert peer.writable is False
     assert "Shared text" in peer.text
     assert target["id"].encode() not in peer.doc.get_update()
     await peer.leave()

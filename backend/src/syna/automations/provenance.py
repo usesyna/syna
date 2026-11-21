@@ -65,6 +65,24 @@ async def _store(session: AsyncSession, page_id: uuid.UUID, doc: document.Doc) -
     await session.execute(select(func.pg_notify(STORED_CHANNEL, str(page_id))))
 
 
+async def _place_allowed(session: AsyncSession, binding: AutomationPageBlock, page: Page) -> bool:
+    """Whether the recorded provenance of the block may still be shown where it is."""
+    if session.info.get("legacy_page_sources"):
+        return True
+    from syna.auth.principal import principal_of_user
+    from syna.errors import ApiError
+
+    rule = await session.get_one(AutomationRule, binding.rule_id)
+    principal = await principal_of_user(session, rule.owner_id)
+    try:
+        await dependencies.check_place(
+            session, principal, binding.id, page.workspace_id, page.project_id, page.level_rank
+        )
+    except ApiError:
+        return False
+    return True
+
+
 async def _document(session: AsyncSession, page_id: uuid.UUID) -> document.Doc:
     return document.load(
         await session.scalar(select(Page.state).where(Page.id == page_id).with_for_update())
@@ -118,7 +136,9 @@ async def recheck(
             continue
         place = (page.workspace_id, page.project_id, page.level_rank, page.id)
         retained = await page_scope(session, *place, include_trashed_projects=True)
-        if not await inputs_in_scope(session, binding.input_ids, retained):
+        if not await inputs_in_scope(
+            session, binding.input_ids, retained
+        ) or not await _place_allowed(session, binding, page):
             await blank(session, binding)
         elif binding.suspended_content is not None:
             # Only installations upgraded from physical suspension have saved blocks.

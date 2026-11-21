@@ -1418,7 +1418,9 @@ async def test_widening_a_page_blanks_what_its_new_readers_may_not_read(
 ) -> None:
     await only_defaults(world.acme)
     board = await create(world.owner, world.general, "Board", level_rank=20)
-    await note(db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger", level_rank=20)
+    source = await note(
+        db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger", level_rank=20
+    )
     hidden = await create(world.owner, world.secret, "Deals")
     await note(db, world.owner, world.secret, "Deal", f"{INSTRUCTION}: acquisition")
     await add_block(world.owner, board)
@@ -1426,6 +1428,14 @@ async def test_widening_a_page_blanks_what_its_new_readers_may_not_read(
     await run_due()
     for page in (board, hidden):
         assert "Everything is on track." in (await content(world.owner, page))["text"]
+
+    # The current public revision no longer contains the confidential detail.
+    await db.execute(
+        sa_update(MemoryItem)
+        .where(MemoryItem.id == source.id)
+        .values(level_rank=0, body="Public revision")
+    )
+    await db.commit()
 
     lowered = await world.owner.client.put(
         f"/pages/{board['id']}/level", json={"level_rank": 10, "confirm_lowering": True}

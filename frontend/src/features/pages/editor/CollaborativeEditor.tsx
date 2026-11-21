@@ -122,8 +122,9 @@ function BoundEditor({
   openTemplates,
   writing,
   user,
-  canEdit,
+  canEdit: roleCanEdit,
   editable,
+  onWriteCapability,
   onStatus,
   onPeople,
   controlsRef,
@@ -133,6 +134,9 @@ function BoundEditor({
   const { i18n } = useTranslation('pages')
   const language = (i18n.resolvedLanguage ?? i18n.language)?.split('-')[0] === 'it' ? 'it' : 'en'
   const { doc, provider } = session
+  const writable = useSyncExternalStore(session.subscribeWrite, session.writable)
+  const canEdit = roleCanEdit && writable
+  useEffect(() => onWriteCapability(writable), [writable, onWriteCapability])
 
   const editor = useCreateBlockNote(
     withCollaboration({
@@ -184,7 +188,7 @@ function BoundEditor({
             if (first) editor.setTextCursorPosition(first, 'start')
             editor.focus()
             const text = typed?.()
-            if (text) typeInto(editor.prosemirrorView, text)
+            if (text && session.writable()) typeInto(editor.prosemirrorView, text)
           })
         if (provider.synced) focus()
         else provider.once('sync', focus)
@@ -198,6 +202,7 @@ function BoundEditor({
       controlsRef.current = null
     }
   }, [
+    session,
     doc,
     provider,
     editor,
@@ -226,7 +231,7 @@ function BoundEditor({
   return (
     <BlockNoteView
       editor={editor}
-      editable={editable}
+      editable={editable && canEdit}
       theme={editorTheme}
       slashMenu={false}
       sideMenu={false}

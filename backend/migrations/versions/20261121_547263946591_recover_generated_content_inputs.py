@@ -58,16 +58,13 @@ async def _recover(connection):
         posts = await session.execute(
             sa.text("""
             SELECT m.id, c.workspace_id, c.id AS channel_id, rule.owner_id AS author,
-                ARRAY(SELECT DISTINCT unnest(r.input_ids) FROM automation_runs r
-                      WHERE r.rule_id = rule.id
-                        AND m.created_at BETWEEN r.created_at AND r.finished_at
-                ) AS inputs
+                ARRAY(SELECT DISTINCT (ref->>'id')::uuid FROM jsonb_array_elements(m.mentions) ref
+                      WHERE ref->>'type' = 'memory') AS inputs
             FROM messages m JOIN conversations c ON c.id = m.conversation_id
             LEFT JOIN automation_rules rule ON m.integration->>'source' = 'automation:' || rule.id
             WHERE m.integration->>'source' LIKE 'automation:%' AND m.deleted_at IS NULL
             UNION ALL
-            SELECT m.id, c.workspace_id, c.id, r.user_id, CASE WHEN r.item_ids IS NOT NULL
-                THEN array_append(r.item_ids, r.message_id) END
+            SELECT m.id, c.workspace_id, c.id, r.user_id, array_append(r.item_ids, r.message_id)
             FROM assistant_requests r JOIN messages m ON m.id = r.reply_id
             JOIN conversations c ON c.id = m.conversation_id
             WHERE r.outcome = 'answered' AND m.deleted_at IS NULL
@@ -76,43 +73,20 @@ async def _recover(connection):
         pending = []
         for post in posts:
             dep = await dependencies.record(
-                session, post.workspace_id, "message", post.id, post.inputs or [uuid.UUID(int=0)]
+                session, post.workspace_id, "message", post.id, post.inputs or []
             )
             pending.append((dep, post.author, InConversation(post.channel_id), []))
 
-        # A browser copy has the same database as its source at creation. Earlier
-        # releases kept that parent and creation time, even when a row later moved
-        # or its source was purged. A subsequent edit can change every copied field.
+        # Only an explicit copy event identifies the source of a browser or MCP duplicate.
         copies = await session.execute(
             sa.text("""
-            WITH saved AS (
-                SELECT a.target_id AS database_id, x.id::uuid AS source_id, a.created_at
-                FROM audit_events a
-                CROSS JOIN LATERAL jsonb_array_elements_text(a.metadata->'row_ids') x(id)
-                WHERE a.action = 'assistant.write' AND a.metadata->>'tool' = 'create_rows'
-                UNION
-                SELECT creation.metadata->>'parent_id', a.target_id::uuid, a.created_at
-                FROM audit_events a JOIN audit_events creation ON creation.target_id = a.target_id
-                    AND creation.action = 'page.create' AND creation.metadata->>'kind' = 'row'
-                WHERE a.action = 'assistant.write' AND a.metadata->>'tool' = 'update_row'
-            )
-            SELECT p.id, coalesce(
-                array_agg(DISTINCT (known.metadata->>'source_row_id')::uuid)
-                    FILTER (WHERE known.id IS NOT NULL),
-                array_agg(DISTINCT saved.source_id)) AS inputs
-            FROM pages p JOIN audit_events creation ON creation.target_id = p.id::text
-                AND creation.action = 'page.create'
-            JOIN saved ON creation.metadata->>'parent_id' = saved.database_id
-                AND creation.created_at > saved.created_at AND p.id <> saved.source_id
-            LEFT JOIN audit_events known ON known.target_id = p.id::text AND
-                (known.action = 'database_row.duplicate' OR
-                 (known.action = 'mcp.write' AND known.metadata->>'tool' = 'duplicate_row'))
-            WHERE p.kind = 'row' AND NOT EXISTS (
-                SELECT 1 FROM audiences au WHERE au.id = p.audience_id AND au.closed_at IS NOT NULL
-            ) AND NOT EXISTS (
-                SELECT 1 FROM audit_events a WHERE a.action IN ('assistant.write','mcp.write')
-                    AND a.metadata->>'tool' = 'create_rows' AND a.metadata->'row_ids' ? p.id::text
-            )
+            SELECT p.id, array_agg(DISTINCT (a.metadata->>'source_row_id')::uuid) AS inputs
+            FROM pages p JOIN audit_events a ON a.target_id = p.id::text
+            WHERE p.kind = 'row' AND a.metadata->>'source_row_id' IS NOT NULL
+              AND (a.action = 'database_row.duplicate' OR
+                   (a.action = 'mcp.write' AND a.metadata->>'tool' = 'duplicate_row'))
+              AND NOT EXISTS (SELECT 1 FROM audiences au
+                              WHERE au.id = p.audience_id AND au.closed_at IS NOT NULL)
             GROUP BY p.id ORDER BY min(p.created_at)
         """)
         )
@@ -132,9 +106,9 @@ async def _recover(connection):
         await session.flush()
         pending.extend(await _recover_message_reads(session))
         for dep, author, placement, pages in pending:
-            if dep is None or dep not in session:
+            if dep is None or dep not in session or author is None:
                 continue
-            principal = await principal_of_user(session, author or uuid.UUID(int=0))
+            principal = await principal_of_user(session, author)
             try:
                 await dependencies.check_records(session, principal, [dep], placement)
             except ApiError:
@@ -145,7 +119,7 @@ async def _recover(connection):
 
 
 async def _recover_message_reads(session):
-    """Old reads identified the conversation. Cover every message it could have supplied."""
+    """Recover only messages explicitly identified by a stored read."""
     from syna.ask.models import AskProposal, AskTurn
     from syna.ask.provenance import InConversation, Place, Provenance, SourceKind, readable_by_id
     from syna.auth.principal import principal_of_user
@@ -175,9 +149,20 @@ async def _recover_message_reads(session):
                     conversations.pop(source.conversation_id, None)
             if not conversations:
                 continue
+            explicit = {source.id for source in provenance.sources.values()}
+            if isinstance(row, ContentDependency):
+                explicit.update(row.source_ids)
+            if isinstance(row, AskTurn):
+                explicit.update(row.item_ids)
+                explicit.update(
+                    uuid.UUID(item["id"])
+                    for step in row.steps
+                    for item in step.get("items", ())
+                    if item.get("kind") == "message"
+                )
             messages = await session.execute(
                 sa.select(Message.id, Message.conversation_id).where(
-                    Message.conversation_id.in_(conversations), Message.created_at <= row.created_at
+                    Message.conversation_id.in_(conversations), Message.id.in_(explicit)
                 )
             )
             inputs = set()

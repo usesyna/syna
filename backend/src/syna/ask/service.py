@@ -223,6 +223,7 @@ class AskSource:
 
     number: int
     passage: RetrievedChunk | ToolSource
+    excerpt_inputs: tuple[uuid.UUID, ...] = ()
 
     @property
     def input_ids(self) -> tuple[uuid.UUID, ...]:

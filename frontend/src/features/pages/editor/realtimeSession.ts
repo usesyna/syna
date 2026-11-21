@@ -5,6 +5,8 @@ import * as Y from 'yjs'
 export interface RealtimeSession {
   doc: Y.Doc
   provider: WebsocketProvider
+  writable: () => boolean
+  subscribeWrite: (listener: () => void) => () => void
 }
 
 interface Entry {
@@ -132,10 +134,35 @@ export function realtimeSessions(endpoint: string) {
       const provider = new WebsocketProvider(realtimeUrl(), id, doc, {
         connect: false,
         disableBc: true,
-        params: endpoint === 'pages' ? { ack: '1' } : undefined,
+        params: endpoint === 'pages' ? { ack: '1', capability: '1' } : {},
         ...(endpoint === 'pages' ? { WebSocketPolyfill: PageSocket } : {}),
       })
-      entry = { session: { doc, provider }, users: 0, timer: null }
+      let writable = false
+      const listeners = new Set<() => void>()
+      const setWritable = (value: boolean) => {
+        if (writable === value) return
+        writable = value
+        for (const listener of listeners) listener()
+      }
+      // Capability frames precede the first sync of each page connection.
+      provider.messageHandlers[8] = () => setWritable(false)
+      provider.messageHandlers[9] = () => setWritable(true)
+      provider.on('status', ({ status }: { status: string }) => {
+        if (status !== 'connected') setWritable(false)
+      })
+      entry = {
+        session: {
+          doc,
+          provider,
+          writable: () => writable,
+          subscribeWrite(listener) {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+          },
+        },
+        users: 0,
+        timer: null,
+      }
       entries.set(id, entry)
       releaseLater(id, entry)
     }

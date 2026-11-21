@@ -9,6 +9,7 @@ again before its result leaves (``syna.mcp.authorization``). A refusal of any ki
 """
 
 import logging
+import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,13 +34,17 @@ from syna.mcp import review as _review  # noqa: F401
 from syna.mcp import sources as _sources  # noqa: F401
 from syna.mcp import tools
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
+from syna.memory.models import MemoryItem
 from syna.messaging.models import Message
 from syna.pages import dependencies
+from syna.pages import service as pages
+from syna.pages.models import Page
 
 logger = logging.getLogger(__name__)
 
 # The state Postgres gives the transaction it ends to settle a deadlock.
 DEADLOCK = "40P01"
+EXCERPT_LENGTH = 280
 
 # (class, primary key) -> the access columns of a content row, as the call loaded it.
 type Loaded = dict[tuple[type, Any], dict[str, Any]]
@@ -66,6 +71,9 @@ class Invocation:
     computed: Loaded = field(default_factory=dict)
 
     inherited: Provenance = field(default_factory=Provenance)
+
+    excerpts: dict[uuid.UUID, str] = field(default_factory=dict)
+    excerpt_inputs: dict[uuid.UUID, set[uuid.UUID]] = field(default_factory=dict)
 
     @property
     def code(self) -> str | None:
@@ -168,6 +176,8 @@ async def invoke(
     error: tools.ToolError | None = None
     private: frozenset[Any] = frozenset()
     snapshot = isinstance(actor, tools.AssistantActor) and not spec.writes
+    excerpts = {}
+    excerpt_inputs = {}
     inherited = Provenance()
     async with SessionLocal() as session:
         if snapshot:
@@ -189,20 +199,34 @@ async def invoke(
             if snapshot:
                 # Read the lineage in the same snapshot as the tool's text. Withdrawing
                 # a region can leave its host readable and consume its dependency.
-                keys = (
-                    call.authorization.loaded.keys()
-                    | _shown(call)
-                    | call.authorization.seen.keys()
-                    | call.authorization.depends.keys()
+                cited_keys = (
+                    call.authorization.loaded.keys() | _shown(call) | call.authorization.seen.keys()
                 )
-                ids = {key[0] for _, key in keys}
-                inputs = await dependencies.inherited_inputs(session, ids, inherited)
+                ids = {key[0] for _, key in cited_keys | call.authorization.depends.keys()}
+                inputs = await dependencies.inherited_inputs(
+                    session, ids, inherited, by_target=excerpt_inputs
+                )
                 inputs.update(key[0] for cls, key in call.authorization.depends if cls is Message)
                 current = await readable_by_id(session, principal, inputs | ids, in_trash=True)
                 if not inputs <= current.keys():
                     raise tools.ToolError(
                         "content.source_unavailable", "A source is no longer available"
                     )
+                # Capture citations in the snapshot that supplied their dependencies.
+                cited = {key[0] for _, key in cited_keys}
+                for row in current.values():
+                    if row.id in cited and isinstance(row, MemoryItem):
+                        excerpts[row.id] = " ".join((row.summary or row.body or "").split())[
+                            :EXCERPT_LENGTH
+                        ]
+                page_ids = [i for i in cited if isinstance(current.get(i), Page)]
+                if page_ids:
+                    for page_id, text in await session.execute(
+                        pages.visible_pages(principal)
+                        .with_only_columns(Page.id, Page.content_text)
+                        .where(Page.id.in_(page_ids))
+                    ):
+                        excerpts[page_id] = " ".join(text.split())[:EXCERPT_LENGTH]
                 inherited.add(*current.values())
                 # Recheck authorization in a fresh transaction before releasing the text.
                 await session.commit()
@@ -266,4 +290,6 @@ async def invoke(
         computed=computed,
         private_projects=private,
         inherited=inherited,
+        excerpts=excerpts,
+        excerpt_inputs=excerpt_inputs,
     )

@@ -107,6 +107,10 @@ async def change(
             "page.private_author",
             "Only the author or a project admin may make this page private",
         )
+    if not await service._full_clearance(session, found):
+        raise ApiError(
+            403, "page.private_clearance", "Changing tree sharing requires full clearance"
+        )
     if page.parent_id and await session.scalar(
         select(Page.audience_id).where(Page.id == page.parent_id)
     ):
@@ -130,13 +134,6 @@ async def change(
     tree = select(
         service._subtree(page.id, Page.audience_id.is_not_distinct_from(page.audience_id)).c.id
     )
-    # A nested page with its own private audience keeps that audience.
-    if await session.scalar(
-        select(Page.id)
-        .where(Page.id.in_(tree), Page.level_rank > found.access.clearance_rank)
-        .limit(1)
-    ):
-        raise ApiError(403, "page.private_clearance", "Sharing requires sufficient clearance")
     rows = (
         await session.execute(
             select(

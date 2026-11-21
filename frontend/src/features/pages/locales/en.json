@@ -151,7 +151,7 @@
     "offlineUnsent": "Offline, your changes will sync when you are back",
     "stopped": "Not saving",
     "readOnly": "Read only",
-    "readOnlyHelp": "You can read this page. To change it you need the editor role in this project.",
+    "readOnlyHelp": "You can read the document in this session.",
     "uploading": "Uploading, {{percent}}%"
   },
   "notice": {

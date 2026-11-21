@@ -83,6 +83,7 @@ function RowPeekDocument({ rowId, mode, position, onStep, onClose }: Omit<RowPee
     if (controlsRef.current) controlsRef.current.focusStart()
     else focusWhenReady.current = true
   }
+  const [writable, setWritable] = useState(false)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [titlePending, setTitlePending] = useState(false)
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
@@ -179,7 +180,11 @@ function RowPeekDocument({ rowId, mode, position, onStep, onClose }: Omit<RowPee
         {navigation}
         <span className="flex-1" />
         <span className="px-1 text-xs whitespace-nowrap text-fg-subtle">
-          <SyncIndicator status={saveStatus} readOnly={!editable} uploadProgress={null} />
+          <SyncIndicator
+            status={saveStatus}
+            readOnly={!editable || !writable}
+            uploadProgress={null}
+          />
         </span>
         {mode === 'center' ? (
           <Button size="sm" variant="ghost" onClick={expand}>
@@ -325,6 +330,7 @@ function RowPeekDocument({ rowId, mode, position, onStep, onClose }: Omit<RowPee
                 canEdit={editable}
                 editable={editable}
                 onStatus={onStatus}
+                onWriteCapability={setWritable}
                 onPeople={onPeople}
                 controlsRef={controlsRef}
                 onReady={onReady}

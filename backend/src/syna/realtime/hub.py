@@ -98,9 +98,9 @@ class Connection:
         self.last_seq = 0
         self.closing: tuple[int, str] | None = None
         # (seq, frame, recipients, epoch) of each frame waiting to be sent.
-        self.queue: asyncio.Queue[tuple[int | None, str, Recipients | None, int] | None] = (
-            asyncio.Queue(QUEUE_SIZE)
-        )
+        self.queue: asyncio.Queue[
+            tuple[int | None, str, Recipients | None, int, str | None] | None
+        ] = asyncio.Queue(QUEUE_SIZE)
         # Grows with every change that may have revoked access (see ``revoke``).
         self.epoch = 0
         self.rechecked: dict[Recipients, bool] = {}
@@ -114,11 +114,17 @@ class Connection:
     def user_id(self) -> uuid.UUID:
         return self.principal.user_id
 
-    def send(self, text: str, seq: int | None = None, recipients: Recipients | None = None) -> None:
+    def send(
+        self,
+        text: str,
+        seq: int | None = None,
+        recipients: Recipients | None = None,
+        subject: str | None = None,
+    ) -> None:
         if self.closing is not None:
             return
         try:
-            self.queue.put_nowait((seq, text, recipients, self.epoch))
+            self.queue.put_nowait((seq, text, recipients, self.epoch, subject))
         except asyncio.QueueFull:
             self.close(CLOSE_SLOW_CONSUMER, "Too many events are waiting: reconnect")
 
@@ -138,7 +144,12 @@ class Connection:
 
 
 async def _still_allowed(
-    connection: Connection, recipients: Recipients, *, cached: bool = False
+    connection: Connection,
+    recipients: Recipients,
+    *,
+    cached: bool = False,
+    subject: str | None = None,
+    seq: int | None = None,
 ) -> bool:
     """Whether a frame for ``recipients`` may go to the connection by the access of now.
 
@@ -147,6 +158,8 @@ async def _still_allowed(
     a resuming client) uses again the answer given for the same audience since the last
     revocation.
     """
+    if subject:
+        cached = False
     if cached and recipients in connection.rechecked:
         return connection.rechecked[recipients]
     epoch = connection.epoch
@@ -154,9 +167,32 @@ async def _still_allowed(
         allowed = bool(
             await resolve(session, recipients, [connection.user_id])
         ) and not await TwoStepHold(recipients).holds_out(session, connection)
+        if allowed and subject:
+            # An edit or withdrawal forgets the exact event, even if the recipient
+            # still reads the conversation and the revocation notification is delayed.
+            allowed = (
+                await session.scalar(
+                    select(RealtimeEvent.seq).where(
+                        RealtimeEvent.seq == seq, RealtimeEvent.subject == subject
+                    )
+                )
+                is not None
+            )
+            if allowed and subject.startswith("message:"):
+                from syna.messaging import messages
+
+                try:
+                    message, _ = await messages.require_message(
+                        session, connection.principal, uuid.UUID(subject.removeprefix("message:"))
+                    )
+                    allowed = message.deleted_at is None and not await messages.withheld(
+                        session, [message], connection.principal
+                    )
+                except ApiError:
+                    allowed = False
     if epoch != connection.epoch:
         # Revoked again meanwhile: check with the access of now.
-        return await _still_allowed(connection, recipients, cached=cached)
+        return await _still_allowed(connection, recipients, cached=cached, subject=subject, seq=seq)
     if cached:
         connection.rechecked[recipients] = allowed
     return allowed
@@ -380,7 +416,9 @@ class Hub:
                 for event in rows:
                     try:
                         recipients = Recipients.from_json(event.recipients)
-                        await self._deliver(session, recipients, event_frame(event), event.seq)
+                        await self._deliver(
+                            session, recipients, event_frame(event), event.seq, event.subject
+                        )
                     except Exception:
                         logger.exception("Could not deliver the realtime event %d", event.seq)
                     self.last_seq = event.seq
@@ -388,13 +426,18 @@ class Hub:
                     return
 
     async def _deliver(
-        self, session: AsyncSession, recipients: Recipients, text: str, seq: int | None
+        self,
+        session: AsyncSession,
+        recipients: Recipients,
+        text: str,
+        seq: int | None,
+        subject: str | None = None,
     ) -> None:
         held = TwoStepHold(recipients)
         for user_id in await resolve(session, recipients, list(self._connections)):
             for connection in self.connections(user_id):
                 if not await held.holds_out(session, connection):
-                    connection.send(text, seq, recipients)
+                    connection.send(text, seq, recipients, subject)
 
     # --- Heartbeat and revocation -------------------------------------------
 
@@ -582,7 +625,9 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
             # As for a waiting frame: an answer given before a revocation that arrives
             # meanwhile (also while it is awaited) is asked again.
             recipients = Recipients.from_json(event.recipients)
-            if await _still_allowed(connection, recipients, cached=True):
+            if await _still_allowed(
+                connection, recipients, cached=True, subject=event.subject, seq=event.seq
+            ):
                 await websocket.send_text(event_frame(event))
     connection.last_seq = newest
 
@@ -594,10 +639,10 @@ async def _write(websocket: WebSocket, connection: Connection) -> None:
             code, reason = connection.closing or (1000, "")
             await websocket.close(code, reason)
             return
-        seq, text, recipients, epoch = item
-        if recipients is not None and epoch < connection.epoch:
+        seq, text, recipients, epoch, subject = item
+        if recipients is not None and (subject or epoch < connection.epoch):
             try:
-                allowed = await _still_allowed(connection, recipients)
+                allowed = await _still_allowed(connection, recipients, subject=subject, seq=seq)
             except Exception:
                 # Never sent unchecked: the client reconnects and is replayed the frame from
                 # its cursor, checked then.

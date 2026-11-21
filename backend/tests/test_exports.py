@@ -469,6 +469,7 @@ async def test_files_in_the_exports_folder_without_an_export_are_removed(
 async def test_exports_expire_and_their_file_is_removed(
     db: AsyncSession, world: World, storage_dir: Path
 ) -> None:
+    page = await create(world.owner, world.general, "Exported", level_rank=0)
     export = await build(await request(world.admin, world.acme))
     blob = storage_dir / "exports" / uuid.UUID(export["id"]).hex
     assert blob.exists()
@@ -484,7 +485,19 @@ async def test_exports_expire_and_their_file_is_removed(
     await tasks.expire_exports.func()
 
     assert not blob.exists()
-    assert (await status_of(world.admin, export))["status"] == "expired"
+    archived = await db.get_one(Export, uuid.UUID(export["id"]), populate_existing=True)
+    assert (archived.counts, archived.size_bytes) == ({}, None)
+    # Previously expired exports still have metadata on disk.
+    archived.counts, archived.size_bytes = {"pages": 1}, 100
+    await db.commit()
+    private = await world.owner.client.put(
+        f"/pages/{page['id']}/privacy", json={"mode": "author", "confirm": True}
+    )
+    assert private.status_code == 200
+    detail = await status_of(world.admin, export)
+    listed = (await world.admin.client.get(f"/workspaces/{world.acme}/exports")).json()
+    for shown in (detail, listed[0]):
+        assert (shown["status"], shown["counts"], shown["size_bytes"]) == ("expired", {}, None)
     assert (await download(world.admin, export, 409))["code"] == "export.expired"
 
 

@@ -1709,7 +1709,7 @@ async def test_answer_and_saved_artifact_follow_the_exact_message_read(db, world
         )
         for row in (dep, turn):
             row.provenance = [s for s in row.provenance if s["kind"] == "conversation"]
-        dep.source_ids = turn.item_ids = [uuid.UUID(channel["id"])]
+        dep.source_ids = turn.item_ids = [uuid.UUID(channel["id"]), message_id]
         await db.flush()
         migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("547263946591")
 
@@ -1726,3 +1726,77 @@ async def test_answer_and_saved_artifact_follow_the_exact_message_read(db, world
     assert (await actor.client.get(f"/pages/{saved_id}")).status_code == 404
     detail = await actor.client.get(conversation)
     assert detail.json()["turns"][0]["answer"] is None
+
+
+@pytest.mark.parametrize("mode", ["answer", "agent"])
+async def test_stream_stops_delivering_text_when_provider_loses_source(
+    world, agent, falcon, monkeypatch, mode
+):
+    from syna.llm.gateway import CompletionStream
+
+    reply = "The falcon nests in the castle. !Withdrawn detail [1]."
+    agent.fake.reply = reply
+    agent.script = [("", [("search", {"query": "falcon nest"})]), reply]
+    original = CompletionStream.__anext__
+    revoked = False
+
+    async def revoke_on_text(stream):
+        nonlocal revoked
+        delta = await original(stream)
+        if not revoked and "!" in delta:
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(MemoryItem).where(MemoryItem.id == falcon.id).values(level_rank=30)
+                )
+                await session.commit()
+            revoked = True
+        return delta
+
+    monkeypatch.setattr(CompletionStream, "__anext__", revoke_on_text)
+    events = await ask_stream(world.editor.client, QUESTION, workspace_id=world.acme, mode=mode)
+    assert revoked
+    assert events[-1][0] == "error"
+    delivered = "".join(event["text"] for event in _events(events, "token"))
+    assert delivered.startswith("The falcon")
+    assert "!" not in delivered
+    assert "Withdrawn" not in delivered
+
+
+async def test_saved_excerpt_of_withdrawn_living_block(world, db, agent, monkeypatch):
+    from .automation_support import install_model, only_defaults, run_due
+    from .test_automations_living import INSTRUCTION, add_block, content
+
+    await only_defaults(world.acme)
+    with monkeypatch.context() as generation:
+        install_model(generation)
+        source = await note(db, world.owner, world.general, "Supplier", INSTRUCTION + ": contract")
+        host = await create_page(world.owner, world.general, "Status")
+        await add_block(world.owner, host)
+        await run_due()
+
+    def cite_host(body):
+        [number] = re.findall(r"\[(\d+)\] page “Status”", tool_results(body)[-1])
+        return f"Everything is on track [{number}]."
+
+    agent.script = [("", [("get_page", {"id": host["id"]})]), cite_host]
+    result = _result(await ask_stream(world.editor.client, "Status?", workspace_id=world.acme))
+    [citation] = result["sources"]
+    assert "on track" in citation["excerpt"]
+    saved = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    assert str(source.id) in saved.sources[0]["excerpt_inputs"]
+    raised = await world.owner.client.put(
+        f"/memory/items/{source.id}/level", json={"level_rank": 30}
+    )
+    assert raised.status_code == 200
+    assert "on track" not in (await content(world.editor, host))["text"]
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+    [turn] = detail.json()["turns"]
+    assert turn["withheld"]
+    assert "on track" not in json.dumps(turn["sources"])
+    # A citation saved before excerpt-level inputs existed falls back to its turn.
+    saved.sources = [
+        {k: v for k, v in entry.items() if k != "excerpt_inputs"} for entry in saved.sources
+    ]
+    await db.commit()
+    legacy = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+    assert "on track" not in json.dumps(legacy.json()["turns"][0]["sources"])

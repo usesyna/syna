@@ -163,7 +163,7 @@ class AskSourceOut(BaseModel):
         *,
         number: int,
         chunk_id: uuid.UUID | None,
-        excerpt: str,
+        excerpt: str | None,
         page_id: uuid.UUID | None,
         whiteboard_id: uuid.UUID | None,
         page_verification: VerificationState | None = None,

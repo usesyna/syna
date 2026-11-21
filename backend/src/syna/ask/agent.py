@@ -103,8 +103,6 @@ from syna.llm import settings as llm_settings
 from syna.mcp import content
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
-from syna.pages import reading
-from syna.pages import service as pages
 from syna.pages.models import Page, VerificationState
 from syna.permissions import Principal
 from syna.search.service import page_verifications
@@ -137,7 +135,6 @@ MAX_PROPOSALS = 3
 # Seconds: past it, the model answers with what it has.
 TIME_LIMIT = 120.0
 AGENT_MAX_TOKENS = 1500
-EXCERPT_LENGTH = 280
 PREVIOUS_ANSWER = "get_previous_answer"
 
 # The tools the assistant reads with. Writes are proposed (``proposals.WRITE_TOOLS``);
@@ -622,21 +619,6 @@ class AgentTurn:
             if cls in _BEHIND
         ]
 
-    async def _excerpt(self, row: ContentRow) -> str:
-        match row:
-            case MemoryItem():
-                text = row.summary or row.body
-            case Page():
-                visible = await self.session.scalar(
-                    pages.visible_pages(self.principal)
-                    .with_only_columns(Page.id)
-                    .where(Page.id == row.id)
-                )
-                text = (await reading.content(self.session, row.id)).text if visible else ""
-            case _:
-                text = ""
-        return " ".join(text.split())[:EXCERPT_LENGTH]
-
     async def _read(
         self, name: str, arguments: dict[str, Any]
     ) -> tuple[str, str, bool, list[SourceKey], list[AskSource]]:
@@ -716,7 +698,9 @@ class AgentTurn:
             if number is None:
                 number = self.numbers[source.key] = len(self.sources) + 1
                 cited = AskSource(
-                    number, dataclasses.replace(passage, text=await self._excerpt(row))
+                    number,
+                    dataclasses.replace(passage, text=invocation.excerpts.get(row.id, "")),
+                    tuple(sorted(invocation.excerpt_inputs.get(row.id, ()))),
                 )
                 self.sources.append(cited)
                 new.append(cited)

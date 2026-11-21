@@ -172,6 +172,7 @@ function PageBody({
   const restore = useRestorePage()
   const controlsRef = useRef<EditorControls | null>(null)
   const focusWhenReady = useRef(false)
+  const [writable, setWritable] = useState(false)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const onPeople = useCallback(() => undefined, [])
@@ -229,7 +230,11 @@ function PageBody({
         />
       </div>
       <p className="mt-2 text-sm text-fg-subtle">
-        <SyncIndicator status={status} readOnly={!mayEdit || trashed} uploadProgress={null} />
+        <SyncIndicator
+          status={status}
+          readOnly={!mayEdit || trashed || !writable}
+          uploadProgress={null}
+        />
       </p>
       {page.kind === 'row' ? (
         <Suspense fallback={null}>
@@ -249,7 +254,11 @@ function PageBody({
           onRestore={() => restore.mutate(page.id)}
         />
       ) : null}
-      <PageReferencesProvider pageId={page.id} workspace={workspace} canEdit={mayEdit && !trashed}>
+      <PageReferencesProvider
+        pageId={page.id}
+        workspace={workspace}
+        canEdit={mayEdit && !trashed && writable}
+      >
         <Suspense fallback={<Skeleton className="mt-6 w-3/4" />}>
           <div className="mt-6 text-lg leading-relaxed">
             <CollaborativeEditor
@@ -258,6 +267,7 @@ function PageBody({
               canEdit={mayEdit && !trashed}
               editable={editable}
               onStatus={onStatus}
+              onWriteCapability={setWritable}
               onPeople={onPeople}
               controlsRef={controlsRef}
               onReady={onReady}

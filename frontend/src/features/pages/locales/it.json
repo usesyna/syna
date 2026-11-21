@@ -151,7 +151,7 @@
     "offlineUnsent": "Offline, le modifiche verranno sincronizzate al tuo ritorno",
     "stopped": "Salvataggio interrotto",
     "readOnly": "Sola lettura",
-    "readOnlyHelp": "Puoi leggere questa pagina. Per modificarla serve il ruolo di editor in questo progetto.",
+    "readOnlyHelp": "In questa sessione puoi leggere il documento.",
     "uploading": "Caricamento, {{percent}}%"
   },
   "notice": {
