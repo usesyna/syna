@@ -206,6 +206,8 @@
     "clearanceAboveOwn": "You can't give someone a clearance above your own.",
     "ownerOnly": "Only an owner can make someone an owner, or change or remove another owner.",
     "statusTooOften": "You changed your status many times in a short while. Try again in a minute.",
+    "claudeHttpsRequired": "Open Syna over HTTPS to set up Claude Code.",
+    "claudeInstallUnavailable": "This link has expired, was used, or belongs to another browser session. Generate a new link to try again.",
     "expiryInPast": "The expiry date has to be in the future.",
     "browserOnly": "This only works from the browser, not with an access token.",
     "lastOwner": "A workspace needs at least one active owner. Make someone else an owner first.",

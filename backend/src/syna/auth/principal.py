@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserKind, UserSession
+from syna.claude_code.models import ClaudeCodeBinding
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.security import PAT_PREFIX, hash_token
@@ -88,6 +89,8 @@ class Principal:
     two_step_verified: bool = False
     # A token of a bot account: only the handlers of ``allow_bots`` accept it.
     is_bot: bool = False
+    # A read-only Claude Code binding cannot send instance-level feedback.
+    strict_read_only: bool = False
 
 
 # --- Callers limited to a list of routes --------------------------------------------------
@@ -226,6 +229,9 @@ def _valid_token() -> Select:
             PersonalAccessToken,
             or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None)),
             User.kind,
+            select(ClaudeCodeBinding.id)
+            .where(ClaudeCodeBinding.token_id == PersonalAccessToken.id)
+            .exists(),
         )
         .join(User, User.id == PersonalAccessToken.user_id)
         .where(
@@ -266,16 +272,16 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     ).one_or_none()
     if row is None:
         return None
-    pat, two_step_verified, kind = row
+    pat, two_step_verified, kind, claude_code = row
     now = datetime.now(UTC)
     if pat.last_used_at is None or now - pat.last_used_at > _LAST_USED_RESOLUTION:
         pat.last_used_at = now
         await session.commit()
-    return _token_principal(pat, two_step_verified, kind)
+    return _token_principal(pat, two_step_verified, kind, claude_code)
 
 
 def _token_principal(
-    pat: PersonalAccessToken, two_step_verified: bool, kind: UserKind
+    pat: PersonalAccessToken, two_step_verified: bool, kind: UserKind, claude_code: bool
 ) -> Principal:
     return Principal(
         user_id=pat.user_id,
@@ -287,6 +293,7 @@ def _token_principal(
         include_conversations=pat.include_conversations,
         two_step_verified=two_step_verified,
         is_bot=kind is UserKind.BOT,
+        strict_read_only=pat.read_only and claude_code,
     )
 
 

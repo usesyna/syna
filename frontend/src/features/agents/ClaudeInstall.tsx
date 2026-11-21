@@ -21,6 +21,16 @@ function prepare(body: ClaudeOptions) {
   return unwrap(api.POST('/api/v1/mcp/claude-code/install', { body }))
 }
 
+function installCommand(url: string) {
+  const protocol = new URL(url).protocol === 'https:' ? 'https' : 'http'
+  const bootstrap = `${url.replaceAll("'", "'\\''")}/bootstrap`
+  return (
+    `( script=$(mktemp) && trap 'rm -f "$script"' 0 && ` +
+    `status=$(curl -q -fsS --proto '=${protocol}' -o "$script" -w '%{http_code}' '${bootstrap}') && ` +
+    `[ "$status" = 200 ] && sh "$script" )`
+  )
+}
+
 export function ClaudeInstall({
   options,
   tokenSummary,
@@ -149,9 +159,10 @@ function InstallContents({
     try {
       const address = new URL(url)
       address.searchParams.set('file', file)
-      const response = await fetch(address, {
+      const response = await fetch(address.pathname + address.search, {
         cache: 'no-store',
-        credentials: 'omit',
+        credentials: 'same-origin',
+        redirect: 'error',
         referrerPolicy: 'no-referrer',
       })
       if (!response.ok) throw new Error('Download failed')
@@ -176,10 +187,13 @@ function InstallContents({
   return (
     <div className="grid gap-3 p-4">
       {mode === 'command' && url && !gotToken ? (
-        <CodeSnippet
-          title={t(repository ? 'claude.terminalRepo' : 'claude.terminalGlobal')}
-          code={`curl -fsS '${url.replaceAll("'", "'\\''")}' | sh`}
-        />
+        <>
+          <CodeSnippet
+            title={t(repository ? 'claude.terminalRepo' : 'claude.terminalGlobal')}
+            code={installCommand(url)}
+          />
+          <p className="text-sm text-fg-muted">{t('claude.commandApproval')}</p>
+        </>
       ) : null}
       {mode === 'command' && (!url || gotToken) ? (
         <p role="status" className="rounded-md bg-subtle p-3 text-sm text-fg-muted">

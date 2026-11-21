@@ -18,6 +18,7 @@ class ClaudeCodeInstall(Base):
     )
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     grant_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    terminal_challenge: Mapped[str | None] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     downloads: Mapped[list[str]] = mapped_column(ARRAY(String(32)), server_default=text("'{}'"))
     scope: Mapped[str] = mapped_column(String(12))

@@ -22760,6 +22760,20 @@
         "title": "ReportStatus",
         "type": "string"
       },
+      "RetireCredential": {
+        "properties": {
+          "token": {
+            "pattern": "^syna_pat_[A-Za-z0-9_-]{43}$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "RetireCredential",
+        "type": "object"
+      },
       "ReviewBatch": {
         "properties": {
           "decisions": {
@@ -26201,6 +26215,34 @@
           "to"
         ],
         "title": "SystemEventOut",
+        "type": "object"
+      },
+      "TerminalApproval": {
+        "properties": {
+          "challenge": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Challenge",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge"
+        ],
+        "title": "TerminalApproval",
+        "type": "object"
+      },
+      "TerminalExchange": {
+        "properties": {
+          "verifier": {
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Verifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verifier"
+        ],
+        "title": "TerminalExchange",
         "type": "object"
       },
       "ThreadOut": {
@@ -48495,9 +48537,44 @@
         ]
       }
     },
+    "/api/v1/mcp/claude-code/install/retire": {
+      "post": {
+        "description": "Let an installer revoke the exact Claude Code credential it has replaced.",
+        "operationId": "retire_claude_code_credential",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireCredential"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "summary": "Retire Claude Code Credential",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
     "/api/v1/mcp/claude-code/install/{grant}": {
       "get": {
-        "description": "Redeem the link for a shell script, a ZIP, or individual files.",
+        "description": "Download a ZIP or individual files with the session that issued the link.",
         "operationId": "download_claude_code_install",
         "parameters": [
           {
@@ -48513,11 +48590,9 @@
           {
             "in": "query",
             "name": "file",
-            "required": false,
+            "required": true,
             "schema": {
-              "default": "script",
               "enum": [
-                "script",
                 "zip",
                 "settings.hooks.json",
                 "mcp-server.json",
@@ -48526,6 +48601,166 @@
                 "README.txt"
               ],
               "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Download Claude Code Install",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/v1/mcp/claude-code/install/{grant}/approve": {
+      "post": {
+        "description": "Approve the verifier presented by one terminal, using the issuing browser session.",
+        "operationId": "approve_claude_code_install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Grant",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Approve Claude Code Install",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/v1/mcp/claude-code/install/{grant}/bootstrap": {
+      "get": {
+        "description": "Serve the terminal bootstrap without a credential or any project content.",
+        "operationId": "bootstrap_claude_code_install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Grant",
               "type": "string"
             }
           }
@@ -48565,7 +48800,82 @@
             "description": "The request is not valid."
           }
         },
-        "summary": "Download Claude Code Install",
+        "summary": "Bootstrap Claude Code Install",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/v1/mcp/claude-code/install/{grant}/exchange": {
+      "post": {
+        "description": "Consume browser approval and issue the matching terminal one credential.",
+        "operationId": "exchange_claude_code_install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Grant",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalExchange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "description": "Waiting for browser approval"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "summary": "Exchange Claude Code Install",
         "tags": [
           "mcp"
         ]

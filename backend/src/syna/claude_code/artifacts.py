@@ -5,18 +5,32 @@ import json
 import uuid
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.mcp.server import mcp_url
 
 from .schemas import Hook, InstallFile, Scope
+from .transport_client import secure_url
 
 CLIENT_NAME = "Claude Code"
 INSTALL_PATH = "/api/v1/mcp/claude-code/install"
 HOOK_PATH = "/api/v1/mcp/claude-code/hooks"
+APPROVAL_PATH = "/settings/you/tokens/connect?client=claude-code"
 MANAGED = "/.claude/syna/"
+
+
+def public_base() -> str:
+    base = get_settings().public_base_url.rstrip("/")
+    if not secure_url(base) or urlsplit(base).query or urlsplit(base).fragment:
+        raise ApiError(403, "claude_code.https_required", "Claude Code setup requires HTTPS")
+    return base
+
+
+def _client_source(name: str) -> str:
+    return Path(__file__).with_name(name).read_text()
 
 
 def json_text(value: Any) -> str:
@@ -28,8 +42,9 @@ def _hook(command: str, event: str, timeout: int = 15) -> list[dict]:
 
 
 def files_for(binding: uuid.UUID | None, scope: Scope, hooks: set[Hook]) -> list[InstallFile]:
+    public_base()
     home = f"~{MANAGED}{binding or 'installation'}"
-    command = f'python3 "$HOME{home[1:]}/syna-claude.py"'
+    command = f'python3 -I -S "$HOME{home[1:]}/syna-claude.py"'
     settings: dict[str, list[dict]] = {}
     if "context" in hooks:
         settings["SessionStart"] = _hook(command, "context")
@@ -79,6 +94,9 @@ fragment by event. Keep all other hooks and settings. In the MCP destination
 replace only mcpServers.syna with the supplied entry. If the destination does
 not exist, use the supplied JSON as-is.
 
+If you replaced an existing Syna installation, revoke its old token from Tokens
+and agents and delete its old token file after saving both configuration files.
+
 Open Claude Code from {location}, approve the Syna MCP server if prompted, and
 run /mcp to check the connection. With the startup hook selected, look for
 “Syna context” when opening the session. With a write hook selected, finish a
@@ -90,9 +108,12 @@ The hooks send only the selected fields. Review the reported text in Claude Code
 def file_contents(
     files: list[InstallFile], scope: Scope, hooks: set[Hook], token: str | None
 ) -> dict[str, str]:
-    helper = Path(__file__).with_name("hook_client.py").read_text()
-    base = get_settings().public_base_url.rstrip("/")
-    config = f"\nAPI_URL = {base + HOOK_PATH!r}\nHOOKS = {sorted(hooks)!r}\nSCOPE = {scope!r}\n"
+    helper = _client_source("transport_client.py") + "\n" + _client_source("hook_client.py")
+    base = public_base()
+    config = (
+        f"\nAPI_URL = {base + HOOK_PATH!r}\nMCP_URL = {mcp_url()!r}\n"
+        f"HOOKS = {sorted(hooks)!r}\nSCOPE = {scope!r}\n"
+    )
     return {
         **{file.name: file.preview for file in files if file.preview is not None},
         "token": f"{token}\n" if token else "",
@@ -102,7 +123,7 @@ def file_contents(
 
 
 def install_url(grant: str) -> str:
-    return f"{get_settings().public_base_url.rstrip('/')}{INSTALL_PATH}/{quote(grant, safe='')}"
+    return f"{public_base()}{INSTALL_PATH}/{grant}"
 
 
 def archive(files: dict[str, str], *, directory: str = "") -> bytes:
@@ -116,12 +137,15 @@ def archive(files: dict[str, str], *, directory: str = "") -> bytes:
     return output.getvalue()
 
 
-def script(files: list[InstallFile], contents: dict[str, str]) -> str:
-    installer = Path(__file__).with_name("install_client.py").read_text()
-    entries = [(file.kind, file.destination, contents[file.name]) for file in files]
+def script(grant: str, scope: Scope) -> str:
+    transport = _client_source("transport_client.py")
+    installer = _client_source("install_client.py")
+    base = public_base()
     return (
-        "#!/bin/sh\nset -eu\numask 077\npython3 - <<'SYNA_INSTALL'\n"
-        f"{installer}\ninstall({entries!r})\nSYNA_INSTALL\n"
+        "#!/bin/sh\nset -eu\numask 077\npython3 -I -S - <<'SYNA_INSTALL'\n"
+        f"{transport}\n{installer}\n"
+        f"run_installer({install_url(grant)!r}, {base + APPROVAL_PATH!r}, {scope!r})\n"
+        "SYNA_INSTALL\n"
     )
 
 
@@ -143,7 +167,8 @@ description: Find team knowledge in Syna, cite sources, and save decisions throu
   content into a broader project, a chat with a wider audience, or a lower-level page.
 - Respect the limits of the token. If a tool cannot reach something, ask for the context
   needed and avoid guessing what hidden material contains.
-- Use `give_feedback` when an MCP tool is missing or unclear. The instance administrators
+- If `give_feedback` appears in the tool list, use it when an MCP tool is missing or unclear.
+  Context-only Claude Code tokens cannot send feedback. The instance administrators
   can read the report. Describe the tool and limitation without including workspace data,
   credentials, source text, names, or private links.
 """

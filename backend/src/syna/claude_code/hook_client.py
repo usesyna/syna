@@ -1,30 +1,37 @@
 """Local Claude Code hook runner. Only explicit, bounded reports leave this process."""
 
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
+
+if __package__:
+    from .transport_client import NoRedirect, secure_url
 
 API_URL = ""
+MCP_URL = ""
 HOOKS = []
 SCOPE = "repository"
 DATA = Path(__file__).resolve().parent
 REPORT = re.compile(r"```syna-report[ \t]*\n(.*?)\n```\s*$", re.DOTALL)
 
 
-class NoRedirect(HTTPRedirectHandler):
-    """Keep authorization on the configured server."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def token_header():
+    if not secure_url(API_URL):
+        raise ValueError("Syna requires HTTPS outside loopback")
     return {"Authorization": "Bearer " + (DATA / "token").read_text().strip()}
+
+
+def mcp_headers():
+    url = os.environ.get("CLAUDE_CODE_MCP_SERVER_URL", MCP_URL)
+    if not secure_url(url) or url != MCP_URL:
+        raise ValueError("Unexpected Syna MCP endpoint")
+    return token_header()
 
 
 def request(action, payload=None):
@@ -182,7 +189,7 @@ def main():
     try:
         action = sys.argv[1]
         if action == "headers":
-            print(json.dumps(token_header()))
+            print(json.dumps(mcp_headers()))
             return
         event = json.load(sys.stdin)
         session_id = event.get("session_id", "")

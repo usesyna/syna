@@ -110,9 +110,8 @@ Conversations, only with a token created with the conversations option: list_con
 read-write token you take part as that person: post, edit and delete their own messages, \
 react, pin, schedule, and manage the channels they manage.
 When a tool you need does not exist, or a tool does not behave as described or its \
-description was unclear, tell the people who run this server with give_feedback (any token \
-may, read-only ones too): say what you tried to do, in general terms, and never paste \
-workspace content into it.
+description was unclear, use give_feedback if it appears in your tool list. Say what you \
+tried to do, in general terms, and never paste workspace content into it.
 No tool changes who can read something: levels, sharing, members and a move that lets more \
 people read stay with a person in Syna."""
 

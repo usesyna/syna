@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select
 
 from syna import events, permissions
@@ -32,15 +33,17 @@ from .schemas import (
     HookInput,
     InstallOptions,
     InstallPreview,
+    RetireCredential,
     Scope,
     StartupContext,
+    TerminalApproval,
+    TerminalExchange,
 )
 
 router = APIRouter(prefix="/mcp/claude-code", tags=["mcp"])
 _NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 _EXPIRY = timedelta(minutes=15)
 _DOWNLOADS = Literal[
-    "script",
     "zip",
     "settings.hooks.json",
     "mcp-server.json",
@@ -48,7 +51,8 @@ _DOWNLOADS = Literal[
     "syna-claude.py",
     "README.txt",
 ]
-_CREDENTIAL_DOWNLOADS = {"script", "zip", "token"}
+_CREDENTIAL_DOWNLOADS = {"terminal", "zip", "token"}
+_GrantPath = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{43}$")]
 
 
 async def _ensure_enabled(session):
@@ -146,6 +150,7 @@ async def prepare_claude_code_install(
     if not options.issue_link:
         return InstallPreview(files=artifacts.files_for(None, options.scope, options.hooks))
 
+    artifacts.public_base()
     assert principal.session_id is not None
     # Replace this browser session's previous links. Other signed-in devices stay independent.
     await session.execute(
@@ -189,36 +194,23 @@ def _gone() -> ApiError:
     )
 
 
-@router.get("/install/{grant}", responses=responses(403, 404), response_class=Response)
-async def download_claude_code_install(
-    grant: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{43}$")],
-    session: SessionDep,
-    file: _DOWNLOADS = "script",
-) -> Response:
-    """Redeem the link for a shell script, a ZIP, or individual files."""
-    lookup = select(ClaudeCodeInstall).where(
+def _install_lookup(grant):
+    return select(ClaudeCodeInstall).where(
         ClaudeCodeInstall.grant_hash == hash_token(grant),
         ClaudeCodeInstall.expires_at > func.clock_timestamp(),
     )
-    browser_session = await session.scalar(lookup.with_only_columns(ClaudeCodeInstall.session_id))
-    if browser_session is None:
-        raise _gone()
-    await _lock_installs(session, browser_session)
-    principal = await principal_of_session(session, browser_session)
-    if principal is None:
-        raise _gone()
 
+
+async def _load_install(session, grant, principal):
+    lookup = _install_lookup(grant).where(ClaudeCodeInstall.session_id == principal.session_id)
+    await _lock_installs(session, principal.session_id)
     await _ensure_enabled(session)
     authorization = Authorization()
     if await authorization.start(session, principal) is not None:
         raise _gone()
     await service.check_authorization(session, principal, authorization, lock=True)
     install = await session.scalar(lookup)
-    if (
-        install is None
-        or file in install.downloads
-        or (file in _CREDENTIAL_DOWNLOADS and _CREDENTIAL_DOWNLOADS.intersection(install.downloads))
-    ):
+    if install is None:
         raise _gone()
     access = await _check_options(
         session,
@@ -230,10 +222,19 @@ async def download_claude_code_install(
     )
     if install.expires_at <= datetime.now(UTC):
         raise _gone()
+    artifacts.public_base()
+    return install, access
+
+
+def _credential_used(install):
+    return bool(_CREDENTIAL_DOWNLOADS.intersection(install.downloads))
+
+
+async def _contents(session, principal, install, access, *, credential):
     hooks: set[Hook] = set(install.hooks)
     scope: Scope = install.scope
     token = None
-    if file in _CREDENTIAL_DOWNLOADS:
+    if credential:
         events.set_actor(principal.user_id, None)
         pat, token = await auth_service.create_access_token(
             session,
@@ -257,15 +258,30 @@ async def download_claude_code_install(
         )
     files = artifacts.files_for(install.id, scope, hooks)
     contents = artifacts.file_contents(files, scope, hooks, token)
+    return files, contents
+
+
+@router.get("/install/{grant}", responses=responses(403, 404), response_class=Response)
+async def download_claude_code_install(
+    grant: _GrantPath,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    file: _DOWNLOADS,
+) -> Response:
+    """Download a ZIP or individual files with the session that issued the link."""
+    install, access = await _load_install(session, grant, principal)
+    if (
+        file in install.downloads
+        or "terminal" in install.downloads
+        or (file in _CREDENTIAL_DOWNLOADS and _credential_used(install))
+    ):
+        raise _gone()
+    _, contents = await _contents(
+        session, principal, install, access, credential=file in _CREDENTIAL_DOWNLOADS
+    )
     name, media = file, "text/plain"
     if file == "zip":
         body, name, media = artifacts.archive(contents), "syna-claude-code.zip", "application/zip"
-    elif file == "script":
-        body, name, media = (
-            artifacts.script(files, contents),
-            "install-syna.sh",
-            "text/x-shellscript",
-        )
     else:
         body = contents[file]
     install.downloads = [*install.downloads, file]
@@ -275,6 +291,95 @@ async def download_claude_code_install(
         media_type=media,
         headers={**_NO_STORE, "Content-Disposition": f'attachment; filename="{name}"'},
     )
+
+
+@router.get("/install/{grant}/bootstrap", responses=responses(403, 404), response_class=Response)
+async def bootstrap_claude_code_install(grant: _GrantPath, session: SessionDep) -> Response:
+    """Serve the terminal bootstrap without a credential or any project content."""
+    await _ensure_enabled(session)
+    install = await session.scalar(_install_lookup(grant))
+    if install is None or _credential_used(install):
+        raise _gone()
+    return Response(
+        artifacts.script(grant, install.scope), media_type="text/x-shellscript", headers=_NO_STORE
+    )
+
+
+@router.post("/install/{grant}/approve", status_code=204, responses=responses(403, 404))
+async def approve_claude_code_install(
+    grant: _GrantPath,
+    approval: TerminalApproval,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> Response:
+    """Approve the verifier presented by one terminal, using the issuing browser session."""
+    await two_step.ensure_recently_confirmed(session, principal)
+    install, _ = await _load_install(session, grant, principal)
+    if _credential_used(install) or install.terminal_challenge not in (None, approval.challenge):
+        raise _gone()
+    install.terminal_challenge = approval.challenge
+    await session.commit()
+    return Response(status_code=204, headers=_NO_STORE)
+
+
+@router.post(
+    "/install/{grant}/exchange",
+    responses={**responses(403, 404), 202: {"description": "Waiting for browser approval"}},
+)
+async def exchange_claude_code_install(
+    grant: _GrantPath, exchange: TerminalExchange, session: SessionDep
+) -> Response:
+    """Consume browser approval and issue the matching terminal one credential."""
+    lookup = _install_lookup(grant)
+    row = (
+        await session.execute(
+            lookup.with_only_columns(
+                ClaudeCodeInstall.session_id,
+                ClaudeCodeInstall.terminal_challenge,
+                ClaudeCodeInstall.downloads,
+            )
+        )
+    ).one_or_none()
+    if row is None or _credential_used(row):
+        raise _gone()
+    if row.terminal_challenge is None:
+        return Response(status_code=202, headers=_NO_STORE)
+    challenge = hash_token(exchange.verifier)
+    if row.terminal_challenge != challenge:
+        raise _gone()
+    principal = await principal_of_session(session, row.session_id)
+    if principal is None:
+        raise _gone()
+    install, access = await _load_install(session, grant, principal)
+    if _credential_used(install) or install.terminal_challenge != challenge:
+        raise _gone()
+    files, contents = await _contents(session, principal, install, access, credential=True)
+    install.downloads = [*install.downloads, "terminal"]
+    await session.commit()
+    return JSONResponse(
+        {"entries": [(file.kind, file.destination, contents[file.name]) for file in files]},
+        headers=_NO_STORE,
+    )
+
+
+@router.post("/install/retire", status_code=204)
+async def retire_claude_code_credential(
+    credential: RetireCredential, session: SessionDep
+) -> Response:
+    """Let an installer revoke the exact Claude Code credential it has replaced."""
+    previous = (
+        await session.execute(
+            select(PersonalAccessToken.id, PersonalAccessToken.user_id)
+            .join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id)
+            .where(PersonalAccessToken.token_hash == hash_token(credential.token))
+            .with_for_update(of=PersonalAccessToken)
+        )
+    ).one_or_none()
+    if previous is not None:
+        events.set_actor(previous.user_id, previous.id)
+        await auth_service.delete_access_token(session, previous.user_id, previous.id)
+        await session.commit()
+    return Response(status_code=204, headers=_NO_STORE)
 
 
 @router.get("/skill", response_class=Response)

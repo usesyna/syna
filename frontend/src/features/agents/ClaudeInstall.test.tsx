@@ -1,14 +1,19 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { ClaudeApproval } from './ClaudeApproval'
 import { ClaudeInstall } from './ClaudeInstall'
 
 afterEach(() => vi.unstubAllGlobals())
 
 it('refreshes the command for the selected hooks and shows individual file destinations', async () => {
   await i18n.changeLanguage('en')
-  const fetch = vi.fn(async (request: Request) => {
+  const fetch = vi.fn(async (request: string | Request) => {
+    if (typeof request === 'string') {
+      return new Response(null, { status: 302, headers: { Location: 'http://syna.test/token' } })
+    }
     const options = await request.clone().json()
     const selection = options.hooks.join('-')
     return Response.json({
@@ -37,7 +42,7 @@ it('refreshes the command for the selected hooks and shows individual file desti
     </QueryClientProvider>,
   )
   expect(await screen.findByLabelText('Terminal, in the repository')).toHaveTextContent(
-    "curl -fsS 'https://syna.test/install/context-save' | sh",
+    /curl -q -fsS --proto '=https'.*'https:\/\/syna\.test\/install\/context-save\/bootstrap'.*200.*sh/,
   )
   rerender(
     <QueryClientProvider client={queryClient}>
@@ -47,14 +52,47 @@ it('refreshes the command for the selected hooks and shows individual file desti
   expect(screen.queryByText(/install\/context-save/)).toBeNull()
   await waitFor(() =>
     expect(screen.getByLabelText('Terminal, in the repository')).toHaveTextContent(
-      "curl -fsS 'https://syna.test/install/context' | sh",
+      "'https://syna.test/install/context/bootstrap'",
     ),
   )
   expect(screen.getByText('Read only')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Download the files' }))
   expect(screen.getByText('~/.claude/syna/test/token')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Download token' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Download token' }))
+  expect(await screen.findByText(/Download failed/)).toBeVisible()
+  expect(fetch).toHaveBeenCalledWith(
+    '/install/context?file=token',
+    expect.objectContaining({ credentials: 'same-origin', redirect: 'error' }),
+  )
   expect(screen.getByText('SessionStart')).toBeInTheDocument()
   expect(screen.queryByText(/SessionEnd/)).toBeNull()
+  queryClient.clear()
+})
+
+it('shows the terminal code and submits approval only after an explicit click', async () => {
+  await i18n.changeLanguage('en')
+  const fetch = vi.fn<(request: Request) => Promise<Response>>()
+  fetch.mockResolvedValue(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', fetch)
+  const queryClient = new QueryClient()
+  const grant = 'a'.repeat(43)
+  const challenge = '0123456789abcdef'.repeat(4)
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <ClaudeApproval request={`${grant}.${challenge}`} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  expect(screen.getByText('0123456789AB')).toBeVisible()
+  expect(fetch).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Approve installation' }))
+  expect(await screen.findByRole('status')).toHaveTextContent(/approved/i)
+  const [request] = fetch.mock.calls[0]!
+  expect(request.url).toContain(`/api/v1/mcp/claude-code/install/${grant}/approve`)
+  expect(request.method).toBe('POST')
+  expect(request.redirect).toBe('error')
+  expect(await request.json()).toEqual({ challenge })
   queryClient.clear()
 })

@@ -2,9 +2,8 @@
 
 A report is stored in its own table (:class:`~syna.mcp.models.McpFeedback`) with the id of the
 token that made it, never its value. It is read by the instance admin only, as untrusted text,
-and never goes to memory, search, chat, automations or a model. Any token may send one,
-read-only tokens included, since it changes nothing of the knowledge; a token sends a limited
-number a day.
+and never goes to memory, search, chat, automations or a model. Ordinary read-only tokens
+may still send feedback. Context-only Claude Code credentials cannot send it.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -48,6 +47,7 @@ class GiveFeedback(Arguments):
     "give_feedback",
     GiveFeedback,
     target="feedback",
+    feedback=True,
     description=(
         "Tell the people who run this Syna that a tool you need is missing, that a tool does "
         "not behave as described or that the instructions were unclear. Say what you wanted to "

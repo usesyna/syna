@@ -68,6 +68,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'database.conflict': 'databaseConflict',
   'status.expiry_in_past': 'expiryInPast',
   'status.rate_limited': 'statusTooOften',
+  'claude_code.https_required': 'claudeHttpsRequired',
+  'claude_code.install_link_expired': 'claudeInstallUnavailable',
 }
 
 type ErrorKey =
@@ -81,6 +83,8 @@ type ErrorKey =
   | 'unknown'
   | 'invalidCredentials'
   | 'statusTooOften'
+  | 'claudeHttpsRequired'
+  | 'claudeInstallUnavailable'
   | 'throttled'
   | 'invalidSetupToken'
   | 'alreadySetUp'

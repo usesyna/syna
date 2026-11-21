@@ -4089,6 +4089,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/mcp/claude-code/install/retire': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Retire Claude Code Credential
+     * @description Let an installer revoke the exact Claude Code credential it has replaced.
+     */
+    post: operations['retire_claude_code_credential']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/mcp/claude-code/install/{grant}': {
     parameters: {
       query?: never
@@ -4098,11 +4118,71 @@ export interface paths {
     }
     /**
      * Download Claude Code Install
-     * @description Redeem the link for a shell script, a ZIP, or individual files.
+     * @description Download a ZIP or individual files with the session that issued the link.
      */
     get: operations['download_claude_code_install']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/mcp/claude-code/install/{grant}/approve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve Claude Code Install
+     * @description Approve the verifier presented by one terminal, using the issuing browser session.
+     */
+    post: operations['approve_claude_code_install']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/mcp/claude-code/install/{grant}/bootstrap': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Bootstrap Claude Code Install
+     * @description Serve the terminal bootstrap without a credential or any project content.
+     */
+    get: operations['bootstrap_claude_code_install']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/mcp/claude-code/install/{grant}/exchange': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Exchange Claude Code Install
+     * @description Consume browser approval and issue the matching terminal one credential.
+     */
+    post: operations['exchange_claude_code_install']
     delete?: never
     options?: never
     head?: never
@@ -17032,6 +17112,11 @@ export interface components {
      * @enum {string}
      */
     ReportStatus: 'open' | 'resolved' | 'dismissed'
+    /** RetireCredential */
+    RetireCredential: {
+      /** Token */
+      token: string
+    }
     /** ReviewBatch */
     ReviewBatch: {
       /** Decisions */
@@ -18509,6 +18594,16 @@ export interface components {
        * @description The person who joined, left, was added or removed.
        */
       user_id: string | null
+    }
+    /** TerminalApproval */
+    TerminalApproval: {
+      /** Challenge */
+      challenge: string
+    }
+    /** TerminalExchange */
+    TerminalExchange: {
+      /** Verifier */
+      verifier: string
     }
     /** ThreadOut */
     ThreadOut: {
@@ -33102,11 +33197,41 @@ export interface operations {
       }
     }
   }
+  retire_claude_code_credential: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RetireCredential']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   download_claude_code_install: {
     parameters: {
-      query?: {
-        file?:
-          | 'script'
+      query: {
+        file:
           | 'zip'
           | 'settings.hooks.json'
           | 'mcp-server.json'
@@ -33124,6 +33249,182 @@ export interface operations {
     responses: {
       /** @description Successful Response */
       200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  approve_claude_code_install: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TerminalApproval']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  bootstrap_claude_code_install: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  exchange_claude_code_install: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TerminalExchange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
+      }
+      /** @description Waiting for browser approval */
+      202: {
         headers: {
           [name: string]: unknown
         }

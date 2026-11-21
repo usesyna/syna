@@ -137,6 +137,8 @@ class ToolSpec:
     target: str
     # Returns or writes conversation text: only for tokens with the conversations option.
     conversations: bool = False
+    # Persists outside workspace knowledge, including for ordinary read-only tokens.
+    feedback: bool = False
 
     def input_schema(self) -> Json:
         return self.arguments.model_json_schema()
@@ -153,11 +155,14 @@ def tool(
     target: str,
     writes: bool = False,
     conversations: bool = False,
+    feedback: bool = False,
 ) -> Callable[[Handler], Handler]:
     """Register a tool. Its input schema is the JSON schema of ``arguments``."""
 
     def register(handler: Handler) -> Handler:
-        TOOLS[name] = ToolSpec(name, description, arguments, handler, writes, target, conversations)
+        TOOLS[name] = ToolSpec(
+            name, description, arguments, handler, writes, target, conversations, feedback
+        )
         return handler
 
     return register
@@ -172,6 +177,7 @@ def available(principal: Principal) -> list[ToolSpec]:
         for spec in TOOLS.values()
         if (not spec.writes or not principal.read_only)
         and (not spec.conversations or conversations)
+        and (not spec.feedback or not principal.strict_read_only)
     ]
 
 

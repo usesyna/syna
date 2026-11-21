@@ -190,7 +190,17 @@
     "pendingCommand": "Preparing your command…",
     "needsLink": "Generate a link to get your command.",
     "expired": "The link has expired. Generate a new one.",
-    "linkHelp": "The link expires after 15 minutes. Use it once for the command, ZIP, or token file. Your token travels inside the download.",
+    "linkHelp": "The link expires after 15 minutes. Use it once for the command, ZIP, or token file.",
+    "commandApproval": "Run the command, then open the link printed in your terminal to approve the installation.",
+    "approval": {
+      "title": "Approve Claude Code installation",
+      "instructions": "Check that this code matches the one in your terminal. Approve only an installation you started yourself.",
+      "code": "Approval code",
+      "approve": "Approve installation",
+      "done": "Installation approved. Return to your terminal to finish.",
+      "invalid": "This approval link is invalid. Generate a new command and try again.",
+      "back": "Back to Tokens and agents"
+    },
     "filesHelp": "Each file can be downloaded once. The token file and ZIP contain your credential. Keep them private and protect the installed token with file mode 600.",
     "prerequisites": "Requires Python 3 and a recent Claude Code with MCP header helper support.",
     "writes": "What it writes",
@@ -205,6 +215,7 @@
     "manualSteps": [
       "Download and open the ZIP, or download each file individually.",
       "Follow README.txt to merge the configuration and place each file.",
+      "If you’re replacing an installation, revoke the old token and delete its file after saving the new configuration.",
       "Open Claude Code and check the connection."
     ],
     "fileKind": {

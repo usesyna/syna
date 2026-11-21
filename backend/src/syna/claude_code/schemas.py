@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 Hook = Literal["context", "save", "diary", "tasks"]
 Scope = Literal["repository", "global"]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+Grant = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]
 
 
 class InstallOptions(BaseModel):
@@ -37,6 +38,18 @@ class InstallPreview(BaseModel):
     files: list[InstallFile]
     url: str | None = None
     expires_at: datetime | None = None
+
+
+class TerminalApproval(BaseModel):
+    challenge: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class TerminalExchange(BaseModel):
+    verifier: Grant
+
+
+class RetireCredential(BaseModel):
+    token: Annotated[str, StringConstraints(pattern=r"^syna_pat_[A-Za-z0-9_-]{43}$")]
 
 
 class BindingOut(BaseModel):

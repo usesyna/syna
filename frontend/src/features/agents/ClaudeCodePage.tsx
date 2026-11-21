@@ -3,7 +3,7 @@ import { CircleCheck, Download, Folder, Info, Lightbulb, Terminal } from 'lucide
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
@@ -26,6 +26,7 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useClaudeBindings } from './api'
 import type { useClientConfig } from './api'
+import { ClaudeApproval } from './ClaudeApproval'
 import { ClaudeInstall } from './ClaudeInstall'
 
 export type ClaudeOptions = Schemas['InstallOptions']
@@ -52,11 +53,20 @@ export function ClaudeCodePage({
 }) {
   const { t } = useTranslation('agents')
   const [params] = useSearchParams()
+  const { hash } = useLocation()
   const token = params.get('token')
   const bindings = useClaudeBindings(Boolean(token))
   const binding = bindings.data?.find((item) => item.token_id === token)
   const frame = useSettingsFrame()
   usePageTitle(t('claudeCode'))
+
+  if (hash.startsWith('#approve=')) {
+    return (
+      <TwoStepConfirmProvider>
+        <ClaudeApproval key={hash} request={hash.slice('#approve='.length)} />
+      </TwoStepConfirmProvider>
+    )
+  }
 
   return (
     <Page

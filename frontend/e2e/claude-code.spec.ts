@@ -1,3 +1,7 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { createWorkspace, signInAdmin } from './support'
 
@@ -11,7 +15,7 @@ test('Claude Code setup updates the command and offers the bundle and skill', as
   await page.getByRole('checkbox', { name: /Save at the end/ }).uncheck()
   await page.getByRole('checkbox', { name: /Session diary/ }).uncheck()
   await expect(page.getByText(/Claude Code token · Read only/)).toBeVisible()
-  await expect(page.getByLabel('Terminal, in the repository')).toHaveText(/curl .* \| sh/)
+  await expect(page.getByLabel('Terminal, in the repository')).toHaveText(/curl .*\/bootstrap.*sh/)
   await page.getByText('Show what it adds to .claude/settings.local.json').click()
   await expect(page.locator('details[open] pre')).toContainText('SessionStart')
   await expect(page.locator('details[open] pre')).not.toContainText('SessionEnd')
@@ -31,4 +35,54 @@ test('Claude Code setup updates the command and offers the bundle and skill', as
   await page.getByRole('link', { name: 'Change hooks' }).click()
   await expect(page.getByRole('checkbox', { name: /Context at start/ })).toBeChecked()
   await expect(page.getByRole('checkbox', { name: /Save at the end/ })).not.toBeChecked()
+})
+
+test('the terminal waits for explicit browser approval before installing', async ({ page }) => {
+  await signInAdmin(page.request)
+  await createWorkspace(page.request, 'Terminal Lab', 'terminal-lab')
+  const before = await (await page.request.get('/api/v1/auth/tokens')).json()
+  await page.goto('/settings/you/tokens/connect?client=claude-code&workspace=terminal-lab')
+  const snippet = page.getByLabel('Terminal, in the repository')
+  await expect(snippet).toContainText('/bootstrap')
+  const command = await snippet.innerText()
+  const home = await mkdtemp(join(tmpdir(), 'syna-claude-home-'))
+  const repository = await mkdtemp(join(tmpdir(), 'syna-claude-repo-'))
+  execFileSync('git', ['init', '-q', repository])
+  const terminal = spawn('sh', ['-c', command], {
+    cwd: repository,
+    env: { ...process.env, HOME: home, LC_ALL: 'C' },
+  })
+  const exit = new Promise<number | null>((resolve, reject) => {
+    terminal.once('error', reject)
+    terminal.once('close', resolve)
+  })
+  let output = ''
+  terminal.stdout.on('data', (chunk: Buffer) => {
+    output += chunk.toString()
+  })
+  try {
+    await expect.poll(() => output).toMatch(/#approve=\S+\nApproval code: [A-F0-9]{12}/)
+    const [, url, code] =
+      /^(https?:\/\/\S+#approve=\S+)\nApproval code: ([A-F0-9]{12})$/m.exec(output) ?? []
+    if (!url || !code) throw new Error('The installer did not print an approval link and code')
+    await page.goto(url)
+    await expect(
+      page.getByRole('heading', { name: 'Approve Claude Code installation' }),
+    ).toBeVisible()
+    await expect(page.getByText(code, { exact: true })).toBeVisible()
+    const tokens = await page.request.get('/api/v1/auth/tokens')
+    expect(await tokens.json()).toEqual(before)
+    await page.getByRole('button', { name: 'Approve installation' }).click()
+    await expect(page.getByRole('status')).toContainText('Installation approved')
+    expect(await exit).toBe(0)
+    const config = await readFile(join(repository, '.mcp.json'), 'utf8')
+    expect(config).toContain('headersHelper')
+    expect(config).not.toContain('syna_pat_')
+  } finally {
+    terminal.kill()
+    await Promise.all([
+      rm(home, { recursive: true, force: true }),
+      rm(repository, { recursive: true, force: true }),
+    ])
+  }
 })

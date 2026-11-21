@@ -206,6 +206,8 @@
     "clearanceAboveOwn": "Non puoi dare a qualcuno un livello di accesso superiore al tuo.",
     "ownerOnly": "Solo un proprietario può rendere proprietario qualcuno, oppure modificare o rimuovere un altro proprietario.",
     "statusTooOften": "Hai cambiato stato molte volte in poco tempo. Riprova tra un minuto.",
+    "claudeHttpsRequired": "Apri Syna tramite HTTPS per configurare Claude Code.",
+    "claudeInstallUnavailable": "Questo link è scaduto, è già stato usato o appartiene a un’altra sessione del browser. Genera un nuovo link per riprovare.",
     "expiryInPast": "La data di scadenza deve essere nel futuro.",
     "browserOnly": "Questa operazione funziona solo dal browser, non con un token di accesso.",
     "lastOwner": "Uno spazio di lavoro ha bisogno di almeno un proprietario attivo. Prima rendi proprietario qualcun altro.",
