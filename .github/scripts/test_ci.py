@@ -61,6 +61,53 @@ class CITests(unittest.TestCase):
             """,
         )
 
+    def test_main_ci_base_requires_a_successful_ancestor(self) -> None:
+        base = "a" * 40
+        output = self.directory / "output"
+        self.env.update(GITHUB_REPOSITORY="owner/syna", GITHUB_OUTPUT=str(output))
+        self.fake(
+            "gh",
+            """
+            import os
+            import sys
+
+            endpoint = "repos/owner/syna/actions/workflows/ci.yml/runs"
+            query = "branch=main&event=push&status=success&per_page=1"
+            assert sys.argv[1:] == [
+                "api", f"{endpoint}?{query}", "--jq", ".workflow_runs[0].head_sha",
+            ]
+            print(os.environ["SUCCESSFUL_SHA"])
+            raise SystemExit(int(os.environ["LOOKUP_STATUS"]))
+            """,
+        )
+        self.fake(
+            "git",
+            """
+            import os
+            import sys
+
+            sha = os.environ["SUCCESSFUL_SHA"]
+            assert sys.argv[1:] == ["merge-base", "--is-ancestor", sha, "HEAD"]
+            raise SystemExit(int(os.environ["ANCESTOR_STATUS"]))
+            """,
+        )
+        for case, sha, lookup_status, ancestor_status in (
+            ("successful ancestor", base, "0", "0"),
+            ("no successful run", "", "0", "0"),
+            ("diverged history", base, "0", "1"),
+            ("unknown commit", base, "0", "128"),
+            ("lookup failed", base, "1", "0"),
+        ):
+            with self.subTest(case=case):
+                output.write_text("")
+                self.env.update(
+                    SUCCESSFUL_SHA=sha, LOOKUP_STATUS=lookup_status, ANCESTOR_STATUS=ancestor_status
+                )
+                result = self.invoke(str(SCRIPTS / "last_successful_ci.sh"))
+                assert result.returncode == 0, result.stdout + result.stderr
+                expected = f"sha={base}\n" if case == "successful ancestor" else ""
+                assert output.read_text() == expected
+
     def test_make_test_syncs_and_partitions_files_across_isolated_workers(self) -> None:
         self.fake_uv()
         result = self.invoke("make", "test", "TEST_PROCESSES=2")

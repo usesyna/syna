@@ -2,6 +2,7 @@ backend:
   - &ci
     - '.github/ci-paths.yml'
     - '.github/workflows/ci.yml'
+    - '.github/scripts/last_successful_ci.sh'
     - '.github/scripts/run_shard.sh'
     - '.github/scripts/test_*.py'
     - 'Makefile'

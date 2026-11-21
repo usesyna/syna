@@ -35,6 +35,7 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -47,16 +48,20 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 0 }}
           persist-credentials: false
-      # Tags, the weekly run, manual runs and branch rewrites run the full matrix.
+      # Include changes from pushes whose checks or image publishing failed.
+      - name: Last successful main CI run
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: ci-base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/last_successful_ci.sh
+      # Without a verified base, run the full matrix.
       - name: Changed paths
-        if: >-
-          github.event_name == 'pull_request' ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          !github.event.created && !github.event.forced)
+        if: github.event_name == 'pull_request' || steps.ci-base.outputs.sha != ''
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          base: ${{ github.event_name == 'push' && github.event.before || '' }}
+          base: ${{ steps.ci-base.outputs.sha }}
           ref: ${{ github.event_name == 'push' && github.sha || '' }}
           filters: .github/ci-paths.yml
           predicate-quantifier: some-with-excludes
