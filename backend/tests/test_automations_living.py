@@ -286,7 +286,19 @@ async def test_living_block_cites_each_source_once_per_statement(
 
 
 @pytest.mark.parametrize(
-    "shared_field", ["title", "jira_id", "canonical_url", "url_path", "url_query", "url_anchor"]
+    "shared_field",
+    [
+        "title",
+        "jira_id",
+        "canonical_url",
+        "url_path",
+        "url_space",
+        "url_unreserved",
+        "url_encoded_separator",
+        "url_encoded_backslash",
+        "url_query",
+        "url_anchor",
+    ],
 )
 async def test_living_block_groups_citations_by_source_identity(
     world: World, model: FakeModel, db: AsyncSession, shared_field: str
@@ -306,10 +318,22 @@ async def test_living_block_groups_citations_by_source_identity(
         second_fields["url"] = "HTTPS://ONE.EXAMPLE:443/browse/REL-1"
     elif shared_field == "url_path":
         second_fields["url"] = "https://one.example/import/a/../%2E%2e/browse/./REL-1"
+    elif shared_field == "url_space":
+        first_fields["url"] = "https://one.example/browse/release notes"
+        second_fields["url"] = "https://one.example/browse/release%20notes"
+    elif shared_field == "url_unreserved":
+        second_fields["url"] = "https://one.example/browse/%52EL%2d1"
+    elif shared_field == "url_encoded_separator":
+        second_fields["url"] = "https://one.example/browse%2FREL-1"
+    elif shared_field == "url_encoded_backslash":
+        first_fields["url"] = "https://one.example/browse\\REL-1"
+        second_fields["url"] = "https://one.example/browse%5CREL-1"
     elif shared_field == "url_query":
-        second_fields["url"] = "https://one.example/browse/REL-1?version=2"
+        first_fields["url"] = "https://one.example/browse/REL-1?version=two"
+        second_fields["url"] = "https://one.example/browse/REL-1?version=%74wo"
     else:
-        second_fields["url"] = "https://one.example/browse/REL-1#comment-2"
+        first_fields["url"] = "https://one.example/browse/REL-1#comment-2"
+        second_fields["url"] = "https://one.example/browse/REL-1#%63omment-2"
     first = await imported(db, world.general, body=f"{INSTRUCTION}: contract", **first_fields)
     second = await imported(
         db, world.general, body=f"{INSTRUCTION}: contract copy", **second_fields
@@ -336,7 +360,9 @@ async def test_living_block_groups_citations_by_source_identity(
     [group] = json.loads(block["body"])
     bullets = [container["content"][0]["content"] for container in group["content"]]
     distinct = (
-        (first, other) if shared_field in {"canonical_url", "url_path"} else (first, second, other)
+        (first, other)
+        if shared_field in {"canonical_url", "url_path", "url_space", "url_unreserved"}
+        else (first, second, other)
     )
     assert [[node["attrs"]["itemId"] for node in bullet[1:]] for bullet in bullets] == [
         [str(item.id) for item in distinct],
@@ -457,6 +483,40 @@ async def test_living_blocks_keep_explicit_manual_and_weekly_choices(
     await run_due()
     assert (await load_rule(weekly["id"])).next_run_at == friday + timedelta(weeks=1)
     assert [run.trigger for run in await runs_of(weekly["id"])] == ["manual", "schedule"]
+
+
+async def test_initial_manual_refresh_uses_the_rule_revision_after_insertion(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    source = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    insert_block = living.insert_block
+
+    async def insert_after_time_zone_change(page_id, rule_id, **placement):
+        before = await load_rule(rule_id)
+        changed = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
+        )
+        assert changed.status_code == 200, changed.text
+        assert (await load_rule(rule_id)).revision == before.revision + 1
+        assert await waiting_jobs() == []
+        await insert_block(page_id, rule_id, **placement)
+
+    monkeypatch.setattr(living, "insert_block", insert_after_time_zone_change)
+    created = await add_block(world.owner, page)
+    rule = await load_rule(created["id"])
+    assert rule.next_run_at is None
+    [queued] = await waiting_jobs()
+    assert queued["args"]["revision"] == rule.revision
+    await run_due()
+
+    [run] = await runs_of(rule.id)
+    assert (run.trigger, run.status, run.revision) == ("manual", RunStatus.SUCCEEDED, rule.revision)
+    stored = await content(world.owner, page)
+    [block] = living_blocks(stored["content"])
+    assert block["state"] == "ready"
+    assert citations(stored["content"]) == {str(source.id)}
 
 
 @pytest.mark.parametrize("every", ["weekly", "daily"])

@@ -288,9 +288,13 @@ async def _batch(ctx: RunContext) -> list[MemoryItem]:
     if rule.batch_cursor_at is not None and rule.batch_cursor_id is not None:
         at, after_id = rule.batch_cursor_at, rule.batch_cursor_id
     else:
+        # Older runs can predate the cursor. A recent run without one cannot advance it.
         last = await ctx.session.scalar(
             select(func.max(AutomationRun.created_at)).where(
-                AutomationRun.rule_id == rule.id, AutomationRun.status == RunStatus.SUCCEEDED
+                AutomationRun.rule_id == rule.id,
+                AutomationRun.status == RunStatus.SUCCEEDED,
+                AutomationRun.revision.is_(None),
+                AutomationRun.trigger.in_(("schedule", "manual")),
             )
         )
         at, after_id = last or datetime.now(UTC) - BATCH_WINDOW, uuid.UUID(int=0)
@@ -516,7 +520,7 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
 async def run_rule(
     *,
     rule_id: uuid.UUID,
-    revision: int,
+    revision: int | None,
     trigger: str,
     item_id: uuid.UUID | None = None,
     page_id: uuid.UUID | None = None,
@@ -532,24 +536,28 @@ async def run_rule(
         rule = await session.get(AutomationRule, rule_id, with_for_update={"key_share": True})
         if (
             rule is None
-            or rule.revision != revision
+            or (revision is not None and rule.revision != revision)
             or not rule.enabled
             or rule.paused_at is not None
         ):
             return
+        revision = rule.revision
         workspace = await session.get(Workspace, rule.workspace_id)
         assert workspace is not None
         definition = definition_of(rule)
         action = definition.action.type
         if trigger == "schedule":
             schedule = definition.trigger
-            if (
-                schedule.type != "schedule"
-                or scheduled_at is None
-                or not matches_slot(schedule, get_settings(workspace).time_zone, scheduled_at)
-            ):
+            if schedule.type != "schedule":
                 return
-            key = key or scheduled_at.astimezone(UTC).isoformat()
+            if scheduled_at is None:
+                # A continuation of a pre-upgrade batch has a cursor but no occurrence.
+                if action not in ITEM_ACTIONS or key is None or not key.startswith("continue:"):
+                    return
+            else:
+                if not matches_slot(schedule, get_settings(workspace).time_zone, scheduled_at):
+                    return
+                key = key or scheduled_at.astimezone(UTC).isoformat()
         principal, code, reason = await owner_access(session, rule)
         if principal is None:
             await pause(session, rule, code, reason)
@@ -667,10 +675,12 @@ async def run_rule(
         current = await session.get(
             AutomationRule, rule_id, populate_existing=True, with_for_update={"key_share": True}
         )
+        if current is not None and batch and ctx.checkpoint is not None:
+            at, item_id_at_cursor = current.batch_cursor_at, current.batch_cursor_id
+            if at is None or item_id_at_cursor is None or (at, item_id_at_cursor) < ctx.checkpoint:
+                current.batch_cursor_at, current.batch_cursor_id = ctx.checkpoint
         if current is not None and current.revision == revision:
             current.consecutive_failures = 0
-            if batch and ctx.checkpoint is not None:
-                current.batch_cursor_at, current.batch_cursor_id = ctx.checkpoint
             if batch and ctx.more and not exhausted:
                 # The rest of the items, in a batch of its own.
                 await enqueue_rule(

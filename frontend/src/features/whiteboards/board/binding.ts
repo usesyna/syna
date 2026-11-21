@@ -255,15 +255,15 @@ export function filesToUpload(
   return [...ids]
 }
 
-/** References in the document whose image is not loaded here yet. */
+/** References in the document whose image has yet to be verified on this canvas. */
 export function filesToLoad(
   shared: Y.Map<unknown>,
-  loaded: (id: string) => boolean,
+  loaded: (id: string, reference: FileReference) => boolean,
   busy: ReadonlySet<string>,
 ): [string, FileReference][] {
   const missing: [string, FileReference][] = []
   shared.forEach((value, id) => {
-    if (isFileReference(value) && !loaded(id) && !busy.has(id)) missing.push([id, value])
+    if (isFileReference(value) && !busy.has(id) && !loaded(id, value)) missing.push([id, value])
   })
   return missing
 }

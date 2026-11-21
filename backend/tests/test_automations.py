@@ -13,7 +13,7 @@ from alembic.operations import Operations
 from sqlalchemy import Connection, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, llm
+from syna import events, jobs, llm
 from syna.audiences import service as audiences
 from syna.audit.models import AuditEvent
 from syna.automations import engine, schedule, triggers
@@ -1135,6 +1135,44 @@ async def test_scheduled_item_rules_process_what_changed_since_their_last_run(
     assert (await item_of(first.id)).summary is not None
 
 
+async def test_legacy_queued_weekly_digest_runs_at_its_original_occurrence(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await default_rule(world.owner, world.acme, "weekly_digest")
+    enabled = await world.owner.client.patch(
+        f"/automation-rules/{rule['id']}", json={"enabled": True}
+    )
+    assert enabled.status_code == 200, enabled.text
+    await note(db, world.editor, world.general, "Roadmap", "Q3 roadmap.")
+    await db.commit()
+
+    stored = await db.get(AutomationRule, uuid.UUID(rule["id"]))
+    assert stored is not None
+    assert stored.next_run_at is not None
+    slot = stored.next_run_at
+    stored.next_run_at = slot + timedelta(weeks=1)
+    await jobs.enqueue(
+        db,
+        engine.RUN_TASK,
+        idempotency_key=f"automation:{stored.id}:schedule:{slot.isoformat()}",
+        rule_id=stored.id,
+        trigger="schedule",
+        key=slot.isoformat(),
+    )
+    await db.commit()
+    await run_jobs()
+
+    [run] = await runs_of(stored.id)
+    assert (run.status, run.revision, run.scheduled_at) == (
+        RunStatus.SUCCEEDED,
+        stored.revision,
+        slot,
+    )
+    assert run.written_count > 0
+    assert (await load_rule(stored.id)).next_run_at == slot + timedelta(weeks=1)
+
+
 async def test_the_weekly_digest_works_without_a_model_and_stays_in_its_page_scope(
     api: Api, world: World, db: AsyncSession
 ) -> None:
@@ -1295,13 +1333,17 @@ async def test_equal_clearance_shows_no_run_on_a_private_audience(
     assert (entry["runs_24h"], entry["failures_24h"], entry["last_run_at"]) == (0, 0, None)
 
 
-@pytest.mark.parametrize("trigger_type", ["manual", "schedule"])
+@pytest.mark.parametrize(
+    ("trigger_type", "legacy_continuation"),
+    [("manual", False), ("schedule", False), ("schedule", True)],
+)
 async def test_scheduled_batches_skip_no_matching_item(
     world: World,
     model: FakeModel,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     trigger_type: str,
+    legacy_continuation: bool,
 ) -> None:
     """Conditions before the limit, oldest first, and the rest in a batch that follows."""
     monkeypatch.setattr(engine, "BATCH_LIMIT", 2)
@@ -1329,7 +1371,19 @@ async def test_scheduled_batches_skip_no_matching_item(
         await db.commit()
 
     slot = None
-    if trigger_type == "schedule":
+    if legacy_continuation:
+        async with SessionLocal() as session:
+            key = f"continue:{uuid.uuid4()}"
+            await jobs.enqueue(
+                session,
+                engine.RUN_TASK,
+                idempotency_key=f"automation:{rule['id']}:schedule:{key}",
+                rule_id=uuid.UUID(rule["id"]),
+                trigger="schedule",
+                key=key,
+            )
+            await session.commit()
+    elif trigger_type == "schedule":
         slot = datetime.fromisoformat(rule["next_run_at"])
         async with SessionLocal() as session:
             assert await triggers.enqueue_due(session, slot) == 1
@@ -1351,6 +1405,75 @@ async def test_scheduled_batches_skip_no_matching_item(
     await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
     await run_due()
     assert sum(run.written_count for run in await runs_of(rule["id"])) == 3
+
+
+async def test_first_batch_persists_its_cursor_after_a_rule_edit(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine, "BATCH_LIMIT", 2)
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Nightly summaries",
+        project_id=world.general,
+        trigger={"type": "schedule", "every": "daily", "time": "02:00"},
+        action={"type": "summarise", "min_chars": 100},
+    )
+    items = []
+    for title in ("First", "Second", "Third"):
+        items.append(await note(db, world.editor, world.general, title, LONG))
+        await db.commit()
+    stored = await db.get(AutomationRule, uuid.UUID(rule["id"]))
+    assert stored is not None
+    stored.next_run_at = schedule.next_run_at(
+        RuleScheduleTrigger.model_validate(stored.trigger),
+        "UTC",
+        datetime.now(UTC) - timedelta(days=1),
+    )
+    await db.commit()
+    before = await load_rule(rule["id"])
+    assert before.batch_cursor_at is None
+    assert before.next_run_at is not None
+
+    act = engine._act
+
+    async def rename_after_claim(ctx, items, batch):
+        if ctx.rule.revision == before.revision:
+            renamed = await world.admin.client.patch(
+                f"/automation-rules/{before.id}", json={"name": "Renamed summaries"}
+            )
+            assert renamed.status_code == 200, renamed.text
+        await act(ctx, items, batch)
+
+    monkeypatch.setattr(engine, "_act", rename_after_claim)
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, before.next_run_at) == 1
+        await session.commit()
+    await run_jobs()
+
+    [first] = await runs_of(before.id)
+    assert (first.status, first.written_count) == (RunStatus.SUCCEEDED, 2)
+    revised = await load_rule(before.id)
+    assert revised.revision == before.revision + 1
+    assert revised.batch_cursor_id == items[1].id
+    assert revised.next_run_at is not None
+    assert await waiting_jobs() == []
+
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, revised.next_run_at) == 1
+        await session.commit()
+    await run_jobs()
+    _, resumed, *continuations = await runs_of(before.id)
+    assert (resumed.status, resumed.revision, resumed.written_count) == (
+        RunStatus.SUCCEEDED,
+        revised.revision,
+        1,
+    )
+    assert resumed.input_ids is not None
+    assert items[2].id in resumed.input_ids
+    assert all(run.written_count == 0 for run in continuations)
+    assert (await item_of(items[2].id)).summary is not None
 
 
 async def _abandoned(rule_id: str, item: MemoryItem) -> uuid.UUID:

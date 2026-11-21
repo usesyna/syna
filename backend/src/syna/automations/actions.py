@@ -15,8 +15,9 @@ from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from string import ascii_letters, digits
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -442,15 +443,20 @@ def _citation_url(url: str) -> tuple[str, ...] | None:
 
 
 def _citation_path(path: str) -> str:
+    def normalize_escape(match: re.Match[str]) -> str:
+        character = chr(int(match[1], 16))
+        return character if character in ascii_letters + digits + "-._~" else match[0].upper()
+
     # HTTP URLs resolve literal and percent-encoded dot segments, retaining empty segments.
-    segments = path.split("/")[1:]
+    segments = path.replace("\\", "/").split("/")[1:]
     resolved = []
     for index, segment in enumerate(segments):
-        dots = segment.lower().replace("%2e", ".")
-        if dots == ".." and resolved:
+        escaped = quote(segment, safe="!$&'()*+,;=:@%[]|")
+        normalized = re.sub(r"%([0-9a-fA-F]{2})", normalize_escape, escaped)
+        if normalized == ".." and resolved:
             resolved.pop()
-        if dots not in {".", ".."}:
-            resolved.append(segment)
+        if normalized not in {".", ".."}:
+            resolved.append(normalized)
         elif index == len(segments) - 1:
             resolved.append("")
     return "/" + "/".join(resolved)

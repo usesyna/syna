@@ -30,8 +30,15 @@ async def run_rule(
     gone) ends the run as for a rule that no longer exists; with the rule still there,
     any failure is raised.
     """
-    if revision is None:
-        return  # Jobs queued before revisions were recorded have no validated rule version.
+    # Older jobs stored the occurrence in the key, except for batch continuations.
+    if (
+        revision is None
+        and trigger == "schedule"
+        and scheduled_at is None
+        and key is not None
+        and not key.startswith("continue:")
+    ):
+        scheduled_at = key
     try:
         occurrence = datetime.fromisoformat(scheduled_at) if scheduled_at is not None else None
     except ValueError:

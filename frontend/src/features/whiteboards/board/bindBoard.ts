@@ -17,6 +17,7 @@ import {
   FILES,
   filesToLoad,
   filesToUpload,
+  isFileReference,
   localChanges,
   mergeRemote,
   peopleFrom,
@@ -43,7 +44,7 @@ export interface BoardBindingOptions {
   /** Stores an image added here; resolves to the reference to share. */
   upload: (file: BinaryFileData) => Promise<FileReference>
   onPeople: (people: BoardPerson[]) => void
-  /** This person changed the board (after it is written). */
+  /** Local edits have been written or the canvas has verified a shared image for previews. */
   onLocalChange: () => void
   /** The scene of the document is on the canvas. */
   onReady: () => void
@@ -69,6 +70,15 @@ const imageReferences = new WeakMap<
   ExcalidrawImperativeAPI,
   Map<string, { dataURL: string; reference: FileReference }>
 >()
+
+function sameReference(value: unknown, reference: FileReference): boolean {
+  return (
+    isFileReference(value) &&
+    value.attachmentId === reference.attachmentId &&
+    value.mimeType === reference.mimeType &&
+    value.created === reference.created
+  )
+}
 
 /** An image read as a data URL, the way Excalidraw keeps its files in memory. */
 export async function dataUrlOf(url: string): Promise<string> {
@@ -148,6 +158,7 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
           if (destroyed) return
           loadedImages.set(fileId, { dataURL, reference })
           doc.transact(() => filesMap.set(fileId, reference), LOCAL)
+          options.onLocalChange()
         })
         .catch(() => failed.add(fileId))
         .finally(() => uploading.delete(fileId))
@@ -168,31 +179,45 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
   // --- Images of the others --------------------------------------------------
 
   const loading = new Set<string>()
-  const loadMissing = () => {
-    if (!ready) return
-    const loaded = excalidraw.getFiles()
-    for (const [fileId, reference] of filesToLoad(filesMap, (id) => id in loaded, loading)) {
+  const loadImages = () => {
+    if (destroyed || !ready) return
+    const verified = (id: string, reference: FileReference) => {
+      const cached = loadedImages.get(id)
+      return (
+        sameReference(cached?.reference, reference) &&
+        cached?.dataURL === excalidraw.getFiles()[id]?.dataURL
+      )
+    }
+    for (const [fileId, reference] of filesToLoad(filesMap, verified, loading)) {
       loading.add(fileId)
       dataUrlOf(attachmentUrl(reference))
         .then((dataURL) => {
-          if (destroyed) return
-          const file = {
-            id: fileId,
-            dataURL,
-            mimeType: reference.mimeType,
-            created: reference.created,
-          } as BinaryFileData
-          excalidraw.addFiles([file])
-          if (excalidraw.getFiles()[fileId] === file) {
-            loadedImages.set(fileId, { dataURL: file.dataURL, reference })
-          }
+          if (destroyed || !sameReference(filesMap.get(fileId), reference)) return
+          const existing = excalidraw.getFiles()[fileId]
+          const file =
+            existing ??
+            ({
+              id: fileId,
+              dataURL,
+              mimeType: reference.mimeType,
+              created: reference.created,
+            } as BinaryFileData)
+          // Excalidraw keeps the existing bytes for an already loaded file id.
+          if (file.dataURL !== dataURL) return
+          if (!existing) excalidraw.addFiles([file])
+          if (excalidraw.getFiles()[fileId] !== file) return
+          loadedImages.set(fileId, { dataURL: file.dataURL, reference })
+          if (options.canWrite()) options.onLocalChange()
         })
         .catch(() => undefined)
-        .finally(() => loading.delete(fileId))
+        .finally(() => {
+          loading.delete(fileId)
+          if (!sameReference(filesMap.get(fileId), reference)) loadImages()
+        })
     }
   }
   const onFiles = (_event: Y.YMapEvent<unknown>, transaction: Y.Transaction) => {
-    if (transaction.origin !== LOCAL) loadMissing()
+    if (transaction.origin !== LOCAL) loadImages()
   }
 
   // --- Presence --------------------------------------------------------------
@@ -235,7 +260,7 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
     ready = true
     pendingIds.clear()
     apply()
-    loadMissing()
+    loadImages()
     showPresence()
     options.onReady()
   }
@@ -263,7 +288,12 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
     flush: () => flush.flush(),
     referenceOf(file) {
       const loaded = loadedImages.get(file.id)
-      return loaded?.dataURL === file.dataURL ? loaded.reference : undefined
+      if (
+        loaded?.dataURL === file.dataURL &&
+        sameReference(filesMap.get(file.id), loaded.reference)
+      ) {
+        return loaded.reference
+      }
     },
     destroy() {
       flush.flush()

@@ -947,7 +947,8 @@ async def create_living_block(
     return rule
 
 
-async def first_run(session: AsyncSession, rule: AutomationRule) -> None:
+async def first_run(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> None:
+    rule = (await get_rule(session, principal, rule_id, lock=True)).rule
     await engine.enqueue_rule(session, rule, "manual", key=str(uuid.uuid4()))
 
 

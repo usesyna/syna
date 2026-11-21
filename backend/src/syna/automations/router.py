@@ -308,7 +308,7 @@ async def create_living_block(
     await living.insert_block(
         page_id, rule.id, after=payload.after_block_id, at_start=payload.at_start
     )
-    await service.first_run(session, rule)
+    await service.first_run(session, principal, rule.id)
     await session.commit()
     return await _out(session, principal, rule.id)
 
