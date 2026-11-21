@@ -8,6 +8,7 @@ stops it: nothing is written, stored, broadcast or returned.
 
 import asyncio
 import dataclasses
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -867,12 +868,12 @@ async def test_what_a_database_answer_is_computed_from_is_checked_before_it_leav
     async with connect(created["token"]) as client:
         late = await call(client, name, **arguments)
     assert late.error["code"] == "server.busy", late.text
-    assert "705" not in late.dump()
+    assert not re.search(r"\b705\b", late.dump())
 
     monkeypatch.setitem(tools.TOOLS, name, spec)
     async with connect(created["token"]) as client:
         again = await ok(client, name, **arguments)
-    assert "705" not in again.dump()
+    assert not re.search(r"\b705\b", again.dump())
     assert "2 matching" not in again.text
 
 

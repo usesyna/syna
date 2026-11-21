@@ -775,7 +775,9 @@ async def test_lowering_a_clearance_stops_the_events_of_channels_above_it_at_onc
 
     frames = await received(db, connected)
     assert bodies(frames["admin"]) == ["before", "after"]
-    assert types(frames["peer"]) == ["message.created", "access.changed"]
+    # The earlier message may also be withheld when it is delivered after the change.
+    assert types(frames["peer"]) in (["message.created", "access.changed"], ["access.changed"])
+    assert "after" not in bodies(frames["peer"])
     assert (await peer.client.get(f"/conversations/{channel['id']}/messages")).status_code == 404
 
 
