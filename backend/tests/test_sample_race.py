@@ -188,8 +188,8 @@ async def test_a_rule_run_while_its_sample_is_removed_ends_quietly(
     api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The run is between its transactions (claimed, about to act) when the removal
-    commits: the removal does not wait for it, and it ends as for a rule that no longer
-    exists instead of failing."""
+    starts: the removal waits for the run's hold on the workspace, and both end without
+    failing."""
     _, workspace_id = await loaded(api, db)
     rule_id = await db.scalar(
         select(AutomationRule.id).where(
@@ -220,9 +220,10 @@ async def test_a_rule_run_while_its_sample_is_removed_ends_quietly(
             await service.remove_sample_workspace(session, uuid.UUID(workspace_id))
             await session.commit()
 
-    await asyncio.wait_for(remove(), 5)
+    removing = asyncio.create_task(remove())
     go_on.set()
-    await job
+    await asyncio.wait_for(job, 10)
+    await asyncio.wait_for(removing, 10)
     assert await db.get(Workspace, uuid.UUID(workspace_id)) is None
 
 
