@@ -48,8 +48,6 @@ class WhiteboardRoom(Room):
 
     async def persist(
         self,
-        state: bytes,
-        restored_from_id: uuid.UUID | None,
         session: AsyncSession | None = None,
         *,
         record: realtime.Record | None = None,
@@ -58,8 +56,8 @@ class WhiteboardRoom(Room):
             if session is None:
                 session = await stack.enter_async_context(SessionLocal())
             # What another process stored since this room last did is kept, as for pages.
-            if await self.merge_stored(session):
-                state = self.doc.get_update()
+            await self.merge_stored(session)
+            state = self.doc.get_update()
             self.within_limit(state)
             text, snapshot = document.derive(self.doc)
             version = await service.store_content(

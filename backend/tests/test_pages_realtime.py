@@ -46,7 +46,7 @@ from syna.pages.models import Page
 from syna.pages.realtime import rooms
 
 from .conftest import PASSWORD, Actor, Api, World
-from .test_pages import create, write
+from .test_pages import create, revision_block, store_revision_blocks, write
 
 QUERY_AWARENESS = 3
 
@@ -1066,6 +1066,87 @@ async def test_restoring_a_revision_is_seen_by_connected_clients(
     await eventually(lambda: bob.text == "Approved text\nAnd beyond")
     await alice.leave()
     await bob.leave()
+
+
+@pytest.mark.parametrize("selective", [False, True])
+async def test_failed_restore_is_never_published_or_retried_after_a_downgrade(
+    world: World,
+    server: Server,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    selective: bool,
+) -> None:
+    page = await create(world.owner, world.general, "Plan", level_rank=30)
+    url = f"/pages/{page['id']}"
+    owner = world.owner.client
+    await store_revision_blocks(db, world.owner, page, revision_block("plan", "Restricted text"))
+    saved = (await owner.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(db, world.owner, page, revision_block("plan", "Current text"))
+    editor = await Collaborator.join(server, world.owner, page)
+    await eventually(lambda: editor.text == "Current text")
+    monkeypatch.setattr(realtime, "SAVE_DEBOUNCE_SECONDS", 120)
+    store = realtime.service.store_content
+    attempts = 0
+
+    async def fail_first_restore(*args, **kwargs):
+        nonlocal attempts
+        version = await store(*args, **kwargs)
+        if kwargs.get("restored_from_id") is not None:
+            attempts += 1
+            if attempts == 1:
+                raise OSError("Restore transaction failed")
+        return version
+
+    monkeypatch.setattr(realtime.service, "store_content", fail_first_restore)
+    action = "restore-block" if selective else "restore"
+    restore = f"{url}/revisions/{saved['id']}/{action}"
+    payload = {"block_id": "plan", "base_version": 2} if selective else None
+    try:
+        with pytest.raises(OSError, match="Restore transaction failed"):
+            await owner.post(restore, json=payload)
+        await editor.delivered()
+        after_failure = editor.text
+
+        lowered = await owner.put(f"{url}/level", json={"level_rank": 0, "confirm_lowering": True})
+        assert lowered.status_code == 200, lowered.text
+        await rooms.flush(uuid.UUID(page["id"]))
+        assert await stored_text(world.viewer, page) == "Current text"
+        assert after_failure == "Current text"
+        assert attempts == 1
+        assert [r["kind"] for r in (await owner.get(f"{url}/revisions")).json()] == ["manual"]
+    finally:
+        await editor.leave()
+
+
+async def test_comparison_uses_checkpoint_for_a_batch_with_multiple_editors(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "SAVE_DEBOUNCE_SECONDS", 120)
+    page = await create(world.editor, world.general, "Plan")
+    url = f"/pages/{page['id']}"
+    owner = world.owner.client
+    await write(world.owner, page, "Draft")
+    original = (await owner.post(f"{url}/revisions", json={})).json()
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+    try:
+        await eventually(lambda: alice.text == bob.text == "Draft")
+        await alice.type("One contribution")
+        await bob.type("Another contribution")
+        checkpoint = (await owner.post(f"{url}/revisions", json={"label": "Review"})).json()
+        comparison = await owner.get(
+            f"{url}/revision-comparison",
+            params={"from_revision_id": original["id"], "to_revision_id": checkpoint["id"]},
+        )
+        assert comparison.status_code == 200, comparison.text
+        additions = [row for row in comparison.json()["rows"] if row["kind"] == "added"]
+        assert len(additions) == 2
+        assert all(
+            row["author"]["name"] is None and row["author"]["agent"] is None for row in additions
+        )
+    finally:
+        await alice.leave()
+        await bob.leave()
 
 
 async def test_http_writes_reach_connected_clients_and_conflict_with_their_edits(

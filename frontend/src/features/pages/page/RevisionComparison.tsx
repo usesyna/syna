@@ -194,13 +194,11 @@ function ComparisonRow({
   restore?: RestoreContext
 }) {
   const { t, i18n } = useTranslation('pages')
-  const by = row.author
-    ? (attribution(row.author.name, row.author.agent, t) ?? t('versions.unknownAuthor'))
-    : null
+  const by = row.author && attribution(row.author.name, row.author.agent, t)
   const before = row.before
   const after = row.after
   const textChanged = before && after && before.text !== after.text
-  const settingsChanged =
+  const matchingPreviews =
     row.kind === 'changed' &&
     before?.type === after?.type &&
     before?.text === after?.text &&
@@ -236,7 +234,7 @@ function ComparisonRow({
         <BlockPreview block={after}>
           <InlineText before={before.text} after={after.text} />
         </BlockPreview>
-      ) : row.kind === 'changed' && before && after && !settingsChanged ? (
+      ) : row.kind === 'changed' && before && after && !matchingPreviews ? (
         <div className="grid gap-1">
           <BlockPreview block={before} tone="old" />
           <BlockPreview block={after} tone="new" />
@@ -247,15 +245,18 @@ function ComparisonRow({
           tone={row.kind === 'removed' ? 'old' : row.kind === 'added' ? 'new' : undefined}
         />
       )}
-      {settingsChanged && (
+      {matchingPreviews && !row.moved && (
         <p className="mt-1 text-xs text-fg-muted">{t('versions.settingsChanged')}</p>
       )}
       {(row.kind !== 'same' || (restore && row.can_restore_section)) && (
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
           {row.kind !== 'same' && <Badge tone={tones[row.kind]}>{t(`versions.${row.kind}`)}</Badge>}
-          {row.author && by && (
+          {row.moved && <span>{t('versions.blockMoved')}</span>}
+          {row.author && (
             <span>
-              {t('versions.changedBy', { by, when: fullDate(row.author.at, i18n.language) })}
+              {by
+                ? t('versions.changedBy', { by, when: fullDate(row.author.at, i18n.language) })
+                : t('versions.checkpoint', { when: fullDate(row.author.at, i18n.language) })}
             </span>
           )}
           {restore && (row.can_restore || row.can_restore_section) && (

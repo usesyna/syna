@@ -64,9 +64,10 @@ from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
 from syna.cross_site import origin_allowed
 from syna.db import SessionLocal, after_outer_commit
+from syna.errors import ApiError
 from syna.events import Event
 from syna.pages import document, service
-from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision
 from syna.workspaces.models import Role
 
 log = logging.getLogger(__name__)
@@ -249,9 +250,12 @@ class Room:
         self.dirty = False
         # What must be stored with the pending changes (see `store`).
         self.unrecorded: list[_Unrecorded] = []
-        self.restored_from_id: uuid.UUID | None = None
         self.last_editor_id: uuid.UUID | None = None
+        self.content_editors: set[uuid.UUID | None] = set()
         self.lock = asyncio.Lock()
+        self.restore_finished = asyncio.Event()
+        self.restore_finished.set()
+        self._applying_stored = False
         self._origin: Connection | None = None
         self._changed_at = 0.0
         self._dirty_since = 0.0
@@ -389,8 +393,15 @@ class Room:
             if connection is not self._origin:
                 connection.send(message)
         if self._origin is not None:
-            self.last_editor_id = self._origin.user_id
-        self._changed()
+            self.note_editor(self._origin.user_id)
+        if not self._applying_stored:
+            self._changed()
+
+    def note_editor(self, editor_id: uuid.UUID | None) -> None:
+        if editor_id is not None:
+            self.last_editor_id = editor_id
+        if self.kind in DOCUMENT_KINDS:
+            self.content_editors.add(editor_id)
 
     def _on_awareness(self, topic: str, event: tuple[dict[str, list[int]], object]) -> None:
         if topic != "update":
@@ -462,7 +473,6 @@ class Room:
     async def store(
         self,
         *,
-        restored_from_id: uuid.UUID | None = None,
         session: AsyncSession | None = None,
         record: Record | None = None,
     ) -> int:
@@ -471,9 +481,7 @@ class Room:
         With ``session``, the document is stored and committed in its transaction; with
         ``record``, what is written with it (see :meth:`RoomManager.write`).
         """
-        if restored_from_id is not None:
-            self.restored_from_id = restored_from_id
-        if not self.dirty and self.restored_from_id is None:
+        if not self.dirty:
             return self.version
         if record is not None:
             self.unrecorded.append(_Unrecorded(record, contextvars.copy_context()))
@@ -498,8 +506,6 @@ class Room:
         self.dirty = False
         try:
             version = await self.persist(
-                self.doc.get_update(),
-                self.restored_from_id,
                 session,
                 record=record_pending if pending else None,
             )
@@ -514,7 +520,6 @@ class Room:
                 entry.xid = attempt[0] if attempt else entry.xid
             raise
         self.unrecorded = []
-        self.restored_from_id = None
         if version is None:
             self.disconnect(CLOSE_FORBIDDEN)
             raise PageGone(self.page_id)
@@ -533,7 +538,7 @@ class Room:
             )
         ).one_or_none()
 
-    async def merge_stored(self, session: AsyncSession) -> bool:
+    async def merge_stored(self, session: AsyncSession) -> None:
         """Apply what another process stored since this room last did (an automation's write).
 
         Yjs updates merge, so nothing of either side is lost; connected clients
@@ -542,7 +547,7 @@ class Room:
         """
         row = await self._stored(session)
         if row is None or row.version == self.version or not row.state:
-            return False
+            return
         # Measured on a copy first: the edits of this room merged with what is stored
         # elsewhere may exceed the limit, and are then neither applied nor sent.
         merged = document.load(self.doc.get_update())
@@ -550,16 +555,18 @@ class Room:
         size = len(merged.get_update())
         if size > get_settings().realtime_max_document_bytes:
             self._overflow()
-        # The other process may have changed who reads the page before it stored this:
-        # every client is held until its access is checked again.
+        self.apply_stored(row.state, row.version, size)
+
+    def apply_stored(self, state: bytes, version: int, size: int) -> None:
+        """Publish committed content after asking each connection to confirm its access."""
         self.recheck()
-        dirty = self.dirty
-        self.doc.apply_update(row.state)
-        # The merge brings only what is stored already: it leaves nothing new to store.
-        self.dirty = dirty
-        self.version = row.version
+        self._applying_stored = True
+        try:
+            self.doc.apply_update(state)
+        finally:
+            self._applying_stored = False
+        self.version = version
         self.size = size
-        return True
 
     def apply_measured(self, change: Callable[[Doc], bool | None]) -> bool:
         """Make a change from the server, measured on a copy first, so that the document of
@@ -602,8 +609,6 @@ class Room:
 
     async def persist(
         self,
-        state: bytes,
-        restored_from_id: uuid.UUID | None,
         session: AsyncSession | None = None,
         *,
         record: Record | None = None,
@@ -613,31 +618,33 @@ class Room:
         async with contextlib.AsyncExitStack() as stack:
             if session is None:
                 session = await stack.enter_async_context(SessionLocal())
-            if await self.merge_stored(session):
-                state = self.doc.get_update()
-            dirty = self.dirty
+            await self.merge_stored(session)
             for guard in document_guards if self.kind in DOCUMENT_KINDS else ():
-                if await guard(session, self.page_id, self.doc):
-                    state = self.doc.get_update()
-            # What a guard put back is stored now: it leaves nothing new to store.
-            self.dirty = dirty
+                await guard(session, self.page_id, self.doc)
+            state = self.doc.get_update()
             self.within_limit(state)
             # Other kinds of page lay out their document on their own: nothing to derive yet.
             text, snapshot = (
                 document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
             )
-            version = await service.store_content(
-                session,
-                self.page_id,
-                state=state,
-                text=text,
-                snapshot=snapshot,
-                editor_id=self.last_editor_id,
-                restored_from_id=restored_from_id,
-            )
-            if version is not None and record is not None:
-                await record(session, version)
-            await session.commit()
+            editors, self.content_editors = self.content_editors, set()
+            self.dirty = False
+            try:
+                version = await service.store_content(
+                    session,
+                    self.page_id,
+                    state=state,
+                    text=text,
+                    snapshot=snapshot,
+                    editor_id=self.last_editor_id,
+                    content_author_known=len(editors) == 1 and None not in editors,
+                )
+                if version is not None and record is not None:
+                    await record(session, version)
+                await session.commit()
+            except BaseException:
+                self.content_editors.update(editors)
+                raise
         return version
 
     async def settle(self) -> None:
@@ -742,7 +749,6 @@ class RoomManager:
         *,
         base_version: int | None = None,
         editor_id: uuid.UUID | None = None,
-        restored_from_id: uuid.UUID | None = None,
         store_context: Callable[
             [], contextlib.AbstractContextManager[Any]
         ] = contextlib.nullcontext,
@@ -789,13 +795,10 @@ class RoomManager:
                     await authorize()
                 if not room.apply_measured(change):
                     return room.version
-                if editor_id is not None:
-                    room.last_editor_id = editor_id
+                room.note_editor(editor_id)
                 room.dirty = True
                 with store_context():
-                    version = await room.store(
-                        session=session, record=record, restored_from_id=restored_from_id
-                    )
+                    version = await room.store(session=session, record=record)
         await announce_stored(page_id)
         return version
 
@@ -814,21 +817,63 @@ class RoomManager:
         return await self.write(page_id, replace, base_version=base_version, editor_id=editor_id)
 
     async def restore(
-        self, page_id: uuid.UUID, state: bytes, *, revision_id: uuid.UUID, editor_id: uuid.UUID
+        self,
+        found: service.PageAccess,
+        revision_id: uuid.UUID,
+        change: Callable[[Doc, PageRevision], None],
+        *,
+        base_version: int | None = None,
     ) -> int:
-        """Make a doc page equal to the state of a revision; returns the new version.
-
-        The change reaches connected editors as an ordinary edit. What the page
-        held is kept as a revision first, and the result is kept as a new one.
-        Raises `DocumentTooLarge` as :meth:`write` does.
-        """
-        content = document.to_json(document.load(state))
-        async with self.open(page_id) as room, room.lock:
-            while room.dirty:
-                await room.store()
-            room.apply_measured(lambda doc: document.replace_content(doc, content))
-            room.last_editor_id = editor_id
-            return await room.store(restored_from_id=revision_id)
+        """Authorize and commit a restore before applying it to the live room."""
+        page_id = found.page.id
+        async with self.open(page_id) as room, SessionLocal() as session:
+            found = await service.lock_for_content(session, found)
+            async with room.lock:
+                room.restore_finished.clear()
+                try:
+                    while room.dirty:
+                        await room.store()
+                    await room.merge_stored(session)
+                    found = await service.get_page(
+                        session, found.principal, page_id, Role.EDITOR, in_trash=False
+                    )
+                    source, _, _ = await service.get_revision(
+                        session, found.principal, page_id, revision_id
+                    )
+                    if source.level_rank > found.page.level_rank:
+                        raise ApiError(
+                            409,
+                            "page.revision_level",
+                            "Raise the page's confidentiality to restore this version.",
+                        )
+                    if base_version is not None and room.version != base_version:
+                        raise VersionConflict(room.version)
+                    draft = document.load(room.doc.get_update())
+                    change(draft, source)
+                    for guard in document_guards:
+                        await guard(session, page_id, draft)
+                    state = draft.get_update()
+                    if len(state) > get_settings().realtime_max_document_bytes:
+                        raise DocumentTooLarge("Document too large")
+                    text, snapshot = document.derive(draft)
+                    version = await service.store_content(
+                        session,
+                        page_id,
+                        state=state,
+                        text=text,
+                        snapshot=snapshot,
+                        editor_id=found.access.user_id,
+                        restored_from_id=source.id,
+                    )
+                    if version is None:
+                        raise PageGone(page_id)
+                    await announce_stored(page_id, session)
+                    await session.commit()
+                    room.last_editor_id = found.access.user_id
+                    room.apply_stored(state, version, len(state))
+                finally:
+                    room.restore_finished.set()
+        return version
 
     async def pull(self, page_id: uuid.UUID) -> None:
         """Bring the open room of a page up to what another process stored, if any."""
@@ -893,10 +938,14 @@ ACCESS_CHANGED = "access"
 _announcing: set[asyncio.Task[None]] = set()
 
 
-async def announce_stored(page_id: uuid.UUID) -> None:
+async def announce_stored(page_id: uuid.UUID, session: AsyncSession | None = None) -> None:
     """Tell the process that may hold the page open that its stored document changed."""
+    notify = select(func.pg_notify(STORED_CHANNEL, str(page_id)))
+    if session is not None:
+        await session.execute(notify)
+        return
     async with SessionLocal() as session:
-        await session.execute(select(func.pg_notify(STORED_CHANNEL, str(page_id))))
+        await session.execute(notify)
         await session.commit()
 
 
@@ -1008,7 +1057,9 @@ async def _receive(connection: Connection, room: Room) -> None:
         if not connection.allow_message():
             connection.close(CLOSE_RATE_LIMITED, "Too many messages")
             return
-        await connection.checked.wait()
+        while not (connection.checked.is_set() and room.restore_finished.is_set()):
+            await connection.checked.wait()
+            await room.restore_finished.wait()
         try:
             room.receive(connection, data)
         except UpdateRejected as rejected:

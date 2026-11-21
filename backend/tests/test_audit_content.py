@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import syna
+from syna import events
 from syna.audiences import service as audiences
 from syna.db import SessionLocal
 from syna.mcp.server import rate_limit
@@ -20,6 +21,7 @@ from .conftest import Api, World
 from .database_support import create_database, create_row
 from .mcp_support import connect, ok
 from .search_support import imported
+from .test_pages import write
 from .test_whiteboards_nesting import page
 
 
@@ -106,6 +108,42 @@ async def test_content_deleted_since_is_known_only_to_who_reads_everything(
     # Nothing tells what a row deleted since was: the admin does not read every level.
     assert {plain, vault} & {e["target_id"] for e in admin} == set()
     assert any(e["action"] == "database.create" for e in admin)
+
+
+async def test_revision_audit_requires_access_to_the_target_and_restore_source(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    plan = await page(world.owner, world.general, "Plan", level_rank=30)
+    url = f"/pages/{plan['id']}"
+    owner = world.owner.client
+    await write(world.owner, plan, "Restricted plan")
+    source = (await owner.post(f"{url}/revisions", json={})).json()
+    restored = await owner.post(f"{url}/revisions/{source['id']}/restore")
+    assert restored.status_code == 201, restored.text
+    await write(world.owner, plan, "Public plan")
+    lowered = await owner.put(f"{url}/level", json={"level_rank": 0, "confirm_lowering": True})
+    assert lowered.status_code == 200, lowered.text
+    public = (await owner.post(f"{url}/revisions", json={})).json()
+
+    # Exercise the reference independently of the target's visibility.
+    reference = await events.emit(
+        db,
+        "page_revision.create",
+        workspace_id=world.acme,
+        target_type="page_revision",
+        target_id=public["id"],
+        metadata={"page_id": plan["id"], "kind": "restore", "restored_from_id": source["id"]},
+    )
+    await db.commit()
+    assert reference.target_id == public["id"]
+
+    restricted = {source["id"], restored.json()["id"]}
+    everything = await api.audit(world.owner, world.acme, action="page_revision.create")
+    assert {entry["target_id"] for entry in everything} == restricted | {public["id"]}
+    assert sum(entry["metadata"]["restored_from_id"] == source["id"] for entry in everything) == 2
+    visible = await api.audit(world.admin, world.acme, action="page_revision.create")
+    assert [entry["target_id"] for entry in visible] == [public["id"]]
+    assert not any(mentions(entry, restricted) for entry in visible)
 
 
 async def test_the_pages_of_the_log_follow_the_same_rule(api: Api, world: World) -> None:
@@ -296,10 +334,10 @@ NAMES_NO_CONTENT = {
 }  # fmt: skip
 # Keys that name a part of what the event targets or references, and go with it: a message
 # of the target conversation, a comment thread of the target, a property or view of the
-# database, a revision of the page.
+# database.
 NAMES_PART_OF_TARGET = {
     "message_id", "scheduled_message_id", "thread_id", "property_id", "property_ids",
-    "view_id", "restored_from_id",
+    "view_id",
 }  # fmt: skip
 
 _Function = ast.FunctionDef | ast.AsyncFunctionDef

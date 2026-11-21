@@ -1444,6 +1444,7 @@ async def _add_revision(
     page_version: int,
     level_rank: int,
     user_id: uuid.UUID | None,
+    content_author_id: uuid.UUID | None,
     label: str | None = None,
     agent: PageRevisionAgent | None = None,
     restored_from_id: uuid.UUID | None = None,
@@ -1458,6 +1459,7 @@ async def _add_revision(
         page_version=page_version,
         level_rank=level_rank,
         created_by_id=user_id,
+        content_author_id=content_author_id,
         restored_from_id=restored_from_id,
         # Not the transaction time: two revisions kept by one change stay in order.
         created_at=datetime.now(UTC),
@@ -1486,6 +1488,7 @@ async def store_content(
     text: str,
     snapshot: dict[str, Any] | None,
     editor_id: uuid.UUID | None,
+    content_author_known: bool = True,
     restored_from_id: uuid.UUID | None = None,
 ) -> int | None:
     """Store the document of a page with what was derived from it; returns the new version.
@@ -1505,6 +1508,7 @@ async def store_content(
                 Page.content_text,
                 Page.created_at,
                 Page.updated_by_id,
+                Page.content_author_id,
             )
             .where(Page.id == page_id)
             # Not a key update, as the room's own lock: revisions inserted elsewhere go on.
@@ -1535,9 +1539,11 @@ async def store_content(
             page_version=page.version,
             level_rank=page.level_rank,
             user_id=page.updated_by_id,
+            content_author_id=page.content_author_id,
         )
 
     version = page.version + 1
+    content_author_id = editor_id if content_author_known else None
     await session.execute(
         update(Page)
         .where(Page.id == page_id)
@@ -1548,6 +1554,7 @@ async def store_content(
             version=version,
             updated_at=now,
             updated_by_id=editor_id or page.updated_by_id,
+            content_author_id=content_author_id,
         )
         .execution_options(synchronize_session=False)
     )
@@ -1562,6 +1569,7 @@ async def store_content(
             page_version=version,
             level_rank=page.level_rank,
             user_id=editor_id,
+            content_author_id=content_author_id,
             restored_from_id=restored_from_id,
         )
     await events.emit(
@@ -1619,8 +1627,10 @@ async def save_version(
     """
     found = await lock_for_content(session, found)
     page = found.page
-    state, version = (
-        await session.execute(select(Page.state, Page.version).where(Page.id == page.id))
+    state, version, content_author_id = (
+        await session.execute(
+            select(Page.state, Page.version, Page.content_author_id).where(Page.id == page.id)
+        )
     ).one()
     return await _add_revision(
         session,
@@ -1632,13 +1642,23 @@ async def save_version(
         page_version=version,
         level_rank=page.level_rank,
         user_id=found.access.user_id,
+        content_author_id=content_author_id,
         label=label,
         agent=agent,
     )
 
 
+def _revision_visible(
+    principal: Principal, scope: CTE, level_rank: ColumnElement[int]
+) -> ColumnElement[bool]:
+    return and_(
+        permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+        permissions.content_visible(principal, scope, Page.project_id, level_rank),
+    )
+
+
 def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
-    """``SELECT PageRevision, name, restored_from_shown``: the revisions the caller may read.
+    """The revisions the caller may read, with the names of the saver and content author.
 
     A revision is read at the level it was kept at, on top of the access to
     the page: one kept while the page was more confidential stays out of
@@ -1646,22 +1666,24 @@ def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
     """
     scope = permissions.access_scope_cte(principal)
     earlier = aliased(PageRevision)
+    author = aliased(User)
     restored_from_shown = exists().where(
         earlier.id == PageRevision.restored_from_id,
-        permissions.content_visible(principal, scope, Page.project_id, earlier.level_rank),
+        earlier.page_id == PageRevision.page_id,
+        _revision_visible(principal, scope, earlier.level_rank),
     )
     return (
-        select(PageRevision, User.name, restored_from_shown.label("restored_from_shown"))
+        select(
+            PageRevision,
+            User.name,
+            restored_from_shown.label("restored_from_shown"),
+            author.name.label("author_name"),
+        )
         .join(Page, Page.id == PageRevision.page_id)
-        .join(
-            scope,
-            permissions.content_visible(principal, scope, Page.project_id, PageRevision.level_rank),
-        )
+        .join(scope, _revision_visible(principal, scope, PageRevision.level_rank))
         .outerjoin(User, User.id == PageRevision.created_by_id)
-        .where(
-            PageRevision.page_id == page_id,
-            permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
-        )
+        .outerjoin(author, author.id == PageRevision.content_author_id)
+        .where(PageRevision.page_id == page_id)
     )
 
 
@@ -1688,7 +1710,7 @@ async def list_revisions(
     rows = await session.execute(
         _revisions(principal, page_id).order_by(PageRevision.created_at.desc(), PageRevision.id)
     )
-    return [revision_out(*row) for row in rows]
+    return [revision_out(revision, name, shown) for revision, name, shown, _ in rows]
 
 
 async def get_revision(
@@ -1696,16 +1718,29 @@ async def get_revision(
 ) -> tuple[PageRevision, str | None, bool]:
     """A revision the caller may read, with its state loaded, the name of who kept it
     and whether the revision it restored may be named; 404 otherwise."""
-    row = (
-        await session.execute(
-            _revisions(principal, page_id)
-            .where(PageRevision.id == revision_id)
-            .options(undefer(PageRevision.state))
-        )
-    ).one_or_none()
+    row = await _get_revision(
+        session, _revisions(principal, page_id).where(PageRevision.id == revision_id)
+    )
+    return row.PageRevision, row.name, row.restored_from_shown
+
+
+async def get_restore_revision(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, version: int
+) -> tuple[PageRevision, str | None, bool]:
+    row = await _get_revision(
+        session,
+        _revisions(principal, page_id).where(
+            PageRevision.kind == PageRevisionKind.RESTORE, PageRevision.page_version == version
+        ),
+    )
+    return row.PageRevision, row.name, row.restored_from_shown
+
+
+async def _get_revision(session: AsyncSession, stmt: Select) -> Row:
+    row = (await session.execute(stmt.options(undefer(PageRevision.state)))).one_or_none()
     if row is None:
         raise _not_found("Revision not found")
-    return row.PageRevision, row.name, row.restored_from_shown
+    return row
 
 
 async def current_revision_state(session: AsyncSession, found: PageAccess) -> Row:
@@ -1721,7 +1756,7 @@ async def current_revision_state(session: AsyncSession, found: PageAccess) -> Ro
                     found.principal, scope, Page.project_id, Page.level_rank
                 ),
             )
-            .outerjoin(User, User.id == Page.updated_by_id)
+            .outerjoin(User, User.id == Page.content_author_id)
             .where(Page.id == found.page.id)
         )
     ).one_or_none()
@@ -1735,7 +1770,7 @@ async def revision_checkpoints(
     found: PageAccess,
     after_version: int,
     through_version: int,
-) -> AsyncIterator[tuple[bytes, RevisionChangeAuthor]]:
+) -> AsyncIterator[tuple[int, bytes, RevisionChangeAuthor]]:
     """One readable checkpoint per version, preferring recorded authorship over other saves."""
     rows = await session.stream(
         _revisions(found.principal, found.page.id)
@@ -1755,10 +1790,12 @@ async def revision_checkpoints(
         .execution_options(yield_per=10)
     )
     try:
-        async for revision, name, _ in rows:
+        async for revision, _, _, author_name in rows:
+            agent = revision.agent if revision.content_author_id == revision.created_by_id else None
             yield (
+                revision.page_version,
                 revision.state,
-                RevisionChangeAuthor(name=name, agent=revision.agent, at=revision.created_at),
+                RevisionChangeAuthor(name=author_name, agent=agent, at=revision.created_at),
             )
     finally:
         await rows.close()
@@ -1767,7 +1804,15 @@ async def revision_checkpoints(
 # --- The audit log ----------------------------------------------------------
 
 # What an event targets when it is about content: a database and its rows are pages.
-_AUDITED_CONTENT = ("page", "database", "database_row", "whiteboard", "attachment", "memory_item")
+_AUDITED_CONTENT = (
+    "page",
+    "page_revision",
+    "database",
+    "database_row",
+    "whiteboard",
+    "attachment",
+    "memory_item",
+)
 # The metadata keys under which an event names content by its id (a page, database, row,
 # whiteboard, attachment or memory item, or what a comment is on), alone or in a list, at
 # any depth. Every key an audited event stores is either one of these or one that names
@@ -1780,6 +1825,7 @@ _AUDITED_REFERENCES = (
     "page_ids",
     "parent_id",
     "parent_page_id",
+    "restored_from_id",
     "row_ids",
     "source_id",
     "source_row_id",
@@ -1805,8 +1851,8 @@ async def _audited_content(
 ) -> ColumnElement[bool]:
     """An event is listed only to who can read now the content it is about or refers to.
 
-    That is its target when it is a page, a database, a row, a whiteboard, an attachment
-    or a memory item, every reference of :data:`_AUDITED_REFERENCES`, and any such content
+    That is its target when it is a page, revision, database, row, whiteboard, attachment
+    or memory item, every reference of :data:`_AUDITED_REFERENCES`, and any such content
     of the workspace whose id is somewhere in its metadata. A memory item is read as the
     memory reads it (project, level, audience, and a fact under review only by editors).
     Content that no longer exists is known only to a reader of every level of every
@@ -1818,6 +1864,9 @@ async def _audited_content(
         select(cast(Page.id, Text).label("id")).join(
             scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
         ),
+        select(cast(PageRevision.id, Text))
+        .join(Page, Page.id == PageRevision.page_id)
+        .join(scope, _revision_visible(principal, scope, PageRevision.level_rank)),
         select(cast(Whiteboard.id, Text)).join(
             scope,
             permissions.content_visible(
@@ -1849,7 +1898,13 @@ async def _audited_content(
                 cast(table.id, Text).not_in(select(readable.c.id)),
             )
             for table in (Page, Whiteboard, Attachment, MemoryItem)
-        )
+        ),
+        select(cast(PageRevision.id, Text))
+        .join(Page, Page.id == PageRevision.page_id)
+        .where(
+            Page.workspace_id == workspace_id,
+            cast(PageRevision.id, Text).not_in(select(readable.c.id)),
+        ),
     ).cte("audit_hidden")
     clearance = await session.scalar(
         select(

@@ -22722,11 +22722,17 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "moved": {
+            "default": false,
+            "title": "Moved",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "kind",
+          "moved",
           "before",
           "after",
           "author",

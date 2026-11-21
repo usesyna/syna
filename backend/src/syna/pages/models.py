@@ -130,6 +130,10 @@ class Page(Base):
     content_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, deferred=True)
     # Incremented every time the content is stored; the HTTP content update checks it.
     version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # The known author of the last stored content change.
+    content_author_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
 
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
@@ -172,6 +176,10 @@ class PageRevision(Base):
     )
     restored_from_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("page_revisions.id", ondelete="SET NULL")
+    )
+    # The author of the content change captured by the checkpoint, if known.
+    content_author_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
     )
 
 

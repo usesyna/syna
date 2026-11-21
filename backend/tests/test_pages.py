@@ -1372,6 +1372,84 @@ async def test_restore_revision_block_and_section_keep_newer_content(
     assert all("Pilot first" not in str(entry["metadata"]) for entry in audit)
 
 
+async def test_comparison_and_restore_follow_block_placement(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    url = f"/pages/{page['id']}"
+    editor = world.editor.client
+    heading = revision_block("launch", "Launch", kind="heading")
+    budget = revision_block("budget", "Budget", kind="heading")
+    draft = revision_block("draft", "Pilot first")
+    moved = revision_block("date", "Start in May")
+    fee = revision_block("fee", "Fees")
+    total = revision_block("total", "Total")
+    await store_revision_blocks(db, world.editor, page, heading, draft, moved, budget, fee, total)
+    old = (await editor.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(db, world.editor, page, heading, draft, budget, total, fee, moved)
+    compare_url = f"{url}/revision-comparison"
+    source = {"from_revision_id": old["id"]}
+    comparison = await editor.get(compare_url, params=source)
+    assert comparison.status_code == 200, comparison.text
+    rows = {row["id"]: row for row in comparison.json()["rows"]}
+    assert rows["date"]["kind"] == "changed"
+    assert rows["date"]["moved"]
+    assert rows["date"]["before"] == rows["date"]["after"]
+    assert rows["date"]["can_restore"]
+    assert rows["fee"]["moved"] or rows["total"]["moved"]
+    assert rows["draft"]["kind"] == "same"
+    assert not rows["launch"]["can_restore_section"]
+
+    await store_revision_blocks(
+        db,
+        world.editor,
+        page,
+        heading,
+        revision_block("draft", "Launch now"),
+        budget,
+        total,
+        fee,
+        revision_block("date", "Start in June"),
+    )
+    restore = f"{url}/revisions/{old['id']}/restore-block"
+    response = await editor.post(
+        restore, json={"block_id": "launch", "base_version": 3, "section": True}
+    )
+    assert response.status_code == 204, response.text
+    text = (await editor.get(f"{url}/content")).json()["text"]
+    assert text == "Launch\nPilot first\nBudget\nTotal\nFees\nStart in June"
+
+    response = await editor.post(restore, json={"block_id": "date", "base_version": 4})
+    assert response.status_code == 204, response.text
+    text = (await editor.get(f"{url}/content")).json()["text"]
+    assert text == "Launch\nPilot first\nStart in May\nBudget\nTotal\nFees"
+
+
+async def test_comparison_credits_the_content_editor_and_keeps_the_checkpoint_saver(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    url = f"/pages/{page['id']}"
+    editor, owner = world.editor.client, world.owner.client
+    await store_revision_blocks(db, world.editor, page, revision_block("plan", "Draft"))
+    original = (await editor.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(db, world.editor, page, revision_block("plan", "Approved"))
+    saved = (await owner.post(f"{url}/revisions", json={"label": "Approved"})).json()
+    assert saved["created_by_id"] == str(world.owner.id)
+    assert saved["created_by_name"] == "Olivia Owner"
+
+    # A later page metadata edit by the checkpoint saver is independent of the content edit.
+    assert (await owner.patch(url, json={"title": "Approved plan"})).status_code == 200
+    for target in ({}, {"to_revision_id": saved["id"]}):
+        comparison = await owner.get(
+            f"{url}/revision-comparison", params={"from_revision_id": original["id"], **target}
+        )
+        assert comparison.status_code == 200, comparison.text
+        [row] = comparison.json()["rows"]
+        assert row["author"]["name"] == "Editor"
+        assert row["author"]["agent"] is None
+
+
 async def test_selective_restore_and_compare_respect_revision_level(
     world: World, db: AsyncSession
 ) -> None:

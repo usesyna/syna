@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from pycrdt import Doc, XmlElement, XmlFragment
 
@@ -20,19 +21,25 @@ class Block:
     path: Path
     index: int
     id: str
+    headings: tuple[str, ...]
 
     @property
     def living(self) -> bool:
         return self.body.tag == document.LIVING_BLOCK
+
+    @property
+    def location(self) -> tuple[Path, tuple[str, ...]]:
+        return self.path, self.headings
 
 
 def _layout(doc: Doc) -> tuple[dict[str, Block], dict[Path, XmlElement | XmlFragment]]:
     blocks: dict[str, Block] = {}
     parents: dict[Path, XmlElement | XmlFragment] = {}
 
-    def visit(parent: XmlElement | XmlFragment, path: Path) -> None:
+    def visit(parent: XmlElement | XmlFragment, path: Path, inherited: tuple[str, ...]) -> None:
         parents[path] = parent
         positions: dict[str, int] = defaultdict(int)
+        headings: list[tuple[str, int]] = []
         for index, child in enumerate(parent.children):
             if not isinstance(child, XmlElement):
                 continue
@@ -41,22 +48,29 @@ def _layout(doc: Doc) -> tuple[dict[str, Block], dict[Path, XmlElement | XmlFrag
             block_id = child.attributes.get("id")
             key = block_id if isinstance(block_id, str) and block_id else position
             child_path = (*path, (child.tag, key))
+            section = (*inherited, *(heading for heading, _ in headings))
             if child.tag != "blockContainer":
-                visit(child, child_path)
+                visit(child, child_path, section)
                 continue
             body = next((node for node in child.children if isinstance(node, XmlElement)), None)
             if body is None:
                 continue
             if isinstance(key, str):
-                blocks.setdefault(key, Block(child, body, path, index, key))
+                if (level := _heading(body)) is not None:
+                    while headings and headings[-1][1] >= level:
+                        headings.pop()
+                    section = (*inherited, *(heading for heading, _ in headings))
+                    headings.append((key, level))
+                blocks.setdefault(key, Block(child, body, path, index, key, section))
             if body.tag == document.LIVING_BLOCK:
                 continue
             # A block's body is independent of its nested blocks.
             for group in child.children:
                 if isinstance(group, XmlElement) and group.tag == "blockGroup":
-                    visit(group, (*child_path, ("blockGroup", 0)))
+                    nested_section = (*inherited, *(heading for heading, _ in headings))
+                    visit(group, (*child_path, ("blockGroup", 0)), nested_section)
 
-    visit(doc.get(document.FRAGMENT, type=XmlFragment), ())
+    visit(doc.get(document.FRAGMENT, type=XmlFragment), (), ())
     return blocks, parents
 
 
@@ -102,29 +116,38 @@ def _preview(block: Block | None) -> RevisionBlockPreview | None:
     )
 
 
-def _heading(block: Block) -> int | None:
-    if block.body.tag != "heading":
+def _heading(body: XmlElement) -> int | None:
+    if body.tag != "heading":
         return None
     try:
-        return int(block.body.attributes.get("level", 1))
+        return int(body.attributes.get("level", 1))
     except (TypeError, ValueError):
         return 1
 
 
-def _sections(blocks: dict[str, Block], changed: set[str]) -> set[str]:
-    """Headings with a restorable change under them, including nested blocks."""
-    headings: dict[Path, list[tuple[str, int]]] = defaultdict(list)
-    sections: set[str] = set()
-    for block in blocks.values():
-        if (level := _heading(block)) is not None:
-            stack = headings[block.path]
-            while stack and stack[-1][1] >= level:
-                stack.pop()
-            stack.append((block.id, level))
-        if block.id in changed:
-            for depth in range(len(block.path) + 1):
-                sections.update(heading for heading, _ in headings.get(block.path[:depth], ()))
-    return sections
+def _moved(before: dict[str, Block], after: dict[str, Block]) -> set[str]:
+    shared = {
+        key
+        for key in before.keys() & after.keys()
+        if not before[key].living and not after[key].living
+    }
+    moved = {key for key in shared if before[key].location != after[key].location}
+    # Compare the order of surviving siblings in each section. Insertions, removals
+    # and blocks that changed sections do not shift the surviving blocks' positions.
+    stationary = shared - moved
+    groups: dict[tuple[Path, tuple[str, ...]], tuple[list[str], list[str]]] = {}
+    for side, blocks in enumerate((before, after)):
+        for key, block in blocks.items():
+            if key in stationary:
+                groups.setdefault(block.location, ([], []))[side].append(key)
+    for old, new in groups.values():
+        if old != new:
+            for op, start, end, _, _ in SequenceMatcher(
+                None, old, new, autojunk=False
+            ).get_opcodes():
+                if op != "equal":
+                    moved.update(old[start:end])
+    return moved
 
 
 def _ordered_ids(before: dict[str, Block], after: dict[str, Block]) -> Iterator[str]:
@@ -146,40 +169,59 @@ async def compare(
     old_state: bytes | None,
     new_state: bytes | None,
     *,
-    history: AsyncIterator[tuple[bytes | None, RevisionChangeAuthor]],
+    old_version: int,
+    new_version: int,
+    history: AsyncIterator[tuple[int, bytes, RevisionChangeAuthor]],
     final_author: RevisionChangeAuthor,
     reverse: bool = False,
     can_restore: bool = False,
 ) -> list[RevisionBlockChange]:
     old, _ = _layout(document.load(old_state))
     new, _ = _layout(document.load(new_state))
-    changes: dict[str, document.Json | None] = {}
+    moved = _moved(old, new)
+    changes: set[str] = set()
+    section_changes: set[str] = set()
     authors: dict[str, RevisionChangeAuthor] = {}
     for block_id in old.keys() | new.keys():
         left, right = old.get(block_id), new.get(block_id)
         if (left and left.living) or (right and right.living):
             continue
-        previous = _value(left)
-        if previous != _value(right):
-            changes[block_id] = previous
+        if _value(left) != _value(right):
+            changes.add(block_id)
+            if left is not None and (right is None or left.location == right.location):
+                section_changes.add(block_id)
+    changes.update(moved)
 
     # Attribute each visible change to the last visible checkpoint where its value changed.
     # Unstored edits are represented by the next checkpoint, or by the current page.
     if changes:
-        async for state, author in history:
+        previous, previous_version = old, old_version
+
+        def attribute(blocks: dict[str, Block], version: int, author: RevisionChangeAuthor) -> None:
+            nonlocal previous, previous_version
+            if version > previous_version + 1:
+                # Any change in the gap may come from an edit the viewer cannot compare.
+                author = RevisionChangeAuthor(name=None, agent=None, at=author.at)
+            for key in changes & _moved(previous, blocks):
+                authors[key] = author
+            for key in changes:
+                if _value(previous.get(key)) != _value(blocks.get(key)):
+                    authors[key] = author
+            previous, previous_version = blocks, version
+
+        async for version, state, author in history:
             blocks, _ = _layout(document.load(state))
-            for block_id, previous in changes.items():
-                value = _value(blocks.get(block_id))
-                if previous != value:
-                    changes[block_id] = value
-                    authors[block_id] = author
-        for block_id, previous in changes.items():
-            if previous != _value(new.get(block_id)):
-                authors[block_id] = final_author
+            attribute(blocks, version, author)
+        attribute(new, new_version, final_author)
 
     before, after = (new, old) if reverse else (old, new)
-    restorable = changes.keys() & before.keys() if can_restore else set()
-    sections = _sections(before, restorable)
+    restorable = changes & before.keys() if can_restore else set()
+    sections: set[str] = set()
+    for block_id in section_changes & restorable:
+        block = before[block_id]
+        sections.update(block.headings)
+        if _heading(block.body) is not None:
+            sections.add(block_id)
     rows = []
     for block_id in _ordered_ids(before, after):
         left, right = before.get(block_id), after.get(block_id)
@@ -190,6 +232,7 @@ async def compare(
             kind="same",
             before=_preview(left),
             after=_preview(right),
+            moved=block_id in moved,
             can_restore_section=block_id in sections,
         )
         if block_id in changes:
@@ -201,25 +244,19 @@ async def compare(
 
 
 def _section(blocks: dict[str, Block], heading: Block) -> Iterator[Block]:
-    level = _heading(heading)
-    if level is None:
+    if _heading(heading.body) is None:
         raise ApiError(409, "page.revision_not_heading", "Select a heading to restore a section.")
-    started = False
     for block in blocks.values():
-        if not started:
-            if block.id == heading.id:
-                yield block
-                started = True
-            continue
-        if block.path[: len(heading.path)] != heading.path:
-            break
-        if block.path == heading.path and (other := _heading(block)) is not None and other <= level:
-            break
-        yield block
+        if block.id == heading.id or heading.id in block.headings:
+            yield block
 
 
 def _insert_at(
-    source: Block, source_parent: XmlElement | XmlFragment, parent: XmlElement | XmlFragment
+    source: Block,
+    source_parent: XmlElement | XmlFragment,
+    parent: XmlElement | XmlFragment,
+    old: dict[str, Block],
+    updated: dict[str, Block],
 ) -> int:
     current = {
         child.attributes.get("id"): index
@@ -227,25 +264,39 @@ def _insert_at(
         if isinstance(child, XmlElement) and child.attributes.get("id")
     }
     siblings = list(source_parent.children)
+    is_heading = _heading(source.body) is not None
 
     def anchor(candidates: list) -> int | None:
         for child in candidates:
             if (
                 isinstance(child, XmlElement)
-                and (index := current.get(child.attributes.get("id"))) is not None
+                and (key := child.attributes.get("id")) in current
+                and key in old
+                and key in updated
+                and old[key].location == updated[key].location
+                and (is_heading or old[key].location == source.location)
             ):
-                return index
+                return current[key]
         return None
 
     previous = anchor(siblings[: source.index][::-1])
     if previous is not None:
         return previous + 1
     following = anchor(siblings[source.index + 1 :])
-    return following if following is not None else min(source.index, len(parent.children))
+    if following is not None:
+        return following
+    if is_heading:
+        return min(source.index, len(parent.children))
+    # With no surviving sibling in the section, start at its heading (or the
+    # beginning of its parent if the heading is outside this block group).
+    for heading in reversed(source.headings):
+        if heading in current:
+            return current[heading] + 1
+    return 0
 
 
 def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
-    """Restore historical block bodies and reinsert missing blocks at their old anchors."""
+    """Restore a block at its old position, or restore bodies within a heading's section."""
     old, old_parents = _layout(document.load(state))
     source = old.get(block_id)
     if source is None or source.living:
@@ -253,6 +304,7 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
 
     selection = _section(old, source) if section else [source]
     current, parents = _layout(doc)
+    moved = set() if section else _moved(old, current)
     changed = False
     with doc.transaction():
         for block in selection:
@@ -260,11 +312,14 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
                 continue
             target = current.get(block.id)
             body = _body(block)
-            if target is not None:
-                if target.living:
-                    raise ApiError(
-                        409, "page.revision_block_unavailable", "This block cannot be restored."
-                    )
+            if target is not None and section and target.location != block.location:
+                # A block now living elsewhere belongs to its current section.
+                continue
+            if target is not None and target.living:
+                raise ApiError(
+                    409, "page.revision_block_unavailable", "This block cannot be restored."
+                )
+            if target is not None and block.id not in moved:
                 if _body(target) == body:
                     continue
                 body_index = next(
@@ -273,7 +328,7 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
                     if isinstance(child, XmlElement)
                 )
                 del target.container.children[body_index]
-                document.insert_node(target.container, body_index, body)
+                target.body = document.insert_node(target.container, body_index, body)
             else:
                 parent = parents.get(block.path)
                 if parent is None and block.path == (("blockGroup", 0),):
@@ -283,25 +338,48 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
                     owner = current.get(str(block.path[-2][1]))
                     if owner and not owner.living and owner.path == block.path[:-2]:
                         parent = owner.container.children.append(XmlElement("blockGroup"))
-                if parent is None:
+                heading_available = all(
+                    (heading := current.get(key)) is not None
+                    and heading.location == old[key].location
+                    and _heading(heading.body) is not None
+                    for key in block.headings
+                )
+                if (
+                    parent is None
+                    or not heading_available
+                    or (
+                        target is not None
+                        and block.path[: len(target.path) + 1]
+                        == (*target.path, ("blockContainer", block.id))
+                    )
+                ):
                     raise ApiError(
                         409,
                         "page.revision_block_position",
                         "The original position of this block is no longer available.",
                     )
                 parents[block.path] = parent
-                index = _insert_at(block, old_parents[block.path], parent)
-                container = document.insert_node(
-                    parent,
-                    index,
-                    {
+                if target is None:
+                    value = {
                         "type": "blockContainer",
                         "attrs": dict(block.container.attributes),
                         "content": [body],
-                    },
-                )
+                    }
+                else:
+                    value = document.node_json(target.container)
+                    body_index = next(
+                        i for i, child in enumerate(value["content"]) if child["type"] != "text"
+                    )
+                    if _body(target) != body:
+                        value["content"][body_index] = body
+                    target_parent = parents[target.path]
+                    del target_parent.children[target.index]
+                index = _insert_at(block, old_parents[block.path], parent, old, current)
+                container = document.insert_node(parent, index, value)
                 child = container.children[0]
                 assert isinstance(child, XmlElement)
-                current[block.id] = Block(container, child, block.path, index, block.id)
+                current[block.id] = Block(
+                    container, child, block.path, index, block.id, block.headings
+                )
             changed = True
     return changed

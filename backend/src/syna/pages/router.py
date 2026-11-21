@@ -13,7 +13,7 @@ from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
 from syna.pages import document, duplicate, realtime, references, revisions, service
-from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision, PageRevisionKind
+from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
     PageBacklink,
@@ -431,7 +431,7 @@ async def compare_page_revisions(
 ) -> PageRevisionComparison:
     """Compare two readable revisions, or one revision and the current document."""
     _require_doc(found)
-    source, source_name, _ = await service.get_revision(
+    source, _, _ = await service.get_revision(
         session, found.principal, found.page.id, from_revision_id
     )
     reverse = False
@@ -450,19 +450,20 @@ async def compare_page_revisions(
             and version > source.page_version
         )
     else:
-        target, target_name, _ = await service.get_revision(
+        target, _, _ = await service.get_revision(
             session, found.principal, found.page.id, to_revision_id
         )
         title = target.title
         reverse = source.page_version > target.page_version
         if reverse:
             source, target = target, source
-            target_name = source_name
         state, version = target.state, target.page_version
-        author = RevisionChangeAuthor(name=target_name, agent=target.agent, at=target.created_at)
+        author = RevisionChangeAuthor(name=None, agent=None, at=target.created_at)
     rows = await revisions.compare(
         source.state,
         state,
+        old_version=source.page_version,
+        new_version=version,
         history=service.revision_checkpoints(session, found, source.page_version, version),
         final_author=author,
         reverse=reverse,
@@ -475,33 +476,26 @@ async def compare_page_revisions(
     "/pages/{page_id}/revisions/{revision_id}/restore-block", status_code=status.HTTP_204_NO_CONTENT
 )
 async def restore_page_revision_block(
-    revision_id: uuid.UUID, payload: PageRevisionBlockRestore, found: Editable, session: SessionDep
+    revision_id: uuid.UUID, payload: PageRevisionBlockRestore, found: Editable
 ) -> None:
     """Restore a block or heading section as a new version of the current document."""
     _require_doc(found)
-    found = await service.lock_for_content(session, found)
-    source, _, _ = await service.get_revision(session, found.principal, found.page.id, revision_id)
-    if source.level_rank > found.page.level_rank:
-        raise errors.ApiError(
-            409, "page.revision_level", "Raise the page's confidentiality to restore this block."
-        )
 
-    def restore(doc: Doc) -> bool:
+    def restore(doc: Doc, source: PageRevision) -> None:
         if payload.base_version > source.page_version and revisions.restore(
             doc, source.state, payload.block_id, section=payload.section
         ):
-            return True
+            return
         raise errors.ApiError(
             409, "page.revision_block_unchanged", "This content is already current."
         )
 
     try:
-        await rooms.write(
-            found.page.id,
+        await rooms.restore(
+            found,
+            revision_id,
             restore,
             base_version=payload.base_version,
-            editor_id=found.access.user_id,
-            restored_from_id=source.id,
         )
     except realtime.VersionConflict as conflict:
         raise errors.ApiError(
@@ -532,44 +526,27 @@ async def restore_page_revision(
     revision, _, _ = await service.get_revision(
         session, found.principal, found.page.id, revision_id
     )
-    state, level_rank = _without_generated(revision.state).get_update(), revision.level_rank
+    level_rank = revision.level_rank
     if level_rank > found.page.level_rank:
         _, changed = await service.change_level(
             session, found.principal, found, level_rank, confirm_lowering=False, dry_run=False
         )
         await session.commit()
         rooms.recheck(changed)
-    found = await service.lock_for_content(session, found)
-    if level_rank > found.page.level_rank:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "The page was made less confidential in the meantime: try again",
-        )
+
+    def restore(doc: Doc, source: PageRevision) -> None:
+        document.replace_content(doc, document.to_json(_without_generated(source.state)))
+
     try:
-        await rooms.restore(
-            found.page.id,
-            state,
-            revision_id=revision_id,
-            editor_id=found.access.user_id,
-        )
+        version = await rooms.restore(found, revision_id, restore)
     except realtime.DocumentTooLarge as too_large:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE, f"The page would be too large: {too_large}"
         ) from too_large
     except realtime.PageGone as gone:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Page not found") from gone
-    restored = await session.scalar(
-        select(PageRevision.id)
-        .where(
-            PageRevision.page_id == found.page.id,
-            PageRevision.kind == PageRevisionKind.RESTORE,
-            PageRevision.restored_from_id == revision.id,
-        )
-        .order_by(PageRevision.created_at.desc())
-        .limit(1)
-    )
     return service.revision_out(
-        *await service.get_revision(session, found.principal, found.page.id, restored)
+        *await service.get_restore_revision(session, found.principal, found.page.id, version)
     )
 
 
