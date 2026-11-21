@@ -20,7 +20,7 @@ from syna.pages.realtime import rooms
 from syna.pages.template_catalog import BUILT_INS, Language
 from syna.permissions import Principal, ProjectAccess
 from syna.templates.models import PageTemplate
-from syna.workspaces.models import Project, Role
+from syna.workspaces.models import Project, ProjectVisibility, Role
 
 type Json = dict[str, Any]
 
@@ -361,7 +361,9 @@ async def create_from_page_template(
         parent_id=args.parent_id,
         level_rank=rank,
     )
-    if source is not None:
+    # A template is a starting point: its pages follow the restrictions of what it copied,
+    # and a template made from ordinary text leaves its pages free to publish.
+    if source is not None and await _restricted(session, source):
         await dependencies.inherit(session, source, page.id)
     page.has_inserted_answer = has_inserted_answer
     if snapshot is not None:
@@ -384,3 +386,14 @@ async def create_from_page_template(
         target_id=page.id,
     )
     return page
+
+
+async def _restricted(session: AsyncSession, source: Page) -> bool:
+    if source.audience_id is not None:
+        return True
+    if await session.scalar(select(dependencies.has_inputs(source.id))):
+        return True
+    visibility = await session.scalar(
+        select(Project.visibility).where(Project.id == source.project_id)
+    )
+    return visibility == ProjectVisibility.PRIVATE
