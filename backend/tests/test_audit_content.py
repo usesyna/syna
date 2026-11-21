@@ -12,11 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import syna
 from syna import events
 from syna.audiences import service as audiences
+from syna.automations.models import AutomationRun, RunStatus
 from syna.db import SessionLocal
 from syna.mcp.server import rate_limit
 from syna.memory import service as memory_service
 from syna.pages.service import _AUDITED_REFERENCES
 
+from .automation_support import create_rule
 from .conftest import Api, World
 from .database_support import create_database, create_row
 from .mcp_support import connect, ok
@@ -52,7 +54,11 @@ async def test_entries_about_content_follow_what_the_reader_can_read(
     _, created = await api.token(world.owner)
     async with connect(created["token"]) as client:
         await ok(client, "update_page", id=vault, markdown="Gold.", mode="append")
-        await ok(client, "duplicate_row", row_id=vault)
+        copy = (await ok(client, "duplicate_row", row_id=vault)).data["row"]["id"]
+        hidden.add(copy)
+        for reader, visible in ((world.owner, True), (world.admin, False)):
+            writes = await api.audit(reader, world.acme, action="mcp.write")
+            assert any(e["target_id"] == copy for e in writes) == visible
         await ok(client, "trash_rows", database_id=suppliers["id"], row_ids=[plain, vault])
         await ok(client, "restore_rows", database_id=suppliers["id"], row_ids=[plain])
         await ok(client, "create_view", database_id=ledger["id"], name="Totals")
@@ -72,13 +78,14 @@ async def test_entries_about_content_follow_what_the_reader_can_read(
             "trash_rows",
             "restore_rows",
             "update_page",
-            "duplicate_row",
             "create_view",
             "add_property",
             "rename_whiteboard",
         ]
     )
     assert [e for e in everything if mentions(e, hidden)]
+    # Trashing the source withdraws the copy even if the source is later restored.
+    assert [e for e in everything if mentions(e, {copy})] == []
     # Nothing about the restricted row, database or board: no id, no count.
     assert [e for e in seen if mentions(e, hidden)] == []
     assert [e["metadata"]["tool"] for e in seen if e["action"] == "mcp.write"] == ["restore_rows"]
@@ -258,6 +265,47 @@ async def test_entries_about_memory_items_follow_what_the_reader_can_read(
     assert [e for e in await api.audit(world.owner, world.acme) if mentions(e, {plain_id})]
 
 
+async def test_an_audited_run_hides_historical_inputs_the_reader_cannot_read(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    target = await imported(db, world.general, "Readable target")
+    source = await imported(db, world.general, "Restricted input", level_rank=30)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Summarise items",
+        project_id=world.general,
+        trigger={"type": "memory_item"},
+        action={"type": "summarise", "min_chars": 1},
+    )
+    run = AutomationRun(
+        workspace_id=uuid.UUID(world.acme),
+        rule_id=uuid.UUID(rule["id"]),
+        target_type="memory_item",
+        target_id=target.id,
+        trigger="memory_item",
+        dedupe_key="historical",
+        status=RunStatus.SUCCEEDED,
+        input_ids=[source.id],
+    )
+    db.add(run)
+    await db.flush()
+    await events.emit(
+        db,
+        "automation_rule.run",
+        workspace_id=run.workspace_id,
+        target_type="automation_rule",
+        target_id=run.rule_id,
+        metadata={"run_id": run.id, "target_id": target.id, "input_ids": [source.id], "read": 1},
+    )
+    await db.commit()
+    assert await api.audit(world.owner, world.acme, action="automation_rule.run")
+
+    await memory_service.purge_item(db, source.id)
+    await db.commit()
+    assert await api.audit(world.admin, world.acme, action="automation_rule.run") == []
+
+
 async def test_entries_about_a_private_item_purged_since_say_nothing_outside_its_audience(
     api: Api, world: World, db: AsyncSession
 ) -> None:
@@ -318,9 +366,10 @@ NAMES_NO_CONTENT = {
     "error_code", "exclude_from_memory", "expires_at", "failures", "fields", "file_as",
     "files", "format", "from", "from_project_id", "full", "gained", "gained_access",
     "gained_by_role_and_clearance", "host", "identity_provider_id", "images",
-    "include_conversations", "include_subpages", "is_manager", "is_private", "issuer",
-    "item_type", "items", "kind", "language", "layout", "level_rank", "lost_access",
-    "max_level_rank", "method", "mode", "model_calls", "name", "names", "origin", "own", "pages",
+    "include_conversations", "include_subpages", "interval_days", "is_manager", "is_private",
+    "issuer", "item_type", "items", "kind", "language", "layout", "level_rank", "lost",
+    "lost_access", "max_level_rank", "method", "mode", "model_calls", "name", "names", "origin",
+    "own", "owner_id", "pages",
     "preset",
     "passkey_id", "presented_sign_count", "previous", "previous_host", "previous_owner_id",
     "private", "project_id", "project_ids", "projects", "proposal_id", "provider", "purged",
@@ -331,14 +380,15 @@ NAMES_NO_CONTENT = {
     "skipped", "slot", "source_type", "status", "stored_sign_count", "subpages", "synced",
     "target_type", "thread_deleted", "to", "token",
     "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
-    "user_id", "via", "visibility", "webhook_id", "widening", "written",
+    "user_id", "verification_days", "verification_reset_on_edit", "via", "visibility",
+    "webhook_id", "widening", "written",
 }  # fmt: skip
 # Keys that name a part of what the event targets or references, and go with it: a message
 # of the target conversation, a comment thread of the target, a property or view of the
-# database.
+# database. The whiteboard elements are consumed when recording provenance.
 NAMES_PART_OF_TARGET = {
-    "message_id", "scheduled_message_id", "thread_id", "property_id", "property_ids",
-    "view_id",
+    "derived_elements", "message_id", "scheduled_message_id", "thread_id", "property_id",
+    "property_ids", "view_id",
 }  # fmt: skip
 
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -422,6 +472,22 @@ def audited_metadata_keys() -> tuple[set[str], set[str]]:
                     resolve(other, caller, call.args[index])
 
     def resolve(path: pathlib.Path, function: _Function, value: ast.expr) -> None:
+        match value:
+            case ast.DictComp(
+                key=ast.Name(id=key),
+                generators=[
+                    ast.comprehension(
+                        target=ast.Tuple(elts=[ast.Name(id=source_key), ast.Name()]),
+                        iter=ast.Call(
+                            func=ast.Attribute(value=ast.Dict() as source, attr="items"),
+                            args=[],
+                            keywords=[],
+                        ),
+                    )
+                ],
+            ) if key == source_key:
+                resolve(path, function, source)
+                return
         if isinstance(value, ast.Dict):
             for key, item in zip(value.keys, value.values, strict=True):
                 if key is None:

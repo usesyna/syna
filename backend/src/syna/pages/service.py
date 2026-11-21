@@ -2111,6 +2111,7 @@ _AUDITED_CONTENT = (
 _AUDITED_REFERENCES = (
     "database_id",
     "from_parent_page_id",
+    "input_ids",
     "item_id",
     "page_id",
     "page_ids",
@@ -2274,7 +2275,7 @@ async def _audited_content(
     ]
     for index, key in enumerate(_AUDITED_REFERENCES):
         values, value = _metadata_values(f"lax $.**.{key}[*]", f"audit_reference_{index}")
-        memory = key == "item_id"
+        memory = key in {"input_ids", "item_id"}
         conditions.append(
             ~exists(select(1).select_from(values).where(unknown(value, memory=memory)))
         )

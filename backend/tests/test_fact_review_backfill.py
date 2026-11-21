@@ -21,6 +21,8 @@ from .test_memory_api import extracted, get, note, queue_reviews, status_of
 
 LEGACY_REVISION = "be6e6f13dae8"
 BASE = "1a8e679fd821"
+# Select both repair paths at their merge, leaving the other features installed.
+REPAIR_DOWNGRADE = f"64caded51bf3@{BASE}"
 REPAIR_CUTOFF = text("SELECT cutoff FROM fact_review_repair")
 PROTECTED_REVIEWS = "Cannot downgrade a5b1cf20e6d9 while protected fact reviews exist"
 
@@ -191,7 +193,7 @@ async def test_downgrade_refuses_to_discard_a_fact_review(
             await conn.execute(text("ALTER TABLE fact_review_repair RENAME TO saved_repair"))
     try:
         with pytest.raises(DBAPIError, match=PROTECTED_REVIEWS):
-            await asyncio.to_thread(command.downgrade, config, BASE)
+            await asyncio.to_thread(command.downgrade, config, REPAIR_DOWNGRADE)
         async with engine.connect() as conn:
             assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == (
                 ScriptDirectory.from_config(config).get_current_head()
@@ -212,10 +214,8 @@ async def test_downgrade_refuses_to_discard_a_fact_review(
 
 async def test_downgrade_removes_review_repair_objects(db: AsyncSession) -> None:
     config = alembic_config()
-    revision = "30310051e284"
     try:
-        await asyncio.to_thread(command.downgrade, config, revision)
-        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == revision
+        await asyncio.to_thread(command.downgrade, config, REPAIR_DOWNGRADE)
         assert await db.scalar(text("SELECT to_regclass('fact_review_repair')")) is None
         assert not await db.scalar(
             text(
@@ -248,7 +248,7 @@ async def test_downgrade_refuses_to_discard_fact_text_authorship(
         with pytest.raises(
             DBAPIError, match="Cannot downgrade 1a8e679fd821 while fact text authorship"
         ):
-            await asyncio.to_thread(command.downgrade, config, "30310051e284")
+            await asyncio.to_thread(command.downgrade, config, f"{BASE}@30310051e284")
         assert await db.scalar(text("SELECT version_num FROM alembic_version")) == (
             ScriptDirectory.from_config(config).get_current_head()
         )
@@ -291,7 +291,7 @@ async def downgrade_legacy_fixture(config: Config) -> None:
     # events as predating the repair before moving to the legacy schema.
     async with engine.begin() as conn:
         await conn.execute(text("UPDATE fact_review_repair SET cutoff = 'infinity'"))
-    await asyncio.to_thread(command.downgrade, config, BASE)
+    await asyncio.to_thread(command.downgrade, config, REPAIR_DOWNGRADE)
 
 
 async def run_consolidated_repair() -> None:
@@ -627,7 +627,7 @@ async def test_downgrade_refuses_when_a_repaired_fact_needs_evidence_confirmatio
     config = alembic_config()
     try:
         with pytest.raises(DBAPIError, match=PROTECTED_REVIEWS):
-            await asyncio.to_thread(command.downgrade, config, BASE)
+            await asyncio.to_thread(command.downgrade, config, REPAIR_DOWNGRADE)
         result = await db.execute(
             text(
                 """
@@ -666,7 +666,7 @@ async def test_upgrade_restores_evidence_changed_when_confirmation_is_pending(
 
     config = alembic_config()
     try:
-        await asyncio.to_thread(command.downgrade, config, BASE)
+        await asyncio.to_thread(command.downgrade, config, REPAIR_DOWNGRADE)
         # Simulate a database left by an earlier rollback. The old backend cleared
         # evidence_changed once the source matched the original evidence pin.
         await db.execute(
