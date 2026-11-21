@@ -217,7 +217,10 @@ async def invoke(
             await session.execute(
                 update(PersonalAccessToken)
                 .where(PersonalAccessToken.id == principal.token_id)
-                .values(mcp_calls=PersonalAccessToken.mcp_calls + 1)
+                .values(
+                    mcp_calls=PersonalAccessToken.mcp_calls + 1,
+                    last_mcp_client=client_name[:120] if client_name else None,
+                )
             )
             await session.commit()
     return Invocation(outcome, error, loaded, shown, computed=computed, private_projects=private)

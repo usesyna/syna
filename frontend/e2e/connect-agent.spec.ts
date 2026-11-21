@@ -9,6 +9,7 @@ let context: BrowserContext
 let page: Page
 let problems: string[]
 let slug: string
+let projectId: string
 
 test.beforeAll(async ({ browser }) => {
   context = await browser.newContext()
@@ -20,6 +21,7 @@ test.beforeAll(async ({ browser }) => {
       data: { name, default_level_rank: 10 },
     })
     expect(created.ok()).toBe(true)
+    if (name === 'Atlas') projectId = (await created.json()).id
   }
   page = await context.newPage()
   problems = watchConsole(page)
@@ -62,6 +64,10 @@ test('a read-only token limited to one project is described in one sentence', as
     "Reads in Agent Lab, only the project Atlas. Can't change anything. No conversations.",
   )
   await expect(row).toContainText('Never used')
+  await expect(page.getByRole('link', { name: 'Capture', exact: true }).last()).toHaveAttribute(
+    'href',
+    '/settings/you/capture',
+  )
 })
 
 test('the conversations switch says exactly what off means', async () => {
@@ -91,6 +97,7 @@ test('the connect screen builds the setup with the address of the instance', asy
 
   await page.getByRole('radio', { name: 'Create a new token for this agent' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Claude Code laptop')
+  await page.getByRole('radio', { name: 'Read and write' }).click()
   await page.getByRole('button', { name: 'Review' }).click()
   await page.getByRole('button', { name: 'Create token' }).click()
 
@@ -109,6 +116,18 @@ test('the connect screen builds the setup with the address of the instance', asy
   // Trying it asks the server itself which tools this token has.
   await page.getByRole('button', { name: 'Check the connection' }).click()
   await expect(page.getByText(/^Connected\. This token has \d+ tools\.$/)).toBeVisible()
+
+  await page.route('**/mcp', (route) => route.fulfill({ status: 502 }))
+  await page.getByRole('button', { name: 'Check the connection' }).click()
+  await expect(
+    page.getByText('The browser couldn’t reach the agent server.', { exact: false }),
+  ).toBeVisible()
+  await expect(page.getByText("Open Cursor's settings", { exact: false })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Workspace activity log' })).toHaveAttribute(
+    'href',
+    `/settings/w/${slug}/activity?action=mcp.write`,
+  )
+  await page.unroute('**/mcp')
 
   // What it can do is said in four areas, with the token each needs, never as a list of tools.
   const can = page.getByRole('region', { name: 'What an agent can do' })
@@ -140,9 +159,51 @@ test('the connect screen builds the setup with the address of the instance', asy
   })
   expect(call.ok()).toBe(true)
   await expect(page.getByText('Your agent just reached Syna.')).toBeVisible({ timeout: 15_000 })
+
+  const write = await page.request.post('/mcp', {
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      Accept: 'application/json, text/event-stream',
+      'Content-Type': 'application/json',
+      'User-Agent': 'Cursor test client',
+    },
+    data: {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'create_page',
+        arguments: { project_id: projectId, title: 'Agent field notes' },
+      },
+    },
+  })
+  expect(write.ok()).toBe(true)
+  expect(await write.text()).toContain('Agent field notes')
 })
 
-test('an existing token is offered with a placeholder in the setup', async () => {
+test('the personal and workspace logs identify a write and link to its target', async () => {
+  await page.goto('/settings/you/tokens')
+  const row = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: 'Claude Code laptop', exact: true }) })
+  await expect(row).toContainText('Cursor test client')
+  await expect(row).toContainText('1 write')
+  await row.getByRole('button', { name: 'Claude Code laptop' }).click()
+  await expect(row.getByRole('link', { name: 'Open Agent field notes' })).toHaveAttribute(
+    'href',
+    /\/pages\//,
+  )
+  const history = page.getByRole('region', { name: 'What my agents did' })
+  await expect(
+    history.getByText('Created a page “Agent field notes” · Cursor test client'),
+  ).toBeVisible()
+  await history.getByRole('link', { name: 'Workspace activity log' }).click()
+  await expect(page.getByLabel('Action')).toHaveValue('mcp.write')
+  await expect(page.getByRole('link', { name: 'Open Agent field notes' })).toBeVisible()
+  await expect(page.getByText('mcp.write', { exact: true })).toHaveCount(0)
+})
+
+test('an existing token explains recovery and offers to create one instead', async () => {
   await page.goto('/settings/you/tokens/connect')
   await page.getByRole('radio', { name: 'Use a token I already have' }).click()
   await page.getByLabel('Token', { exact: true }).selectOption({ label: 'Docs reader' })
@@ -152,11 +213,18 @@ test('an existing token is offered with a placeholder in the setup', async () =>
   await expect(page.getByLabel('Terminal')).toContainText('Bearer YOUR_SYNA_TOKEN')
   await expect(page.getByRole('button', { name: 'Check the connection' })).toHaveCount(0)
   await expect(page.getByText('Run claude mcp list', { exact: false })).toBeVisible()
+  await expect(page.getByText('Use the value you saved', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Create a new token instead' }).click()
+  await expect(page.getByRole('textbox', { name: 'Name' })).toBeVisible()
 })
 
 test('a token is revoked after a confirmation', async () => {
   await page.goto('/settings/you/tokens')
+  await page.getByRole('button', { name: 'Docs reader', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Latest writes' })).toBeVisible()
   await page.getByRole('button', { name: 'Revoke Docs reader' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke token' }).click()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Docs reader' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Docs reader', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '1 revoked', exact: true }).click()
+  await expect(page.getByText('Docs reader', { exact: true })).toBeVisible()
 })

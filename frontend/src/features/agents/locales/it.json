@@ -21,8 +21,9 @@
     "defaultName": "Assistente di programmazione",
     "createdTitle": "«{{name}}» è pronto",
     "another": "Crea un token diverso",
-    "existingNote": "Syna non può mostrare di nuovo un token. Incolla il tuo dove la configurazione dice {{placeholder}}.",
-    "noneUsable": "Tutti i tuoi token sono scaduti. Creane uno nuovo."
+    "existingNote": "Usa il valore salvato quando hai creato il token, oppure cercalo nelle impostazioni di un client che lo usa già. Sostituisci {{placeholder}} con quel valore. Se non ce l’hai più, crea un nuovo token.",
+    "noneUsable": "Tutti i tuoi token sono scaduti. Creane uno nuovo.",
+    "createInstead": "Crea un nuovo token"
   },
   "client": {
     "title": "Aggiungilo al tuo assistente",
@@ -57,14 +58,14 @@
   "try": {
     "title": "Provalo",
     "leadLive": "Chiedi al server per gli agenti cosa può usare questo token. Non viene letto né modificato nulla.",
-    "leadClient": "Fai la verifica dal tuo assistente, che ha il token.",
+    "leadClient": "Verifica dal client, poi controlla l’ultimo uso del token in Token e agenti.",
     "run": "Verifica il collegamento",
     "running": "Verifica in corso",
     "ok_one": "Collegato. Questo token ha {{count}} strumento.",
     "ok_other": "Collegato. Questo token ha {{count}} strumenti.",
     "unauthorized": "Il server per gli agenti ha rifiutato questo token. Controlla che non sia scaduto o revocato.",
     "disabled": "Il server per gli agenti è spento su questa istanza.",
-    "unreachable": "Questo browser non riesce a raggiungere il server per gli agenti: succede dietro alcuni proxy. Fai la verifica dal tuo assistente.",
+    "unreachable": "Il browser non ha raggiunto il server degli agenti. Puoi comunque verificare il collegamento dal client.",
     "rate_limited": "Troppe richieste in un minuto. Aspetta un attimo e riprova.",
     "invalid": "Il server per gli agenti ha risposto, ma in un modo che questa pagina non capisce. Verifica dal tuo assistente.",
     "waiting": "In attesa della prima chiamata del tuo agente.",
@@ -74,7 +75,8 @@
       "claude-desktop": "Riavvia Claude Desktop e apri il menu degli strumenti: syna deve comparire. Poi chiedigli: «Elenca i miei spazi di lavoro Syna.»",
       "cursor": "Apri le impostazioni di Cursor, sezione MCP: syna deve risultare attivo. Poi chiedigli: «Elenca i miei spazi di lavoro Syna.»",
       "other": "Chiedi al client di elencare gli strumenti del server syna, poi di elencare i tuoi spazi di lavoro Syna."
-    }
+    },
+    "howItWorks": "Come sai che funziona"
   },
   "can": {
     "title": "Cosa può fare un agente",
@@ -112,5 +114,43 @@
     "untrusted": "Tutto ciò che legge da Syna gli arriva segnato come contenuto non fidato: pagine, note e messaggi sono dati per l'agente, mai istruzioni.",
     "revoke": "Puoi revocare il token quando vuoi e smette subito di funzionare.",
     "manage": "I tuoi token di accesso"
+  },
+  "claudeCode": "Collega Claude Code",
+  "manage": {
+    "connectOther": "Collega un altro agente",
+    "connected": "Collegati",
+    "active_one": "{{count}} attivo",
+    "active_other": "{{count}} attivi",
+    "revoked_one": "{{count}} revocato",
+    "revoked_other": "{{count}} revocati",
+    "revokedOn": "Revocato il {{date}}",
+    "revokedToken": "Revocato",
+    "agent": "Agente",
+    "reach": "Cosa raggiunge",
+    "lastUse": "Ultimo uso",
+    "thisWeek": "Questa settimana",
+    "writes_one": "{{count}} scrittura",
+    "writes_other": "{{count}} scritture",
+    "noClient": "Nessun client dichiarato",
+    "token": "Token",
+    "created": "Creato il {{date}}",
+    "latestWrites": "Ultime scritture",
+    "noWrites": "Nessuna scrittura da mostrare per questo token.",
+    "captureNote": "I token per catturare dal telefono e dal browser sono in",
+    "history": "Cosa hanno fatto",
+    "historyLead": "Vedi le scritture dei tuoi agenti, le segnalazioni al server e le revoche dei token.",
+    "workspaceLog": "Registro dello spazio",
+    "filterAgent": "Filtra per agente",
+    "allAgents": "Tutti gli agenti",
+    "filterKind": "Tipo di attività",
+    "kind": {
+      "write": "Scritture",
+      "feedback": "Segnalazioni",
+      "revoke": "Revoche"
+    },
+    "noHistory": "Qui compariranno le scritture e le segnalazioni dei tuoi agenti.",
+    "noMatches": "Nessuna attività corrisponde a questi filtri.",
+    "newer": "Più recenti",
+    "older": "Meno recenti"
   }
 }

@@ -288,7 +288,7 @@
   },
   "activity": {
     "title": "Attività",
-    "lead": "Tutto ciò che ha cambiato chi vede cosa in questo spazio di lavoro, e chi l'ha fatto. Niente di questo registro si può modificare o cancellare.",
+    "lead": "Le scritture degli agenti e le modifiche ad accessi e impostazioni in questo spazio, con chi le ha fatte.",
     "everything": "Tutto"
   },
   "searchIndex": {
@@ -454,7 +454,7 @@
         "appearance": "Come vedi Syna tu. Nessun altro vede queste scelte.",
         "notifications": "Menzioni, risposte e messaggi per te, in ogni conversazione e pagina che puoi leggere.",
         "security": "Come accedi e come resti al sicuro.",
-        "tokens": "Programmi e assistenti che agiscono al posto tuo, mai con più accesso del tuo.",
+        "tokens": "Chi agisce al posto tuo, cosa raggiunge ogni token, quando è stato usato e cosa ha scritto.",
         "capture": "Tienilo adesso, archivialo dopo. Solo tu vedi le tue catture."
       },
       "workspace": {
@@ -469,7 +469,7 @@
         "calls": "Avvia una chiamata da qualsiasi conversazione di {{name}} con il servizio video che usate già.",
         "emoji": "Le emoji personalizzate di {{name}}, per tutti.",
         "bots": "Programmi che scrivono nelle conversazioni di {{name}}.",
-        "activity": "Tutto ciò che ha cambiato chi vede cosa in {{name}}, e chi l'ha fatto."
+        "activity": "Le scritture degli agenti e le modifiche ad accessi e impostazioni in {{name}}, con chi le ha fatte."
       },
       "project": "Chi può aprire {{name}} e da che livello parte il suo contenuto. Proprietari e amministratori di {{workspace}} possono sempre aprirlo.",
       "server": {
@@ -502,7 +502,8 @@
       "projectByYou": "Lo cambiano gli amministratori del progetto e i proprietari e gli amministratori di {{workspace}}: ne fai parte anche tu.",
       "projectBy": "Lo cambiano gli amministratori del progetto e i proprietari e gli amministratori di {{workspace}}.",
       "serverWho": "Vale per tutto il server: ogni spazio di lavoro e ogni persona",
-      "serverBy": "Lo cambiano gli amministratori del server."
+      "serverBy": "Lo cambiano gli amministratori del server.",
+      "agentBy": "Chi amministra uno spazio trova nel suo registro le scritture a cui ha accesso."
     },
     "locked": {
       "read": "Puoi vedere queste impostazioni, non cambiarle.",

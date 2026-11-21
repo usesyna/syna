@@ -83,13 +83,25 @@ function useCrumbs(
   place: SettingsPlace | null,
   workspace: Workspace | undefined,
   project: Project | undefined,
+  search: string,
 ): Crumb[] {
   const { t } = useTranslation('settings')
+  const { t: agents } = useTranslation('agents')
   const label = useWorkspaceLabel()
   const settings: Crumb = { label: t('shell.title') }
   if (!place || place.scope === 'root') return [settings]
-  if (place.scope === 'you')
+  if (place.scope === 'you') {
+    if (place.connect) {
+      const claudeCode = new URLSearchParams(search).get('client') === 'claude-code'
+      return [
+        settings,
+        { label: t('shell.groups.you') },
+        { label: t('shell.you.tokens'), href: settingsPaths.you('tokens') },
+        { label: agents(claudeCode ? 'claudeCode' : 'title') },
+      ]
+    }
     return [settings, { label: t('shell.groups.you') }, { label: t(`shell.you.${place.section}`) }]
+  }
   if (place.scope === 'server') {
     return [
       settings,
@@ -132,7 +144,7 @@ export function SettingsShell() {
     place?.scope === 'project' ? projects?.find((item) => item.slug === place.project) : undefined
   const back = returnAddress() ?? `/w/${outer.workspace.slug}`
 
-  const crumbs = useCrumbs(place, target, project)
+  const crumbs = useCrumbs(place, target, project, search)
   const setTitle = outer.setTitle
   const key = JSON.stringify(crumbs)
   useEffect(() => setTitle(JSON.parse(key) as Crumb[]), [setTitle, key])
@@ -270,9 +282,11 @@ function FrameScope({
         scope="you"
         who={t('shell.scope.youWho')}
         by={
-          place.section === 'appearance'
-            ? t('shell.scope.appearanceBy')
-            : t('shell.scope.youBy', { count: workspaces.length })
+          place.section === 'tokens'
+            ? t('shell.scope.agentBy')
+            : place.section === 'appearance'
+              ? t('shell.scope.appearanceBy')
+              : t('shell.scope.youBy', { count: workspaces.length })
         }
       />
     )

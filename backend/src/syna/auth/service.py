@@ -232,6 +232,7 @@ async def create_access_token(
         user_id=principal.user_id,
         name=name,
         token_hash=hash_token(token),
+        suffix=token[-4:],
         workspace_id=workspace_id,
         read_only=read_only,
         expires_at=expires_at,

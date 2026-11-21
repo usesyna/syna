@@ -28,9 +28,9 @@ describe('tokenSentence', () => {
     )
   })
 
-  it('counts the projects when their names are not known', () => {
+  it('describes the scope without counting projects the person cannot read', () => {
     const shape = { ...base, projects: [], projectCount: 1 }
-    expect(tokenSentence(shape, en, 'en')).toContain('only 1 project')
+    expect(tokenSentence(shape, en, 'en')).toContain('only selected projects')
   })
 
   it('tells a token that writes and reads conversations, across every workspace', () => {

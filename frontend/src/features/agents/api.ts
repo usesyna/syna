@@ -10,3 +10,23 @@ export function useClientConfig() {
     queryFn: () => unwrap(api.GET('/api/v1/mcp/client-config')),
   })
 }
+
+export const agentActivityKey = ['mcp', 'activity'] as const
+export type AgentActivityKind = 'write' | 'feedback' | 'revoke'
+
+export function useAgentActivity(
+  {
+    token_id,
+    kind,
+    cursor,
+    limit,
+  }: { token_id?: string; kind?: AgentActivityKind; cursor?: string; limit?: number } = {},
+  enabled = true,
+) {
+  const query = { token_id, kind, cursor, limit }
+  return useQuery({
+    queryKey: [...agentActivityKey, query],
+    queryFn: () => unwrap(api.GET('/api/v1/mcp/activity', { params: { query } })),
+    enabled,
+  })
+}

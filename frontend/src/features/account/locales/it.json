@@ -262,7 +262,7 @@
     "revoke": "Revoca",
     "revokeLabel": "Revoca {{name}}",
     "revokeTitle": "Revocare «{{name}}»?",
-    "revokeBody": "Tutto ciò che usa questo token smette subito di funzionare. Non si può annullare.",
+    "revokeBody": "Il token smette di funzionare subito. Le pagine, le note e le righe che ha scritto restano dove sono. Per ricollegarti, crea un nuovo token.",
     "revokeConfirm": "Revoca token",
     "cancel": "Annulla",
     "revoked": "Token «{{name}}» revocato"
@@ -278,7 +278,8 @@
     "read": "Legge {{where}}{{limits}}. Non può modificare nulla.",
     "write": "Legge e scrive {{where}}{{limits}}.",
     "noConversations": "Nessuna conversazione.",
-    "withConversations": "Include le tue conversazioni."
+    "withConversations": "Include le tue conversazioni.",
+    "selectedProjects": "solo i progetti selezionati"
   },
   "create": {
     "title": "Crea un token di accesso",

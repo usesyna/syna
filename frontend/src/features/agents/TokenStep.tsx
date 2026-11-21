@@ -25,10 +25,11 @@ interface TokenStepProps {
   onChange: (choice: TokenChoice) => void
   tokens: Token[]
   workspaceId?: string
+  defaultName?: string
 }
 
 /** Make a token for the agent, or name one the person already has. */
-export function TokenStep({ choice, onChange, tokens, workspaceId }: TokenStepProps) {
+export function TokenStep({ choice, onChange, tokens, workspaceId, defaultName }: TokenStepProps) {
   const { t } = useTranslation('agents')
   const usable = tokens.filter((token) => !isExpired(token))
   const existing = usable.find((token) => token.id === choice.existingId)
@@ -79,7 +80,7 @@ export function TokenStep({ choice, onChange, tokens, workspaceId }: TokenStepPr
           <TokenForm
             layout="page"
             workspaceId={workspaceId}
-            defaultName={t('token.defaultName')}
+            defaultName={defaultName ?? t('token.defaultName')}
             onCreated={(created) => onChange({ ...choice, created })}
           />
         </div>
@@ -105,6 +106,14 @@ export function TokenStep({ choice, onChange, tokens, workspaceId }: TokenStepPr
           <p className="max-w-(--measure) text-sm text-fg-subtle">
             {t('token.existingNote', { placeholder: TOKEN_PLACEHOLDER })}
           </p>
+          <div>
+            <Button
+              size="sm"
+              onClick={() => onChange({ mode: 'new', existingId: null, created: null })}
+            >
+              {t('token.createInstead')}
+            </Button>
+          </div>
         </div>
       )}
     </div>

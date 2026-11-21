@@ -288,7 +288,7 @@
   },
   "activity": {
     "title": "Activity",
-    "lead": "Everything that changed who can see what in this workspace, and who did it. Nothing here can be edited or deleted.",
+    "lead": "Agent writes and changes to access and settings in this workspace, with who made them.",
     "everything": "Everything"
   },
   "searchIndex": {
@@ -454,7 +454,7 @@
         "appearance": "How Syna looks to you. Nobody else sees these choices.",
         "notifications": "Mentions, replies and messages for you, in every conversation and page you can read.",
         "security": "How you sign in and stay safe.",
-        "tokens": "Programs and assistants that act for you, never with more access than yours.",
+        "tokens": "See who acts on your behalf, what each token reaches, when it was used and what it wrote.",
         "capture": "Keep it now, file it later. Only you see your captures."
       },
       "workspace": {
@@ -469,7 +469,7 @@
         "calls": "Start a call from any conversation of {{name}} with the video service you already use.",
         "emoji": "The custom emoji of {{name}}, for everyone.",
         "bots": "Programs that write in the conversations of {{name}}.",
-        "activity": "Everything that changed who sees what in {{name}}, and who did it."
+        "activity": "Agent writes and changes to access and settings in {{name}}, with who made them."
       },
       "project": "Who can open {{name}} and how its content starts out. Owners and admins of {{workspace}} can always open it.",
       "server": {
@@ -502,7 +502,8 @@
       "projectByYou": "Its project admins and the owners and admins of {{workspace}} change it, you among them.",
       "projectBy": "Its project admins and the owners and admins of {{workspace}} change it.",
       "serverWho": "For the whole server: every workspace and every person on it",
-      "serverBy": "Instance admins change it."
+      "serverBy": "Instance admins change it.",
+      "agentBy": "Workspace admins can see the writes they have access to in their activity log."
     },
     "locked": {
       "read": "You can see these settings, not change them.",

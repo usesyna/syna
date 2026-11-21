@@ -2,6 +2,7 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, History, SearchX } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
@@ -12,6 +13,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { conversationKeys, fetchConversation } from '@/features/conversations/api'
 import { formatDateTime } from '@/lib/format'
+import { AgentWrite } from './AgentWrite'
 import { isStaleCursor } from './cursor'
 import { actionKey, describeEvent } from './describe'
 import type { AuditEvent, DescribeContext, FilterAction, LogContext } from './describe'
@@ -66,7 +68,11 @@ interface AuditLogProps {
 /** An audit log as sentences, newest first, with filters and pages. */
 export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
   const { t } = useTranslation('audit')
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS)
+  const [params] = useSearchParams()
+  const [filters, setFilters] = useState<Filters>(() => {
+    const action = actions.find((item) => item === params.get('action'))
+    return action ? { ...NO_FILTERS, action } : NO_FILTERS
+  })
   // The cursor of each page shown so far: the first page has none.
   const [cursors, setCursors] = useState<(string | null)[]>([null])
   const page = cursors.length - 1
@@ -88,7 +94,10 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
   const conversationIds = [
     ...new Set(
       (events.data?.items ?? [])
-        .filter((item) => item.target_type === 'conversation' && item.target_id)
+        .filter(
+          (item) =>
+            item.action !== 'mcp.write' && item.target_type === 'conversation' && item.target_id,
+        )
         .map((item) => item.target_id as string),
     ),
   ]
@@ -183,7 +192,13 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
             icon={filtered ? SearchX : History}
             titleAs="h2"
             title={filtered ? t('log.noMatchTitle') : t('log.emptyTitle')}
-            description={filtered ? t('log.noMatchBody') : t('log.emptyBody')}
+            description={
+              filtered
+                ? t('log.noMatchBody')
+                : scope.kind === 'workspace'
+                  ? t('log.workspaceEmptyBody')
+                  : t('log.emptyBody')
+            }
             className="max-w-none rounded-lg border border-dashed border-border-strong p-6"
           />
         ) : (
@@ -238,7 +253,11 @@ function EventList({ items, context }: { items: AuditEvent[]; context: DescribeC
             {formatDateTime(item.occurred_at, i18n.language)}
           </time>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fg">
-            {describeEvent(item, t, tCommon, context)}
+            {item.action === 'mcp.write' ? (
+              <AgentWrite event={item} />
+            ) : (
+              describeEvent(item, t, tCommon, context)
+            )}
             {item.outcome === 'failure' ? <Badge tone="danger">{t('log.failed')}</Badge> : null}
             {item.actor?.token_id ? <Badge>{t('log.token')}</Badge> : null}
           </span>

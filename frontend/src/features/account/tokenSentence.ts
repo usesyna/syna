@@ -66,7 +66,7 @@ export function tokenSentence(
       : t('sentence.in', { workspace: shape.workspace })
   const limits: string[] = []
   if (shape.projects !== null) {
-    // A project the owner can no longer see has no name here: say how many it is limited to.
+    // A token keeps its limits when the owner loses access to a project.
     const known = shape.projects.length > 0 && shape.projects.length === (shape.projectCount ?? 0)
     limits.push(
       known
@@ -74,7 +74,7 @@ export function tokenSentence(
             count: shape.projects.length,
             names: list(shape.projects, language),
           })
-        : t('sentence.projectsCount', { count: shape.projectCount ?? shape.projects.length }),
+        : t('sentence.selectedProjects'),
     )
   }
   if (shape.level !== null) limits.push(t('sentence.level', { level: shape.level }))

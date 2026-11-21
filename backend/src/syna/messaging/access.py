@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, status
-from sqlalchemy import ColumnElement, Row, Select, and_, false, func, or_, select
+from sqlalchemy import ColumnElement, Row, Select, Text, and_, cast, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
@@ -132,7 +132,7 @@ def readable_conversations(
 ) -> Select[tuple[Conversation, ConversationMember | None, Role | None, int | None]]:
     """``SELECT conversation, membership of the caller, role and clearance in the project``
     for every conversation the principal can read."""
-    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
     is_member = ConversationMember.id.is_not(None)
     channel = and_(
         Conversation.kind == ConversationKind.CHANNEL,
@@ -371,12 +371,11 @@ def to_readers(conversation: Conversation, user_ids: Collection[uuid.UUID]) -> r
 
 
 async def _audited_conversation(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    _session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, _include_deleted: bool
 ) -> ColumnElement[bool]:
     """The events of a conversation are listed to an admin who can read it now."""
     readable = readable_conversations(principal, workspace_id=workspace_id)
-    ids = await session.scalars(readable.with_only_columns(Conversation.id))
-    return AuditEvent.target_id.in_([str(conversation_id) for conversation_id in ids])
+    return AuditEvent.target_id.in_(readable.with_only_columns(cast(Conversation.id, Text)))
 
 
 async def _hidden_audiences(
@@ -399,14 +398,14 @@ async def _hidden_audiences(
 
 
 async def _audited_audience(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, _include_deleted: bool
 ) -> ColumnElement[bool]:
     """The audience of a conversation is listed with the conversation."""
     return AuditEvent.target_id.not_in(await _hidden_audiences(session, principal, workspace_id))
 
 
 async def _audited_memory_item(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, _include_deleted: bool
 ) -> ColumnElement[bool]:
     """The items mirroring a conversation follow it: their changes are those of the
     conversation, listed with it. Facts in the audience of a conversation go with it."""

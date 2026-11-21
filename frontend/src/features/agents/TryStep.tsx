@@ -60,11 +60,10 @@ export function TryStep({ client, url, tokenId, startCalls, secret }: TryStepPro
             </p>
           ) : null}
         </>
-      ) : (
-        <p className="max-w-(--measure) text-sm text-fg-muted">
-          {t('try.leadClient')} {t(`try.verify.${client}`)}
-        </p>
-      )}
+      ) : null}
+      <p className="max-w-(--measure) text-sm text-fg-muted">
+        {t('try.leadClient')} {t(`try.verify.${client}`)}
+      </p>
       {tokenId ? <FirstCall key={tokenId} tokenId={tokenId} startCalls={startCalls} /> : null}
     </div>
   )

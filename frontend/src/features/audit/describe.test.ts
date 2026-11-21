@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
-import { describeEvent, INSTANCE_ACTIONS, WORKSPACE_ACTIONS, actionKey } from './describe'
+import {
+  describeAgentWrite,
+  describeEvent,
+  INSTANCE_ACTIONS,
+  WORKSPACE_ACTIONS,
+  actionKey,
+} from './describe'
 import type { AuditEvent, DescribeContext } from './describe'
 
 const LEVELS: Record<number, string> = { 0: 'Public', 10: 'Internal', 20: 'Restricted' }
@@ -144,9 +150,18 @@ describe('describeEvent', () => {
     ).toBe('A deleted account revoked the access token CI')
   })
 
-  it('never shows a bare action code', () => {
-    expect(sentence(event('connection.pause'))).toBe(
-      'Ada Lovelace made a change (connection.pause)',
+  it('never shows an unknown action code', () => {
+    expect(sentence(event('connection.pause'))).toBe('Ada Lovelace made a change')
+  })
+
+  it('names the operation, client and readable target', () => {
+    const write = event('mcp.write', { tool: 'update_page', client_name: 'Cursor' })
+    expect(sentence(write)).toBe('Updated a page · Cursor for Ada Lovelace')
+    expect(
+      describeAgentWrite(write, i18n.getFixedT('it', 'audit'), 'Note del progetto', true),
+    ).toBe('Ha aggiornato una pagina «Note del progetto» · Cursor')
+    expect(sentence(event('mcp.write', { tool: 'future_tool' }))).not.toMatch(
+      /mcp\.write|future_tool/,
     )
   })
 

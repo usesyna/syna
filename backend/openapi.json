@@ -196,6 +196,54 @@
         "title": "AdminConfirmation",
         "type": "object"
       },
+      "AgentActivity": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as `cursor` to get the next, older page. Null on the last page.",
+            "title": "Next Cursor"
+          },
+          "revoked_tokens": {
+            "items": {
+              "$ref": "#/components/schemas/RevokedAgentToken"
+            },
+            "title": "Revoked Tokens",
+            "type": "array"
+          },
+          "weekly_writes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Weekly Writes",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "weekly_writes",
+          "revoked_tokens"
+        ],
+        "title": "AgentActivity",
+        "type": "object"
+      },
       "AskAnswerAction": {
         "description": "Turn a saved answer into a proposal, in one step and without a model.",
         "properties": {
@@ -22813,6 +22861,31 @@
         "title": "RevisionOut",
         "type": "object"
       },
+      "RevokedAgentToken": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "title": "Revoked At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revoked_at"
+        ],
+        "title": "RevokedAgentToken",
+        "type": "object"
+      },
       "Role": {
         "enum": [
           "owner",
@@ -26031,6 +26104,17 @@
             "title": "Include Conversations",
             "type": "boolean"
           },
+          "last_mcp_client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Mcp Client"
+          },
           "last_used_at": {
             "anyOf": [
               {
@@ -26084,6 +26168,18 @@
             "title": "Read Only",
             "type": "boolean"
           },
+          "suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last four characters, when available.",
+            "title": "Suffix"
+          },
           "token": {
             "description": "Shown only once: it is stored hashed.",
             "title": "Token",
@@ -26114,6 +26210,8 @@
           "expires_at",
           "last_used_at",
           "mcp_calls",
+          "last_mcp_client",
+          "suffix",
           "created_at",
           "token"
         ],
@@ -26149,6 +26247,17 @@
             "title": "Include Conversations",
             "type": "boolean"
           },
+          "last_mcp_client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Mcp Client"
+          },
           "last_used_at": {
             "anyOf": [
               {
@@ -26202,6 +26311,18 @@
             "title": "Read Only",
             "type": "boolean"
           },
+          "suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last four characters, when available.",
+            "title": "Suffix"
+          },
           "workspace_id": {
             "anyOf": [
               {
@@ -26227,6 +26348,8 @@
           "expires_at",
           "last_used_at",
           "mcp_calls",
+          "last_mcp_client",
+          "suffix",
           "created_at"
         ],
         "title": "TokenOut",
@@ -47476,6 +47599,135 @@
         "summary": "Reset User Two Step",
         "tags": [
           "instance"
+        ]
+      }
+    },
+    "/api/v1/mcp/activity": {
+      "get": {
+        "description": "The person's agent writes still within their access, reports and token revocations.",
+        "operationId": "list_agent_activity",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "write",
+                    "feedback",
+                    "revoke"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentActivity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Agent Activity",
+        "tags": [
+          "audit"
         ]
       }
     },

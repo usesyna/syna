@@ -1897,7 +1897,7 @@ def _metadata_values(path: str, name: str) -> tuple[Any, ColumnElement[str]]:
 
 
 async def _audited_content(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, include_deleted: bool
 ) -> ColumnElement[bool]:
     """An event is listed only to who can read now the content it is about or refers to.
 
@@ -1909,7 +1909,7 @@ async def _audited_content(
     project, and a memory item only if the log shows it had no audience: to anyone else
     an event about it says nothing.
     """
-    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
     readable = union_all(
         select(cast(Page.id, Text).label("id")).join(
             scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
@@ -1940,7 +1940,7 @@ async def _audited_content(
                 ),
             ),
         ),
-    ).cte("audit_readable")
+    ).cte()
     hidden = union_all(
         *(
             select(cast(table.id, Text).label("id")).where(
@@ -1955,26 +1955,24 @@ async def _audited_content(
             Page.workspace_id == workspace_id,
             cast(PageRevision.id, Text).not_in(select(readable.c.id)),
         ),
-    ).cte("audit_hidden")
-    clearance = await session.scalar(
-        select(
-            func.max(
-                permissions.workspace_scope(principal, workspace_id=workspace_id)
-                .subquery()
-                .c.clearance_rank
+    ).cte()
+    reads_everything = False
+    if include_deleted and principal.project_ids is None:
+        clearance = await session.scalar(
+            select(
+                func.max(
+                    permissions.workspace_scope(principal, workspace_id=workspace_id)
+                    .subquery()
+                    .c.clearance_rank
+                )
             )
         )
-    )
-    highest = await session.scalar(
-        select(func.max(ConfidentialityLevel.rank)).where(
-            ConfidentialityLevel.workspace_id == workspace_id
+        highest = await session.scalar(
+            select(func.max(ConfidentialityLevel.rank)).where(
+                ConfidentialityLevel.workspace_id == workspace_id
+            )
         )
-    )
-    reads_everything = (
-        principal.project_ids is None
-        and clearance is not None
-        and (highest is None or clearance >= highest)
-    )
+        reads_everything = clearance is not None and (highest is None or clearance >= highest)
 
     # No clearance reaches an audience: a memory item that no longer exists is known to
     # who reads everything only when every event about it that says its audience says

@@ -43,8 +43,7 @@ export function YouFrame() {
   const frame = useSettingsFrame()
   const place = frame?.place
   if (!place || place.scope !== 'you') return <Outlet />
-  // The guided setup of an agent is a page of its own, inside Tokens and agents.
-  if (place.connect) return <Outlet />
+  if (place.section === 'tokens') return <Outlet />
   return (
     <Page
       eyebrow={frame.eyebrow}

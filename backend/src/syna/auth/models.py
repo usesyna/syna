@@ -193,6 +193,9 @@ class PersonalAccessToken(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Tool calls made through the MCP server with this token.
     mcp_calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    last_mcp_client: Mapped[str | None] = mapped_column(String(120))
+    # Display hint only. Older tokens have only a hash so have no suffix to display.
+    suffix: Mapped[str | None] = mapped_column(String(4))
 
 
 class Passkey(Base):

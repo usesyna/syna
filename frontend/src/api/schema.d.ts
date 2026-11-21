@@ -3964,6 +3964,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/mcp/activity': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Agent Activity
+     * @description The person's agent writes still within their access, reports and token revocations.
+     */
+    get: operations['list_agent_activity']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/mcp/client-config': {
     parameters: {
       query?: never
@@ -7595,6 +7615,22 @@ export interface components {
        * @description The caller's own password. An account without one needs a sign-in in the last ten minutes instead.
        */
       password?: string | null
+    }
+    /** AgentActivity */
+    AgentActivity: {
+      /** Items */
+      items: components['schemas']['AuditEventOut'][]
+      /**
+       * Next Cursor
+       * @description Pass it as `cursor` to get the next, older page. Null on the last page.
+       */
+      next_cursor: string | null
+      /** Revoked Tokens */
+      revoked_tokens: components['schemas']['RevokedAgentToken'][]
+      /** Weekly Writes */
+      weekly_writes: {
+        [key: string]: number
+      }
     }
     /**
      * AskAnswerAction
@@ -16905,6 +16941,21 @@ export interface components {
        */
       written_at: string
     }
+    /** RevokedAgentToken */
+    RevokedAgentToken: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /**
+       * Revoked At
+       * Format: date-time
+       */
+      revoked_at: string
+    }
     /**
      * Role
      * @enum {string}
@@ -18307,6 +18358,8 @@ export interface components {
        * @description Whether the token receives conversation text; off: none at all.
        */
       include_conversations: boolean
+      /** Last Mcp Client */
+      last_mcp_client: string | null
       /** Last Used At */
       last_used_at: string | null
       /**
@@ -18328,6 +18381,11 @@ export interface components {
       project_ids: string[] | null
       /** Read Only */
       read_only: boolean
+      /**
+       * Suffix
+       * @description The last four characters, when available.
+       */
+      suffix: string | null
       /**
        * Token
        * @description Shown only once: it is stored hashed.
@@ -18358,6 +18416,8 @@ export interface components {
        * @description Whether the token receives conversation text; off: none at all.
        */
       include_conversations: boolean
+      /** Last Mcp Client */
+      last_mcp_client: string | null
       /** Last Used At */
       last_used_at: string | null
       /**
@@ -18379,6 +18439,11 @@ export interface components {
       project_ids: string[] | null
       /** Read Only */
       read_only: boolean
+      /**
+       * Suffix
+       * @description The last four characters, when available.
+       */
+      suffix: string | null
       /**
        * Workspace Id
        * @description Null: every workspace of the owner.
@@ -32403,6 +32468,58 @@ export interface operations {
       }
       /** @description Too many attempts: retry after `params.retry_after` seconds. */
       429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_agent_activity: {
+    parameters: {
+      query?: {
+        token_id?: string | null
+        kind?: ('write' | 'feedback' | 'revoke') | null
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentActivity']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }

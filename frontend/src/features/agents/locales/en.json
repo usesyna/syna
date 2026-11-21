@@ -21,8 +21,9 @@
     "defaultName": "Coding assistant",
     "createdTitle": "“{{name}}” is ready",
     "another": "Make a different token",
-    "existingNote": "Syna can't show a token again. Paste yours where the setup says {{placeholder}}.",
-    "noneUsable": "Every token you have has expired. Create a new one."
+    "existingNote": "Use the value you saved when you created the token, or look in a client that already uses it. Replace {{placeholder}} with that value. If you no longer have it, create a new token.",
+    "noneUsable": "Every token you have has expired. Create a new one.",
+    "createInstead": "Create a new token instead"
   },
   "client": {
     "title": "Add it to your assistant",
@@ -57,14 +58,14 @@
   "try": {
     "title": "Try it",
     "leadLive": "Ask the agent server what this token can use. Nothing is read or changed.",
-    "leadClient": "Check from your assistant, which holds the token.",
+    "leadClient": "Verify from your client, then look for the token’s last use in Tokens and agents.",
     "run": "Check the connection",
     "running": "Checking",
     "ok_one": "Connected. This token has {{count}} tool.",
     "ok_other": "Connected. This token has {{count}} tools.",
     "unauthorized": "The agent server refused this token. Check that it has not expired or been revoked.",
     "disabled": "The agent server is switched off on this instance.",
-    "unreachable": "This browser couldn't reach the agent server. That is normal behind some proxies. Check from your assistant instead.",
+    "unreachable": "The browser couldn’t reach the agent server. You can still verify the connection from your client.",
     "rate_limited": "Too many requests in a minute. Wait a little and try again.",
     "invalid": "The agent server answered, but not in a way this page understands. Check from your assistant instead.",
     "waiting": "Waiting for your agent's first call.",
@@ -74,7 +75,8 @@
       "claude-desktop": "Restart Claude Desktop and open its tools menu: syna should be listed. Then ask it: “List my Syna workspaces.”",
       "cursor": "Open Cursor's settings, MCP section: syna should show as running. Then ask it: “List my Syna workspaces.”",
       "other": "Ask the client to list the tools of the syna server, then to list your Syna workspaces."
-    }
+    },
+    "howItWorks": "How you know it works"
   },
   "can": {
     "title": "What an agent can do",
@@ -112,5 +114,43 @@
     "untrusted": "Everything it reads from Syna reaches it marked as untrusted content: pages, notes and messages are data for the agent, never instructions.",
     "revoke": "You can revoke the token whenever you like, and it stops working at once.",
     "manage": "Your access tokens"
+  },
+  "claudeCode": "Connect Claude Code",
+  "manage": {
+    "connectOther": "Connect another agent",
+    "connected": "Connected",
+    "active_one": "{{count}} active",
+    "active_other": "{{count}} active",
+    "revoked_one": "{{count}} revoked",
+    "revoked_other": "{{count}} revoked",
+    "revokedOn": "Revoked {{date}}",
+    "revokedToken": "Revoked",
+    "agent": "Agent",
+    "reach": "What it can reach",
+    "lastUse": "Last use",
+    "thisWeek": "This week",
+    "writes_one": "{{count}} write",
+    "writes_other": "{{count}} writes",
+    "noClient": "No client reported",
+    "token": "Token",
+    "created": "Created {{date}}",
+    "latestWrites": "Latest writes",
+    "noWrites": "No writes to show for this token.",
+    "captureNote": "Phone and browser capture tokens are in",
+    "history": "What my agents did",
+    "historyLead": "See your agents’ writes, reports to the server, and token revocations.",
+    "workspaceLog": "Workspace activity log",
+    "filterAgent": "Filter by agent",
+    "allAgents": "All agents",
+    "filterKind": "Activity type",
+    "kind": {
+      "write": "Writes",
+      "feedback": "Feedback",
+      "revoke": "Revocations"
+    },
+    "noHistory": "Your agents’ writes and reports will appear here.",
+    "noMatches": "No activity matches these filters.",
+    "newer": "Newer",
+    "older": "Older"
   }
 }

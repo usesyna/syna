@@ -1,204 +1,271 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bot, KeyRound, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronRight, KeyRound } from 'lucide-react'
+import { useId, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
-import { hasCapability, useInstance } from '@/api/hooks'
-import { errorMessage } from '@/api/errors'
-import { FormAlert } from '@/components/FormAlert'
+import type { Schemas } from '@/api/client'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
-import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-} from '@/components/ui/Dialog'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { Skeleton } from '@/components/ui/Skeleton'
-import { usePageTitle } from '@/features/shell/WorkspaceContext'
-import { lastWorkspace, paths } from '@/lib/paths'
+import { RecentWrites } from '@/features/agents/AgentHistory'
+import { agentActivityKey } from '@/features/agents/api'
+import { cn } from '@/lib/cn'
+import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
-import { CreateTokenDialog } from './CreateTokenDialog'
 import { TokenReach } from './TokenReach'
 import { isExpired, tokenKeys, useTokens } from './tokens'
 import type { Token } from './tokens'
 
-export function TokensPage() {
-  const { t } = useTranslation('account')
+const rowColumns =
+  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 @lg:grid-cols-[calc(var(--spacing)*8)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_calc(var(--spacing)*24)_calc(var(--spacing)*4)]'
+const heading = 'font-display text-xl font-semibold tracking-heading'
+
+export function TokensPage({
+  weeklyWrites,
+  revoked,
+  createAction,
+}: {
+  weeklyWrites?: Record<string, number>
+  revoked: Schemas['RevokedAgentToken'][]
+  createAction: ReactNode
+}) {
+  const { t, i18n } = useTranslation('agents')
+  const { t: account } = useTranslation('account')
   const tokens = useTokens()
-  const instance = useInstance()
-  const [creating, setCreating] = useState(false)
+  const [openToken, setOpenToken] = useState<string | null>(null)
+  const [showRevoked, setShowRevoked] = useState(false)
   const [revoking, setRevoking] = useState<Token | null>(null)
-  usePageTitle(t('title'), t('tokens.title'))
-
-  const createButton = (
-    <Button variant="primary" onClick={() => setCreating(true)}>
-      <Plus aria-hidden />
-      {t('tokens.create')}
-    </Button>
-  )
-
-  const connectLink = hasCapability(instance.data, 'mcp') ? (
-    <Button asChild>
-      <Link to={paths.connectAgent(lastWorkspace() ?? undefined)}>
-        <Bot aria-hidden />
-        {t('tokens.connect')}
-      </Link>
-    </Button>
-  ) : null
+  const active = tokens.data?.filter((token) => !isExpired(token)).length ?? 0
 
   return (
-    <section aria-labelledby="tokens-title">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="max-w-(--measure)">
-          <h2 id="tokens-title" className="font-display text-xl font-semibold tracking-heading">
-            {t('tokens.title')}
-          </h2>
-          <p className="mt-1 text-fg-muted">{t('tokens.lead')}</p>
-          <p className="mt-2 text-sm text-fg-subtle">{t('tokens.warning')}</p>
-        </div>
-        {tokens.data?.length ? (
-          <div className="flex flex-wrap gap-2">
-            {connectLink}
-            {createButton}
-          </div>
+    <section aria-labelledby="connected-agents" className="@container">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 id="connected-agents" className={cn(heading, 'grow')}>
+          {t('manage.connected')}
+        </h2>
+        {tokens.isSuccess ? (
+          <span className="text-sm text-fg-subtle">{t('manage.active', { count: active })}</span>
         ) : null}
+        {revoked.length > 0 ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-pressed={showRevoked}
+            onClick={() => setShowRevoked(!showRevoked)}
+          >
+            {t('manage.revoked', { count: revoked.length })}
+          </Button>
+        ) : null}
+        {createAction}
       </div>
-
-      <div className="mt-6">
+      <div className="mt-3">
         {tokens.isPending ? (
-          <div aria-busy className="grid gap-4 py-2">
-            <Skeleton className="w-2/3" />
-            <Skeleton className="w-1/2" />
-          </div>
+          <ListLoading rows={3} />
         ) : tokens.isError ? (
           <LoadError error={tokens.error} onRetry={tokens.refetch} className="p-0 sm:p-0" />
-        ) : tokens.data.length === 0 ? (
+        ) : !tokens.data.length && !showRevoked ? (
           <EmptyState
             icon={KeyRound}
             titleAs="h3"
-            title={t('tokens.emptyTitle')}
-            description={t('tokens.emptyBody')}
-            actions={
-              <>
-                {createButton}
-                {connectLink}
-              </>
-            }
+            title={account('tokens.emptyTitle')}
+            description={account('tokens.emptyBody')}
             className="max-w-none rounded-lg border border-dashed border-border-strong p-6"
           />
         ) : (
-          <ul aria-label={t('tokens.list')} className="border-y border-border">
-            {tokens.data.map((token) => (
-              <TokenRow key={token.id} token={token} onRevoke={() => setRevoking(token)} />
-            ))}
-          </ul>
+          <>
+            <div
+              aria-hidden
+              className={cn(
+                rowColumns,
+                'hidden border-b border-border pb-2 text-xs font-semibold text-fg-subtle @lg:grid',
+              )}
+            >
+              <span className="w-8" />
+              <span>{t('manage.agent')}</span>
+              <span>{t('manage.reach')}</span>
+              <span>{t('manage.lastUse')}</span>
+              <span className="text-end">{t('manage.thisWeek')}</span>
+              <span className="w-4" />
+            </div>
+            <ul
+              aria-label={account('tokens.list')}
+              className="border-t border-border @lg:border-t-0"
+            >
+              {tokens.data.map((token) => (
+                <TokenRow
+                  key={token.id}
+                  token={token}
+                  weeklyWrites={weeklyWrites ? (weeklyWrites[token.id] ?? 0) : undefined}
+                  open={openToken === token.id}
+                  onToggle={() => setOpenToken(openToken === token.id ? null : token.id)}
+                  onRevoke={() => setRevoking(token)}
+                />
+              ))}
+              {showRevoked
+                ? revoked.map((token) => (
+                    <li
+                      key={token.id}
+                      className="flex flex-wrap items-center gap-3 border-b border-border px-2 py-3 text-sm text-fg-muted"
+                    >
+                      <span className="grow font-semibold">{token.name}</span>
+                      <span>
+                        {t('manage.revokedOn', {
+                          date: formatDate(token.revoked_at, i18n.language),
+                        })}
+                      </span>
+                    </li>
+                  ))
+                : null}
+            </ul>
+          </>
         )}
       </div>
-
-      <CreateTokenDialog open={creating} onOpenChange={setCreating} />
-      <RevokeDialog token={revoking} onClose={() => setRevoking(null)} />
+      {revoking ? <RevokeDialog token={revoking} onClose={() => setRevoking(null)} /> : null}
     </section>
   )
 }
 
-function TokenRow({ token, onRevoke }: { token: Token; onRevoke: () => void }) {
-  const { t, i18n } = useTranslation('account')
-  const date = (value: string) =>
-    new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(value))
+function TokenRow({
+  token,
+  weeklyWrites,
+  open,
+  onToggle,
+  onRevoke,
+}: {
+  token: Token
+  weeklyWrites?: number
+  open: boolean
+  onToggle: () => void
+  onRevoke: () => void
+}) {
+  const { t, i18n } = useTranslation('agents')
+  const { t: account } = useTranslation('account')
+  const panel = useId()
   const expired = isExpired(token)
+  const date = (value: string) => formatDate(value, i18n.language)
 
   return (
-    <li className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-border py-4 last:border-b-0">
-      <div className="min-w-0 flex-1 basis-72">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-semibold text-fg">{token.name}</h3>
-          <Badge tone={token.read_only ? 'neutral' : 'info'}>
-            {token.read_only ? t('tokens.readOnly') : t('tokens.readWrite')}
-          </Badge>
-          {expired ? <Badge tone="warning">{t('tokens.expired')}</Badge> : null}
-        </div>
-        <p className="mt-1 max-w-(--measure) text-fg-muted">
-          <TokenReach token={token} />
-        </p>
-        <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-fg-subtle">
-          <span>
-            {token.last_used_at
-              ? t('tokens.lastUsed', { date: date(token.last_used_at) })
-              : t('tokens.neverUsed')}
-          </span>
-          <span>
-            {token.expires_at && !expired
-              ? t('tokens.expires', { date: date(token.expires_at) })
-              : expired
-                ? null
-                : t('tokens.noExpiry')}
-          </span>
-          {token.mcp_calls > 0 ? (
-            <span>{t('tokens.calls', { count: token.mcp_calls })}</span>
-          ) : null}
-        </p>
-      </div>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={t('tokens.revokeLabel', { name: token.name })}
-        onClick={onRevoke}
+    <li className="border-b border-border">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panel}
+        aria-label={token.name}
+        onClick={onToggle}
+        className={cn(
+          rowColumns,
+          'w-full cursor-pointer rounded-md py-3 text-start hover:bg-subtle focus-visible:outline-2 focus-visible:outline-focus',
+        )}
       >
-        {t('tokens.revoke')}
-      </Button>
+        <span className="grid size-8 place-items-center rounded-md bg-subtle text-fg-muted">
+          <KeyRound aria-hidden className="size-4" />
+        </span>
+        <span className="grid min-w-0 gap-0.5">
+          <span className="font-semibold break-words">{token.name}</span>
+          <span className="text-xs break-words text-fg-subtle">
+            {token.last_mcp_client || t('manage.noClient')}
+          </span>
+          {expired ? (
+            <span className="text-xs text-warning-text">{account('tokens.expired')}</span>
+          ) : null}
+        </span>
+        <span className="col-start-2 text-sm text-fg-muted @lg:col-auto">
+          <TokenReach token={token} />
+        </span>
+        <span className="col-start-2 text-sm text-fg-muted @lg:col-auto">
+          {token.last_used_at ? (
+            <time
+              dateTime={token.last_used_at}
+              title={formatDateTime(token.last_used_at, i18n.language)}
+            >
+              {formatRelative(token.last_used_at, i18n.language)}
+            </time>
+          ) : (
+            account('tokens.neverUsed')
+          )}
+        </span>
+        <span className="col-start-2 text-sm text-fg-muted tabular-nums @lg:col-auto @lg:text-end">
+          {weeklyWrites === undefined ? '—' : t('manage.writes', { count: weeklyWrites })}
+        </span>
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            'col-start-3 row-start-1 size-4 text-fg-subtle @lg:col-auto @lg:row-auto',
+            open && 'rotate-90',
+          )}
+        />
+      </button>
+      <div
+        id={panel}
+        hidden={!open}
+        className="mb-3 rounded-lg border border-border bg-subtle sm:ms-11"
+      >
+        {open ? (
+          <>
+            <dl className="grid gap-x-4 gap-y-1 px-4 py-3 text-sm sm:grid-cols-[auto_1fr]">
+              <dt className="text-fg-subtle">{t('manage.token')}</dt>
+              <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {token.suffix ? <code className="text-xs">syna_pat_…{token.suffix}</code> : null}
+                <span>{t('manage.created', { date: date(token.created_at) })}</span>
+                <span>
+                  {token.expires_at
+                    ? account('tokens.expires', { date: date(token.expires_at) })
+                    : account('tokens.noExpiry')}
+                </span>
+              </dd>
+            </dl>
+            <RecentWrites tokenId={token.id} />
+            <div className="flex justify-end border-t border-border px-4 py-2">
+              <Button
+                size="sm"
+                aria-label={account('tokens.revokeLabel', { name: token.name })}
+                onClick={onRevoke}
+              >
+                {account('tokens.revoke')}
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </div>
     </li>
   )
 }
 
-function RevokeDialog({ token, onClose }: { token: Token | null; onClose: () => void }) {
+function RevokeDialog({ token, onClose }: { token: Token; onClose: () => void }) {
   const { t } = useTranslation('account')
   const queryClient = useQueryClient()
   const notify = useToast()
   const revoke = useMutation({
-    mutationFn: (id: string) =>
-      unwrap(api.DELETE('/api/v1/auth/tokens/{token_id}', { params: { path: { token_id: id } } })),
+    mutationFn: () =>
+      unwrap(
+        api.DELETE('/api/v1/auth/tokens/{token_id}', { params: { path: { token_id: token.id } } }),
+      ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: tokenKeys.all })
-      notify({ title: t('tokens.revoked', { name: token?.name ?? '' }) })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: tokenKeys.all }),
+        queryClient.invalidateQueries({ queryKey: agentActivityKey }),
+      ])
+      notify({ title: t('tokens.revoked', { name: token.name }) })
       onClose()
     },
   })
   return (
-    <Dialog
-      open={token !== null}
+    <ConfirmDialog
+      open
       onOpenChange={(open) => {
-        if (!open) {
-          revoke.reset()
-          onClose()
-        }
+        if (!open && !revoke.isPending) onClose()
       }}
+      title={t('tokens.revokeTitle', { name: token.name })}
+      confirmLabel={t('tokens.revokeConfirm')}
+      onConfirm={() => revoke.mutate()}
+      destructive
+      pending={revoke.isPending}
+      error={revoke.error}
     >
-      <DialogContent>
-        <DialogHeader title={t('tokens.revokeTitle', { name: token?.name ?? '' })} />
-        <DialogBody>
-          <DialogDescription>{t('tokens.revokeBody')}</DialogDescription>
-          {revoke.isError ? <FormAlert>{errorMessage(revoke.error)}</FormAlert> : null}
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button>{t('tokens.cancel')}</Button>
-          </DialogClose>
-          <Button
-            variant="destructive"
-            loading={revoke.isPending}
-            onClick={() => token && revoke.mutate(token.id)}
-          >
-            {t('tokens.revokeConfirm')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <p>{t('tokens.revokeBody')}</p>
+    </ConfirmDialog>
   )
 }

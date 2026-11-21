@@ -13,6 +13,7 @@ from typing import Annotated
 from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 
+from syna import events
 from syna.mcp.models import FeedbackKind, McpFeedback
 from syna.mcp.tools import Arguments, Call, Outcome, ToolError, still_authorized, tool
 
@@ -89,6 +90,13 @@ async def give_feedback(call: Call, args: GiveFeedback) -> Outcome:
     )
     call.session.add(report)
     await call.session.flush()
+    await events.emit(
+        call.session,
+        "mcp.feedback",
+        target_type="feedback",
+        target_id=report.id,
+        metadata={"client_name": call.client_name},
+    )
     return Outcome(
         {"feedback": {"id": report.id, "received": True}},
         "Thank you: your report was saved for the instance administrator. "

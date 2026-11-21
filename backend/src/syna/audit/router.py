@@ -14,32 +14,35 @@ who can read it at that moment. Content that events can refer to from any target
 import base64
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import ColumnElement, literal, or_, select, tuple_
+from sqlalchemy import ColumnElement, Text, and_, cast, false, func, literal, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.permissions import (
     Principal,
     Role,
     WorkspaceAccess,
+    access_scope,
+    list_workspace_access,
     require_instance_admin,
     require_workspace_role,
+    workspace_scope,
 )
 
 router = APIRouter(tags=["audit"])
 
 # (session, reader, workspace id) -> a condition on ``AuditEvent``: the events about
 # targets of a type the reader may see.
-Visible = Callable[[AsyncSession, Principal, uuid.UUID], Awaitable[ColumnElement[bool]]]
+Visible = Callable[[AsyncSession, Principal, uuid.UUID, bool], Awaitable[ColumnElement[bool]]]
 
 _restricted: list[tuple[str | None, Visible]] = []
 
@@ -77,6 +80,17 @@ class AuditPage(BaseModel):
     )
 
 
+class RevokedAgentToken(BaseModel):
+    id: uuid.UUID
+    name: str
+    revoked_at: datetime
+
+
+class AgentActivity(AuditPage):
+    weekly_writes: dict[uuid.UUID, int]
+    revoked_tokens: list[RevokedAgentToken]
+
+
 class AuditFilters(BaseModel):
     action: str | None = Field(default=None, description="Exact action, e.g. member.change_role.")
     actor: uuid.UUID | None = Field(default=None, description="User who performed the action.")
@@ -105,32 +119,35 @@ def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
     return decoded
 
 
-async def list_events(
-    session: AsyncSession,
-    workspace_id: uuid.UUID | None,
-    filters: AuditFilters,
-    reader: Principal | None = None,
-) -> AuditPage:
-    """Newest first. ``workspace_id`` None selects the instance-level events.
+async def _workspace_log(
+    session: AsyncSession, reader: Principal, workspace_id: uuid.UUID, *, include_deleted: bool
+) -> ColumnElement[bool]:
+    conditions = [AuditEvent.workspace_id == workspace_id]
+    for target_type, visible in _restricted:
+        condition = await visible(session, reader, workspace_id, include_deleted)
+        if target_type is not None:
+            condition = or_(AuditEvent.target_type.is_distinct_from(target_type), condition)
+        conditions.append(condition)
+    project_scope = access_scope(reader, workspace_id=workspace_id).subquery()
+    conditions.append(
+        or_(
+            AuditEvent.action != "mcp.write",
+            AuditEvent.target_type.is_distinct_from("project"),
+            AuditEvent.target_id.in_(select(cast(project_scope.c.project_id, Text))),
+        )
+    )
+    return and_(*conditions)
 
-    With a ``reader``, the events about restricted targets are those of the targets
-    the reader can read (:func:`restrict_to_readers`).
-    """
+
+async def _event_page(
+    session: AsyncSession,
+    in_log: ColumnElement[bool],
+    filters: AuditFilters,
+) -> AuditPage:
     order = tuple_(AuditEvent.created_at, AuditEvent.id)
     stmt = select(AuditEvent, User.name, User.email).outerjoin(
         User, User.id == AuditEvent.actor_user_id
     )
-    in_log = (
-        AuditEvent.workspace_id.is_(None)
-        if workspace_id is None
-        else AuditEvent.workspace_id == workspace_id
-    )
-    if reader is not None and workspace_id is not None:
-        for target_type, visible in _restricted:
-            condition = await visible(session, reader, workspace_id)
-            if target_type is not None:
-                condition = or_(AuditEvent.target_type.is_distinct_from(target_type), condition)
-            in_log = in_log & condition
     stmt = stmt.where(in_log)
     if filters.action is not None:
         stmt = stmt.where(AuditEvent.action == filters.action)
@@ -173,6 +190,107 @@ async def list_events(
     ]
     has_more = len(rows) > filters.limit
     return AuditPage(items=items, next_cursor=_cursor(page[-1][0]) if has_more else None)
+
+
+async def list_events(
+    session: AsyncSession,
+    workspace_id: uuid.UUID | None,
+    filters: AuditFilters,
+    reader: Principal | None = None,
+) -> AuditPage:
+    """Newest first. ``workspace_id`` None selects the instance-level events."""
+    if workspace_id is None:
+        in_log = AuditEvent.workspace_id.is_(None)
+    elif reader is not None:
+        in_log = await _workspace_log(session, reader, workspace_id, include_deleted=True)
+    else:
+        in_log = AuditEvent.workspace_id == workspace_id
+    return await _event_page(session, in_log, filters)
+
+
+@router.get("/mcp/activity", responses=responses(422))
+async def list_agent_activity(
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    token_id: uuid.UUID | None = None,
+    kind: Literal["write", "feedback", "revoke"] | None = None,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> AgentActivity:
+    """The person's agent writes still within their access, reports and token revocations."""
+    own = AuditEvent.actor_user_id == principal.user_id
+    workspaces = []
+    if kind in (None, "write"):
+        for access in await list_workspace_access(session, principal, guests=True):
+            workspaces.append(
+                await _workspace_log(session, principal, access.workspace_id, include_deleted=False)
+            )
+    scope = workspace_scope(principal, guests=True).subquery()
+    writes = and_(
+        AuditEvent.action == "mcp.write",
+        AuditEvent.workspace_id.in_(select(scope.c.workspace_id)),
+        or_(false(), *workspaces),
+    )
+    feedback = and_(AuditEvent.action == "mcp.feedback", AuditEvent.workspace_id.is_(None))
+    revokes = AuditEvent.action == "token.revoke"
+    conditions = {"write": writes, "feedback": feedback, "revoke": revokes}
+    in_log = and_(own, conditions[kind] if kind else or_(*conditions.values()))
+    if token_id is not None:
+        in_log = and_(
+            in_log,
+            or_(
+                AuditEvent.actor_token_id == token_id,
+                and_(revokes, AuditEvent.target_id == str(token_id)),
+            ),
+        )
+    page = await _event_page(session, in_log, AuditFilters(cursor=cursor, limit=limit))
+
+    weekly_writes = {}
+    revoked_tokens = []
+    if cursor is None and token_id is None and kind is None:
+        now = datetime.now(UTC)
+        monday = (now - timedelta(days=now.weekday())).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        rows = await session.execute(
+            select(AuditEvent.actor_token_id, func.count())
+            .where(
+                own, writes, AuditEvent.actor_token_id.is_not(None), AuditEvent.created_at >= monday
+            )
+            .group_by(AuditEvent.actor_token_id)
+        )
+        weekly_writes = dict(rows.all())
+        revoked = await session.scalars(
+            select(AuditEvent).where(own, revokes).order_by(AuditEvent.created_at.desc())
+        )
+        revoked_tokens = [
+            RevokedAgentToken(
+                id=event.target_id, name=event.details["name"], revoked_at=event.created_at
+            )
+            for event in revoked
+        ]
+    # Reports are acknowledgements. The report text is only in the server admin's inbox.
+    # Keep workspace write details to the tool, client and the linkable database of a view.
+    visible_metadata = {
+        "mcp.write": {"tool", "client_name", "database_id"},
+        "mcp.feedback": {"client_name"},
+        "token.revoke": {"name"},
+    }
+    for item in page.items:
+        item.metadata = {
+            key: value
+            for key, value in item.metadata.items()
+            if key in visible_metadata[item.action]
+        }
+        item.ip = None
+        if item.action == "token.revoke":
+            item.workspace_id = None
+    return AgentActivity(
+        items=page.items,
+        next_cursor=page.next_cursor,
+        weekly_writes=weekly_writes,
+        revoked_tokens=revoked_tokens,
+    )
 
 
 @router.get("/workspaces/{workspace_id}/audit", responses=responses(422))

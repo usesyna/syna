@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import type { Schemas } from '@/api/client'
+import labels from './locales/en.json'
 
 export type AuditEvent = Schemas['AuditEventOut']
 
@@ -44,6 +45,24 @@ function slotKey(value: unknown): 'chat' | 'fast' | 'embedding' {
 export function actorName(event: AuditEvent, t: TFunction<'audit'>): string {
   if (!event.actor) return t('actor.system')
   return event.actor.name ?? event.actor.email ?? t('actor.deleted')
+}
+
+export function describeAgentWrite(
+  event: AuditEvent,
+  t: TFunction<'audit'>,
+  target?: string | null,
+  personal = false,
+): string {
+  const tool = text(event.metadata.tool)
+  const client = text(event.metadata.client_name) || t('mcp.unknownClient')
+  const operation = Object.hasOwn(labels.mcp.tools, tool)
+    ? t(`mcp.tools.${tool as keyof typeof labels.mcp.tools}`)
+    : t('mcp.otherTool')
+  return t(personal ? 'mcp.writePersonal' : 'mcp.write', {
+    operation: target ? t('mcp.withTarget', { operation, target }) : operation,
+    client,
+    actor: actorName(event, t),
+  })
 }
 
 /**
@@ -257,6 +276,10 @@ export function describeEvent(
       return t('events.tokenCreate', { actor, name: text(meta.name) })
     case 'token.revoke':
       return t('events.tokenRevoke', { actor, name: text(meta.name) })
+    case 'mcp.write':
+      return describeAgentWrite(event, t)
+    case 'mcp.feedback':
+      return t('mcp.feedback', { client: text(meta.client_name) || t('mcp.unknownClient') })
     case 'attachment.create':
       return t('events.attachmentCreate', { actor, project: project(meta.project_id) })
     case 'attachment.trash':
@@ -284,7 +307,7 @@ export function describeEvent(
         ? t('events.revisionRestore', { actor })
         : t('events.revisionSave', { actor })
     default:
-      return t('events.unknown', { actor, action: event.action })
+      return t('events.unknown', { actor })
   }
 }
 
@@ -314,6 +337,7 @@ export const WORKSPACE_ACTIONS = [
   'workspace.change_models',
   'token.create',
   'token.revoke',
+  'mcp.write',
   'conversation.create',
   'conversation.change_level',
   'conversation.change_visibility',
@@ -337,6 +361,7 @@ export const INSTANCE_ACTIONS = [
   'instance.change_settings',
   'token.create',
   'token.revoke',
+  'mcp.feedback',
   'job.retry',
 ] as const
 
