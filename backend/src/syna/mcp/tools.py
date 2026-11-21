@@ -14,7 +14,6 @@ only with a token created with the conversations option.
 """
 
 import dataclasses
-import json
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
@@ -24,7 +23,8 @@ from typing import Annotated, Any, Literal
 
 from pycrdt import Doc
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import event, select
+from pydantic_core import to_json
+from sqlalchemy import Select, event, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -1287,19 +1287,29 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
 
 
 _COMPACT_CHANGES_LIMIT = 100
-_COMPACT_CHANGES_DATA_BUDGET = 13_500
+_COMPACT_CHANGES_BUDGET = 13_000
+_CHANGES_CONTINUATION = (
+    "More changes match. Pass 'next_cursor' as 'cursor' with the same 'since' and filters. "
+    "Drain all pages before advancing 'since'."
+)
+
+type ChangeEntry = Page | MemoryItem | Whiteboard
 
 
 class RecentChanges(Arguments):
     since: AwareDatetime = Field(description="Changes at or after this time (ISO 8601).")
+    cursor: str | None = Field(
+        default=None,
+        description="Next cursor from the previous call with the same since and filters.",
+    )
     workspace_id: Id | None = Field(default=None, description="Only this workspace.")
     project_id: Id | None = Field(default=None, description="Only this project.")
     limit: int = Field(default=50, ge=1, le=200)
     compact: bool | None = Field(
         default=None,
         description=(
-            "Return compact rows within a response size budget. The default is true for "
-            "limits of 100 or more."
+            "Return compact rows within a response size budget, which may shorten the page. "
+            "The default is true for limits of 100 or more."
         ),
     )
     kinds: list[Literal["doc", "database", "row", "whiteboard", "source", "fact"]] | None = Field(
@@ -1311,14 +1321,33 @@ class RecentChanges(Arguments):
     )
 
 
+def _changes_position(cursor: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        timestamp, entry_id = cursor.split("|", 1)
+        updated_at = datetime.fromisoformat(timestamp)
+        if updated_at.tzinfo is None:
+            raise ValueError
+        return updated_at, uuid.UUID(entry_id)
+    except ValueError:
+        raise ToolError("request.invalid", "The recent changes cursor is invalid.") from None
+
+
+def _changes_page_info(entries: list[ChangeEntry], emitted: int, more: bool) -> Json:
+    if not more:
+        return {"more": False}
+    last = entries[emitted - 1]
+    return {"more": True, "next_cursor": f"{last.updated_at.isoformat()}|{last.id}"}
+
+
 def _compact_changes(
-    entries: list[Page | MemoryItem | Whiteboard], names: Names, since: datetime, more: bool
+    entries: list[ChangeEntry], names: Names, since: datetime, more: bool
 ) -> Outcome:
     workspace_indices: dict[uuid.UUID, int] = {}
     project_indices: dict[uuid.UUID, int] = {}
     changes: list[list[Any]] = []
     places: dict[str, list[tuple[uuid.UUID, str]]] = {"workspaces": [], "projects": []}
-    # Leave room for the column names, text and MCP envelope outside this budget.
+    # Count both representations of the rows and places, including escaping the text as JSON.
+    # The remaining space is for fixed metadata, the cursor and the MCP envelope.
     size = 0
     for entry in entries:
         workspace_id, project_id = entry.workspace_id, entry.project_id
@@ -1346,8 +1375,9 @@ def _compact_changes(
             values.append(list(workspace))
         if new_project:
             values.append(list(project))
-        size += len(json.dumps(values, default=str))
-        if size > _COMPACT_CHANGES_DATA_BUDGET:
+        serialized = to_json(values)
+        size += len(serialized) + len(to_json(serialized.decode()))
+        if size > _COMPACT_CHANGES_BUDGET:
             more = True
             break
         if new_workspace:
@@ -1361,17 +1391,18 @@ def _compact_changes(
         "columns": ["id", "kind", "title", "updated_at", "change", "workspace", "project"],
         "places": places,
         "changes": changes,
-        "more": more,
+        **_changes_page_info(entries, len(changes), more),
     }
     text = "Nothing changed that you can read."
     if changes:
         text = (
-            f"{len(changes)} changes since {since.isoformat()}. Read each row using columns. "
+            f"{len(changes)} changes since {since.isoformat()}. "
             "The workspace and project columns are zero-based indices into the corresponding "
             "lists of [id, name] pairs in places."
         )
         if more:
-            text += " More changes match. Narrow the scope or use a later 'since'."
+            text += f" {_CHANGES_CONTINUATION}"
+        text += f"\n\n```json\n{to_json(data).decode()}\n```"
     return Outcome(data, text)
 
 
@@ -1382,8 +1413,9 @@ def _compact_changes(
     description=(
         "What was created or updated since a time, newest first: memory items and pages you "
         "can read, including whiteboards, in a project, a workspace or everywhere. "
-        "Filter by kinds or use compact mode for an overview. Call it with the time of your "
-        "previous call to keep up to date."
+        "Filter by kinds or use compact mode for an overview. Follow next_cursor with the same "
+        "since and filters until all pages are read, then advance since to the time of the "
+        "first call in that batch."
     ),
 )
 async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
@@ -1391,7 +1423,19 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
     if args.workspace_id is not None:
         await permissions.require_workspace_access(call.session, call.principal, args.workspace_id)
-    entries: list[Page | MemoryItem | Whiteboard] = []
+    position = _changes_position(args.cursor) if args.cursor is not None else None
+    entries: list[ChangeEntry] = []
+
+    async def append_changes(stmt: Select, model: type[ChangeEntry]) -> None:
+        stmt = stmt.where(model.updated_at >= args.since)
+        if position is not None:
+            stmt = stmt.where(tuple_(model.updated_at, model.id) < position)
+        entries.extend(
+            await call.session.scalars(
+                stmt.order_by(model.updated_at.desc(), model.id.desc()).limit(args.limit + 1)
+            )
+        )
+
     memory_kinds = [
         kind
         for kind in (MemoryKind.SOURCE, MemoryKind.FACT)
@@ -1401,35 +1445,23 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
     if memory_kinds:
         stmt = memory_access.readable_items(
             call.principal, workspace_id=args.workspace_id, project_id=args.project_id
-        ).where(MemoryItem.updated_at >= args.since, MemoryItem.kind.in_(memory_kinds))
-        entries.extend(
-            await call.session.scalars(
-                stmt.order_by(MemoryItem.updated_at.desc(), MemoryItem.id).limit(args.limit + 1)
-            )
-        )
+        ).where(MemoryItem.kind.in_(memory_kinds))
+        await append_changes(stmt, MemoryItem)
     if page_kinds:
         stmt = pages.visible_pages(call.principal, project_id=args.project_id).where(
-            Page.updated_at >= args.since, Page.trashed_at.is_(None), Page.kind.in_(page_kinds)
+            Page.trashed_at.is_(None), Page.kind.in_(page_kinds)
         )
         if args.workspace_id is not None:
             stmt = stmt.where(Page.workspace_id == args.workspace_id)
-        entries.extend(
-            await call.session.scalars(
-                stmt.order_by(Page.updated_at.desc(), Page.id).limit(args.limit + 1)
-            )
-        )
+        await append_changes(stmt, Page)
     if args.kinds is None or "whiteboard" in args.kinds:
         stmt = whiteboards.visible_whiteboards(call.principal, project_id=args.project_id).where(
-            Whiteboard.updated_at >= args.since, Whiteboard.trashed_at.is_(None)
+            Whiteboard.trashed_at.is_(None)
         )
         if args.workspace_id is not None:
             stmt = stmt.where(Whiteboard.workspace_id == args.workspace_id)
-        entries.extend(
-            await call.session.scalars(
-                stmt.order_by(Whiteboard.updated_at.desc(), Whiteboard.id).limit(args.limit + 1)
-            )
-        )
-    entries.sort(key=lambda entry: entry.updated_at, reverse=True)
+        await append_changes(stmt, Whiteboard)
+    entries.sort(key=lambda entry: (entry.updated_at, entry.id), reverse=True)
     more = len(entries) > args.limit
     entries = entries[: args.limit]
     names = await Names.load(
@@ -1469,10 +1501,11 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
                 {"type": "memory_item", "change": change, "at": at, **_item_summary(entry, names)}
             )
             lines.append(f"- {at.isoformat()} {change}: {_item_line(entry, names)}")
+    page_info = _changes_page_info(entries, len(changes), more)
     if more:
-        lines.append("(More changes: call again with a later 'since' or a narrower scope.)")
+        lines.append(f"{_CHANGES_CONTINUATION} next_cursor = {page_info['next_cursor']}")
     return Outcome(
-        {"changes": changes, "more": more},
+        {"changes": changes, **page_info},
         _lines(
             f"Changes since {args.since.isoformat()}:",
             lines,

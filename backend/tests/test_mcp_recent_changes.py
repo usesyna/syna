@@ -1,15 +1,32 @@
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import update
+from pydantic_core import to_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.pages.models import Page, PageKind
 
 from .conftest import Api, World
 from .database_support import create_database, create_row
-from .mcp_support import call, connect, ok
+from .mcp_support import Result, call, connect, ok
 from .search_support import note
+
+
+def _compact_text(result: Result) -> dict:
+    _, payload = result.text.split("\n```json\n", 1)
+    return json.loads(payload.removesuffix("\n```"))
+
+
+def _compact_size(result: Result) -> int:
+    return len(
+        to_json(
+            {
+                "content": [{"type": "text", "text": result.text}],
+                "structuredContent": result.data,
+            }
+        )
+    )
 
 
 async def test_recent_changes_compact_response_fits_client_budget(
@@ -34,13 +51,11 @@ async def test_recent_changes_compact_response_fits_client_budget(
         options = {"since": since.isoformat(), "project_id": world.general, "limit": 100}
         compact = await ok(client, "recent_changes", **options)
         detailed = await ok(client, "recent_changes", **options, compact=False)
-        await db.execute(
-            update(Page).where(Page.project_id == world.general).values(title="x" * 255)
+        last = await ok(
+            client, "recent_changes", **options, compact=False, cursor=detailed.data["next_cursor"]
         )
-        await db.commit()
-        long_titles = await ok(client, "recent_changes", **options)
 
-    assert len(compact.dump()) < 13_500
+    assert _compact_size(compact) < 14_000
     assert compact.data["columns"] == [
         "id",
         "kind",
@@ -54,10 +69,13 @@ async def test_recent_changes_compact_response_fits_client_budget(
         "workspaces": [[world.acme, "Acme"]],
         "projects": [[world.general, "General"]],
     }
-    rows = compact.data["changes"]
-    assert len(rows) == 100
-    assert compact.data["more"] is detailed.data["more"] is True
-    assert [row[0] for row in rows] == [entry["id"] for entry in detailed.data["changes"]]
+    text = _compact_text(compact)
+    assert text == {key: value for key, value in compact.data.items() if key != "untrusted_content"}
+    rows = text["changes"]
+    assert rows
+    assert [row[0] for row in rows] == [
+        entry["id"] for entry in detailed.data["changes"][: len(rows)]
+    ]
     assert rows[0][1:] == [
         "doc",
         "Release planning item 100",
@@ -66,14 +84,65 @@ async def test_recent_changes_compact_response_fits_client_budget(
         0,
         0,
     ]
-    assert rows[-1][2] == "Release planning item 001"
-    assert rows[-1][4] == "created"
+    assert rows[1][4] == "created"
+    assert detailed.data["more"] is True
     assert "uri" in detailed.data["changes"][0]
     assert compact.data["untrusted_content"] is True
-    assert len(long_titles.dump()) < 14_000
-    assert 0 < len(long_titles.data["changes"]) < 100
-    assert long_titles.data["changes"][0][2] == "x" * 255
-    assert long_titles.data["more"] is True
+    assert len(last.data["changes"]) == 1
+    assert last.data["changes"][0]["title"] == "Release planning item 000"
+    assert last.data["more"] is False
+
+
+async def test_recent_changes_drains_truncated_pages_with_tied_timestamps(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    since = datetime.now(UTC)
+    at = since + timedelta(seconds=1)
+    ids = [uuid.uuid4() for _ in range(50)]
+    title = '"release" \\' + "x" * 244
+    db.add_all(
+        Page(
+            id=page_id,
+            workspace_id=uuid.UUID(world.acme),
+            project_id=uuid.UUID(world.general),
+            kind=PageKind.DOC,
+            level_rank=10,
+            title=title,
+            created_at=since,
+            updated_at=at,
+        )
+        for page_id in ids
+    )
+    await db.commit()
+
+    _, credential = await api.token(world.editor)
+    options = {"since": since.isoformat(), "project_id": world.general, "limit": 100}
+    seen: list[str] = []
+    cursor = None
+    async with connect(credential["token"]) as client:
+        while True:
+            result = await ok(client, "recent_changes", **options, cursor=cursor)
+            assert _compact_size(result) < 14_000
+            payload = _compact_text(result)
+            rows = payload["changes"]
+            assert rows == result.data["changes"]
+            assert rows
+            assert all(row[2] == title for row in rows)
+            if not seen:
+                assert len(rows) < 50
+            seen.extend(row[0] for row in rows)
+            assert len(seen) == len(set(seen)) <= 50
+            if not payload["more"]:
+                assert "next_cursor" not in payload
+                break
+            assert "before advancing 'since'" in result.text
+            cursor = payload["next_cursor"]
+            assert cursor == result.data["next_cursor"]
+
+        invalid = await call(client, "recent_changes", **options, cursor="invalid")
+
+    assert seen == [str(page_id) for page_id in sorted(ids, reverse=True)]
+    assert invalid.error["code"] == "request.invalid"
 
 
 async def test_recent_changes_filters_before_limiting_and_respects_scope(
@@ -102,8 +171,10 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
     _, credential = await api.token(world.editor, project_ids=[world.general])
     async with connect(credential["token"]) as client:
         latest = await ok(client, "recent_changes", since=since, limit=1)
-        filtered = await ok(
-            client, "recent_changes", since=since, kinds=["doc", "source"], limit=2, compact=True
+        options = {"since": since, "kinds": ["doc", "source"], "limit": 1, "compact": True}
+        filtered = await ok(client, "recent_changes", **options)
+        continued = await ok(
+            client, "recent_changes", **options, cursor=filtered.data["next_cursor"]
         )
         boards = await ok(client, "recent_changes", since=since, kinds=["whiteboard"], compact=True)
         rows = await ok(client, "recent_changes", since=since, kinds=["row"])
@@ -113,15 +184,18 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
     assert latest.data["changes"][0]["kind"] == "row"
     assert [entry[:2] for entry in filtered.data["changes"]] == [
         [page.data["page"]["id"], "doc"],
+    ]
+    assert filtered.data["more"] is True
+    assert [entry[:2] for entry in continued.data["changes"]] == [
         [str(source.id), "source"],
     ]
-    assert filtered.data["more"] is False
+    assert continued.data["more"] is False
     assert [entry[:2] for entry in boards.data["changes"]] == [
         [board.data["whiteboard"]["id"], "whiteboard"]
     ]
     assert boards.data["more"] is False
     assert "Secret board" not in boards.dump()
-    assert "Hidden project note" not in filtered.dump()
+    assert "Hidden project note" not in continued.dump()
     assert [entry["kind"] for entry in rows.data["changes"]] == ["row", "row"]
     assert rows.data["changes"][-1]["id"] == row["id"]
     assert empty.data == {"changes": [], "more": False, "untrusted_content": True}
