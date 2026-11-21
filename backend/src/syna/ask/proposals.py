@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.ask import conversations
-from syna.ask.models import AskConversation, AskProposal
+from syna.ask.models import AskConversation, AskProposal, AskTurn
 from syna.ask.provenance import (
     ContentRow,
     InConversation,
@@ -1270,6 +1270,37 @@ async def of_turns(
     for proposal in found:
         shown.setdefault(proposal.turn_id, []).append(await view(session, principal, proposal))
     return shown
+
+
+async def pending_conversations(
+    session: AsyncSession, principal: Principal, conversation_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Find saved conversations with a readable proposal the caller can still decide."""
+    if not conversation_ids or principal.token_id is not None:
+        return set()
+    found = await session.scalars(
+        select(AskProposal)
+        .join(AskTurn, AskTurn.id == AskProposal.turn_id)
+        .where(
+            AskProposal.conversation_id.in_(conversation_ids),
+            AskProposal.user_id == principal.user_id,
+            AskProposal.status == "pending",
+            AskProposal.expires_at > func.now(),
+        )
+    )
+    pending = set()
+    for proposal in found:
+        if proposal.conversation_id in pending:
+            continue
+        if (
+            await permissions.get_workspace_access(session, principal, proposal.workspace_id)
+            is None
+        ):
+            continue
+        shown = await view(session, principal, proposal)
+        if shown.status == "pending" and not shown.restricted:
+            pending.add(proposal.conversation_id)
+    return pending
 
 
 def out(shown: Shown) -> AskProposalOut:

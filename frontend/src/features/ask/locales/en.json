@@ -1,9 +1,14 @@
 {
   "title": "Ask Syna",
   "welcome": {
-    "what": "Ask a question in your own words and Syna answers from the pages and sources of your workspace, with a numbered source after every statement so you can check it. Ask a follow-up and the conversation carries on.",
-    "suggestions": "Recently updated pages",
-    "about": "What is “{{title}}” about?"
+    "what": "Ask in your own words. Syna answers from sources you can read and shows you where to check them.",
+    "returning": "Where to start",
+    "changed": "What changed",
+    "changedQuestion": "What changed recently in “{{title}}”?",
+    "upcoming": "What’s coming up",
+    "upcomingQuestion": "What deadlines or milestones should I prepare for this week?",
+    "activities": "Your activities",
+    "activitiesQuestion": "What tasks are assigned to me, and what should I work on next?"
   },
   "composer": {
     "stopShort": "Stop",
@@ -53,7 +58,7 @@
     "searchedFor": "Searched for",
     "answer": "Answer {{index}} of {{count}}",
     "sourcesOnlyAsked": "Sources only, no written answer",
-    "model": "Written by {{model}}"
+    "model": "Model {{model}}"
   },
   "steps": {
     "title": "Steps",
@@ -241,8 +246,6 @@
     "passages": "Best matching passages",
     "count_one": "{{count}} source",
     "count_other": "{{count}} sources",
-    "unavailable_one": "{{count}} source not available",
-    "unavailable_other": "{{count}} sources not available",
     "upTo": "up to",
     "untitled": "Untitled",
     "fact": "Fact",
@@ -250,9 +253,8 @@
     "openOriginal": "Open in {{source}}",
     "more": "Show more",
     "less": "Show less",
-    "restricted": "A source not available to you",
-    "removed": "A source that has been removed",
-    "panel": "Source"
+    "panel": "Source",
+    "unavailable": "Some sources are no longer available"
   },
   "cite": {
     "label": "Source {{number}}: {{title}}",
@@ -327,15 +329,13 @@
   },
   "list": {
     "today": "Today",
-    "yesterday": "Yesterday",
-    "show": "Conversations",
-    "hide": "Hide conversations",
-    "title": "Conversations",
+    "hide": "Close history",
+    "title": "History",
     "new": "New question",
     "search": "Search by title",
     "filter": "Workspace filter: {{name}}. Change",
     "filterLabel": "Show conversations from",
-    "filterAll": "All",
+    "filterAll": "Everywhere",
     "empty": "Your questions are saved here, just for you.",
     "noMatch": "No conversation has that in its title.",
     "actions": "Actions for {{title}}",
@@ -346,7 +346,9 @@
     "undo": "Undo",
     "deleteFailed": "The conversation couldn't be deleted",
     "health": "Unanswered questions",
-    "private": "Private to you"
+    "private": "Private to you",
+    "pending": "Proposal waiting for confirmation",
+    "privacyHelp": "How it works"
   },
   "privacy": {
     "title": "Your conversations are private",

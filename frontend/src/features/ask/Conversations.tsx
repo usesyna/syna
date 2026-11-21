@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   ChevronDown,
   Ellipsis,
-  Globe,
+  Building2,
   HeartPulse,
   Lock,
+  Layers,
   Pencil,
   Search,
   Trash2,
@@ -15,6 +16,8 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import { useWorkspaces } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
+import { Avatar } from '@/components/ui/Avatar'
 import { Button, IconButton } from '@/components/ui/Button'
 import {
   DropdownMenu,
@@ -37,8 +40,8 @@ import { useToast } from '@/lib/toast'
 import { useDebouncedValue } from '@/features/search/api'
 import { askKeys, deleteConversation, useConversations, useRenameConversation } from './api'
 import type { Conversation } from './api'
-import { dayLabel, groupByDay, shortWhen } from './days'
-import type { DayGroup } from './days'
+import { groupHistory, historyDateLabel, shortWhen } from './days'
+import type { HistoryGroup } from './days'
 import { askPaths } from './paths'
 
 const UNDO_MS = 6000
@@ -49,6 +52,7 @@ interface ConversationsProps {
   currentId: string | undefined
   /** The current conversation was deleted. */
   onDeletedCurrent: () => void
+  onNavigate?: () => void
   onPrivacy: () => void
   seesHealth: boolean
   /** Hides the column; omitted where it cannot be hidden. */
@@ -59,6 +63,7 @@ interface ConversationsProps {
 export function Conversations({
   currentId,
   onDeletedCurrent,
+  onNavigate,
   onPrivacy,
   seesHealth,
   onClose,
@@ -138,16 +143,20 @@ export function Conversations({
     (item) => !hidden.has(item.id) && (filter === ALL || item.workspace_id === filter),
   )
 
-  const groups = groupByDay(items, (item) => item.updated_at)
+  const groups = groupHistory(items, (item) => item.updated_at)
 
-  const row = (item: Conversation, group: DayGroup<Conversation>) => {
-    const elsewhere = item.workspace_id && item.workspace_id !== workspace.id
+  const row = (item: (typeof items)[number], group: HistoryGroup<Conversation>) => {
+    const place = workspaces.find((entry) => entry.id === item.workspace_id)
+    const placeName = place ? label(place) : item.workspace_id ? null : t('scope.all')
     return renaming === item.id ? (
-      <RenameRow key={item.id} conversation={item} onDone={() => setRenaming(null)} />
+      <li key={item.id} className="px-0.5 py-0.5">
+        <ConversationTitleInput conversation={item} onDone={() => setRenaming(null)} />
+      </li>
     ) : (
       <li key={item.id} className="group relative min-w-0">
         <Link
           to={askPaths.conversation(home(item).slug, item.id)}
+          onClick={onNavigate}
           aria-current={item.id === currentId ? 'page' : undefined}
           className={cn(
             'grid h-(--row-height) grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-sm px-2 text-sm text-fg-muted outline-none pointer-coarse:pr-8',
@@ -157,14 +166,34 @@ export function Conversations({
           )}
         >
           <span className="flex min-w-0 items-center gap-1.5">
-            {item.workspace_id ? null : (
-              <Globe aria-label={t('scope.all')} className="size-3 shrink-0 text-fg-subtle" />
+            {place?.icon ? (
+              <Avatar
+                name={placeName ?? ''}
+                icon={place.icon}
+                shape="square"
+                size="xs"
+                decorative
+              />
+            ) : item.workspace_id ? (
+              <Building2 aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+            ) : (
+              <Layers aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
             )}
-            <span className="truncate">{item.title}</span>
+            {placeName ? <span className="sr-only">{placeName}</span> : null}
+            <span className="truncate" title={item.title}>
+              {item.title}
+            </span>
+            {item.has_pending_proposal ? (
+              <span
+                role="img"
+                aria-label={t('list.pending')}
+                title={t('list.pending')}
+                className="size-1.5 shrink-0 rounded-full bg-secondary"
+              />
+            ) : null}
           </span>
           {/* Under the pointer, the actions take the place of the time. */}
           <span className="truncate text-2xs font-regular text-fg-subtle tabular-nums pointer-fine:group-focus-within:invisible pointer-fine:group-hover:invisible">
-            {elsewhere ? `${label(home(item))} · ` : null}
             <time dateTime={item.updated_at} title={formatRelative(item.updated_at, i18n.language)}>
               {shortWhen(group, new Date(item.updated_at), i18n.language)}
             </time>
@@ -269,18 +298,18 @@ export function Conversations({
             <Skeleton className="w-3/5" />
             <Skeleton className="w-2/3" />
           </div>
+        ) : list.isError ? (
+          <LoadError error={list.error} onRetry={() => void list.refetch()} />
         ) : items.length ? (
-          groups.map((group, index) => {
-            const id = `ask-day-${group.day.getTime()}`
+          groups.map((group) => {
+            const id = `ask-${group.monthly ? 'month' : 'day'}-${group.day.getTime()}`
             return (
               <section key={id} aria-labelledby={id}>
-                {/* Days apart by a hairline: the time at the end of each row says which. */}
-                {index ? <div aria-hidden className="mx-2 my-1.5 h-px bg-glass-divider" /> : null}
-                <h3 id={id} className="sr-only">
-                  {dayLabel(group, i18n.language, {
-                    today: t('list.today'),
-                    yesterday: t('list.yesterday'),
-                  })}
+                <h3
+                  id={id}
+                  className="sticky top-0 z-1 bg-subtle px-2 pt-2 pb-1 text-xs font-semibold text-fg-muted"
+                >
+                  {historyDateLabel(group, i18n.language, t('list.today'))}
                 </h3>
                 <ul className="grid">{group.items.map((item) => row(item, group))}</ul>
               </section>
@@ -293,52 +322,65 @@ export function Conversations({
         )}
       </nav>
       <div className="grid gap-0.5 border-t border-glass-divider p-2">
+        <div className="flex flex-wrap items-center gap-x-1.5 px-2 text-xs text-fg-muted">
+          <Lock aria-hidden className={iconXs} />
+          {t('list.private')}
+          <Button variant="ghost" size="xs" onClick={onPrivacy}>
+            {t('list.privacyHelp')}
+          </Button>
+        </div>
         {seesHealth ? (
           <Button asChild variant="ghost" size="sm" className="justify-start">
-            <Link to={askPaths.unanswered(workspace.slug)}>
+            <Link to={askPaths.unanswered(workspace.slug)} onClick={onNavigate}>
               <HeartPulse aria-hidden />
               {t('list.health')}
             </Link>
           </Button>
         ) : null}
-        <Button variant="ghost" size="sm" className="justify-start" onClick={onPrivacy}>
-          <Lock aria-hidden />
-          {t('list.private')}
-        </Button>
       </div>
     </div>
   )
 }
 
-function RenameRow({ conversation, onDone }: { conversation: Conversation; onDone: () => void }) {
+export function ConversationTitleInput({
+  conversation,
+  onDone,
+}: {
+  conversation: Conversation
+  onDone: () => void
+}) {
   const { t } = useTranslation('ask')
   const rename = useRenameConversation()
   const [title, setTitle] = useState(conversation.title)
+  const finished = useRef(false)
   const save = () => {
+    if (finished.current) return
+    finished.current = true
     const next = title.trim()
-    if (next && next !== conversation.title) rename.mutate({ id: conversation.id, title: next })
+    if (next && next !== conversation.title) {
+      rename.mutate({ id: conversation.id, title: next })
+    }
     onDone()
   }
   return (
-    <li className="px-0.5 py-0.5">
-      <Input
-        autoFocus
-        aria-label={t('list.renameLabel')}
-        value={title}
-        maxLength={200}
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => setTitle(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault()
-            save()
-          } else if (event.key === 'Escape') {
-            event.preventDefault()
-            onDone()
-          }
-        }}
-      />
-    </li>
+    <Input
+      autoFocus
+      aria-label={t('list.renameLabel')}
+      value={title}
+      maxLength={200}
+      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => setTitle(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          save()
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          finished.current = true
+          onDone()
+        }
+      }}
+    />
   )
 }

@@ -40,6 +40,8 @@ class FakeChat:
     def __init__(self, embeddings: FakeEmbeddings) -> None:
         self.embeddings = embeddings
         self.requests: list[dict] = []
+        self.title_requests: list[dict] = []
+        self.title: str | None = None
         # A fixed reply, a function of the prompt, or None to echo the sources.
         self.reply: str | Callable[[str], str] | None = None
         # The standalone query of a follow-up; None: the question as it is.
@@ -62,7 +64,8 @@ class FakeChat:
 
     def sent(self, fragment: str) -> bool:
         """Whether any text reached the provider, in a prompt or to be embedded."""
-        texts = [json.dumps(body) for body in self.requests] + self.embeddings.inputs
+        texts = [json.dumps(body) for body in self.requests + self.title_requests]
+        texts += self.embeddings.inputs
         return any(fragment in text for text in texts)
 
     @staticmethod
@@ -90,10 +93,11 @@ class FakeChat:
         if request.url.path.endswith("/embeddings"):
             return self.embeddings.handle(request)
         body = json.loads(request.content)
-        self.requests.append(body)
+        titling = body["messages"][0]["content"].startswith("Write a short conversation title")
+        (self.title_requests if titling else self.requests).append(body)
         if self.status != 200:
             return httpx2.Response(self.status, json={"error": {"message": "refused"}})
-        text = self._text(body)
+        text = (self.title or body["messages"][-1]["content"]) if titling else self._text(body)
         model = body["model"]
         usage = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
         if not body.get("stream"):

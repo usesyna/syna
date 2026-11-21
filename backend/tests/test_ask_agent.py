@@ -216,6 +216,7 @@ async def test_a_read_tool_then_a_cited_answer(
         ("ask.agent", "completion"),
         ("ask.agent", "completion"),
         ("ask.agent.tool", "tool"),
+        ("ask.title", "completion"),
     ]
     assert ("ask.agent.tool", "tool", "search") in usage
 
@@ -259,11 +260,20 @@ async def test_a_write_is_only_proposed(
     assert proposal["conversation_id"] == result["conversation_id"]
     assert result["steps"][0]["outcome"] == "proposed"
     assert list(await db.scalars(select(Page).where(Page.title == "Falcon notes"))) == []
+    assert len(agent.fake.title_requests) == 1
+    assert (
+        agent.fake.title_requests[0]["messages"][-1]["content"] == "Write a page about the falcon"
+    )
+    [conversation] = (await world.editor.client.get("/ask/conversations")).json()["items"]
+    assert conversation["has_pending_proposal"] is True
+    assert (await world.owner.client.get("/ask/conversations")).json()["items"] == []
 
     applied = await world.editor.client.post(
         f"/ask/conversations/{result['conversation_id']}/proposals/{proposal['id']}/apply"
     )
     assert applied.status_code == 200, applied.text
+    [conversation] = (await world.editor.client.get("/ask/conversations")).json()["items"]
+    assert conversation["has_pending_proposal"] is False
     assert len(list(await db.scalars(select(Page).where(Page.title == "Falcon notes")))) == 1
 
 
@@ -1488,6 +1498,9 @@ async def test_a_new_proposal_is_shown_through_the_checks_of_every_proposal(
     )
     assert action.status_code == 200, action.text
     assert (action.json()["restricted"], action.json()["arguments"]) == (True, None)
+    history = (await world.editor.client.get("/ask/conversations")).json()["items"]
+    assert len(history) == 2
+    assert all(not conversation["has_pending_proposal"] for conversation in history)
 
 
 def test_the_allow_list_has_no_tool_that_changes_access() -> None:

@@ -1,9 +1,10 @@
-/** A run of conversations last touched on the same calendar day, newest first. */
-export interface DayGroup<T> {
-  /** Midnight of that day, local time. */
+/** Conversations touched on the same recent day or in the same older month. */
+export interface HistoryGroup<T> {
+  /** Local midnight at the start of the group. */
   day: Date
   /** 0 for today, 1 for yesterday, and so on. */
   daysAgo: number
+  monthly: boolean
   items: T[]
 }
 
@@ -11,42 +12,41 @@ function midnight(value: Date): Date {
   return new Date(value.getFullYear(), value.getMonth(), value.getDate())
 }
 
-/** Groups items, already sorted newest first, by the local day of `when`. */
-export function groupByDay<T>(
+/** Groups items already sorted newest first. */
+export function groupHistory<T>(
   items: T[],
   when: (item: T) => string,
   now: Date = new Date(),
-): DayGroup<T>[] {
+): HistoryGroup<T>[] {
   const today = midnight(now).getTime()
-  const groups: DayGroup<T>[] = []
+  const groups: HistoryGroup<T>[] = []
   for (const item of items) {
     const day = midnight(new Date(when(item)))
+    // Rounded: a day across a daylight saving change is 23 or 25 hours long.
+    const daysAgo = Math.max(0, Math.round((today - day.getTime()) / 86_400_000))
+    const monthly = daysAgo >= 7
+    const start = monthly ? new Date(day.getFullYear(), day.getMonth(), 1) : day
     const last = groups.at(-1)
-    if (last && last.day.getTime() === day.getTime()) last.items.push(item)
-    else {
-      // Rounded: a day across a daylight saving change is 23 or 25 hours long.
-      const daysAgo = Math.max(0, Math.round((today - day.getTime()) / 86_400_000))
-      groups.push({ day, daysAgo, items: [item] })
-    }
+    if (last && last.monthly === monthly && last.day.getTime() === start.getTime())
+      last.items.push(item)
+    else groups.push({ day: start, daysAgo, monthly, items: [item] })
   }
   return groups
 }
 
-/** "Today", "Yesterday", the weekday within a week, then the date. */
-export function dayLabel(
-  group: { day: Date; daysAgo: number },
+/** "Today", a weekday with its date, or a month and, when needed, its year. */
+export function historyDateLabel(
+  group: Pick<HistoryGroup<unknown>, 'day' | 'daysAgo' | 'monthly'>,
   language: string,
-  words: { today: string; yesterday: string },
+  today: string,
+  now: Date = new Date(),
 ): string {
-  if (group.daysAgo === 0) return words.today
-  if (group.daysAgo === 1) return words.yesterday
-  const sameYear = group.day.getFullYear() === new Date().getFullYear()
-  const options: Intl.DateTimeFormatOptions =
-    group.daysAgo < 7
-      ? { weekday: 'long' }
-      : sameYear
-        ? { day: 'numeric', month: 'long' }
-        : { day: 'numeric', month: 'long', year: 'numeric' }
+  if (group.daysAgo === 0) return today
+  const options: Intl.DateTimeFormatOptions = {
+    month: 'long',
+    ...(group.monthly ? {} : { weekday: 'long', day: 'numeric' }),
+    ...(group.day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  }
   const text = new Intl.DateTimeFormat(language, options).format(group.day)
   return text.charAt(0).toLocaleUpperCase(language) + text.slice(1)
 }

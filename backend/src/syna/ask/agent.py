@@ -672,6 +672,9 @@ class AgentTurn:
                 workspace_id=self.workspace_id,
                 project_id=self.project_id,
                 conversation_id=self.conversation_id,
+                title=await conversations.title_from_question(
+                    self.principal, self.question, self.workspace_id
+                ),
             )
             await self.session.commit()
             self.conversation_exists = True

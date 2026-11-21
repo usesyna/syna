@@ -170,6 +170,7 @@ class AskPreference(UpdatedAtMixin, Base):
     )
     # Whether the questions this person's answers could not cover feed knowledge health.
     log_questions: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    intro_seen: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class AskProposal(Base):

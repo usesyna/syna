@@ -262,6 +262,7 @@ async def test_without_a_chat_model_the_best_passages_are_returned(
     turn = await ask(world.owner.client, "Where does the falcon nest?")
 
     assert turn["outcome"] == "no_model"
+    assert turn["conversation_title"] == "Where does the falcon nest?"
     assert turn["answer"] is None
     assert [source["excerpt"] for source in turn["sources"]] == [NEST]
     assert fake.requests == []
@@ -275,6 +276,7 @@ async def test_sources_only_never_calls_a_model(
     assert turn["outcome"] == "sources_only"
     assert {source["title"] for source in turn["sources"]} == {"Falcon nesting", "Falcon diet"}
     assert fake.requests == []
+    assert fake.title_requests == []
 
 
 async def set_ceiling(world: World, rank: int | None) -> None:

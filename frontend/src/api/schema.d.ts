@@ -200,6 +200,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/ask/intro': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Claim Ask Intro */
+    post: operations['claim_ask_intro']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/ask/preferences': {
     parameters: {
       query?: never
@@ -211,6 +228,26 @@ export interface paths {
     get: operations['get_ask_preferences']
     /** Update Ask Preferences */
     put: operations['update_ask_preferences']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/ask/starter-topic': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Ask Starter Topic
+     * @description One recently updated, readable page in the selected search scope.
+     */
+    get: operations['get_ask_starter_topic']
+    put?: never
     post?: never
     delete?: never
     options?: never
@@ -7519,6 +7556,35 @@ export interface components {
        */
       workspace_id: string | null
     }
+    /** AskConversationListItem */
+    AskConversationListItem: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Has Pending Proposal */
+      has_pending_proposal: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Project Id */
+      project_id: string | null
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * @description Null: every workspace of the asker.
+       */
+      workspace_id: string | null
+    }
     /** AskConversationOut */
     AskConversationOut: {
       /**
@@ -7549,7 +7615,7 @@ export interface components {
     /** AskConversationPage */
     AskConversationPage: {
       /** Items */
-      items: components['schemas']['AskConversationOut'][]
+      items: components['schemas']['AskConversationListItem'][]
       /** Total */
       total: number
     }
@@ -7595,6 +7661,11 @@ export interface components {
        * @description Only facts confirmed by a person.
        */
       verified?: boolean
+    }
+    /** AskIntro */
+    AskIntro: {
+      /** Show Intro */
+      show_intro: boolean
     }
     /** AskPreferences */
     AskPreferences: {
@@ -7910,6 +7981,11 @@ export interface components {
       /** Workspace Id */
       workspace_id: string | null
     }
+    /** AskStarterTopic */
+    AskStarterTopic: {
+      /** Title */
+      title: string
+    }
     /**
      * AskStepOut
      * @description A tool the assistant called in agent mode. Nothing of what it returned is kept.
@@ -7980,6 +8056,8 @@ export interface components {
        * Format: uuid
        */
       conversation_id: string
+      /** Conversation Title */
+      conversation_title: string | null
       /**
        * Created At
        * Format: date-time
@@ -8005,6 +8083,10 @@ export interface components {
       mode: 'answer' | 'sources_only' | 'agent'
       /** Model */
       model: string | null
+      /** Model Level Rank */
+      model_level_rank: number | null
+      /** Model Workspace Id */
+      model_workspace_id: string | null
       /**
        * Notice
        * @description Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode; `agent_disabled`, agent mode is switched off on this instance (`ask_agent_mode`).
@@ -19707,6 +19789,44 @@ export interface operations {
       }
     }
   }
+  claim_ask_intro: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskIntro']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_ask_preferences: {
     parameters: {
       query?: never
@@ -19769,6 +19889,65 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_ask_starter_topic: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        project_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskStarterTopic'] | null
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

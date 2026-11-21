@@ -1,9 +1,14 @@
 {
   "title": "Chiedi a Syna",
   "welcome": {
-    "what": "Fai una domanda con parole tue: Syna risponde a partire dalle pagine e dalle fonti del tuo spazio di lavoro, con una fonte numerata dopo ogni affermazione così puoi verificarla. Con una domanda successiva la conversazione continua.",
-    "suggestions": "Pagine aggiornate di recente",
-    "about": "Di cosa parla «{{title}}»?"
+    "what": "Fai una domanda con parole tue. Syna risponde usando le fonti che puoi leggere e ti indica dove verificare la risposta.",
+    "returning": "Da dove partire",
+    "changed": "Cosa è cambiato",
+    "changedQuestion": "Cosa è cambiato di recente in «{{title}}»?",
+    "upcoming": "Cosa ti aspetta",
+    "upcomingQuestion": "Per quali scadenze o traguardi dovrei prepararmi questa settimana?",
+    "activities": "Le tue attività",
+    "activitiesQuestion": "Quali attività mi sono state assegnate e da quale dovrei iniziare?"
   },
   "composer": {
     "stopShort": "Ferma",
@@ -53,7 +58,7 @@
     "searchedFor": "Cercato:",
     "answer": "Risposta {{index}} di {{count}}",
     "sourcesOnlyAsked": "Solo fonti, nessuna risposta scritta",
-    "model": "Scritta da {{model}}"
+    "model": "Modello {{model}}"
   },
   "steps": {
     "title": "Passaggi",
@@ -241,8 +246,6 @@
     "passages": "Passaggi più pertinenti",
     "count_one": "{{count}} fonte",
     "count_other": "{{count}} fonti",
-    "unavailable_one": "{{count}} fonte non disponibile",
-    "unavailable_other": "{{count}} fonti non disponibili",
     "upTo": "fino a",
     "untitled": "Senza titolo",
     "fact": "Fatto",
@@ -250,9 +253,8 @@
     "openOriginal": "Apri in {{source}}",
     "more": "Mostra tutto",
     "less": "Mostra meno",
-    "restricted": "Una fonte non disponibile per te",
-    "removed": "Una fonte che è stata eliminata",
-    "panel": "Fonte"
+    "panel": "Fonte",
+    "unavailable": "Alcune fonti non sono più disponibili"
   },
   "cite": {
     "label": "Fonte {{number}}: {{title}}",
@@ -327,15 +329,13 @@
   },
   "list": {
     "today": "Oggi",
-    "yesterday": "Ieri",
-    "show": "Conversazioni",
-    "hide": "Nascondi le conversazioni",
-    "title": "Conversazioni",
+    "hide": "Chiudi cronologia",
+    "title": "Cronologia",
     "new": "Nuova domanda",
     "search": "Cerca per titolo",
     "filter": "Filtro spazio di lavoro: {{name}}. Cambia",
     "filterLabel": "Mostra le conversazioni di",
-    "filterAll": "Tutti",
+    "filterAll": "Ovunque",
     "empty": "Le tue domande vengono salvate qui, solo per te.",
     "noMatch": "Nessuna conversazione ha questo nel titolo.",
     "actions": "Azioni per {{title}}",
@@ -346,7 +346,9 @@
     "undo": "Annulla",
     "deleteFailed": "Non è stato possibile eliminare la conversazione",
     "health": "Domande senza risposta",
-    "private": "Solo tu le vedi"
+    "private": "Solo tu le vedi",
+    "pending": "Proposta in attesa di conferma",
+    "privacyHelp": "Come funziona"
   },
   "privacy": {
     "title": "Le tue conversazioni sono private",

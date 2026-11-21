@@ -142,6 +142,60 @@ async def test_conversations_are_listed_by_workspace_and_title(
     assert outsider.json() == {"items": [], "total": 0}
 
 
+async def test_only_the_first_question_is_used_to_generate_the_title(
+    world: World, fake: FakeChat, falcon: None
+) -> None:
+    fake.title = ' "Falcon nesting" '
+    first = await ask(world.owner.client, "Whre do falcons nest?", workspace_id=world.acme)
+    assert first["conversation_title"] == "Falcon nesting"
+    assert first["model_workspace_id"] == world.acme
+    assert first["model_level_rank"] == 0
+    [request] = fake.title_requests
+    assert request["messages"][1:] == [{"role": "user", "content": "Whre do falcons nest?"}]
+
+    path = f"/ask/conversations/{first['conversation_id']}"
+    renamed = await world.owner.client.patch(path, json={"title": "My title"})
+    assert renamed.status_code == 200, renamed.text
+    follow_up = await ask(
+        world.owner.client, "What do they eat?", conversation_id=first["conversation_id"]
+    )
+    assert follow_up["conversation_title"] == "My title"
+    assert (await world.owner.client.get(path)).json()["title"] == "My title"
+    assert len(fake.title_requests) == 1
+
+
+async def test_only_one_session_claims_the_intro_without_changing_preferences(world: World) -> None:
+    path = "/ask/intro"
+    await world.owner.client.put("/ask/preferences", json={"log_questions": False})
+    first, second = await asyncio.gather(
+        world.owner.client.post(path), world.owner.client.post(path)
+    )
+    assert first.status_code == second.status_code == 200
+    assert sorted(response.json()["show_intro"] for response in (first, second)) == [False, True]
+    assert (await world.viewer.client.post(path)).json() == {"show_intro": True}
+    assert (await world.owner.client.get("/ask/preferences")).json() == {"log_questions": False}
+    await world.owner.client.put("/ask/preferences", json={"log_questions": True})
+    assert (await world.owner.client.post(path)).json() == {"show_intro": False}
+
+
+async def test_starter_topic_only_uses_readable_pages_in_scope(
+    world: World, fake: FakeChat
+) -> None:
+    for title, rank in (("Release checklist", 0), ("Restricted planning", 20)):
+        page = await world.owner.client.post(
+            f"/projects/{world.general}/pages", json={"title": title, "level_rank": rank}
+        )
+        assert page.status_code == 201, page.text
+    path = "/ask/starter-topic"
+    viewer = await world.viewer.client.get(path, params={"project_id": world.general})
+    assert viewer.json() == {"title": "Release checklist"}
+    assert (await world.viewer.client.get(path)).json() == {"title": "Release checklist"}
+    assert (
+        await world.viewer.client.get(path, params={"project_id": world.secret})
+    ).status_code == 404
+    assert (await world.owner.client.get(path, params={"workspace_id": world.other})).json() is None
+
+
 @pytest.mark.parametrize("how", ["closed", "cancelled"])
 async def test_a_stopped_answer_is_saved_with_the_text_so_far(
     db: AsyncSession, world: World, fake: FakeChat, falcon: None, how: str

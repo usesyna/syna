@@ -167,23 +167,41 @@ test('the screen opens ready to type, says what it does and that it only uses wh
   // Said once, under the composer.
   await expect(page.getByText('Answers use only what you can access.')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Your question' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'History', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Where to start', level: 1 })).toBeVisible()
+  await page.getByRole('button', { name: /Your activities/ }).click()
+  const composer = page.getByRole('textbox', { name: 'Your question' })
+  await expect(composer).toHaveValue(/What tasks are assigned to me/)
+  await expect(page.getByRole('article')).toHaveCount(0)
+  const question = (await composer.boundingBox())!
+  const controls = (await page.getByRole('button', { name: 'Sources only' }).boundingBox())!
+  expect(controls.y).toBeGreaterThanOrEqual(question.y + question.height)
 })
 
 test('a streamed answer cites its sources, and a citation opens the source', async () => {
   fake.delayMs = 30
+  fake.title = 'Release schedule'
   const turn = await ask(page, 'When do releases ship?')
+  fake.title = null
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask/[0-9a-f-]{36}`))
   adaConversation = page.url().split('/ask/')[1]!.split('?')[0]!
   await expect(turn).toContainText('Releases ship every second Tuesday')
   const chip = turn.getByRole('button', { name: /^Source \d: Release process$/ })
   await expect(chip).toBeVisible()
-  // The sources fold into one line that says how many there are and the highest level.
+  await expect(page.getByRole('heading', { name: 'Release schedule' })).toBeVisible()
   const sources = turn.getByRole('region', { name: 'Sources' })
-  await expect(sources).toContainText('up to Internal')
-  await sources.getByRole('button', { name: /^\d+ sources?$/ }).click()
+  await expect(sources.getByRole('button', { name: /^\d+ sources?$/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
   await expect(sources.getByText('Release process')).toBeVisible()
   await expect(sources).toContainText('Atlas')
   await expect(sources).toContainText('Internal')
+  await expect(turn.getByText('Model fake-chat')).toBeVisible()
 
   // The citation opens the source beside the answer, docked in place of the conversations.
   await chip.click()
@@ -194,6 +212,36 @@ test('a streamed answer cites its sources, and a citation opens the source', asy
 
   // Focus comes back to the composer for the next question.
   await expect(page.getByRole('textbox', { name: 'Your question' })).toBeVisible()
+})
+
+test('history opens on demand beside the answer and as a full-screen sheet on a phone', async () => {
+  const history = page.getByRole('button', { name: 'History', exact: true })
+  const column = page.getByRole('complementary', { name: 'History' })
+  await expect(column).toHaveCount(0)
+  await page.keyboard.press('Control+Shift+y')
+  await expect(column.getByRole('heading', { name: 'Today' })).toBeVisible()
+  await expect(column.getByRole('link', { name: /Release schedule/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Release schedule' })).toBeVisible()
+  await history.click()
+  await expect(column).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Conversation title' }).fill('Team release')
+  await page.getByRole('textbox', { name: 'Conversation title' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Team release' })).toBeVisible()
+
+  const desktop = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expect(history).toHaveAttribute('aria-expanded', 'false')
+  await history.click()
+  const sheet = page.getByRole('dialog', { name: 'History' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet).toHaveCSS('width', '390px')
+  await expect(sheet).toHaveCSS('height', '844px')
+  await sheet.getByRole('link', { name: /Team release/ }).click()
+  await expect(sheet).toHaveCount(0)
+  await page.setViewportSize(desktop)
 })
 
 test('a follow-up stays in the conversation and shows what was searched', async () => {
@@ -331,13 +379,14 @@ test('an answer whose source can no longer be read is withheld, the question sta
   await maryPage.goto(`/w/${WORKSPACE}/ask/${maryConversation}`)
   const reopened = maryPage.getByRole('article', { name: 'Where do visitors park?' })
   await expect(reopened.getByText('This answer is no longer shown')).toBeVisible()
-  await expect(reopened.getByText('A source not available to you')).toBeVisible()
+  await expect(reopened.getByText('Some sources are no longer available')).toBeVisible()
   await expect(maryPage.getByText('Visitors park in the north lot')).toHaveCount(0)
   await expect(maryPage.getByText('Parking rules')).toHaveCount(0)
 })
 
 test('the unanswered questions are for admins, never with who asked', async () => {
   await page.goto(`/w/${WORKSPACE}/ask`)
+  await page.getByRole('button', { name: 'History', exact: true }).click()
   await page.getByRole('link', { name: 'Unanswered questions' }).click()
   await expect(page.getByRole('heading', { name: 'Unanswered questions', level: 2 })).toBeVisible()
   await expect(page.getByText(/never records who asked/)).toBeVisible()
@@ -356,6 +405,7 @@ test('the unanswered questions are for admins, never with who asked', async () =
 
 test('a viewer has no unanswered questions list', async () => {
   await maryPage.goto(`/w/${WORKSPACE}/ask`)
+  await maryPage.getByRole('button', { name: 'History', exact: true }).click()
   await expect(maryPage.getByRole('link', { name: 'Unanswered questions' })).toHaveCount(0)
   await maryPage.goto(`/w/${WORKSPACE}/health/unanswered`)
   await expect(maryPage.getByRole('heading', { name: 'For admins and editors' })).toBeVisible()

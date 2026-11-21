@@ -193,6 +193,7 @@ class AskStepOut(BaseModel):
 class AskTurnOut(BaseModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
+    conversation_title: str | None = None
     question: str
     mode: TurnMode
     outcome: Outcome = Field(
@@ -219,6 +220,8 @@ class AskTurnOut(BaseModel):
     )
     retryable: bool = Field(description="`provider_error`: trying again may help.")
     model: str | None
+    model_workspace_id: uuid.UUID | None = None
+    model_level_rank: int | None = None
     feedback: Literal["up", "down"] | None
     created_at: datetime
     query: str | None = Field(
@@ -310,8 +313,12 @@ class AskConversationDetail(AskConversationOut):
     turns: list[AskTurnOut]
 
 
+class AskConversationListItem(AskConversationOut):
+    has_pending_proposal: bool
+
+
 class AskConversationPage(BaseModel):
-    items: list[AskConversationOut]
+    items: list[AskConversationListItem]
     total: int
 
 
@@ -325,6 +332,14 @@ class AskPreferences(BaseModel):
         description="Questions Ask Syna could not answer, and answers voted down, feed the "
         "knowledge health of the workspace, anonymously. Off: never."
     )
+
+
+class AskIntro(BaseModel):
+    show_intro: bool
+
+
+class AskStarterTopic(BaseModel):
+    title: str
 
 
 UnansweredKind = Literal["not_covered", "answered_badly"]

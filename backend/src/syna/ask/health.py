@@ -72,6 +72,19 @@ async def set_preference(session: AsyncSession, user_id: uuid.UUID, log_question
     )
 
 
+async def claim_intro(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Claim the first empty Ask visit once, even across concurrent sessions."""
+    upsert = insert(AskPreference).values(user_id=user_id, intro_seen=True)
+    seen = await session.scalar(
+        upsert.on_conflict_do_update(
+            index_elements=[AskPreference.user_id],
+            set_={"intro_seen": True, "updated_at": func.now()},
+            where=~AskPreference.intro_seen,
+        ).returning(AskPreference.user_id)
+    )
+    return seen is not None
+
+
 @dataclass(frozen=True, slots=True)
 class Restrictions:
     """Who may see an entry beyond the feed's own rule: whoever reads all an answer relied on."""

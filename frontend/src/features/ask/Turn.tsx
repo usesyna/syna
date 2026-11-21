@@ -10,18 +10,20 @@ import {
   Unplug,
   CirclePause,
   CloudOff,
-  Globe,
+  Layers,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { useWorkspaces } from '@/api/hooks'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Input'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -34,7 +36,7 @@ import type { AskProposal, AskSource, AskTurn, Vote } from './api'
 import { useFeedback } from './api'
 import { askPaths } from './paths'
 import { useSourceTargets } from './sourceLinks'
-import { Sources } from './Sources'
+import { AskLevel, Sources } from './Sources'
 import type { StepView } from './steps'
 import type { LivePhase } from './useLiveAnswer'
 
@@ -111,7 +113,7 @@ export function Turn({
       <div className="flex flex-col items-end gap-1">
         <h2
           id={headingId}
-          className="max-w-4/5 rounded-lg rounded-br-xs bg-secondary-soft px-3 py-2 text-md leading-snug text-pretty whitespace-pre-line text-fg max-sm:max-w-11/12"
+          className="max-w-4/5 rounded-lg rounded-br-xs bg-secondary-soft px-3 py-2 text-md leading-snug text-pretty wrap-anywhere whitespace-pre-line text-fg max-sm:max-w-11/12"
         >
           {view.question}
         </h2>
@@ -139,8 +141,13 @@ export function Turn({
         className="-mx-3 mt-3 scroll-mt-6 scroll-mb-40 rounded-md px-3 py-2 outline-none focus-visible:shadow-focus"
       >
         {view.steps?.length && !view.turn?.withheld ? <AgentSteps steps={view.steps} /> : null}
-        <TurnBody view={view} context={context} active={active} onActive={setActive} />
-        {extra}
+        <TurnBody
+          view={view}
+          context={context}
+          active={active}
+          onActive={setActive}
+          proposal={extra}
+        />
       </div>
     </article>
   )
@@ -151,11 +158,13 @@ function TurnBody({
   context,
   active,
   onActive,
+  proposal,
 }: {
   view: TurnView
   context: TurnContext
   active: number | null
   onActive: (number: number | null) => void
+  proposal?: ReactNode
 }) {
   const { t } = useTranslation('ask')
   const sourceMap = new Map(
@@ -203,6 +212,7 @@ function TurnBody({
             }
           />
         )}
+        {proposal}
         {view.sources?.length ? (
           <Sources
             sources={view.sources}
@@ -247,6 +257,7 @@ function TurnBody({
             {t('actions.askAgain')}
           </Button>
         </div>
+        {proposal}
         {savedStop?.sources.length ? (
           <Sources sources={savedStop.sources} {...sourcesProps} />
         ) : null}
@@ -255,8 +266,6 @@ function TurnBody({
   }
 
   const turn = view.turn!
-  const notes = <QuietNotes turn={turn} />
-
   if (turn.outcome === 'answered' && turn.withheld) {
     return (
       <>
@@ -272,6 +281,7 @@ function TurnBody({
         >
           {t('withheld.body')}
         </Notice>
+        {proposal}
         {turn.sources.length ? (
           <Sources sources={turn.sources} defaultOpen {...sourcesProps} />
         ) : null}
@@ -283,8 +293,9 @@ function TurnBody({
     return (
       <>
         <AnswerText text={turn.answer ?? ''} {...answerProps} />
-        {notes}
+        {proposal}
         <AnswerFooter turn={turn} context={context} {...sourcesProps} />
+        <QuietNotes turn={turn} />
       </>
     )
   }
@@ -293,41 +304,46 @@ function TurnBody({
     return (
       <>
         <NotCovered turn={turn} context={context} />
-        {notes}
+        {proposal}
+        <QuietNotes turn={turn} />
       </>
     )
   }
 
   if (turn.outcome === 'no_model')
-    return <NoModel turn={turn} context={context} {...sourcesProps} />
+    return <NoModel turn={turn} context={context} proposal={proposal} {...sourcesProps} />
 
   if (turn.outcome === 'sources_only') {
     return (
       <>
         <p className="text-fg-muted">{t('sourcesOnly.lead')}</p>
-        {notes}
+        {proposal}
         <Sources sources={turn.sources} passages title={t('sources.passages')} {...sourcesProps} />
+        <QuietNotes turn={turn} />
       </>
     )
   }
 
   // provider_error
   return (
-    <Notice
-      icon={Unplug}
-      title={t('providerError.title')}
-      actions={
-        <>
-          <Button size="sm" onClick={() => context.onAskAgain(turn.question)}>
-            <RotateCcw aria-hidden />
-            {t('actions.tryAgain')}
-          </Button>
-          {context.isAdmin && !turn.retryable ? <ModelSettingsLink /> : null}
-        </>
-      }
-    >
-      {turn.retryable ? t('providerError.retryable') : t('providerError.final')}
-    </Notice>
+    <>
+      <Notice
+        icon={Unplug}
+        title={t('providerError.title')}
+        actions={
+          <>
+            <Button size="sm" onClick={() => context.onAskAgain(turn.question)}>
+              <RotateCcw aria-hidden />
+              {t('actions.tryAgain')}
+            </Button>
+            {context.isAdmin && !turn.retryable ? <ModelSettingsLink /> : null}
+          </>
+        }
+      >
+        {turn.retryable ? t('providerError.retryable') : t('providerError.final')}
+      </Notice>
+      {proposal}
+    </>
   )
 }
 
@@ -423,7 +439,7 @@ function NotCovered({ turn, context }: { turn: AskTurn; context: TurnContext }) 
           </Button>
           {context.canWiden ? (
             <Button size="sm" variant="ghost" onClick={() => context.onWiden(turn.question)}>
-              <Globe aria-hidden />
+              <Layers aria-hidden />
               {t('notCovered.widen')}
             </Button>
           ) : null}
@@ -459,10 +475,12 @@ function ModelSettingsLink() {
 function NoModel({
   turn,
   context,
+  proposal,
   ...sourcesProps
 }: {
   turn: AskTurn
   context: TurnContext
+  proposal?: ReactNode
   turnKey: string
   active: number | null
   onActive: (number: number | null) => void
@@ -478,8 +496,9 @@ function NoModel({
       >
         {t('noModel.body')} {context.isAdmin ? t('noModel.admin') : t('noModel.member')}
       </Notice>
-      <QuietNotes turn={turn} />
+      {proposal}
       <Sources sources={turn.sources} passages title={t('sources.passages')} {...sourcesProps} />
+      <QuietNotes turn={turn} />
     </>
   )
 }
@@ -508,7 +527,7 @@ export function useCopyAnswer() {
   }
 }
 
-/** The line under an answer: its sources, folded, then copy and the votes. */
+/** The sources and processing details, followed by actions on the answer. */
 function AnswerFooter({
   turn,
   context,
@@ -627,12 +646,9 @@ function AnswerFooter({
 
   return (
     <>
-      <Sources
-        sources={turn.sources}
-        note={turn.model ? t('turn.model', { model: turn.model }) : undefined}
-        tools={tools}
-        {...sourcesProps}
-      />
+      <Sources sources={turn.sources} defaultOpen showLevel={false} {...sourcesProps} />
+      {turn.model ? <AnswerMetadata turn={turn} /> : null}
+      {tools}
       <p role="status" className="mt-1 text-right text-xs text-fg-subtle empty:mt-0">
         {thanks === 'up'
           ? t('feedback.thanksUp')
@@ -643,5 +659,20 @@ function AnswerFooter({
             : null}
       </p>
     </>
+  )
+}
+
+function AnswerMetadata({ turn }: { turn: AskTurn }) {
+  const { t } = useTranslation('ask')
+  const label = useWorkspaceLabel()
+  const workspace = useWorkspaces().find((item) => item.id === turn.model_workspace_id)
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+      {workspace ? <span>{label(workspace)}</span> : null}
+      {workspace?.kind === 'company' && turn.model_level_rank != null ? (
+        <AskLevel workspaceId={workspace.id} rank={turn.model_level_rank} />
+      ) : null}
+      <span className="min-w-0 wrap-anywhere">{t('turn.model', { model: turn.model })}</span>
+    </div>
   )
 }

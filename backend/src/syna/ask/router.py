@@ -49,7 +49,7 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import anyio
@@ -64,17 +64,20 @@ from syna.ask.models import AskConversation
 from syna.ask.schemas import (
     AskAnswerAction,
     AskConversationDetail,
+    AskConversationListItem,
     AskConversationOut,
     AskConversationPage,
     AskConversationUpdate,
     AskFeedbackIn,
     AskFilters,
+    AskIntro,
     AskPreferences,
     AskProposalApply,
     AskProposalOut,
     AskRequest,
     AskSourceEvent,
     AskSourceOut,
+    AskStarterTopic,
     AskStartEvent,
     AskStreamError,
     AskSuggestionOut,
@@ -242,6 +245,15 @@ async def _save(
     notice: Notice | None = None,
 ) -> AskTurnOut:
     """Save the turn, feed knowledge health, emit ``ask.answer``; the caller commits."""
+    title = (
+        await conversations.title_from_question(
+            principal,
+            result.question,
+            ask.workspace_id or (result.workspace_id if result.model else None),
+        )
+        if saved.conversation_id is None and saved.mode != "sources_only"
+        else None
+    )
     conversation, turn = await conversations.record(
         session,
         principal,
@@ -251,6 +263,7 @@ async def _save(
         mode=saved.mode,
         result=result,
         turn_id=saved.turn_id,
+        title=title,
     )
     if result.outcome == "not_covered":
         entry_id = await health.log(
@@ -275,7 +288,7 @@ async def _save(
         audit=False,
     )
     [shown] = await conversations.turns_out(session, principal, [turn])
-    return shown.model_copy(update={"notice": notice})
+    return shown.model_copy(update={"notice": notice, "conversation_title": conversation.title})
 
 
 @router.post("/ask", responses=errors.responses(403, 404, 422, 429))
@@ -433,8 +446,9 @@ async def ask_question_stream(
                     elif result is None:
                         raise RuntimeError("The answer ended without a result")
                 saved = _saved(payload, ask, turn)
-                shown = await _save(stream_session, principal, ask, result, saved, notice)
-                await stream_session.commit()
+                with anyio.CancelScope(shield=True):
+                    shown = await _save(stream_session, principal, ask, result, saved, notice)
+                    await stream_session.commit()
             except Exception:
                 logger.exception("Answering a question failed")
                 if turn is not None:
@@ -484,8 +498,15 @@ async def list_ask_conversations(
     rows, total = await conversations.list_conversations(
         session, principal, limit=limit, offset=offset, workspace_id=workspace_id, q=q
     )
+    pending = await proposals.pending_conversations(session, principal, [row.id for row in rows])
     return AskConversationPage(
-        items=[AskConversationOut.model_validate(row, from_attributes=True) for row in rows],
+        items=[
+            AskConversationListItem(
+                **AskConversationOut.model_validate(row, from_attributes=True).model_dump(),
+                has_pending_proposal=row.id in pending,
+            )
+            for row in rows
+        ],
         total=total,
     )
 
@@ -588,6 +609,13 @@ async def update_ask_preferences(
     await health.set_preference(session, principal.user_id, payload.log_questions)
     await session.commit()
     return payload
+
+
+@router.post("/ask/intro")
+async def claim_ask_intro(principal: SessionPrincipalDep, session: SessionDep) -> AskIntro:
+    show_intro = await health.claim_intro(session, principal.user_id)
+    await session.commit()
+    return AskIntro(show_intro=show_intro)
 
 
 # --- Proposals (agent mode) ---------------------------------------------------------
@@ -743,6 +771,34 @@ async def review_ask_unanswered(
 
 
 # --- Suggestions ----------------------------------------------------------------------
+
+
+@router.get("/ask/starter-topic", responses=errors.responses(403, 404, 422))
+async def get_ask_starter_topic(
+    principal: PrincipalDep,
+    session: SessionDep,
+    workspace_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+) -> AskStarterTopic | None:
+    """One recently updated, readable page in the selected search scope."""
+    if project_id is not None:
+        project = await permissions.require_project_access(session, principal, project_id)
+        if workspace_id is not None and workspace_id != project.workspace_id:
+            raise _scope_mismatch()
+    elif workspace_id is not None:
+        await permissions.require_workspace_access(session, principal, workspace_id)
+    topic = await session.scalar(
+        access.readable_items(principal, workspace_id=workspace_id, project_id=project_id)
+        .with_only_columns(MemoryItem.title)
+        .where(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.title.is_not(None),
+            MemoryItem.updated_at >= datetime.now(UTC) - timedelta(days=7),
+        )
+        .order_by(MemoryItem.updated_at.desc(), MemoryItem.id)
+        .limit(1)
+    )
+    return AskStarterTopic(title=topic) if topic else None
 
 
 def suggested_question(title: str) -> str:

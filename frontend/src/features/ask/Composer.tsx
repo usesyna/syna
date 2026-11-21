@@ -1,13 +1,4 @@
-import {
-  ArrowUp,
-  ChevronDown,
-  FolderClosed,
-  Globe,
-  Layers,
-  ListChecks,
-  Lock,
-  Square,
-} from 'lucide-react'
+import { ArrowUp, Building2, ChevronDown, FolderClosed, Layers, Lock, Square } from 'lucide-react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -15,7 +6,7 @@ import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import type { Project } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
-import { IconButton } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -116,18 +107,16 @@ export function Composer({
       {agent?.unavailable && agent.explain && !sourcesOnly ? (
         <AgentNotice reason={agent.unavailable} settingsHref={agent.settingsHref} />
       ) : null}
-      {/* One floating line of glass: the scope is its first token, the thread scrolls under it. */}
       <form
         onSubmit={(event) => {
           event.preventDefault()
           if (!busy && !empty && !blocked) onSubmit()
         }}
         className={cn(
-          'glass flex items-end gap-1 rounded-lg p-1',
+          'glass rounded-lg p-1',
           'transition-[border-color] duration-(--duration-fast) ease-out focus-within:border-focus',
         )}
       >
-        {scope}
         <label htmlFor="ask-question" className="sr-only">
           {t('composer.label')}
         </label>
@@ -156,51 +145,58 @@ export function Composer({
               onLeave()
             }
           }}
-          className="block max-h-60 min-h-(--control-sm) min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-md leading-5 outline-none field-sizing-content placeholder:text-fg-subtle"
+          className="block max-h-[40dvh] min-h-(--control-md) w-full resize-none bg-transparent px-2 py-2 text-md leading-5 outline-none field-sizing-content placeholder:text-fg-subtle"
         />
-        {agent ? (
-          <AgentSwitch
-            agent={agent}
-            disabled={sourcesOnly}
-            onDone={() => inputRef.current?.focus()}
-          />
-        ) : null}
-        <Tooltip content={t('composer.sourcesOnlyHelp')}>
-          <IconButton
-            tooltip={false}
-            label={t('composer.sourcesOnly')}
-            aria-pressed={sourcesOnly}
-            icon={<ListChecks aria-hidden />}
-            onClick={() => {
-              onSourcesOnly(!sourcesOnly)
-              inputRef.current?.focus()
-            }}
-          />
-        </Tooltip>
-        {busy ? (
-          // Neutral on purpose: coral is for asking, and the answer is what matters while it is written.
-          <button
-            type="button"
-            aria-label={t('composer.stop')}
-            onClick={onStop}
-            className="press inline-flex h-(--control-sm) shrink-0 cursor-pointer items-center gap-1.5 rounded-sm bg-inverse pr-1 pl-2.5 text-sm font-semibold text-fg-inverse transition-opacity duration-(--duration-fast) ease-out hover:opacity-90 focus-visible:shadow-focus focus-visible:outline-none max-sm:pr-2.5"
-          >
-            <Square aria-hidden className="size-2.5 fill-current" />
-            {t('composer.stopShort')}
-            <Kbd tone="inverse" className="max-sm:hidden">
-              esc
-            </Kbd>
-          </button>
-        ) : (
-          <IconButton
-            type="submit"
-            variant="accent"
-            label={t('composer.send')}
-            shortcut="↵"
-            icon={<ArrowUp aria-hidden />}
-            disabled={empty || blocked}
-          />
-        )}
+        <div className="flex items-center gap-1">
+          {scope}
+          {agent ? (
+            <AgentSwitch
+              agent={agent}
+              disabled={sourcesOnly}
+              onDone={() => inputRef.current?.focus()}
+            />
+          ) : null}
+          <Tooltip content={t('composer.sourcesOnlyHelp')}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              aria-pressed={sourcesOnly}
+              onClick={() => {
+                onSourcesOnly(!sourcesOnly)
+                inputRef.current?.focus()
+              }}
+            >
+              {t('composer.sourcesOnly')}
+            </Button>
+          </Tooltip>
+          <span className="flex-1" />
+          {busy ? (
+            // Neutral on purpose: coral is for asking, and the answer is what matters while it is written.
+            <button
+              type="button"
+              aria-label={t('composer.stop')}
+              onClick={onStop}
+              className="press inline-flex h-(--control-sm) shrink-0 cursor-pointer items-center gap-1.5 rounded-sm bg-inverse pr-1 pl-2.5 text-sm font-semibold text-fg-inverse transition-opacity duration-(--duration-fast) ease-out hover:opacity-90 focus-visible:shadow-focus focus-visible:outline-none max-sm:pr-2.5"
+            >
+              <Square aria-hidden className="size-2.5 fill-current" />
+              {t('composer.stopShort')}
+              <Kbd tone="inverse" className="max-sm:hidden">
+                esc
+              </Kbd>
+            </button>
+          ) : (
+            <IconButton
+              type="submit"
+              variant="accent"
+              label={t('composer.send')}
+              shortcut="↵"
+              icon={<ArrowUp aria-hidden />}
+              disabled={empty || blocked}
+            />
+          )}
+        </div>
       </form>
       <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-2xs text-fg-subtle max-md:sr-only">
         {/* Said once, on a new question; later it stays for screen readers only. */}
@@ -345,6 +341,7 @@ interface ScopeMenuProps {
   scope: Scope
   onChange: (scope: Scope) => void
   workspaceName: string
+  workspaceIcon?: string | null
   projects: Project[]
   /** In a conversation the scope is fixed. */
   locked: boolean
@@ -358,7 +355,7 @@ export const SCOPE_ID = 'ask-scope'
 
 // The first token inside the composer: where the question is asked.
 const tokenClasses = cn(
-  'inline-flex h-(--control-sm) max-w-56 shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-sm font-semibold text-fg',
+  'inline-flex h-(--control-sm) min-w-0 max-w-56 items-center gap-1.5 rounded-sm px-1.5 text-sm font-semibold text-fg',
   'bg-glass-hover shadow-[inset_0_0_0_1px_var(--glass-divider)] outline-none focus-visible:shadow-focus',
 )
 
@@ -366,6 +363,7 @@ export function ScopeMenu({
   scope,
   onChange,
   workspaceName,
+  workspaceIcon,
   projects,
   locked,
   open,
@@ -382,11 +380,13 @@ export function ScopeMenu({
     scope.kind === 'project' ? projects.find((item) => item.id === scope.project.id) : undefined
   const icon =
     scope.kind === 'all' ? (
-      <Globe aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+      <Layers aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
     ) : scope.kind === 'project' ? (
       <Avatar name={name} icon={project?.icon} shape="square" size="xs" decorative />
+    ) : workspaceIcon ? (
+      <Avatar name={workspaceName} icon={workspaceIcon} shape="square" size="xs" decorative />
     ) : (
-      <Layers aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+      <Building2 aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
     )
 
   if (locked) {
@@ -395,8 +395,8 @@ export function ScopeMenu({
         <span id={SCOPE_ID} tabIndex={0} className={cn(tokenClasses, 'font-medium text-fg-muted')}>
           {icon}
           <span className="sr-only">{t('scope.label')}</span>
-          <span className="truncate max-sm:sr-only">{name}</span>
-          <Lock aria-hidden className={cn(iconXs, 'text-fg-subtle')} />
+          <span className="truncate">{name}</span>
+          <Lock aria-hidden className={cn(iconXs, 'shrink-0 text-fg-subtle')} />
         </span>
       </Tooltip>
     )
@@ -417,8 +417,8 @@ export function ScopeMenu({
             )}
           >
             {icon}
-            <span className="truncate max-sm:hidden">{name}</span>
-            <ChevronDown aria-hidden className={cn(iconXs, 'text-fg-subtle')} />
+            <span className="truncate">{name}</span>
+            <ChevronDown aria-hidden className={cn(iconXs, 'shrink-0 text-fg-subtle')} />
           </button>
         </DropdownMenuTrigger>
       </Tooltip>
@@ -435,7 +435,11 @@ export function ScopeMenu({
             }
           }}
         >
-          <DropdownMenuRadioItem value="workspace" icon={<Layers aria-hidden />}>
+          <DropdownMenuRadioItem value="all" icon={<Layers aria-hidden />}>
+            {t('scope.all')}
+          </DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuRadioItem value="workspace" icon={<Building2 aria-hidden />}>
             {t('scope.workspace', { name: workspaceName })}
           </DropdownMenuRadioItem>
           {projects.length > 1 ? (
@@ -453,10 +457,6 @@ export function ScopeMenu({
               ))}
             </>
           ) : null}
-          <DropdownMenuSeparator />
-          <DropdownMenuRadioItem value="all" icon={<Globe aria-hidden />}>
-            {t('scope.all')}
-          </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { MessageSquareOff, PanelRight, SquarePen } from 'lucide-react'
+import { ArrowUpRight, Layers, MessageSquareOff, PanelLeft, Pencil, SquarePen } from 'lucide-react'
+import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMatch, useNavigate, useSearchParams } from 'react-router'
@@ -12,10 +13,10 @@ import {
   useWorkspaces,
 } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
-import { Button } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
+import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { modKeyLabel } from '@/components/ui/Kbd'
-import { Mark } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
@@ -28,11 +29,11 @@ import { ToolPage } from '@/features/shell/ToolPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { paths } from '@/lib/paths'
-import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
-import { askKeys, useConversation, useConversations, usePreferences, useSuggestions } from './api'
-import type { AskRequest, AskSource, AskTurn, ConversationDetail } from './api'
+import { NARROW_SCREEN, PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { askKeys, useClaimIntro, useConversation, usePreferences, useStarterTopic } from './api'
+import type { AskRequest, AskSource, AskTurn, Conversation, ConversationDetail } from './api'
 import { Composer, KeyHint, SCOPE_ID, ScopeMenu } from './Composer'
-import { Conversations } from './Conversations'
+import { Conversations, ConversationTitleInput } from './Conversations'
 import { askPaths } from './paths'
 import { agentUnavailable, learnedTools, requestMode } from './agentMode'
 import { PrivacyDialog } from './PrivacyDialog'
@@ -44,7 +45,7 @@ import {
   scopeRequest,
 } from './scope'
 import type { Scope } from './scope'
-import { isScopeShortcut } from './shortcut'
+import { isHistoryShortcut, isScopeShortcut } from './shortcut'
 import { useSourceTargets } from './sourceLinks'
 import { focusAnswer, Thread, useFollowAnswer } from './Thread'
 import type { TurnContext, TurnView } from './Turn'
@@ -55,7 +56,8 @@ export function AskPage() {
   const { t } = useTranslation('ask')
   const conversationId = useMatch('/w/:workspace/ask/:conversationId')?.params.conversationId
   const workspace = useCurrentWorkspace()
-  const workspaceName = useWorkspaceLabel()(workspace)
+  const labelWorkspace = useWorkspaceLabel()
+  const workspaceName = labelWorkspace(workspace)
   const projects = useProjects(workspace.id).data
   const workspaces = useWorkspaces()
   const defaultProject = useDefaultProject(workspace.id)
@@ -64,12 +66,10 @@ export function AskPage() {
   const queryClient = useQueryClient()
   const preferences = usePreferences().data
   const narrow = useMediaQuery(NARROW_SCREEN)
+  const phone = useMediaQuery(PHONE)
   const targets = useSourceTargets()
   const conversation = useConversation(conversationId)
-  usePageTitle(
-    conversation.data?.title ? { label: t('title'), href: paths.ask(workspace.slug) } : t('title'),
-    ...(conversation.data?.title ? [conversation.data.title] : []),
-  )
+  usePageTitle(t('title'))
 
   const scope: Scope = conversation.data
     ? scopeOfConversation(conversation.data, projects)
@@ -94,8 +94,8 @@ export function AskPage() {
     (slot) => slot.slot === 'chat',
   )
   const chatTools = learned[workspace.id] ?? (chatSlot ? chatSlot.tools : undefined)
-  // The conversations column: open beside the thread on wide screens unless hidden, on demand below.
-  const [listChoice, setListChoice] = useState<boolean | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const historyButton = useRef<HTMLButtonElement>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [scopeOpen, setScopeOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -103,7 +103,7 @@ export function AskPage() {
   const [kept, setKept] = useState<Record<string, { key: string; query: string | null }>>({})
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // The thread scrolls with the sheet; the composer stays pinned to its bottom edge.
-  const { scrollElement: scroller, panelMode } = useShell()
+  const { scrollElement: scroller } = useShell()
   const scrollerRef = useRef(scroller)
   useLayoutEffect(() => {
     scrollerRef.current = scroller
@@ -132,7 +132,7 @@ export function AskPage() {
         ? { ...detail, updated_at: turn.created_at, turns: [...detail.turns, turn] }
         : {
             id,
-            title: turn.question.slice(0, 120),
+            title: turn.conversation_title ?? turn.question.slice(0, 120),
             workspace_id: request.workspace_id ?? null,
             project_id: request.project_id ?? null,
             created_at: turn.created_at,
@@ -171,9 +171,10 @@ export function AskPage() {
   )
 
   // A conversation of another workspace opens there, where its sources and scope belong.
-  const elsewhere = workspaces.find(
-    (item) => item.id === conversation.data?.workspace_id && item.id !== workspace.id,
+  const conversationWorkspace = workspaces.find(
+    (item) => item.id === conversation.data?.workspace_id,
   )
+  const elsewhere = conversationWorkspace?.id === workspace.id ? undefined : conversationWorkspace
   useEffect(() => {
     if (elsewhere && conversationId) {
       void navigate(askPaths.conversation(elsewhere.slug, conversationId), { replace: true })
@@ -282,8 +283,8 @@ export function AskPage() {
     setParams(next)
   }
 
-  const startNew = () => {
-    if (panelMode !== 'docked') setListChoice(false)
+  const startNew = (keepHistory = false) => {
+    if (!keepHistory) setHistoryOpen(false)
     setDraft('')
     // Outside a transition: the composer that takes the keyboard is the new one.
     void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), scope)}`, {
@@ -317,136 +318,212 @@ export function AskPage() {
   const lastQuestion = views.at(-1)?.question
   const answers = views.length > 0
   const notFound = conversationId && conversation.isError && isApiError(conversation.error, 404)
+  const listOpen = historyOpen && !panelItem
+  const toggleHistory = useCallback(() => {
+    if (panelItem) {
+      setParams((current) => {
+        const next = new URLSearchParams(current)
+        next.delete('item')
+        return next
+      })
+      setHistoryOpen(true)
+    } else {
+      setHistoryOpen((open) => !open)
+    }
+  }, [panelItem, setParams])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || !isHistoryShortcut(event)) return
+      const dialog = document.querySelector('[role="dialog"][data-state="open"]')
+      if (dialog && dialog.id !== 'ask-history') return
+      event.preventDefault()
+      toggleHistory()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [toggleHistory])
 
   const list = (
     <Conversations
       currentId={conversationId}
-      onDeletedCurrent={startNew}
+      onDeletedCurrent={() => startNew(true)}
+      onNavigate={phone ? () => setHistoryOpen(false) : undefined}
       onPrivacy={() => {
-        if (panelMode !== 'docked') setListChoice(false)
+        if (phone) setHistoryOpen(false)
         setPrivacyOpen(true)
       }}
       seesHealth={seesHealth}
-      onClose={() => setListChoice(false)}
+      onClose={() => {
+        setHistoryOpen(false)
+        if (!phone) historyButton.current?.focus()
+      }}
     />
   )
-
-  // A person with no saved questions has nothing to see there yet.
-  const saved = useConversations()
-  const nothingSaved = saved.isSuccess && saved.data.items.length === 0
-  const listOpen = (listChoice ?? (panelMode === 'docked' && !nothingSaved)) && !panelItem
 
   return (
     <ToolPage mode="scroll" className="[overflow-anchor:none]">
       <TopBarSlot slot="actions">
+        <Tooltip content={t('list.title')} shortcut={`${modKeyLabel()}⇧Y`}>
+          <Button
+            ref={historyButton}
+            variant="ghost"
+            size="sm"
+            aria-expanded={listOpen}
+            aria-controls={listOpen ? 'ask-history' : undefined}
+            aria-haspopup={phone ? 'dialog' : undefined}
+            aria-keyshortcuts="Meta+Shift+Y Control+Shift+Y"
+            onClick={toggleHistory}
+          >
+            <PanelLeft aria-hidden />
+            {t('list.title')}
+          </Button>
+        </Tooltip>
         <Tooltip content={t('list.new')} shortcut={`${modKeyLabel()}J`}>
-          <Button variant="ghost" size="sm" onClick={startNew}>
+          <Button variant="ghost" size="sm" onClick={() => startNew()}>
             <SquarePen aria-hidden />
             <span className="max-sm:sr-only">{t('list.new')}</span>
           </Button>
         </Tooltip>
-        {listOpen ? null : (
-          <Button variant="ghost" size="sm" onClick={() => setListChoice(true)}>
-            <PanelRight aria-hidden />
-            <span className="max-sm:sr-only">{t('list.show')}</span>
-          </Button>
-        )}
       </TopBarSlot>
 
-      <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-5 pb-10 sm:px-8 sm:pt-6">
-        <ServiceNotice kind="model.ask" workspace={workspace} className="mb-6" />
-        {notFound ? (
-          <EmptyState
-            icon={MessageSquareOff}
-            titleAs="h2"
-            title={t('notFound.title')}
-            description={t('notFound.body')}
-            actions={
-              <Button variant="primary" onClick={startNew}>
-                {t('list.new')}
-              </Button>
-            }
-          />
-        ) : conversationId && conversation.isError ? (
-          <LoadError error={conversation.error} onRetry={() => void conversation.refetch()} />
-        ) : conversationId && conversation.isPending && !live.live ? (
-          <ThreadSkeleton />
-        ) : views.length ? (
-          <Thread views={views} context={context} />
-        ) : (
-          <Welcome
-            projectId={scope.kind === 'project' ? scope.project.id : defaultProject?.id}
-            onAsk={(question) => ask(question)}
-          />
-        )}
-      </div>
-
-      {/* Pinned to the bottom of the sheet: the thread scrolls under the glass and fades out
-          under the hints, so that they never sit on top of the text. */}
-      <div className="sticky bottom-0 z-(--z-bar) bg-linear-to-t from-surface from-40% to-transparent px-2 pt-6 pb-2 sm:px-8 sm:pb-3">
-        <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--space-6))]">
-          <Composer
-            inputRef={inputRef}
-            value={draft}
-            onChange={setDraft}
-            onSubmit={() => ask(draft)}
-            onStop={live.stop}
-            busy={live.busy}
-            onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
-            sourcesOnly={sourcesOnly}
-            onSourcesOnly={setSourcesOnly}
-            notice={live.notice}
-            onNoticeDone={live.clearNotice}
-            placeholder={views.length ? t('composer.followUp') : t('composer.placeholder')}
-            scope={
-              <ScopeMenu
-                scope={scope}
-                locked={Boolean(conversationId)}
-                workspaceName={workspaceName}
-                projects={projects ?? []}
-                open={scopeOpen}
-                onOpenChange={setScopeOpen}
-                onChange={(next) => {
-                  setParams(scopeParams(params, next), { replace: true })
+      <div className="flex flex-1">
+        {listOpen && !phone ? (
+          <aside
+            id="ask-history"
+            aria-label={t('list.title')}
+            className="sticky top-(--topbar-height) flex h-[calc(100dvh-var(--topbar-height)-2*var(--shell-gap))] w-64 shrink-0 self-start border-r border-border bg-subtle xl:w-72"
+          >
+            {list}
+          </aside>
+        ) : null}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-5 pb-10 sm:px-8 sm:pt-6">
+            <ServiceNotice kind="model.ask" workspace={workspace} className="mb-6" />
+            {notFound ? (
+              <EmptyState
+                icon={MessageSquareOff}
+                titleAs="h2"
+                title={t('notFound.title')}
+                description={t('notFound.body')}
+                actions={
+                  <Button variant="primary" onClick={() => startNew()}>
+                    {t('list.new')}
+                  </Button>
+                }
+              />
+            ) : conversationId && conversation.isError ? (
+              <LoadError error={conversation.error} onRetry={() => void conversation.refetch()} />
+            ) : (conversationId && conversation.isPending && !live.live) || handed ? (
+              <ThreadSkeleton />
+            ) : views.length || conversation.data ? (
+              <>
+                {conversation.data ? (
+                  <ConversationHeader
+                    key={conversation.data.id}
+                    conversation={conversation.data}
+                    place={
+                      !conversation.data.workspace_id
+                        ? t('scope.all')
+                        : scope.kind === 'project'
+                          ? `${workspaceName} · ${scope.project.name}`
+                          : conversationWorkspace
+                            ? labelWorkspace(conversationWorkspace)
+                            : null
+                    }
+                    allWorkspaces={!conversation.data.workspace_id}
+                  />
+                ) : null}
+                <Thread views={views} context={context} />
+              </>
+            ) : (
+              <Welcome
+                scope={scopeRequest(scope, workspace)}
+                onPick={(question) => {
+                  setDraft(question)
                   focusComposer()
                 }}
               />
-            }
-            hints={
-              <>
-                {answers ? (
+            )}
+          </div>
+
+          {/* Pinned to the bottom of the sheet: the thread scrolls under the glass and fades out
+          under the hints, so that they never sit on top of the text. */}
+          <div className="sticky bottom-0 z-(--z-bar) bg-linear-to-t from-surface from-40% to-transparent px-2 pt-6 pb-2 sm:px-8 sm:pb-3">
+            <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--space-6))]">
+              <Composer
+                inputRef={inputRef}
+                value={draft}
+                onChange={setDraft}
+                onSubmit={() => ask(draft)}
+                onStop={live.stop}
+                busy={live.busy}
+                onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
+                sourcesOnly={sourcesOnly}
+                onSourcesOnly={setSourcesOnly}
+                notice={live.notice}
+                onNoticeDone={live.clearNotice}
+                placeholder={views.length ? t('composer.followUp') : t('composer.placeholder')}
+                scope={
+                  <ScopeMenu
+                    scope={scope}
+                    locked={Boolean(conversationId)}
+                    workspaceName={workspaceName}
+                    workspaceIcon={workspace.icon}
+                    projects={projects ?? []}
+                    open={scopeOpen}
+                    onOpenChange={setScopeOpen}
+                    onChange={(next) => {
+                      setParams(scopeParams(params, next), { replace: true })
+                      focusComposer()
+                    }}
+                  />
+                }
+                hints={
                   <>
-                    <KeyHint keys={['J', 'K']}>{t('composer.hintMove')}</KeyHint>
-                    <KeyHint keys={['1', <span key="to">–</span>, '9']}>
-                      {t('composer.hintSource')}
-                    </KeyHint>
-                    <KeyHint keys={['C']}>{t('composer.hintCopy')}</KeyHint>
+                    {answers ? (
+                      <>
+                        <KeyHint keys={['J', 'K']}>{t('composer.hintMove')}</KeyHint>
+                        <KeyHint keys={['1', <span key="to">–</span>, '9']}>
+                          {t('composer.hintSource')}
+                        </KeyHint>
+                        <KeyHint keys={['C']}>{t('composer.hintCopy')}</KeyHint>
+                      </>
+                    ) : null}
+                    <KeyHint keys={[modKeyLabel().trim(), '/']}>{t('composer.hintScope')}</KeyHint>
                   </>
-                ) : null}
-                <KeyHint keys={[modKeyLabel().trim(), '/']}>{t('composer.hintScope')}</KeyHint>
-              </>
-            }
-            onLeave={answers ? () => focusAnswer(views.at(-1)!.key) : undefined}
-            note={!answers || sourcesOnly}
-            agent={{
-              on: agentOn,
-              onChange: setAgentOn,
-              unavailable: agentUnavailable(scope, chatTools, agentEnabled),
-              explain: !answers,
-              settingsHref: isAdmin ? paths.settings(workspace.slug, 'models') : undefined,
-            }}
-          />
+                }
+                onLeave={answers ? () => focusAnswer(views.at(-1)!.key) : undefined}
+                note={!answers || sourcesOnly}
+                agent={{
+                  on: agentOn,
+                  onChange: setAgentOn,
+                  unavailable: agentUnavailable(scope, chatTools, agentEnabled),
+                  explain: !answers,
+                  settingsHref: isAdmin ? paths.settings(workspace.slug, 'models') : undefined,
+                }}
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      <DockedPanel
-        label={t('list.title')}
-        open={listOpen}
-        onOpenChange={(open) => setListChoice(open)}
-        className="overflow-hidden"
-      >
-        {list}
-      </DockedPanel>
+      {phone ? (
+        <Dialog open={listOpen} onOpenChange={setHistoryOpen}>
+          <DialogContent
+            id="ask-history"
+            aria-describedby={undefined}
+            className="top-0 left-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              if (!privacyOpen) historyButton.current?.focus()
+            }}
+          >
+            <DialogPrimitive.Title className="sr-only">{t('list.title')}</DialogPrimitive.Title>
+            {list}
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
       {/* A source opens beside the answer, in place of the conversations. */}
       <DockedPanel
@@ -499,51 +576,104 @@ function ThreadSkeleton() {
   )
 }
 
-/** A new question: what Ask Syna does, and a few places to start. */
-function Welcome({
-  projectId,
-  onAsk,
+function ConversationHeader({
+  conversation,
+  place,
+  allWorkspaces,
 }: {
-  projectId: string | undefined
-  onAsk: (question: string) => void
+  conversation: Conversation
+  place: string | null
+  allWorkspaces: boolean
 }) {
   const { t } = useTranslation('ask')
-  const suggestions = useSuggestions(projectId).data?.items ?? []
+  const [renaming, setRenaming] = useState(false)
   return (
-    <div className="pt-[6vh]">
-      <Mark size={28} className="text-fg" />
-      <h1 className="mt-5 font-display text-3xl leading-tight font-bold tracking-display">
-        {t('title')}
-      </h1>
-      <p className="mt-3 max-w-(--measure) text-lg leading-relaxed text-fg-muted">
-        {t('welcome.what')}
-      </p>
-      {suggestions.length ? (
-        <section aria-labelledby="ask-suggestions" className="mt-10">
-          <h2 id="ask-suggestions" className="text-xs font-semibold text-fg-subtle">
-            {t('welcome.suggestions')}
-          </h2>
-          <ul className="mt-2 grid border-t border-border">
-            {suggestions.map((item) => {
-              const question = t('welcome.about', { title: item.title })
-              return (
-                <li key={item.item_id} className="border-b border-border">
-                  <button
-                    type="button"
-                    onClick={() => onAsk(question)}
-                    className="flex w-full cursor-pointer items-center gap-3 py-3 text-left text-md text-fg-muted transition-colors duration-(--duration-fast) ease-out hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{question}</span>
-                    <span aria-hidden className="text-fg-subtle">
-                      ↵
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
+    <header className="mb-6 border-b border-border pb-3">
+      <div className="flex items-center gap-2">
+        {renaming ? (
+          <ConversationTitleInput conversation={conversation} onDone={() => setRenaming(false)} />
+        ) : (
+          <>
+            <h1
+              title={conversation.title}
+              className="min-w-0 truncate font-display text-xl leading-tight font-semibold tracking-heading"
+            >
+              {conversation.title}
+            </h1>
+            <IconButton
+              size="sm"
+              label={t('list.rename')}
+              icon={<Pencil aria-hidden />}
+              onClick={() => setRenaming(true)}
+            />
+          </>
+        )}
+      </div>
+      {place ? (
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-fg-muted">
+          {allWorkspaces ? <Layers aria-hidden className="size-4 shrink-0" /> : null}
+          <span className="min-w-0 truncate" title={place}>
+            {place}
+          </span>
+        </p>
       ) : null}
+    </header>
+  )
+}
+
+/** Starter questions fill the draft, so the person can edit them before sending. */
+function Welcome({
+  scope,
+  onPick,
+}: {
+  scope: Pick<AskRequest, 'workspace_id' | 'project_id'>
+  onPick: (question: string) => void
+}) {
+  const { t } = useTranslation('ask')
+  const { mutate, data } = useClaimIntro()
+  const claimed = useRef(false)
+  useEffect(() => {
+    if (claimed.current) return
+    claimed.current = true
+    mutate()
+  }, [mutate])
+  const topic = useStarterTopic(scope).data?.title
+  const starters = [
+    ...(topic
+      ? [{ label: t('welcome.changed'), question: t('welcome.changedQuestion', { title: topic }) }]
+      : []),
+    { label: t('welcome.upcoming'), question: t('welcome.upcomingQuestion') },
+    { label: t('welcome.activities'), question: t('welcome.activitiesQuestion') },
+  ]
+  return (
+    <div className="pt-(--space-10) sm:pt-(--space-16)">
+      <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
+        {data?.show_intro ? t('title') : t('welcome.returning')}
+      </h1>
+      {data?.show_intro ? (
+        <p className="mt-2 max-w-(--measure) text-md leading-relaxed text-fg-muted">
+          {t('welcome.what')}
+        </p>
+      ) : null}
+      <ul className="mt-6 grid divide-y divide-border border-y border-border">
+        {starters.map(({ label, question }) => (
+          <li key={label}>
+            <button
+              type="button"
+              onClick={() => onPick(question)}
+              className="group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2.5 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none sm:px-3"
+            >
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-fg-muted">{label}</span>
+                <span className="block truncate text-sm text-fg" title={question}>
+                  {question}
+                </span>
+              </span>
+              <ArrowUpRight aria-hidden className="size-4 text-fg-subtle group-hover:text-fg" />
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

@@ -46,6 +46,7 @@ const sources = [
   source(2, 'Security review', 30),
   source(3, 'Release channel', 20),
   { state: 'restricted', number: null } as AskSource,
+  { state: 'removed', number: null } as AskSource,
 ]
 
 function view(props: Partial<Parameters<typeof Sources>[0]> = {}) {
@@ -70,14 +71,14 @@ describe('Sources', () => {
     await i18n.changeLanguage('en')
   })
 
-  it('folds into one line that counts the sources and names the highest level', () => {
-    view({ tools: <button type="button">Copy</button> })
+  it('counts readable sources and shows one notice for unavailable sources', () => {
+    view()
     const region = screen.getByRole('region', { name: 'Sources' })
-    const toggle = screen.getByRole('button', { name: '3 sources, 1 source not available' })
+    const toggle = screen.getByRole('button', { name: '3 sources' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(region).toHaveTextContent('up to')
     expect(region).toHaveTextContent('Confidential')
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible()
+    expect(screen.getAllByText('Some sources are no longer available')).toHaveLength(1)
     // Folded: the rows are there for the citations to point at, but not shown.
     expect(screen.queryByRole('button', { name: 'Release plan' })).toBeNull()
     expect(document.getElementById('t1-source-1')).not.toBeNull()
@@ -90,8 +91,8 @@ describe('Sources', () => {
       'aria-expanded',
       'true',
     )
-    expect(screen.getAllByRole('listitem')).toHaveLength(4)
-    expect(screen.getByText('A source not available to you')).toBeVisible()
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.getAllByText('Some sources are no longer available')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Release plan' }))
     expect(onOpen).toHaveBeenCalledWith(sources[0])
     // The excerpt belongs to passages, not to the sources of an answer.

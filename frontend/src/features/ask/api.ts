@@ -1,6 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useToast } from '@/lib/toast'
 
 export type AskTurn = Schemas['AskTurnOut']
 export type AskSource = Schemas['AskSourceOut']
@@ -21,7 +23,8 @@ export const askKeys = {
   conversations: ['ask', 'conversations'] as const,
   conversation: (id: string) => ['ask', 'conversation', id] as const,
   preferences: ['ask', 'preferences'] as const,
-  suggestions: (projectId: string) => ['ask', 'suggestions', projectId] as const,
+  starterTopic: (scope: Pick<AskRequest, 'workspace_id' | 'project_id'>) =>
+    ['ask', 'starter-topic', scope] as const,
   unanswered: (workspaceId: string) => ['ask', 'unanswered', workspaceId] as const,
 }
 
@@ -66,6 +69,7 @@ export function useConversation(id: string | undefined) {
 
 export function useRenameConversation() {
   const queryClient = useQueryClient()
+  const notify = useToast()
   return useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) =>
       unwrap(
@@ -86,6 +90,13 @@ export function useRenameConversation() {
             : page,
       )
     },
+    onSuccess: (conversation) => {
+      queryClient.setQueryData<ConversationDetail>(
+        askKeys.conversation(conversation.id),
+        (detail) => (detail ? { ...detail, title: conversation.title } : detail),
+      )
+    },
+    onError: (error) => notify({ title: errorMessage(error), tone: 'error' }),
     onSettled: (_data, _error, { id }) => {
       void queryClient.invalidateQueries({ queryKey: askKeys.conversations })
       void queryClient.invalidateQueries({ queryKey: askKeys.conversation(id) })
@@ -144,6 +155,7 @@ export function storeProposal(
   queryClient: ReturnType<typeof useQueryClient>,
   proposal: AskProposal,
 ) {
+  void queryClient.invalidateQueries({ queryKey: askKeys.conversations })
   queryClient.setQueryData<ConversationDetail>(
     askKeys.conversation(proposal.conversation_id),
     (detail) =>
@@ -230,17 +242,26 @@ export function useSetPreferences() {
   })
 }
 
-export function useSuggestions(projectId: string | undefined) {
+export function useClaimIntro() {
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/ask/intro')),
+  })
+}
+
+export function useStarterTopic(scope: Pick<AskRequest, 'workspace_id' | 'project_id'>) {
   return useQuery({
-    queryKey: askKeys.suggestions(projectId ?? ''),
+    queryKey: askKeys.starterTopic(scope),
     queryFn: () =>
       unwrap(
-        api.GET('/api/v1/projects/{project_id}/ask/suggestions', {
-          params: { path: { project_id: projectId! } },
+        api.GET('/api/v1/ask/starter-topic', {
+          params: {
+            query: {
+              workspace_id: scope.workspace_id ?? undefined,
+              project_id: scope.project_id ?? undefined,
+            },
+          },
         }),
       ),
-    enabled: Boolean(projectId),
-    staleTime: 60_000,
   })
 }
 

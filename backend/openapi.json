@@ -344,6 +344,69 @@
         "title": "AskConversationDetail",
         "type": "object"
       },
+      "AskConversationListItem": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "has_pending_proposal": {
+            "title": "Has Pending Proposal",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: every workspace of the asker.",
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "workspace_id",
+          "project_id",
+          "created_at",
+          "updated_at",
+          "has_pending_proposal"
+        ],
+        "title": "AskConversationListItem",
+        "type": "object"
+      },
       "AskConversationOut": {
         "properties": {
           "created_at": {
@@ -406,7 +469,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/AskConversationOut"
+              "$ref": "#/components/schemas/AskConversationListItem"
             },
             "title": "Items",
             "type": "array"
@@ -526,6 +589,19 @@
           }
         },
         "title": "AskFilters",
+        "type": "object"
+      },
+      "AskIntro": {
+        "properties": {
+          "show_intro": {
+            "title": "Show Intro",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "show_intro"
+        ],
+        "title": "AskIntro",
         "type": "object"
       },
       "AskPreferences": {
@@ -1410,6 +1486,19 @@
         "title": "AskSourceOut",
         "type": "object"
       },
+      "AskStarterTopic": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "AskStarterTopic",
+        "type": "object"
+      },
       "AskStepOut": {
         "description": "A tool the assistant called in agent mode. Nothing of what it returned is kept.",
         "properties": {
@@ -1542,6 +1631,17 @@
             "title": "Conversation Id",
             "type": "string"
           },
+          "conversation_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Title"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1592,6 +1692,29 @@
               }
             ],
             "title": "Model"
+          },
+          "model_level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Level Rank"
+          },
+          "model_workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Workspace Id"
           },
           "notice": {
             "anyOf": [
@@ -1685,6 +1808,7 @@
         "required": [
           "id",
           "conversation_id",
+          "conversation_title",
           "question",
           "mode",
           "outcome",
@@ -1695,6 +1819,8 @@
           "workspaces_left_out",
           "retryable",
           "model",
+          "model_workspace_id",
+          "model_level_rank",
           "feedback",
           "created_at",
           "query",
@@ -28436,6 +28562,55 @@
         ]
       }
     },
+    "/api/v1/ask/intro": {
+      "post": {
+        "operationId": "claim_ask_intro",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskIntro"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Claim Ask Intro",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
     "/api/v1/ask/preferences": {
       "get": {
         "operationId": "get_ask_preferences",
@@ -28537,6 +28712,120 @@
           }
         ],
         "summary": "Update Ask Preferences",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/starter-topic": {
+      "get": {
+        "description": "One recently updated, readable page in the selected search scope.",
+        "operationId": "get_ask_starter_topic",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AskStarterTopic"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Ask Starter Topic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Ask Starter Topic",
         "tags": [
           "ask"
         ]

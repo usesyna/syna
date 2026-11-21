@@ -1,6 +1,5 @@
-import { ArrowUpRight, ChevronDown, ShieldOff, Trash2 } from 'lucide-react'
+import { ArrowUpRight, ChevronDown } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useLevels } from '@/api/hooks'
@@ -48,10 +47,8 @@ interface SourcesProps {
   defaultOpen?: boolean
   /** Accessible name of the list. */
   title?: string
-  /** Actions on the answer, at the end of the line. */
-  tools?: ReactNode
-  /** A quiet line under the open list. */
-  note?: ReactNode
+  /** Answers show their processing level separately. */
+  showLevel?: boolean
 }
 
 /** The source of the highest level among those that show a level. */
@@ -82,28 +79,21 @@ export function Sources({
   passages = false,
   defaultOpen = passages,
   title,
-  tools,
-  note,
+  showLevel = true,
 }: SourcesProps) {
   const { t } = useTranslation('ask')
   const { isPersonal } = useSourceTargets()
   const [open, setOpen] = useState(defaultOpen)
   const rows = useLeavingRows(sources)
   const available = sources.filter((source) => source.state === 'available').length
-  const hidden = sources.length - available
-  const highest = highestSource(sources, isPersonal)
+  const unavailable = sources.some((source) => source.state !== 'available')
+  const highest = showLevel ? highestSource(sources, isPersonal) : null
   const listId = `${turnKey}-sources`
-  const summary = [
-    available ? t('sources.count', { count: available }) : null,
-    hidden ? t('sources.unavailable', { count: hidden }) : null,
-  ]
-    .filter(Boolean)
-    .join(', ')
 
   return (
     <section aria-label={title ?? t('sources.title')} className="mt-2.5">
       <div className="flex min-h-(--control-xs) flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
-        {sources.length ? (
+        {available ? (
           <button
             type="button"
             aria-expanded={open}
@@ -111,7 +101,7 @@ export function Sources({
             onClick={() => setOpen((value) => !value)}
             className="-ml-1 inline-flex h-(--control-xs) cursor-pointer items-center gap-1 rounded-xs pr-1.5 pl-1 font-semibold text-fg-muted transition-colors duration-(--duration-fast) ease-out hover:bg-subtle hover:text-fg focus-visible:shadow-focus focus-visible:outline-none"
           >
-            {summary}
+            {t('sources.count', { count: available })}
             <ChevronDown
               aria-hidden
               className={cn(
@@ -125,17 +115,14 @@ export function Sources({
         {highest?.workspace_id && highest.level_rank !== null ? (
           <span className="inline-flex items-center gap-1.5">
             {t('sources.upTo')}{' '}
-            <SourceLevel workspaceId={highest.workspace_id} rank={highest.level_rank} />
+            <AskLevel workspaceId={highest.workspace_id} rank={highest.level_rank} />
           </span>
-        ) : null}
-        {tools ? (
-          <div className="ml-auto flex flex-wrap items-center gap-x-0.5">{tools}</div>
         ) : null}
       </div>
       <div id={listId} hidden={!open}>
         <ol className="mt-1 border-t border-border">
-          {rows.map(({ source, leaving }, index) =>
-            source.state === 'available' && source.number !== null ? (
+          {rows.map(({ source, leaving }) =>
+            source.state === 'available' && source.number !== null && !(unavailable && leaving) ? (
               <SourceRow
                 key={source.number}
                 id={`${turnKey}-source-${source.number}`}
@@ -147,13 +134,13 @@ export function Sources({
                 onOpen={onOpen}
                 expanded={passages}
               />
-            ) : (
-              <Placeholder key={`hidden-${index}`} state={source.state} />
-            ),
+            ) : null,
           )}
         </ol>
-        {note ? <p className="mt-1.5 text-xs text-fg-subtle">{note}</p> : null}
       </div>
+      {unavailable ? (
+        <p className="mt-1.5 text-xs text-fg-muted">{t('sources.unavailable')}</p>
+      ) : null}
     </section>
   )
 }
@@ -273,7 +260,7 @@ function SourceRow({
         </span>
         <span className="flex justify-end">
           {source.level_rank !== null && source.workspace_id && !isPersonal(source) ? (
-            <SourceLevel workspaceId={source.workspace_id} rank={source.level_rank} />
+            <AskLevel workspaceId={source.workspace_id} rank={source.level_rank} />
           ) : null}
         </span>
         {excerpt ? (
@@ -322,21 +309,7 @@ function useClamped(text: string) {
   return [ref, cut] as const
 }
 
-function SourceLevel({ workspaceId, rank }: { workspaceId: string; rank: number }) {
+export function AskLevel({ workspaceId, rank }: { workspaceId: string; rank: number }) {
   const level = useLevels(workspaceId).data?.find((item) => item.rank === rank)
   return level ? <LevelTag level={level} plain className="text-xs" /> : null
-}
-
-/** A source the person cannot open any more: says so, with nothing about it. */
-function Placeholder({ state }: { state: AskSource['state'] }) {
-  const { t } = useTranslation('ask')
-  const Icon = state === 'removed' ? Trash2 : ShieldOff
-  return (
-    <li className="flex min-h-(--row-height) items-center gap-2 border-b border-border px-1 text-sm text-fg-subtle">
-      <span className="grid h-4 min-w-4 place-items-center rounded-xs border border-dashed border-border-strong">
-        <Icon aria-hidden className="size-2.5" />
-      </span>
-      <span>{state === 'removed' ? t('sources.removed') : t('sources.restricted')}</span>
-    </li>
-  )
 }

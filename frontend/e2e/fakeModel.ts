@@ -26,6 +26,8 @@ export interface FakeModel {
   agent: { calls: FakeToolCall[]; answer: string } | null
   /** The standalone query of a follow-up; null: the question as it is. */
   rewrite: string | null
+  /** The title of a new conversation; null uses the original question. */
+  title: string | null
   /** Pause between streamed pieces, so that streaming can be seen. */
   delayMs: number
   url: string
@@ -60,6 +62,9 @@ function firstSentence(text: string): string {
 
 function reply(fake: FakeModel, body: ChatBody): string {
   const prompt = body.messages.at(-1)?.content ?? ''
+  if (body.messages[0]?.content.startsWith('Write a short conversation title')) {
+    return fake.title ?? prompt
+  }
   if (fake.agent && body.tools?.length) return fake.agent.answer
   if (body.model.endsWith('fast')) {
     const questions = [...prompt.matchAll(QUESTION)].map((match) => match[1] ?? '')
@@ -81,6 +86,7 @@ export async function startFakeModel(port = 0): Promise<FakeModel> {
     mode: 'answer',
     agent: null,
     rewrite: null,
+    title: null,
     delayMs: 25,
     url: '',
     close: async () => {},

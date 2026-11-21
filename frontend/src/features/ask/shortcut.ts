@@ -20,6 +20,13 @@ export function isScopeShortcut(event: KeyboardEvent): boolean {
   return (event.metaKey || event.ctrlKey) && !event.altKey && event.key === '/'
 }
 
+/** ⌘⇧Y or Ctrl+Shift+Y on the Ask screen: show or hide history. */
+export function isHistoryShortcut(event: KeyboardEvent): boolean {
+  return (
+    (event.metaKey || event.ctrlKey) && !event.altKey && event.shiftKey && event.code === 'KeyY'
+  )
+}
+
 export function useAskShortcut(workspaceSlug: string | undefined) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
