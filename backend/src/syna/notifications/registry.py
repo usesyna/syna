@@ -285,6 +285,7 @@ async def publish(session: AsyncSession, notifications: list[Notification]) -> N
                 first.workspace_id,
                 [notification.user_id for notification in group],
             ),
+            subject=f"message:{first.message_id}" if first.message_id is not None else None,
         )
 
 

@@ -66,6 +66,8 @@ from syna.messaging.access import active_conversation
 from syna.messaging.integration_models import Bot, BotDelivery, BotDeliveryStatus, ConversationBot
 from syna.messaging.integration_schemas import BotDeliveryOut, BotEventsOut
 from syna.messaging.models import Conversation, Message
+from syna.messaging.models import Message
+from syna.messaging.references import filter_message_payload
 from syna.realtime import Recipients
 from syna.realtime.publishing import on_forget, on_publish
 
@@ -589,6 +591,10 @@ async def attempt(delivery_id: uuid.UUID) -> None:
             delivery.error = reason
             await session.commit()
             return
+        if delivery.payload:
+            await filter_message_payload(
+                session, Principal(user_id=bot.user_id, is_bot=True), delivery.payload["data"]
+            )
         code, error = await _send(bot, delivery)
         # Attempts of the same bot settle one at a time: the run of failures is counted right.
         await session.refresh(bot, with_for_update={"key_share": True})

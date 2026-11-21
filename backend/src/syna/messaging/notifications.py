@@ -39,7 +39,7 @@ from syna.messaging.models import (
     NotifyLevel,
     ThreadFollower,
 )
-from syna.messaging.references import mentioned_users, with_names
+from syna.messaging.references import mentioned_users, unreadable_pages, with_names, without_pages
 from syna.notifications import registry
 from syna.notifications.registry import Notice, Ref, Rendered
 from syna.permissions import Principal
@@ -261,6 +261,9 @@ class ConversationSource:
         from syna.messaging.messages import withheld
 
         hidden = await withheld(session, list(messages.values()), principal)
+        hidden_pages = await unreadable_pages(
+            session, principal, (message.body for message in messages.values())
+        )
         rendered: dict[uuid.UUID, Rendered] = {}
         for notification in notifications:
             conversation = conversations.get(notification.source_id)
@@ -271,11 +274,11 @@ class ConversationSource:
             excerpt = None
             if notification.target_type == "message":
                 message = messages.get(notification.target_id)
-                if message is None:
+                if message is None or message.id in hidden:
                     continue
                 path = weblinks.message(slug, conversation.id, message.id, message.thread_root_id)
-                if message.id not in hidden:
-                    excerpt = with_names(message.body, names)[:EXCERPT_LENGTH] or None
+                excerpt = with_names(without_pages(message.body, hidden_pages), names)
+                excerpt = excerpt[:EXCERPT_LENGTH] or None
             name = f"#{conversation.name}" if conversation.name is not None else None
             rendered[notification.id] = Rendered(
                 place=name, excerpt=excerpt, path=path, withheld=notification.target_id in hidden

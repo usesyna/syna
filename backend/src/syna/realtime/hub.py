@@ -143,15 +143,16 @@ class Connection:
         self.rechecked = {}
 
 
-async def _still_allowed(
+async def _checked_frame(
     connection: Connection,
     recipients: Recipients,
+    text: str,
     *,
     cached: bool = False,
     subject: str | None = None,
     seq: int | None = None,
-) -> bool:
-    """Whether a frame for ``recipients`` may go to the connection by the access of now.
+) -> str | None:
+    """The frame as the connection may read it now.
 
     A frame waiting since a revocation is checked on its own when it is written: a
     revocation committed meanwhile may not have been heard yet. ``cached`` (the replay of
@@ -161,8 +162,9 @@ async def _still_allowed(
     if subject:
         cached = False
     if cached and recipients in connection.rechecked:
-        return connection.rechecked[recipients]
+        return text if connection.rechecked[recipients] else None
     epoch = connection.epoch
+    checked = text
     async with SessionLocal() as session:
         allowed = bool(
             await resolve(session, recipients, [connection.user_id])
@@ -171,15 +173,12 @@ async def _still_allowed(
             # An edit or withdrawal forgets the exact event, even if the recipient
             # still reads the conversation and the revocation notification is delayed.
             allowed = (
-                await session.scalar(
-                    select(RealtimeEvent.seq).where(
-                        RealtimeEvent.seq == seq, RealtimeEvent.subject == subject
-                    )
-                )
+                await session.scalar(select(RealtimeEvent.seq).where(RealtimeEvent.seq == seq))
                 is not None
             )
             if allowed and subject.startswith("message:"):
                 from syna.messaging import messages
+                from syna.messaging.references import filter_message_payload
 
                 try:
                     message, _ = await messages.require_message(
@@ -188,14 +187,22 @@ async def _still_allowed(
                     allowed = message.deleted_at is None and not await messages.withheld(
                         session, [message], connection.principal
                     )
+                    if allowed:
+                        envelope = json.loads(text)
+                        if await filter_message_payload(
+                            session, connection.principal, envelope["data"]
+                        ):
+                            checked = json.dumps(envelope, separators=(",", ":"))
                 except ApiError:
                     allowed = False
     if epoch != connection.epoch:
         # Revoked again meanwhile: check with the access of now.
-        return await _still_allowed(connection, recipients, cached=cached, subject=subject, seq=seq)
+        return await _checked_frame(
+            connection, recipients, text, cached=cached, subject=subject, seq=seq
+        )
     if cached:
         connection.rechecked[recipients] = allowed
-    return allowed
+    return checked if allowed else None
 
 
 class TooManyConnections(Exception):
@@ -417,7 +424,7 @@ class Hub:
                     try:
                         recipients = Recipients.from_json(event.recipients)
                         await self._deliver(
-                            session, recipients, event_frame(event), event.seq, event.subject
+                            session, recipients, event_frame(event), event.seq, event_subject(event)
                         )
                     except Exception:
                         logger.exception("Could not deliver the realtime event %d", event.seq)
@@ -527,6 +534,13 @@ def event_frame(event: RealtimeEvent) -> str:
     )
 
 
+def event_subject(event: RealtimeEvent) -> str | None:
+    if event.type == "notification.created" and (message_id := event.payload.get("message_id")):
+        # Older notification events only recorded the message id in the payload.
+        return f"message:{message_id}"
+    return event.subject
+
+
 hub = Hub()
 
 
@@ -625,10 +639,16 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
             # As for a waiting frame: an answer given before a revocation that arrives
             # meanwhile (also while it is awaited) is asked again.
             recipients = Recipients.from_json(event.recipients)
-            if await _still_allowed(
-                connection, recipients, cached=True, subject=event.subject, seq=event.seq
-            ):
-                await websocket.send_text(event_frame(event))
+            checked = await _checked_frame(
+                connection,
+                recipients,
+                event_frame(event),
+                cached=True,
+                subject=event_subject(event),
+                seq=event.seq,
+            )
+            if checked is not None:
+                await websocket.send_text(checked)
     connection.last_seq = newest
 
 
@@ -642,15 +662,18 @@ async def _write(websocket: WebSocket, connection: Connection) -> None:
         seq, text, recipients, epoch, subject = item
         if recipients is not None and (subject or epoch < connection.epoch):
             try:
-                allowed = await _still_allowed(connection, recipients, subject=subject, seq=seq)
+                checked = await _checked_frame(
+                    connection, recipients, text, subject=subject, seq=seq
+                )
             except Exception:
                 # Never sent unchecked: the client reconnects and is replayed the frame from
                 # its cursor, checked then.
                 logger.exception("Could not check access to a waiting realtime frame")
                 connection.close(CLOSE_SLOW_CONSUMER, "Reconnect")
                 continue
-            if not allowed:
+            if checked is None:
                 continue
+            text = checked
         if seq is None or seq > connection.last_seq:
             await websocket.send_text(text)
 

@@ -60,7 +60,7 @@ async def test_a_page_of_messages_resolves_in_one_call(world: World) -> None:
 
     references = by_id(await lookup(world.editor, first, second))
 
-    assert len(references) == 9
+    assert len(references) == 7
     assert references[str(world.editor.id)] == {
         "type": "user",
         "id": str(world.editor.id),
@@ -78,13 +78,14 @@ async def test_a_page_of_messages_resolves_in_one_call(world: World) -> None:
         "doc",
     )
     assert references[roadmap["id"]]["level_rank"] == 0
-    assert references[gone["id"]]["state"] == "removed"
+    assert gone["id"] not in references
+    assert board["id"] not in references
     assert references[news["id"]]["title"] == "Launch news"
     assert (references[launch["id"]]["title"], references[launch["id"]]["kind"]) == (
         "launch",
         "channel",
     )
-    for hidden in (board["id"], secret_news["id"], reorg["id"]):
+    for hidden in (secret_news["id"], reorg["id"]):
         assert references[hidden] == {
             "type": references[hidden]["type"],
             "id": hidden,
@@ -141,9 +142,9 @@ async def test_people_who_left_and_things_of_other_workspaces_are_never_named(
 
     assert references[str(world.viewer.id)]["state"] == "removed"
     assert references[str(world.viewer.id)]["title"] is None
-    for foreign in (other_page["id"], other_note["id"]):
-        assert references[foreign]["state"] == "restricted"
-        assert references[foreign]["title"] is None
+    assert other_page["id"] not in references
+    assert references[other_note["id"]]["state"] == "restricted"
+    assert references[other_note["id"]]["title"] is None
 
 
 async def test_the_batch_is_bounded_and_closed_to_guests_bots_and_tokens(world: World, api) -> None:
@@ -188,24 +189,12 @@ async def test_whiteboards_and_databases_resolve_as_for_one_message(world: World
         "page_id": None,
         "whiteboard_id": None,
     }
-    # One the reader cannot open is a placeholder, like one that does not exist.
-    assert found[hidden["id"]] == {
-        "type": "whiteboard",
-        "id": hidden["id"],
-        "state": "restricted",
-        "title": None,
-        "kind": None,
-        "level_rank": None,
-        "project_id": None,
-        "page_id": None,
-        "whiteboard_id": None,
-    }
+    assert hidden["id"] not in found
     assert (found[database["id"]]["type"], found[database["id"]]["kind"]) == ("page", "database")
 
     single = await world.viewer.client.get(f"/messages/{message['id']}/references")
     assert [(b["whiteboard_id"], b["state"], b["title"]) for b in single.json()["whiteboards"]] == [
         (board["id"], "available", "Sketch"),
-        (hidden["id"], "restricted", None),
     ]
 
 

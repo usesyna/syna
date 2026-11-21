@@ -10,7 +10,8 @@ import posixpath
 import tempfile
 import uuid
 import zipfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import IO, Any
@@ -23,7 +24,7 @@ from syna import derived, events, jobs, permissions
 from syna.audiences.models import AudienceMember
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
-from syna.auth.principal import principal_of_user
+from syna.auth.principal import principal_of_session, principal_of_user
 from syna.config import get_settings
 from syna.databases import csvio
 from syna.databases.access import get_database
@@ -340,7 +341,7 @@ async def still_covered(session: AsyncSession, principal: Principal, export: Exp
 
 async def open_download(
     session: AsyncSession, principal: Principal, export: Export
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes]:
     """The content of a ready export, found with :func:`get_own`.
 
     Records the download in the audit log; the caller commits before streaming.
@@ -375,6 +376,38 @@ async def open_download(
         metadata={"project_id": export.project_id, "size_bytes": export.size_bytes},
     )
     return stream
+
+
+async def checked_chunks(
+    principal: Principal, export_id: uuid.UUID, stream: AsyncGenerator[bytes]
+) -> AsyncIterator[bytes]:
+    """Stop reading and close the archive when the download loses access."""
+
+    async def allowed() -> bool:
+        async with SessionLocal() as session:
+            assert principal.session_id is not None
+            current = await principal_of_session(session, principal.session_id)
+            if current is None:
+                return False
+            try:
+                export = await get_own(session, current, export_id)
+            except ApiError:
+                return False
+            return (
+                export.status is ExportStatus.READY
+                and export.storage_key is not None
+                and (export.expires_at is None or export.expires_at > datetime.now(UTC))
+            )
+
+    async with aclosing(stream):
+        while await allowed():
+            try:
+                chunk = await anext(stream)
+            except StopAsyncIteration:
+                return
+            if not await allowed():
+                return
+            yield chunk
 
 
 async def file_name(session: AsyncSession, export: Export) -> str:

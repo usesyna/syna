@@ -840,3 +840,304 @@ async def test_privacy_preview_does_not_reveal_a_higher_clearance_descendant(wor
             for root in roots
         ]
         assert outcomes[0] == outcomes[1]
+
+
+@pytest.mark.usefixtures("tree_sharing_clearance")
+async def test_withdrawing_a_copy_purges_its_owned_cover(world, monkeypatch, tmp_path):
+    from .test_page_covers import attachment_status, patch, set_image
+
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    author, admin = world.editor, world.admin
+    source = await create(author, world.general, "Cover source", level_rank=0)
+    original = (await set_image(author, source["id"]))["cover"]["attachment_id"]
+    response = await author.client.post(f"/pages/{source['id']}/duplicate", json={})
+    assert response.status_code == 201, response.text
+    copy = response.json()
+    attachment = copy["cover"]["attachment_id"]
+    assert attachment != original
+    assert await attachment_status(admin, attachment) == 200
+
+    await patch(author, source["id"], cover=None)
+    await change(author, source, "author")
+    assert (await admin.client.get(f"/pages/{copy['id']}")).status_code == 404
+    assert await attachment_status(admin, attachment) == 404
+    archive = await exports.download(
+        admin, await exports.build(await exports.request(admin, world.acme))
+    )
+    assert attachment not in archive.read("attachments/index.jsonl").decode()
+    assert all(attachment not in name for name in archive.namelist())
+
+
+@pytest.mark.usefixtures("tree_sharing_clearance")
+async def test_export_stops_reading_and_closes_stream_after_private_share_is_revoked(
+    world, db, monkeypatch, tmp_path
+):
+    from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
+    from syna.exports import router, service
+
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    author, reader = world.editor, world.owner
+    page = await create(author, world.general, "Shared draft", private=True)
+    await change(author, page, "members", members=[reader])
+    archive = await exports.build(await exports.request(reader, world.acme))
+    assert "Shared draft" in str((await exports.download(reader, archive)).namelist())
+
+    reads = []
+    closed = False
+
+    async def chunks():
+        nonlocal closed
+        try:
+            for chunk in (b"first", b"second"):
+                reads.append(chunk)
+                yield chunk
+        finally:
+            closed = True
+
+    class Storage:
+        async def open(self, key):
+            return chunks()
+
+    principal = await principal_from_session_token(db, reader.client.cookies[SESSION_COOKIE])
+    monkeypatch.setattr(service, "get_storage", Storage)
+    response = await router.download_export(uuid.UUID(archive["id"]), principal, db)
+    assert await anext(response.body_iterator) == b"first"
+    await change(author, page, "members")
+    assert [chunk async for chunk in response.body_iterator] == []
+    assert reads == [b"first"]
+    assert closed
+
+
+def _dependencies_migration():
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    return ScriptDirectory.from_config(Config("alembic.ini")).get_revision("afa05deda3c9").module
+
+
+async def test_recovering_a_pending_living_block_detach_keeps_independent_text(world, db):
+    from syna.pages.models import ContentDependency
+
+    from .test_automations_living import add_block
+
+    author = world.editor
+    page = await create(author, world.general, "Independent")
+    await write(author, page, "Independent text")
+    rule = await add_block(author, page)
+    response = await author.client.post(f"/pages/{page['id']}/living-blocks/{rule['id']}/detach")
+    assert response.status_code == 204, response.text
+
+    await _dependencies_migration()._recover_writes(await db.connection())
+    assert not await db.scalar(
+        select(ContentDependency.id).where(ContentDependency.target_id == uuid.UUID(page["id"]))
+    )
+    await db.commit()
+    response = await world.owner.client.get(f"/pages/{page['id']}/content")
+    assert response.status_code == 200, response.text
+    assert "Independent text" in response.text
+
+
+@pytest.mark.usefixtures("tree_sharing_clearance")
+async def test_legacy_subtree_copy_recovers_child_paths_at_duplicate_time(
+    world, db, monkeypatch, tmp_path
+):
+    from sqlalchemy import delete
+
+    from syna.pages.models import ContentDependency
+
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    author, reader = world.editor, world.owner
+    root = await create(author, world.general, "Source")
+    child = await create(author, world.general, "Moved child", parent_id=root["id"])
+    unmatched = await create(author, world.general, "Renamed after copy", parent_id=root["id"])
+    response = await author.client.post(
+        f"/pages/{root['id']}/duplicate", json={"include_subpages": True}
+    )
+    assert response.status_code == 201, response.text
+    copy = response.json()
+    children = (await author.client.get(f"/pages/{copy['id']}/children")).json()
+    by_title = {page["title"]: uuid.UUID(page["id"]) for page in children}
+    copied_child = by_title[child["title"]]
+    copied_unmatched = by_title[unmatched["title"]]
+    copy_id = uuid.UUID(copy["id"])
+    await db.execute(
+        delete(ContentDependency).where(
+            ContentDependency.target_id.in_([copy_id, copied_child, copied_unmatched])
+        )
+    )
+    await db.commit()
+
+    moved = await author.client.post(f"/pages/{child['id']}/move", json={"parent_id": None})
+    assert moved.status_code == 200, moved.text
+    renamed = await author.client.patch(f"/pages/{unmatched['id']}", json={"title": "New title"})
+    assert renamed.status_code == 200, renamed.text
+
+    await _dependencies_migration()._recover_writes(await db.connection())
+    actual = {
+        target: set(sources)
+        for target, sources in await db.execute(
+            select(ContentDependency.target_id, ContentDependency.source_ids)
+        )
+    }
+    assert actual[copied_child] == {uuid.UUID(child["id"])}
+    assert actual[copied_unmatched] == {uuid.UUID(root["id"])}
+    await db.commit()
+
+    await change(author, child, "author")
+    assert (await reader.client.get(f"/pages/{copied_child}")).status_code == 404
+    assert (await reader.client.get(f"/pages/{copy_id}")).status_code == 200
+    archive = await exports.download(
+        reader, await exports.build(await exports.request(reader, world.acme))
+    )
+    assert all("Moved child" not in name for name in archive.namelist())
+
+
+@pytest.mark.usefixtures("tree_sharing_clearance")
+@pytest.mark.parametrize("channel", ["email", "push"])
+async def test_revoking_private_page_access_after_notification_render_blocks_delivery(
+    world, db, monkeypatch, channel
+):
+    from sqlalchemy import update
+
+    from syna.notifications import email, push, service
+    from syna.notifications.models import Notification
+
+    if channel == "email":
+        monkeypatch.setattr(email.mail, "configured", lambda: True)
+        monkeypatch.setattr(email.mail, "deliverable", lambda _: True)
+
+    author, reader = world.editor, world.admin
+    page = await create(author, world.general, "Private title", private=True)
+    await change(author, page, "members", members=[reader])
+    await notices.open_thread(
+        author, page["id"], [notices.comment_mention(reader), *notices.text("Private excerpt")]
+    )
+    sent = []
+
+    async def send(*args, **kwargs):
+        sent.append(args)
+        return 1
+
+    original = service.render
+    revoked = False
+
+    async def pause_after_render(*args, **kwargs):
+        nonlocal revoked
+        rendered = await original(*args, **kwargs)
+        if not revoked:
+            [item] = rendered.values()
+            assert item.place == "Private title"
+            assert "Private excerpt" in item.excerpt
+            revoked = True
+            await change(author, page, "members")
+        return rendered
+
+    monkeypatch.setattr(service, "render", pause_after_render)
+    await reader.client.patch("/notifications/settings", json={"message_text": "full"})
+    if channel == "email":
+        monkeypatch.setattr(email.mail, "send", send)
+        await db.execute(
+            update(Notification)
+            .where(Notification.user_id == reader.id)
+            .values(created_at=Notification.created_at - timedelta(days=1))
+        )
+        await db.commit()
+        assert await email._send(db, reader.id, "page", uuid.UUID(page["id"])) == 0
+    else:
+        from .test_push import device, subscribe
+
+        monkeypatch.setattr(push.channels, "push_available", lambda: True)
+        monkeypatch.setattr(push, "_push", send)
+        subscription, _ = device()
+        await subscribe(reader, subscription)
+        ids = list(
+            await db.scalars(select(Notification.id).where(Notification.user_id == reader.id))
+        )
+        assert await push._send(db, reader.id, ids) == 0
+    assert revoked
+    assert sent == []
+
+
+@pytest.mark.usefixtures("tree_sharing_clearance")
+async def test_message_hides_private_page_references_from_each_recipient(world, streams):
+    from .messaging import create_channel, mention, post
+
+    author, reader = world.editor, world.owner
+    channel = await create_channel(author, world.general, "shared", level_rank=0)
+    private = await create(author, world.general, "Private plan", private=True)
+    public = await create(author, world.general, "Public plan")
+    private_id, public_id = private["id"], public["id"]
+    live = await streams.connect(reader)
+    url = f"{get_settings().public_base_url}/w/acme/p/general/pages/{private_id}"
+    body = f"{mention(reader)} plans [[page:{private_id}]] [draft]({url}) [[page:{public_id}]]"
+    posted = await post(author, channel, body)
+    assert private_id in posted["body"]
+
+    received = (await live.expect("message.created"))["data"]["message"]
+    assert received["id"] == posted["id"]
+    assert private_id not in str(received)
+    assert "[draft]" not in received["body"]
+    assert public_id in received["body"]
+    response = await reader.client.get(f"/messages/{posted['id']}")
+    assert response.status_code == 200, response.text
+    assert private_id not in response.text
+    assert response.json()["mentions"] == received["mentions"]
+    [notice] = (await notices.centre(reader))["items"]
+    assert private_id not in notice["excerpt"]
+
+    single = await reader.client.get(f"/messages/{posted['id']}/references")
+    batch = await reader.client.post("/message-references", json={"message_ids": [posted["id"]]})
+    for response in (single, batch):
+        assert response.status_code == 200, response.text
+        assert private_id not in response.text
+        assert public_id in response.text
+    await live.close()
+    await change(author, private, "members", members=[reader])
+    response = await reader.client.get(f"/messages/{posted['id']}")
+    assert private_id in response.json()["body"]
+
+
+@pytest.mark.usefixtures("tree_sharing_clearance")
+async def test_withdrawn_reply_notification_is_removed_from_replay(world, db, streams, monkeypatch):
+    from syna import realtime
+    from syna.ask import mentions
+    from syna.messaging import assistant
+    from syna.realtime.models import RealtimeEvent
+
+    from .ask_support import install_models
+    from .messaging import create_channel, post
+    from .test_messaging_assistant import ASK, answer_all
+    from .test_messaging_assistant_engine import SECRET
+
+    install_models(monkeypatch)
+    monkeypatch.setattr(assistant, "_responder", mentions.respond)
+    author, reader = world.editor, world.owner
+    source = await create(author, world.general, "Launch", level_rank=0)
+    await settle(source["id"], [SECRET])
+    await run_jobs()
+    channel = await create_channel(author, world.general, "replies", level_rank=0)
+    live = await streams.connect(reader)
+    cursor = live.hello["seq"]
+    await live.close()
+    await post(reader, channel, ASK)
+    [answered] = await answer_all(db)
+    assert answered.outcome == "answered"
+    reply_id = str(answered.reply_id)
+    notification_event = select(RealtimeEvent).where(
+        RealtimeEvent.type == "notification.created",
+        RealtimeEvent.payload["message_id"].astext == reply_id,
+    )
+    live_event = await db.scalar(notification_event)
+    assert live_event is not None
+    assert live_event.subject == f"message:{reply_id}"
+    await change(author, source, "author")
+    assert not await db.scalar(notification_event)
+    await realtime.publish(db, "test.replay_end", {}, realtime.to_users([reader.id]))
+    await db.commit()
+    replay = await streams.connect(reader, cursor=cursor)
+    assert replay.hello["data"]["resumed"]
+    frames = await replay.until("test.replay_end")
+    assert not any(
+        frame["type"] == "notification.created" and frame["data"]["message_id"] == reply_id
+        for frame in frames
+    )

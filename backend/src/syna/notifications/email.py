@@ -357,7 +357,7 @@ async def send_email(user_id: uuid.UUID, source_type: str, source_id: uuid.UUID)
 async def _send(
     session: AsyncSession, user_id: uuid.UUID, source_type: str, source_id: uuid.UUID
 ) -> int:
-    stmt = select(Notification).where(
+    query = select(Notification).where(
         Notification.user_id == user_id,
         Notification.source_type == source_type,
         Notification.source_id == source_id,
@@ -386,13 +386,8 @@ async def _send(
                     return 0
                 break
             tenancies = current
-    pending = list(
-        await session.scalars(
-            stmt.order_by(Notification.created_at, Notification.id).with_for_update(
-                skip_locked=True
-            )
-        )
-    )
+    query = query.order_by(Notification.created_at, Notification.id)
+    pending = list(await session.scalars(query))
     if not pending:
         return 0
 
@@ -426,6 +421,16 @@ async def _send(
         return 0
     principal = await principal_of_user(session, user_id)
     shown = await service.render(session, principal, pending)
+    # Withdrawals can delete these rows while holding access locks. Take the
+    # delivery locks first, then claim the notifications that are still pending.
+    shown = await service.recheck_delivery(session, user_id, pending, shown)
+    pending = list(
+        await session.scalars(
+            query.where(Notification.id.in_([row.id for row in pending])).with_for_update(
+                skip_locked=True
+            )
+        )
+    )
     visible = [row for row in pending if row.id in shown]
     if not visible:
         await close(pending)

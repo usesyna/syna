@@ -143,7 +143,7 @@ async def download_export(
     name = await service.file_name(session, export)
     await session.commit()
     return StreamingResponse(
-        stream,
+        service.checked_chunks(principal, export_id, stream),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )

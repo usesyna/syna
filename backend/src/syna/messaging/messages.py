@@ -67,7 +67,14 @@ from syna.messaging.models import (
     SavedMessage,
     ThreadFollower,
 )
-from syna.messaging.references import mentioned_users, parse_mentions, without_broadcasts
+from syna.messaging.references import (
+    mentioned_users,
+    page_ids,
+    parse_mentions,
+    unreadable_pages,
+    without_broadcasts,
+    without_pages,
+)
 from syna.messaging.schemas import (
     CallOut,
     IntegrationOut,
@@ -142,6 +149,10 @@ async def _mentions(
 
     mentions = parse_mentions(body)
     mentions += [found for found in internal_references(body) if found not in mentions]
+    mentioned_pages = {uuid.UUID(ref["id"]) for ref in mentions if ref["type"] == "page"}
+    mentions += [
+        {"type": "page", "id": str(page_id)} for page_id in sorted(page_ids(body) - mentioned_pages)
+    ]
     people = await permissions.members_with_access(
         session, conversation.workspace_id, mentioned_users(mentions), guests=True
     )
@@ -424,7 +435,7 @@ async def serialize(
             .order_by(MessageAttachment.position)
         ):
             attachments.setdefault(message_id, []).append(attachment)
-    return [
+    results = [
         message_out(
             message,
             reactions.get(message.id),
@@ -434,6 +445,27 @@ async def serialize(
         )
         for message in messages
     ]
+    if isinstance(reader, Principal):
+        hidden_pages = await unreadable_pages(
+            session,
+            reader,
+            (result.body for result in results if result.body),
+            mentioned=(
+                mention.id
+                for result in results
+                for mention in result.mentions
+                if mention.type == "page" and mention.id is not None
+            ),
+        )
+        for result in results:
+            if result.body:
+                result.body = without_pages(result.body, hidden_pages)
+            result.mentions = [
+                mention
+                for mention in result.mentions
+                if mention.type != "page" or mention.id not in hidden_pages
+            ]
+    return results
 
 
 async def serialize_one(session: AsyncSession, message: Message, reader: Reader) -> MessageOut:
@@ -1064,15 +1096,22 @@ async def edit_message(
     await notifications.publish_notifications(session, notified)
 
 
-async def list_revisions(session: AsyncSession, message: Message) -> list[RevisionOut]:
+async def list_revisions(
+    session: AsyncSession, message: Message, reader: Principal
+) -> list[RevisionOut]:
     """The previous texts of a message, oldest first."""
     _require_live(message)
-    rows = await session.scalars(
-        select(MessageRevision)
-        .where(MessageRevision.message_id == message.id)
-        .order_by(MessageRevision.created_at, MessageRevision.id)
+    rows = list(
+        await session.scalars(
+            select(MessageRevision)
+            .where(MessageRevision.message_id == message.id)
+            .order_by(MessageRevision.created_at, MessageRevision.id)
+        )
     )
-    return [RevisionOut(body=row.body, written_at=row.written_at) for row in rows]
+    hidden = await unreadable_pages(session, reader, (row.body for row in rows))
+    return [
+        RevisionOut(body=without_pages(row.body, hidden), written_at=row.written_at) for row in rows
+    ]
 
 
 async def delete_message(

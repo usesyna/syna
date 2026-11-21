@@ -136,6 +136,65 @@ async def render(
     return rendered
 
 
+async def recheck_delivery(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    notifications: list[Notification],
+    shown: dict[uuid.UUID, registry.Rendered],
+) -> dict[uuid.UUID, registry.Rendered]:
+    """Hold the recipient's grants through the handoff of the rendered notification."""
+    from syna.audiences.models import Audience
+    from syna.auth.principal import principal_of_user, still_valid
+    from syna.messaging.access import lock_person
+    from syna.messaging.models import Message
+    from syna.messaging.references import page_ids
+    from syna.pages.models import Page
+    from syna.workspaces.models import Project, Workspace
+
+    rows = [row for row in notifications if row.id in shown]
+    if not rows:
+        return {}
+    pages = {row.source_id for row in rows if row.source_type == "page"}
+    message_ids = {row.message_id for row in rows if row.message_id is not None}
+    if message_ids:
+        for body in await session.scalars(select(Message.body).where(Message.id.in_(message_ids))):
+            pages.update(page_ids(body))
+    workspaces = {row.workspace_id for row in rows}
+    await session.execute(
+        select(Workspace.id)
+        .where(Workspace.id.in_(workspaces))
+        .order_by(Workspace.id)
+        .with_for_update(read=True)
+    )
+    if pages:
+        placements = select(Page.id, Page.project_id, Page.audience_id).where(Page.id.in_(pages))
+        before = set((await session.execute(placements)).all())
+        projects = {project_id for _, project_id, _ in before}
+        await session.execute(
+            select(Project.id)
+            .where(Project.id.in_(projects))
+            .order_by(Project.id)
+            .with_for_update(read=True)
+        )
+    for workspace_id in sorted(workspaces):
+        await lock_person(session, user_id, workspace_id)
+    if pages:
+        await session.execute(
+            select(Audience.id)
+            .where(Audience.id.in_({audience_id for _, _, audience_id in before if audience_id}))
+            .order_by(Audience.id)
+            .with_for_update(read=True)
+        )
+        after = await session.execute(placements.order_by(Page.id).with_for_update(read=True))
+        if set(after) != before:
+            return {}
+    principal = await principal_of_user(session, user_id)
+    if not await still_valid(session, principal):
+        return {}
+    current = await render(session, principal, rows)
+    return {key: value for key, value in current.items() if value == shown[key]}
+
+
 def item(notification: Notification, shown: registry.Rendered) -> NotificationItem:
     return NotificationItem(
         id=notification.id,

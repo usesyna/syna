@@ -171,9 +171,11 @@ async def delete_message(found: MessageDep, session: SessionDep) -> None:
 
 
 @router.get("/messages/{message_id}/revisions")
-async def list_message_revisions(found: MessageDep, session: SessionDep) -> list[RevisionOut]:
+async def list_message_revisions(
+    found: MessageDep, principal: PrincipalDep, session: SessionDep
+) -> list[RevisionOut]:
     """The previous texts of an edited message, oldest first."""
-    return await messages.list_revisions(session, found[0])
+    return await messages.list_revisions(session, found[0], principal)
 
 
 @router.get("/messages/{message_id}/thread", responses=responses(404, 422))

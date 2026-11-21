@@ -401,6 +401,7 @@ async def _close_saved_pages(session: AsyncSession, derived: list[Page]) -> None
         page.source_ids = []
     await session.flush()
     for page in derived:
+        await service._drop_cover_image(session, page)
         # Rows belong to their database. Independent documents and boards can stand alone.
         await session.execute(
             update(Page)

@@ -15,8 +15,12 @@ their broadcasts (:func:`without_broadcasts`).
 
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.permissions import Principal
 
 _MAX_MENTIONS = 100
 
@@ -24,6 +28,85 @@ _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 _REFERENCE = re.compile(
     rf"\[\[(?:(user|channel|page|whiteboard|memory):({_UUID})|(everyone|here|syna))\]\]"
 )
+_PAGE_LINK = re.compile(
+    rf"(?P<token>\[\[page:(?P<id>{_UUID})\]\])"
+    rf"|(?P<markdown>!?\[[^\[\]\n]*\]\()?(?P<url>(?:https?://|(?<![\w/])/(?!/)|syna:page/)"
+    r"""[^\s<>()\[\]"'`]+)(?(markdown)\))""",
+    re.IGNORECASE,
+)
+
+
+def _page_id(match: re.Match[str]) -> uuid.UUID | None:
+    from syna.messaging.previews import internal_reference
+
+    if target := match["id"]:
+        return uuid.UUID(target)
+    url = match["url"].rstrip(".,;:!?*_~")
+    if url.lower().startswith("syna:page/"):
+        target = url[len("syna:page/") :]
+        return uuid.UUID(target) if re.fullmatch(_UUID, target) else None
+    try:
+        linked = internal_reference(url)
+    except ValueError:
+        return None
+    return uuid.UUID(linked["id"]) if linked and linked["type"] == "page" else None
+
+
+def page_ids(body: str) -> set[uuid.UUID]:
+    """All page references, including those beyond the mention limit."""
+    return {target for match in _PAGE_LINK.finditer(body) if (target := _page_id(match))}
+
+
+def without_pages(body: str, hidden: set[uuid.UUID]) -> str:
+    if not hidden:
+        return body
+    return _PAGE_LINK.sub(lambda match: "" if _page_id(match) in hidden else match[0], body)
+
+
+async def unreadable_pages(
+    session: AsyncSession,
+    principal: Principal,
+    bodies: Iterable[str],
+    *,
+    mentioned: Iterable[uuid.UUID] = (),
+) -> set[uuid.UUID]:
+    from syna.pages.models import Page
+    from syna.pages.service import visible_pages
+
+    ids = set(mentioned)
+    for body in bodies:
+        ids.update(page_ids(body))
+    if not ids or principal.is_bot:
+        return ids
+    readable = await session.scalars(
+        visible_pages(principal)
+        .with_only_columns(Page.id)
+        .where(Page.id.in_(ids), Page.trashed_at.is_(None))
+    )
+    return ids.difference(readable)
+
+
+async def filter_message_payload(session: AsyncSession, principal: Principal, data: dict) -> bool:
+    """Filter a stored event's message in the recipient's view. Returns whether it changed."""
+    message = data.get("message")
+    if not message or message.get("body") is None:
+        return False
+    mentions = message["mentions"]
+    hidden = await unreadable_pages(
+        session,
+        principal,
+        [message["body"]],
+        mentioned=(uuid.UUID(mention["id"]) for mention in mentions if mention["type"] == "page"),
+    )
+    if not hidden:
+        return False
+    message["body"] = without_pages(message["body"], hidden)
+    message["mentions"] = [
+        mention
+        for mention in mentions
+        if mention["type"] != "page" or uuid.UUID(mention["id"]) not in hidden
+    ]
+    return True
 
 
 def parse_mentions(body: str) -> list[dict[str, Any]]:

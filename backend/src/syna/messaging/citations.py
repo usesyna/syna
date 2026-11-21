@@ -4,8 +4,8 @@ A message refers to memory items (``[[memory:<id>]]``, the citations of the
 assistant's answers among them), to pages (``[[page:<id>]]``, links to
 Syna's own pages and databases) and to whiteboards (``[[whiteboard:<id>]]``,
 links to them) by id only. Each reader resolves them with their own access,
-like the references of a page: an item, a page or a whiteboard they cannot
-open is a placeholder with its state and nothing else, so an answer written for the
+like the references of a page. Unreadable pages are omitted. Unavailable memory
+items and whiteboards have a placeholder, so an answer written for the
 readers of a conversation reveals nothing to a reader who joined later and
 cannot read a source.
 """
@@ -63,9 +63,13 @@ async def resolve(
     ]
     return MessageReferences(
         citations=citations,
-        pages=await page_references.resolve_mentions(
-            session, principal, pages, workspace_id=workspace_id
-        ),
+        pages=[
+            page
+            for page in await page_references.resolve_mentions(
+                session, principal, pages, workspace_id=workspace_id
+            )
+            if page.state is ReferenceState.AVAILABLE
+        ],
         whiteboards=await page_references.resolve_whiteboards(
             session, principal, boards, workspace_id=workspace_id
         ),
@@ -90,7 +94,8 @@ async def resolve_many(
 
     Messages of conversations the caller cannot read are ignored, so what they refer
     to is not answered, and so are answers of the assistant withheld from the caller. A
-    person who is no longer in the workspace and a page or item in the trash are
+    page the caller cannot open is omitted. A person who is no longer in the
+    workspace and an item in the trash are
     ``removed``; whatever else the caller cannot reach, whether it exists or lives in
     another workspace, is ``restricted``. A database is a page of kind
     ``database``; a memory item that mirrors a whiteboard says so with ``whiteboard_id``.
@@ -211,6 +216,7 @@ async def _pages(
             project_id=mention.project_id,
         )
         for mention in mentions
+        if mention.state is ReferenceState.AVAILABLE
     ]
 
 

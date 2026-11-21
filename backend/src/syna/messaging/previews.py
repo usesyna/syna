@@ -120,18 +120,22 @@ def internal_references(body: str) -> list[dict[str, Any]]:
     references."""
     references = []
     for url in _links(body):
-        if not _is_internal(url):
-            continue
-        path = urlsplit(url).path
-        linked = weblinks.reference(path)
-        if linked is not None:
-            references.append({"type": _LINKED[linked[0]], "id": str(linked[1])})
-            continue
-        match = _INTERNAL.search(path)
-        if match is not None:
-            kind = _INTERNAL_TYPES[match.group(1).lower()]
-            references.append({"type": kind, "id": match.group(2).lower()})
+        if linked := internal_reference(url):
+            references.append(linked)
     return references
+
+
+def internal_reference(url: str) -> dict[str, Any] | None:
+    if not url.startswith("/") and not _is_internal(url):
+        return None
+    parts = urlsplit(url)
+    if parts.netloc and not _is_internal(url):
+        return None
+    if linked := weblinks.reference(parts.path):
+        return {"type": _LINKED[linked[0]], "id": str(linked[1])}
+    if match := _INTERNAL.search(parts.path):
+        return {"type": _INTERNAL_TYPES[match.group(1).lower()], "id": match.group(2).lower()}
+    return None
 
 
 def external_links(body: str) -> list[str]:

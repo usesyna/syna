@@ -60,7 +60,10 @@ async def test_a_message_keeps_its_references_as_data_without_names(
 ) -> None:
     channel = await create_channel(world.editor, world.general, "Launch")
     other = await create_channel(world.admin, world.general, "Board", level_rank=20)
-    page, memory = uuid.uuid4(), uuid.uuid4()
+    from .test_pages import create
+
+    page = (await create(world.editor, world.general, "A page"))["id"]
+    memory = uuid.uuid4()
     body = (
         f"**Hi** {mention(peer)} and {mention(peer)}, see [[channel:{other['id']}]], "
         f"[[page:{page}]] and [[memory:{memory}]]. [[everyone]] [[here]] "

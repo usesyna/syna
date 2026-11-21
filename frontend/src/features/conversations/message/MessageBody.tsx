@@ -6,17 +6,14 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import type { Components } from 'react-markdown'
 import { Link } from 'react-router'
 import remarkGfm from 'remark-gfm'
-import {
-  MemoryCitationView,
-  PageMentionView,
-  WhiteboardMentionView,
-} from '@/features/pages/editor/ReferenceChips'
+import { MemoryCitationView, WhiteboardMentionView } from '@/features/pages/editor/ReferenceChips'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
 import { usePeopleDirectory } from '../people'
 import { useChannelName } from '../names'
+import { MessagePageMention } from '../references'
 import { SourceMarker } from '../assistant/SourceMarker'
 
 /*
@@ -103,7 +100,7 @@ function makeComponents(me: string, emojiById: Map<string, { url: string }>): Co
         const [kind, id] = href.slice(5).split('/')
         if (kind === 'user' && id) return <UserMention userId={id} me={me} />
         if (kind === 'channel' && id) return <ChannelMention conversationId={id} />
-        if (kind === 'page' && id) return <PageMentionView pageId={id} />
+        if (kind === 'page' && id) return <MessagePageMention pageId={id.toLowerCase()} />
         if (kind === 'whiteboard' && id) return <WhiteboardMentionView whiteboardId={id} />
         if (kind === 'memory' && id) return <MemoryCitationView itemId={id} />
         if (kind === 'everyone' || kind === 'here') return <Mention>@{kind}</Mention>
@@ -125,7 +122,7 @@ function makeComponents(me: string, emojiById: Map<string, { url: string }>): Co
         }
       }
       const own = typeof children === 'string' && children === href ? ownLink(href) : null
-      if (own?.kind === 'page') return <PageMentionView pageId={own.id} />
+      if (own?.kind === 'page') return <MessagePageMention pageId={own.id} />
       if (own?.kind === 'whiteboard') return <WhiteboardMentionView whiteboardId={own.id} />
       return (
         <a

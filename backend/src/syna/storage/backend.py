@@ -5,7 +5,7 @@ import os
 import re
 import shutil
 import uuid
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
@@ -31,7 +31,7 @@ class BlobStorage(Protocol):
     async def write(self, key: str, chunks: AsyncIterable[bytes]) -> None:
         """Store the chunks under ``key``. Nothing is kept when the iteration fails."""
 
-    async def open(self, key: str) -> AsyncIterator[bytes]:
+    async def open(self, key: str) -> AsyncGenerator[bytes]:
         """The content as chunks. Raises :class:`BlobNotFound` before the first chunk."""
 
     async def delete(self, key: str) -> None:
@@ -71,21 +71,25 @@ class LocalStorage:
             partial.unlink(missing_ok=True)
             raise
 
-    async def open(self, key: str) -> AsyncIterator[bytes]:
+    async def open(self, key: str) -> AsyncGenerator[bytes]:
         path = self._path(key)
-        try:
-            handle = await asyncio.to_thread(path.open, "rb")
-        except FileNotFoundError as exc:
-            raise BlobNotFound(key) from exc
 
-        async def chunks() -> AsyncIterator[bytes]:
+        async def chunks() -> AsyncGenerator[bytes]:
             try:
+                handle = await asyncio.to_thread(path.open, "rb")
+            except FileNotFoundError as exc:
+                raise BlobNotFound(key) from exc
+            try:
+                # Enter the cleanup scope before returning the iterator to its caller.
+                yield b""
                 while chunk := await asyncio.to_thread(handle.read, CHUNK_SIZE):
                     yield chunk
             finally:
                 handle.close()
 
-        return chunks()
+        stream = chunks()
+        await anext(stream)
+        return stream
 
     async def delete(self, key: str) -> None:
         await asyncio.to_thread(self._path(key).unlink, missing_ok=True)

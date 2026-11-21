@@ -90,6 +90,58 @@ def upgrade() -> None:
     """)
 
 
+async def _copy_sources(session, write, source_id, copy_id):
+    """Match unique paths of kinds and titles in the two trees at duplication."""
+    rows = await session.execute(
+        sa.text("""
+        WITH RECURSIVE copy_stamp AS (
+            SELECT created_at FROM pages WHERE id = :copy_id
+        ), at_copy AS MATERIALIZED (
+            SELECT p.id, p.kind, p.title, p.created_at,
+                   CASE WHEN move.target_id IS NULL THEN p.parent_id
+                        ELSE (move.metadata->'from'->>'parent_id')::uuid END AS parent_id,
+                   NOT EXISTS (
+                       SELECT 1 FROM audit_events rename
+                       WHERE rename.workspace_id = p.workspace_id
+                         AND rename.target_id = p.id::text AND rename.action = 'page.rename'
+                         AND rename.created_at > :created_at
+                   ) AS title_known
+            FROM pages p
+            LEFT JOIN LATERAL (
+                SELECT target_id, metadata FROM audit_events a
+                WHERE a.workspace_id = p.workspace_id AND a.target_id = p.id::text
+                  AND a.action = 'page.move' AND a.created_at > :created_at
+                ORDER BY a.created_at, a.id LIMIT 1
+            ) move ON true
+            WHERE p.workspace_id = :workspace_id AND p.created_at <= :created_at
+        ), paths AS (
+            SELECT id, id = :copy_id AS copied, ARRAY[]::text[] AS path, true AS verified
+            FROM at_copy WHERE id IN (:source_id, :copy_id)
+            UNION ALL
+            SELECT p.id, parent.copied, parent.path || ARRAY[p.kind::text, p.title],
+                   parent.verified AND p.title_known
+            FROM paths parent JOIN at_copy p ON p.parent_id = parent.id
+            WHERE (p.created_at = (SELECT created_at FROM copy_stamp)) = parent.copied
+        ), unique_paths AS (
+            SELECT path, copied, (array_agg(id))[1] AS id
+            FROM paths GROUP BY path, copied HAVING count(*) = 1 AND bool_and(verified)
+        )
+        SELECT copy.id, coalesce(source.id, :source_id)
+        FROM paths copy
+        LEFT JOIN unique_paths matched ON matched.copied AND matched.id = copy.id
+        LEFT JOIN unique_paths source ON NOT source.copied AND source.path = matched.path
+        WHERE copy.copied
+    """),
+        {
+            "workspace_id": write.workspace_id,
+            "created_at": write.created_at,
+            "source_id": source_id,
+            "copy_id": copy_id,
+        },
+    )
+    return dict(rows.all())
+
+
 async def _recover_writes(connection):
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -108,7 +160,7 @@ async def _recover_writes(connection):
     writes = await connection.execute(
         sa.text("""
         SELECT a.id, a.actor_user_id, a.target_id, a.target_type, a.metadata,
-               p.provenance, p.result, a.workspace_id, a.action,
+               p.provenance, p.result, a.workspace_id, a.action, a.created_at,
                CASE WHEN a.action = 'automation_rule.detach_block' THEN (
                    SELECT r.input_ids FROM automation_runs r
                    WHERE r.rule_id::text = a.target_id AND r.written_count > 0
@@ -137,17 +189,25 @@ async def _recover_writes(connection):
             ids = data.get("row_ids") or [data.get("message_id", write.target_id)]
             provenance = write.provenance or []
             inputs = [uuid.UUID(src["id"]) for src in provenance]
+            copy_sources = {}
             if write.action == "page.duplicate" or data.get("tool") == "duplicate_row":
                 inputs = [uuid.UUID(data.get("source_id") or data["source_row_id"])]
+                if data.get("include_subpages"):
+                    copy_sources = await _copy_sources(
+                        session, write, inputs[0], uuid.UUID(write.target_id)
+                    )
+                    ids = list(copy_sources) or ids
             elif write.action == "automation_rule.detach_block":
                 kind, ids = "page", [data["page_id"]]
                 inputs = write.block_inputs
+                if not inputs:
+                    continue
             elif write.provenance is None:
                 inputs = None
             if inputs == [] or data.get("elements") == 0:
                 continue
             for value in ids:
-                target = await session.get(types[kind], uuid.UUID(value))
+                target = await session.get(types[kind], uuid.UUID(str(value)))
                 if target is None:
                     continue
                 if kind == "page" and target.audience_id:
@@ -156,7 +216,7 @@ async def _recover_writes(connection):
                         continue
                 if kind == "message" and target.deleted_at:
                     continue
-                sources = inputs
+                sources = [copy_sources[target.id]] if target.id in copy_sources else inputs
                 if sources is None:
                     sources = (target.source_ids if kind == "page" else []) or [write.id]
                 elements = None

@@ -344,6 +344,7 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
         )
     )
     shown = await service.render(session, await principal_of_user(session, user_id), rows)
+    shown = await service.recheck_delivery(session, user_id, rows, shown)
     rows = [row for row in rows if row.id in shown]
     if not rows:
         return 0

@@ -538,8 +538,8 @@ def _reference(found: ReferenceOut) -> Json:
     conversations=True,
     description=(
         "Read one message with what it refers to: the people, channels, pages (databases "
-        "among them), whiteboards and memory items it mentions, each with its title when you "
-        "can open it and only its state ('restricted' or 'removed') otherwise, and its files "
+        "among them), whiteboards and memory items it mentions. Unreadable pages are omitted. "
+        "Other unavailable references show their state ('restricted' or 'removed'). Files appear "
         "as name, type and size (never their content)."
     ),
 )

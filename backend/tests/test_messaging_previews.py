@@ -105,7 +105,7 @@ async def test_an_external_link_gets_a_plain_text_preview(
 
 
 async def test_links_to_syna_are_references_and_never_fetched(world: World, site: Site) -> None:
-    page_id = uuid.uuid4()
+    page_id = (await create_page(world.editor, world.general, "Linked page"))["id"]
     channel = await create_channel(world.editor, world.general, "links")
     message = await post(
         world.editor,
@@ -113,7 +113,7 @@ async def test_links_to_syna_are_references_and_never_fetched(world: World, site
         f"See http://localhost:5180/w/acme/p/general/pages/{page_id}?thread=1 please, "
         f"and http://localhost:5180/w/acme/c/{channel['id']}/t/{uuid.uuid4()}",
     )
-    assert {"type": "page", "id": str(page_id)} in message["mentions"]
+    assert {"type": "page", "id": page_id} in message["mentions"]
     assert {"type": "channel", "id": channel["id"]} in message["mentions"]
     await refresh(message)
     assert site.requests == []
@@ -147,11 +147,9 @@ async def test_links_to_pages_databases_and_whiteboards_resolve_for_each_reader(
     assert [(p["page_id"], p["state"], p["title"], p["kind"]) for p in found["pages"]] == [
         (page["id"], "available", "Handbook", "doc"),
         (database["id"], "available", "Customers", "database"),
-        (payroll["id"], "restricted", None, None),
     ]
     assert [(b["whiteboard_id"], b["state"], b["title"]) for b in found["whiteboards"]] == [
         (board["id"], "available", "Sketch"),
-        (reorg["id"], "restricted", None),
     ]
     assert "Payroll" not in response.text
     assert "Reorg" not in response.text

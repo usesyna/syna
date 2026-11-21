@@ -4865,9 +4865,9 @@ export interface paths {
      * @description The people, channels, pages, whiteboards and memory items a page of messages refers
      *     to, in one call.
      *
-     *     Each comes once with its name or title, kind, level and state. What the caller
-     *     cannot open is `restricted` without any detail and what is in the trash (or a person
-     *     who left the workspace) is `removed`. Messages the caller cannot read are ignored.
+     *     Each comes once with its name or title, kind, level and state. Unreadable messages
+     *     and pages are omitted. Other unavailable references have state `restricted`
+     *     or `removed` without detail.
      */
     post: operations['resolve_message_references']
     delete?: never
@@ -4988,9 +4988,8 @@ export interface paths {
      * @description The memory items, pages and whiteboards the message refers to, as the caller may see
      *     them.
      *
-     *     An item, a page or a whiteboard the caller cannot open is a placeholder (`restricted` or
-     *     `removed`) without title or excerpt: the citations of an answer of the
-     *     assistant are checked for every reader, also one who joined later.
+     *     Pages the caller cannot open are omitted. Unavailable memory items and whiteboards
+     *     have a placeholder (`restricted` or `removed`) without a title or excerpt.
      */
     get: operations['get_message_references']
     put?: never

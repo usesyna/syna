@@ -3,7 +3,8 @@ import { useCallback, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Workspace } from '@/api/hooks'
-import { ReferencesContext } from '@/features/pages/editor/references'
+import { PageMentionView } from '@/features/pages/editor/ReferenceChips'
+import { ReferencesContext, useReferences } from '@/features/pages/editor/references'
 import type {
   KnownTarget,
   PageCitation,
@@ -14,14 +15,18 @@ import type {
 
 /*
  * Pages and memories mentioned in messages, resolved for the person reading,
- * so that messages show the same chips as pages (features/pages/editor). What
- * the reader cannot open becomes the restricted placeholder: a missing target
- * and a hidden one look the same, so nothing is revealed.
+ * so that messages show the same chips as pages (features/pages/editor).
  */
 
 export interface ReferenceTarget {
   type: 'page' | 'whiteboard' | 'memory'
   id: string
+}
+
+export function MessagePageMention({ pageId }: { pageId: string }) {
+  const references = useReferences()
+  const page = references?.data?.mentions.find((mention) => mention.page_id === pageId)
+  return page?.state === 'available' ? <PageMentionView pageId={pageId} /> : null
 }
 
 const referenceKey = (target: ReferenceTarget) => ['messaging', 'reference', target.type, target.id]

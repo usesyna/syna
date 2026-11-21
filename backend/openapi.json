@@ -55885,7 +55885,7 @@
     },
     "/api/v1/message-references": {
       "post": {
-        "description": "The people, channels, pages, whiteboards and memory items a page of messages refers\nto, in one call.\n\nEach comes once with its name or title, kind, level and state. What the caller\ncannot open is `restricted` without any detail and what is in the trash (or a person\nwho left the workspace) is `removed`. Messages the caller cannot read are ignored.",
+        "description": "The people, channels, pages, whiteboards and memory items a page of messages refers\nto, in one call.\n\nEach comes once with its name or title, kind, level and state. Unreadable messages\nand pages are omitted. Other unavailable references have state `restricted`\nor `removed` without detail.",
         "operationId": "resolve_message_references",
         "requestBody": {
           "content": {
@@ -56802,7 +56802,7 @@
     },
     "/api/v1/messages/{message_id}/references": {
       "get": {
-        "description": "The memory items, pages and whiteboards the message refers to, as the caller may see\nthem.\n\nAn item, a page or a whiteboard the caller cannot open is a placeholder (`restricted` or\n`removed`) without title or excerpt: the citations of an answer of the\nassistant are checked for every reader, also one who joined later.",
+        "description": "The memory items, pages and whiteboards the message refers to, as the caller may see\nthem.\n\nPages the caller cannot open are omitted. Unavailable memory items and whiteboards\nhave a placeholder (`restricted` or `removed`) without a title or excerpt.",
         "operationId": "get_message_references",
         "parameters": [
           {
