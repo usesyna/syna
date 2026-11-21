@@ -248,7 +248,11 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
 
 
 def clean_filter(
-    node: Any, schema: Schema, *, previous: Mapping[str, Any] | None = None
+    node: Any,
+    schema: Schema,
+    *,
+    previous: Mapping[str, Any] | None = None,
+    include_deleted: bool = False,
 ) -> dict[str, Any]:
     """A filter tree, checked against the schema.
 
@@ -277,7 +281,7 @@ def clean_filter(
             if current in repairs:
                 return dict(current)
             raise invalid("A filter condition awaiting repair must come from the saved view")
-        prop = schema.get(str(current.get("property")))
+        prop = schema.get(str(current.get("property")), deleted=include_deleted)
         if prop is None:
             raise invalid("A filter refers to an unknown property")
         operator = current.get("operator")
@@ -308,14 +312,16 @@ def usable_filter(node: Mapping[str, Any] | None, schema: Schema) -> dict[str, A
         return None
 
 
-def clean_sorts(sorts: Any, schema: Schema) -> list[dict[str, str]]:
+def clean_sorts(
+    sorts: Any, schema: Schema, *, include_deleted: bool = False
+) -> list[dict[str, str]]:
     if not isinstance(sorts, list) or len(sorts) > MAX_SORTS:
         raise invalid(f"Sorts are a list of at most {MAX_SORTS}")
     cleaned = []
     for item in sorts:
         if not isinstance(item, Mapping):
             raise invalid("A sort is {property, direction}")
-        prop = schema.get(str(item.get("property")))
+        prop = schema.get(str(item.get("property")), deleted=include_deleted)
         if prop is None:
             raise invalid("A sort refers to an unknown property")
         if prop.type in NOT_SORTABLE:

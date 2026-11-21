@@ -668,6 +668,7 @@
     "restoreProperty": "Non è stato possibile ripristinare la proprietà",
     "createView": "Non è stato possibile creare la vista",
     "saveView": "Non è stato possibile salvare la vista",
+    "detachedQueryRules": "Le regole per le proprietà eliminate contano nei limiti della vista. Rimuovi una condizione del filtro o un ordinamento prima di salvare.",
     "deleteView": "Non è stato possibile eliminare la vista",
     "createRow": "Non è stato possibile creare la riga",
     "trashRows": "Non è stato possibile spostare le righe nel cestino",

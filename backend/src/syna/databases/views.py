@@ -64,6 +64,7 @@ _DEFAULTS: dict[str, Any] = {
     "chart": None,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
+_QUERY_OPTIONS = {"filter": query.clean_filter, "sorts": query.clean_sorts}
 
 
 def default_config() -> dict[str, Any]:
@@ -245,6 +246,7 @@ def _move_visible_property(
 async def sync_property_references(
     session: AsyncSession,
     database_id: uuid.UUID,
+    schema: Schema,
     *,
     deleted: str | None,
     restored: str | None,
@@ -258,8 +260,19 @@ async def sync_property_references(
         if expired_ids := detached_ids & expired:
             config = _prune_config(config, expired_ids.__contains__)
         detached_ids.difference_update(expired)
-        if restored is not None:
-            detached_ids.discard(restored)
+        if restored is not None and restored in detached_ids:
+            detached_ids.remove(restored)
+            active = _prune_config(config, detached_ids.__contains__)
+            without_restored = _prune_config(config, lambda prop: prop == restored)
+            # Older views may have accepted rules over the limit while a property was deleted.
+            # Keep their current rules and restore the property without its overflowing option.
+            previous = _prune_config(without_restored, detached_ids.__contains__)
+            for key, clean in _QUERY_OPTIONS.items():
+                if active.get(key) and active.get(key) != previous.get(key):
+                    try:
+                        clean(active[key], schema)
+                    except ApiError:
+                        config[key] = without_restored.get(key)
         _save_config(view, config, detached_ids)
 
 
@@ -549,6 +562,18 @@ async def update_view(
                 next_config["filter"] = _merge_filter(
                     config["filter"], next_config["filter"], detached_ids
                 )
+            if detached_ids:
+                for key, clean in _QUERY_OPTIONS.items():
+                    if key in patch and next_config[key]:
+                        try:
+                            clean(next_config[key], schema, include_deleted=True)
+                        except ApiError as error:
+                            raise ApiError(
+                                422,
+                                "database_view.detached_query_rules",
+                                "Rules for deleted properties count toward this view's limits. "
+                                "Remove a filter condition or sort before saving.",
+                            ) from error
             for key in ("property_widths", "property_wrap_limits", "calculations"):
                 if key in patch:
                     next_config[key].update(

@@ -55,6 +55,7 @@ from syna.databases.access import (
     Reader,
     RowAccess,
     conflict,
+    get_database,
     get_row,
     load_database,
     lock_databases,
@@ -1046,6 +1047,7 @@ async def _readable_rows(
                 reader.can_read(Page.project_id, Page.level_rank),
             )
             .order_by(Page.id)
+            .execution_options(populate_existing=True)
         )
     )
     if len(found) != len(ids):
@@ -1137,6 +1139,8 @@ async def bulk_restore(
     principal: Principal,
     database: DatabaseAccess,
     row_ids: Sequence[uuid.UUID],
+    *,
+    expected_trashed_at: Mapping[uuid.UUID, datetime] | None = None,
 ) -> list[uuid.UUID]:
     """Take many rows out of the trash; returns the ids of the pages restored.
 
@@ -1144,7 +1148,19 @@ async def bulk_restore(
     otherwise nothing is restored and the answer is the same 404 for all of them.
     """
     permissions.ensure_role(database.access, Role.EDITOR)
+    if expected_trashed_at is not None:
+        if expected_trashed_at.keys() != set(row_ids):
+            raise invalid("Pass the trash timestamp for every row")
+        project_id = database.page.project_id
+        await pages.lock_tree(session, project_id)
+        database = await get_database(session, principal, database.id, Role.EDITOR)
+        if database.page.project_id != project_id:
+            raise conflict("The database moved: try again")
     rows_ = await _readable_rows(session, principal, database, row_ids, trashed=True)
+    if expected_trashed_at is not None and any(
+        page.trashed_at != expected_trashed_at[page.id] for page in rows_
+    ):
+        raise not_found("Row")
     restored: list[uuid.UUID] = []
     for page in rows_:
         restored.extend(
@@ -1166,7 +1182,7 @@ async def bulk_restore(
 
 async def trash_row(
     session: AsyncSession, found: RowAccess, *, expected: DatabaseRowRevision | None = None
-) -> list[uuid.UUID]:
+) -> tuple[list[uuid.UUID], datetime | None]:
     permissions.ensure_role(found.access, Role.EDITOR)
     if expected is not None:
         # The lock also serializes creation and moves of children under this row.
@@ -1182,12 +1198,28 @@ async def trash_row(
             raise conflict("The row changed and could not be moved to the trash")
     trashed = await pages.trash_page(session, found.page_access)
     await _announce(session, "database_row.trashed", [found.id])
-    return trashed
+    trashed_at = (
+        await session.scalar(select(Page.trashed_at).where(Page.id == found.id))
+        if expected is not None
+        else None
+    )
+    return trashed, trashed_at
 
 
-async def restore_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
+async def restore_row(
+    session: AsyncSession, found: RowAccess, *, expected_trashed_at: datetime | None = None
+) -> list[uuid.UUID]:
     """Take a row out of the trash; its database must not be in the trash."""
     permissions.ensure_role(found.access, Role.EDITOR)
+    project_id = found.page.project_id
+    await pages.lock_tree(session, project_id)
+    found = await get_row(session, found.principal, found.id, Role.EDITOR, in_trash=None)
+    if found.page.project_id != project_id:
+        raise conflict("The row moved: try again")
+    if expected_trashed_at is not None and found.page.trashed_at != expected_trashed_at:
+        raise not_found("Row")
+    if found.page.trashed_at is None:
+        raise conflict("This row is not in the trash")
     database_trashed = await session.scalar(
         select(Page.trashed_at).where(Page.id == found.database_id)
     )

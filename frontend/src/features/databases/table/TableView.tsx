@@ -5,7 +5,8 @@ import {
   useReportEmptyView,
   useReportRows,
 } from '../row/navigation'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
+import type { Range } from '@tanstack/react-virtual'
 import {
   ChevronDown,
   ChevronRight,
@@ -153,8 +154,9 @@ interface TableApi {
   commit: (
     editor: EditingCell,
     display: unknown,
-    options?: { close?: boolean; move?: Direction },
+    options?: { close?: boolean; move?: Direction; afterClose?: boolean },
   ) => void
+  isDraftMoving: (editor: EditingCell) => boolean
   closeEditor: (move?: Direction) => void
   focusGrid: () => void
   open: (row: Row, mode?: 'peek' | 'page') => void
@@ -299,30 +301,6 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   viewSpec.current = spec
   const pressedCell = useRef<CellPos | null>(null)
 
-  // Rows and columns that went away take the cursor with them.
-  useEffect(() => {
-    const { cursor, editing } = store.get()
-    if (
-      editing &&
-      (rows[editing.row]?.id !== editing.snapshot.row.id ||
-        columns[editing.col]?.prop.id !== editing.snapshot.prop.id)
-    )
-      store.set({ editing: null })
-    if (!cursor) return
-    if (cursor.row >= rows.length || cursor.col >= columns.length) {
-      store.set({
-        cursor: rows.length
-          ? {
-              row: Math.min(cursor.row, rows.length - 1),
-              col: Math.min(cursor.col, columns.length - 1),
-            }
-          : null,
-        anchor: null,
-        editing: null,
-      })
-    }
-  }, [rows, columns, store])
-
   // --- Virtual rows (flat) ---------------------------------------------------
 
   const [scrollMargin, setScrollMargin] = useState(0)
@@ -342,11 +320,26 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
 
   const rowCount = grouped ? 0 : Math.max(total, flatRows.length)
   const getItemKey = useCallback((index: number) => flatRows[index]?.id ?? index, [flatRows])
+  const editedRowId = useGridState(store, ({ editing }) => editing?.snapshot.row.id)
+  const editedIndex = editedRowId ? flatRows.findIndex((row) => row.id === editedRowId) : -1
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const indices = defaultRangeExtractor(range)
+      // Keep the draft mounted if a sort moves it outside the visible range.
+      if (editedIndex >= 0 && !indices.includes(editedIndex)) {
+        indices.push(editedIndex)
+        indices.sort((a, b) => a - b)
+      }
+      return indices
+    },
+    [editedIndex],
+  )
   // eslint-disable-next-line react-hooks/incompatible-library -- rows re-render on scroll anyway
   const virtualizer = useVirtualizer<HTMLElement, HTMLDivElement>({
     count: rowCount,
     getScrollElement: () => scroller,
     getItemKey,
+    rangeExtractor,
     estimateSize: () => ROW_HEIGHT,
     overscan: 10,
     scrollMargin,
@@ -403,7 +396,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   }, [grouped, scroller, revealIndex, virtualizer])
 
   const items = virtualizer.getVirtualItems()
-  const lastIndex = items.at(-1)?.index ?? 0
+  const lastIndex = (virtualizer.range?.endIndex ?? 0) + virtualizer.options.overscan
   useEffect(() => {
     if (grouped) return
     if (lastIndex >= flatRows.length - 30 && flat.hasNextPage && !flat.isFetchingNextPage) {
@@ -450,6 +443,54 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     },
     [grouped, virtualizer, scroller, database.id],
   )
+
+  useLayoutEffect(() => {
+    const { cursor, editing } = store.get()
+    if (editing) {
+      const { row: snapshotRow, prop } = editing.snapshot
+      const section = sections.find(({ group }) => group.key === editing.groupKey)
+      const sectionOffset = section?.rows.findIndex((item) => item.id === snapshotRow.id) ?? -1
+      const row =
+        section && sectionOffset >= 0
+          ? section.start + sectionOffset
+          : rows.findIndex((item) => item.id === snapshotRow.id)
+      const groupKey =
+        sectionOffset >= 0
+          ? editing.groupKey
+          : sections.find(({ start, rows }) => row >= start && row < start + rows.length)?.group.key
+      const col =
+        columns[editing.col]?.prop.id === prop.id
+          ? editing.col
+          : columns.findIndex((column) => column.prop.id === prop.id)
+      if (canEdit && row >= 0 && col >= 0 && columns[col]?.prop.type === prop.type) {
+        if (row !== editing.row || col !== editing.col || groupKey !== editing.groupKey) {
+          store.set({ cursor: { row, col }, editing: { ...editing, row, col, groupKey } })
+          scrollToCell({ row, col })
+        }
+        return
+      }
+      store.set({ editing: null })
+      if (document.activeElement === document.body) focusGrid()
+      show({
+        title: t('spreadsheet.skipped', { count: 1 }),
+        description: t('spreadsheet.editConflict'),
+      })
+    }
+    if (!cursor) return
+    if (cursor.row >= rows.length || cursor.col >= columns.length) {
+      store.set({
+        cursor:
+          rows.length && columns.length
+            ? {
+                row: Math.min(cursor.row, rows.length - 1),
+                col: Math.min(cursor.col, columns.length - 1),
+              }
+            : null,
+        anchor: null,
+        editing: null,
+      })
+    }
+  }, [rows, sections, columns, canEdit, focusGrid, scrollToCell, show, store, t])
 
   const moveTo = useCallback(
     (to: CellPos, extend = false) => {
@@ -536,6 +577,13 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     [actions],
   )
 
+  const advanceLocalVersion = useCallback((row: Row) => {
+    const local = localVersions.current.get(row.id)
+    return local && row.version >= local.from && row.version < local.to
+      ? { ...row, version: local.to }
+      : row
+  }, [])
+
   const recordWrite = useCallback(
     (changes: (CellChange & { expectedValue?: unknown })[], editor?: EditingCell) => {
       const at = Date.now()
@@ -546,13 +594,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       const ids = [...new Set(edits.map(({ row }) => row.id))]
       const saving = Promise.all(ids.map((id) => rowWrites.current.get(id))).then(async () => {
         const result = await write(
-          edits.map((change) => {
-            const local = localVersions.current.get(change.row.id)
-            const version = change.row.version
-            return local && version >= local.from && version < local.to
-              ? { ...change, row: { ...change.row, version: local.to } }
-              : change
-          }),
+          edits.map((change) => ({ ...change, row: advanceLocalVersion(change.row) })),
         )
         for (const [id, { before, after }] of result.revisions) {
           const previous = localVersions.current.get(id)
@@ -585,23 +627,28 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         }
       })
     },
-    [write, show, t, store],
+    [advanceLocalVersion, write, show, t, store],
   )
 
   const commit = useCallback(
     (
       editor: EditingCell,
       display: unknown,
-      options: { close?: boolean; move?: Direction } = {},
+      options: { close?: boolean; move?: Direction; afterClose?: boolean } = {},
     ) => {
-      if (store.get().editing !== editor) return
-      recordWrite([{ ...editor.snapshot, expectedValue: editor.value ?? null, display }], editor)
+      const active = store.get().editing
+      const sameEditor = active?.snapshot === editor.snapshot
+      if (!sameEditor && !options.afterClose) return
+      const { row, prop, value } = editor.snapshot
+      recordWrite([{ row, prop, expectedValue: value ?? null, display }], editor)
+      editor.snapshot.value = display
+      if (!sameEditor) return
       if (options.close) {
         store.set({ editing: null })
         focusGrid()
         step(options.move)
       } else {
-        store.set({ editing: { ...editor, value: display } })
+        store.set({ editing: { ...active } })
       }
     },
     [recordWrite, store, focusGrid, step],
@@ -633,14 +680,17 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       const column = columnsRef.current[pos.col]
       const row = rowsRef.current[pos.row]
       if (busy.current || !row || !column || !canEdit || !isEditable(column.prop)) return
-      const snapshot = { row, prop: column.prop }
+      const snapshot = { row, prop: column.prop, value: cellValue(row, column.prop) }
+      const groupKey = sections.find(
+        ({ start, rows }) => pos.row >= start && pos.row < start + rows.length,
+      )?.group.key
       store.set({
         cursor: pos,
         anchor: null,
-        editing: { ...pos, initial, snapshot, value: cellValue(row, column.prop) },
+        editing: { ...pos, initial, snapshot, groupKey },
       })
     },
-    [store, canEdit],
+    [store, canEdit, sections],
   )
 
   const open = context.openRow
@@ -733,9 +783,9 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       for (let offset = 0; offset < created.length; offset += batchSize) {
         const batch = created.slice(offset, offset + batchSize)
         if (restore) {
-          const result = await actions.restoreRows(batch, true)
-          if (result === 'restored') moved.push(...batch)
-          if (result === 'retry') retry.push(...batch)
+          const result = await actions.restoreAppendedRows(batch)
+          moved.push(...result.restored)
+          retry.push(...result.retry)
         } else {
           const result = await actions.undoAppendedRows(batch)
           moved.push(...result.trashed)
@@ -938,6 +988,15 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       },
       onFillDown,
       commit,
+      isDraftMoving: (editor) => {
+        const active = store.get().editing
+        return (
+          active?.snapshot === editor.snapshot &&
+          (rowsRef.current[active.row]?.id !== editor.snapshot.row.id ||
+            columnsRef.current[active.col]?.prop.id !== editor.snapshot.prop.id ||
+            columnsRef.current[active.col]?.prop.type !== editor.snapshot.prop.type)
+        )
+      },
       closeEditor,
       focusGrid,
       open,
@@ -1123,7 +1182,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       const appended = append ? plan.accepted.filter((cell) => !plan.rows[cell.row]) : []
       const { entries, revisions, created, skipped } = await write(
         existing.map(({ row, prop, value, sources }) => ({
-          row: plan.rows[row]!,
+          row: advanceLocalVersion(plan.rows[row]!),
           prop,
           display: value,
           sources,
@@ -1956,6 +2015,7 @@ const TableRow = memo(function TableRow({
   api,
   row,
   index,
+  groupKey,
   selected,
   top,
   width,
@@ -1964,6 +2024,7 @@ const TableRow = memo(function TableRow({
   api: TableApi
   row: Row
   index: number
+  groupKey?: GroupKey
   selected: boolean
   /** Offset of a virtual row; rows of groups flow in place. */
   top?: number
@@ -1977,7 +2038,7 @@ const TableRow = memo(function TableRow({
   const { columns, template, canEdit, phone } = api
   const preview = useGridState(api.store, (state) => state.fill?.preview.get(index))
   const editor = useGridState(api.store, ({ editing }) =>
-    editing?.row === index && editing.snapshot.row.id === row.id ? editing : null,
+    editing?.snapshot.row.id === row.id && editing.groupKey === groupKey ? editing : null,
   )
   const editingInline = Boolean(!phone && editor && isInlineType(editor.snapshot.prop))
   return (
@@ -2031,7 +2092,8 @@ const TableRow = memo(function TableRow({
         const value = cellValue(row, prop)
         const isCursor = slice.cursor === col
         const selectedCell = slice.range !== null && col >= slice.range[0] && col <= slice.range[1]
-        const isEditing = editor?.col === col && editor.snapshot.prop.id === prop.id
+        const isEditing =
+          canEdit && editor?.snapshot.prop.id === prop.id && editor.snapshot.prop.type === prop.type
         const future = preview?.get(col)
         const inline = isEditing && editingInline
         const copied = slice.copied && inRange(slice.copied, index, col)
@@ -2087,7 +2149,7 @@ const TableRow = memo(function TableRow({
             ) : (
               <CellDisplay
                 prop={prop}
-                value={future ? future.display : isEditing ? editor.value : value}
+                value={future ? future.display : isEditing ? editor.snapshot.value : value}
                 ctx={cells}
                 wrap={column.wraps && column.lineLimit === undefined}
                 lineLimit={column.lineLimit}
@@ -2116,12 +2178,22 @@ const TableRow = memo(function TableRow({
             {isEditing ? (
               <CellEditor
                 prop={prop}
-                value={editor.value}
+                value={editor.snapshot.value}
                 initial={editor.initial}
                 rowLevel={row.level_rank}
                 tableRow={index}
+                tableCol={col}
+                savedDraft={editor.snapshot.draft}
+                onDraftChange={(draft) => api.store.saveDraft(editor, draft)}
+                isDraftMoving={() => api.isDraftMoving(editor)}
                 phone={phone}
                 onChange={(display, options) => api.commit(editor, display, options)}
+                onFilesUploaded={(files) => {
+                  const { value } = editor.snapshot
+                  api.commit(editor, [...(Array.isArray(value) ? value : []), ...files], {
+                    afterClose: true,
+                  })
+                }}
                 onClose={api.closeEditor}
                 onRestoreFocus={() => {
                   if (!api.store.get().editing) api.focusGrid()
@@ -2319,6 +2391,7 @@ function GroupSection({
               api={api}
               row={row}
               index={start + offset}
+              groupKey={groupKey}
               selected={selected.has(row.id)}
               width={contentWidth}
             />

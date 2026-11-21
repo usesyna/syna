@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Row, Property } from '../model/types'
+import type { GroupKey, Row, Property } from '../model/types'
 import { rangeOf } from '../model/grid'
 import type { CellPos, CellRange } from '../model/grid'
 import type { planFill } from '../model/spreadsheet'
@@ -7,8 +7,8 @@ import type { planFill } from '../model/spreadsheet'
 export type FillPreview = ReturnType<typeof planFill> & { x: number; y: number; copy: boolean }
 
 export interface EditingCell extends CellPos {
-  snapshot: { row: Row; prop: Property }
-  value: unknown
+  snapshot: { row: Row; prop: Property; value: unknown; draft?: string }
+  groupKey?: GroupKey
   initial?: string
 }
 
@@ -40,6 +40,10 @@ export class GridStore {
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  saveDraft(editor: EditingCell, draft: string): void {
+    if (this.state.editing?.snapshot === editor.snapshot) editor.snapshot.draft = draft
   }
 
   selection(): CellRange | null {

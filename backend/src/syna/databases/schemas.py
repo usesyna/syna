@@ -346,6 +346,9 @@ class DatabaseBulkTrash(BaseModel):
 
 class DatabaseBulkRestore(BaseModel):
     row_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    expected_trashed_at: dict[uuid.UUID, datetime] | None = Field(
+        default=None, description="When provided, each row must match its original trash timestamp."
+    )
 
 
 class DatabaseBulkOutcome(BaseModel):

@@ -1,0 +1,258 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { InfiniteData } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Schemas } from '@/api/client'
+import { uploadAttachment } from '@/features/pages/page/upload'
+import i18n from '@/i18n'
+import { Toaster } from '@/lib/toast'
+import { databaseKeys } from '../api'
+import { DatabaseContext } from '../context'
+import type { DatabaseContextValue } from '../context'
+import { viewConfig } from '../model/types'
+import type { Property, QueryResult, Row, View } from '../model/types'
+import type { DatabaseActions } from '../useDatabaseActions'
+import { ViewControlsContext } from '../viewContext'
+import type { ViewControls } from '../viewContext'
+import { TableView } from './TableView'
+
+vi.mock('@/features/pages/page/upload', () => ({ uploadAttachment: vi.fn() }))
+
+const date = '2026-11-21T10:00:00Z'
+const spec = {
+  filter: null,
+  sorts: [{ property: 'points', direction: 'ascending' as const }],
+  group_by: null,
+  search: '',
+}
+const properties: Property[] = [
+  { id: 'title', name: 'Name', type: 'title', config: {}, deleted_at: null },
+  { id: 'points', name: 'Points', type: 'number', config: {}, deleted_at: null },
+  { id: 'files', name: 'Files', type: 'files', config: {}, deleted_at: null },
+]
+
+function row(id: string, points: number): Row {
+  return {
+    id,
+    project_id: 'project',
+    database_id: 'db',
+    title: id,
+    number: null,
+    level_rank: 10,
+    version: 1,
+    icon: null,
+    position: 1,
+    created_at: date,
+    created_by_id: null,
+    updated_at: date,
+    updated_by_id: null,
+    trashed_at: null,
+    values: { points },
+  }
+}
+
+const emptyResult: Schemas['SpreadsheetResult'] = { updated: [], created: [], skipped: [] }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+function setup(initial: Row[]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const writeCells = vi.fn<DatabaseActions['writeCells']>().mockResolvedValue(emptyResult)
+  const refresh = (rows: Row[]) =>
+    client.setQueryData<InfiniteData<QueryResult>>(databaseKeys.query('db', spec, undefined, 100), {
+      pages: [{ rows, users: [], total: rows.length, next_cursor: null, groups: null }],
+      pageParams: [null],
+    })
+  refresh(initial)
+  const view: View = {
+    id: 'view',
+    name: 'Sorted table',
+    database_id: 'db',
+    layout: 'table',
+    position: 1,
+    has_missing_properties: false,
+    config: {},
+    created_at: date,
+    updated_at: date,
+  }
+  const config = viewConfig(view)
+  const context = {
+    database: { id: 'db', properties },
+    project: { id: 'project' },
+    canEdit: true,
+    actions: { writeCells },
+    cells: { locale: 'en', userName: () => undefined, userIdByName: () => undefined },
+    me: { id: 'editor', name: 'Editor' },
+    learnUsers: () => {},
+  } as unknown as DatabaseContextValue
+  const controls = { view, spec, config, saved: config, visible: properties } as ViewControls
+  const scroller = document.createElement('div')
+  Object.defineProperties(scroller, {
+    clientHeight: { value: 500 },
+    clientWidth: { value: 1000 },
+    scrollTo: { value: () => {} },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <Toaster>
+        <DatabaseContext.Provider value={context}>
+          <ViewControlsContext.Provider value={controls}>
+            <TableView scroller={scroller} />
+          </ViewControlsContext.Provider>
+        </DatabaseContext.Provider>
+      </Toaster>
+    </QueryClientProvider>,
+  )
+  return { refresh, writeCells }
+}
+
+function cell(index: number, col: number) {
+  return screen
+    .getByRole('grid')
+    .querySelector<HTMLElement>(`[data-cell][data-row="${index}"][data-col="${col}"]`)!
+}
+
+function edit(index: number, col: number) {
+  const target = cell(index, col)
+  fireEvent.mouseDown(target)
+  fireEvent.click(target)
+  return within(target)
+}
+
+function enterText(editor: HTMLElement, value: string) {
+  fireEvent.change(editor, { target: { value } })
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  vi.mocked(uploadAttachment).mockReset()
+})
+
+describe('table edits during a refresh or another write', () => {
+  it('keeps the draft and cursor on the same cell as a sorted query moves its row', async () => {
+    const first = row('First', 1)
+    const second = row('Second', 2)
+    const { refresh, writeCells } = setup([first, second])
+    enterText(edit(0, 1).getByRole('textbox', { name: 'Points' }), '10')
+
+    act(() => refresh([{ ...second, version: 2, values: { points: 0 } }, first]))
+    await waitFor(() => expect(cell(1, 1)).toHaveAttribute('aria-selected', 'true'))
+    const draft = within(cell(1, 1)).getByRole('textbox', { name: 'Points' })
+    expect(draft).toHaveValue('10')
+    expect(draft).toHaveFocus()
+    expect(writeCells).not.toHaveBeenCalled()
+    fireEvent.keyDown(draft, { key: 'Tab' })
+    await waitFor(() =>
+      expect(writeCells).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cells: [expect.objectContaining({ row_id: first.id, property_id: 'points', value: 10 })],
+        }),
+      ),
+    )
+    expect(cell(1, 2)).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('shows a conflict if the edited row drops out of the query', async () => {
+    const first = row('First', 1)
+    const second = row('Second', 2)
+    const { refresh, writeCells } = setup([first, second])
+    enterText(edit(0, 1).getByRole('textbox'), '10')
+    act(() => refresh([second]))
+    expect(
+      await screen.findByText(/The row changed or the cell can no longer be edited/),
+    ).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: 'Points' })).toBeNull()
+    expect(writeCells).not.toHaveBeenCalled()
+  })
+
+  it('waits for an inline save and advances the next paste version while retaining its cell value', async () => {
+    const first = row('First', 1)
+    const { writeCells } = setup([first])
+    const saving = deferred<Schemas['SpreadsheetResult']>()
+    writeCells.mockReturnValueOnce(saving.promise)
+    const title = edit(0, 0).getByRole('textbox')
+    enterText(title, 'Renamed')
+    fireEvent.keyDown(title, { key: 'Tab' })
+    await waitFor(() => expect(writeCells).toHaveBeenCalledTimes(1))
+    fireEvent.paste(screen.getByRole('grid'), {
+      clipboardData: { getData: (type: string) => (type === 'text/plain' ? '42' : '') },
+    })
+    expect(writeCells).toHaveBeenCalledTimes(1)
+
+    saving.resolve({
+      ...emptyResult,
+      updated: [
+        {
+          row: { ...first, title: 'Renamed', version: 2, role: 'editor', users: [] },
+          previous: first,
+          previous_values: { title: first.title },
+        },
+      ],
+    })
+    await waitFor(() =>
+      expect(writeCells).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          cells: [
+            expect.objectContaining({
+              row_id: first.id,
+              property_id: 'points',
+              expected_version: 2,
+              expected_value: 1,
+              value: 42,
+            }),
+          ],
+        }),
+      ),
+    )
+  })
+
+  it.each([false, true])(
+    'attaches after the Files picker closes and reports conflicts (%s)',
+    async (conflict) => {
+      const first = row('First', 1)
+      const { writeCells } = setup([first, row('Second', 2)])
+      if (conflict) writeCells.mockResolvedValueOnce({ ...emptyResult, skipped: [0] })
+      const uploaded = deferred<string>()
+      vi.mocked(uploadAttachment).mockReturnValueOnce(uploaded.promise)
+      edit(0, 2)
+      const picker = screen.getByRole('group', { name: 'Files' })
+      fireEvent.change(picker.querySelector('input[type="file"]')!, {
+        target: { files: [new File(['text'], 'draft?.txt', { type: 'text/plain' })] },
+      })
+      expect(uploadAttachment).toHaveBeenCalledTimes(1)
+      fireEvent.keyDown(picker, { key: 'Escape' })
+      expect(screen.queryByRole('group', { name: 'Files' })).toBeNull()
+
+      const otherEditor = edit(1, 1).getByRole('textbox')
+      uploaded.resolve('/api/v1/attachments/attachment-id/content')
+      await waitFor(() =>
+        expect(writeCells).toHaveBeenCalledWith(
+          expect.objectContaining({
+            cells: [
+              expect.objectContaining({
+                row_id: first.id,
+                property_id: 'files',
+                expected_version: 1,
+                expected_value: null,
+                value: ['attachment-id'],
+              }),
+            ],
+          }),
+        ),
+      )
+      if (conflict) {
+        expect(
+          await screen.findByText(/The row changed or the cell can no longer be edited/),
+        ).toBeVisible()
+      }
+      expect(otherEditor).toHaveFocus()
+    },
+  )
+})

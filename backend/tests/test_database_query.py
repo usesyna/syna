@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import query as query_module
-from syna.databases.models import DatabaseView
+from syna.databases.models import DETACHED_VIEW_OPTIONS, DatabaseView
 
 from .conftest import World
 from .database_support import (
@@ -751,6 +751,59 @@ async def test_saving_active_sorts_and_filters_preserves_detached_branches(world
     assert view["config"]["filter"] == {
         "and": [rule(a, "new"), hidden, {"or": [rule(b, "B"), rule(c, "edited")]}]
     }
+
+
+@pytest.mark.parametrize("option", ["sorts", "filter"])
+async def test_saved_view_counts_detached_rules_at_the_query_limit(
+    world: World, db: AsyncSession, option: str
+) -> None:
+    client = world.editor.client
+    database = await create_database(world.editor, world.general)
+    deleted = (await add_property(world.editor, database, "Deleted", "number"))["id"]
+    replacement = (await add_property(world.editor, database, "Replacement", "number"))["id"]
+    view_id = database["views"][0]["id"]
+    view_url = f"/database-views/{view_id}"
+    database_url = f"/databases/{database['id']}"
+    property_url = f"{database_url}/properties/{deleted}"
+
+    if option == "sorts":
+        others = [
+            (await add_property(world.editor, database, f"Sort {index}", "number"))["id"]
+            for index in range(query_module.MAX_SORTS - 1)
+        ]
+        original = [{"property": prop, "direction": "ascending"} for prop in [deleted, *others]]
+        edited = [*original[1:], {"property": replacement, "direction": "ascending"}]
+    else:
+        active = [
+            {"property": replacement, "operator": "equals", "value": index}
+            for index in range(query_module.MAX_FILTER_LEAVES)
+        ]
+        original = {"or": [{"property": deleted, "operator": "equals", "value": 0}, *active[:-1]]}
+        edited = {"or": active}
+
+    assert (await client.patch(view_url, json={"config": {option: original}})).status_code == 200
+    assert (await client.delete(property_url)).status_code == 200
+    response = await client.patch(view_url, json={"config": {option: edited}})
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "database_view.detached_query_rules"
+
+    # Also cover views already saved by an older server with an over-limit detached option.
+    stored = await db.get(DatabaseView, UUID(view_id))
+    assert stored is not None
+    if option == "sorts":
+        overflow = [original[0], *edited]
+    else:
+        overflow = {"or": [original["or"][0], *edited["or"]]}
+    stored.config = {
+        **stored.config,
+        option: edited,
+        DETACHED_VIEW_OPTIONS: {"properties": [deleted], "options": {option: overflow}},
+    }
+    await db.commit()
+    assert (await client.post(f"{property_url}/restore")).status_code == 200
+    [view] = (await client.get(f"{database_url}/views")).json()
+    assert view["config"][option] == edited
+    await run_query(world.editor, database, **{option: view["config"][option]})
 
 
 @pytest.mark.parametrize("explicit_order", [True, False])

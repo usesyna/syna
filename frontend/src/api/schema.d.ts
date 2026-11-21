@@ -11262,6 +11262,13 @@ export interface components {
     }
     /** DatabaseBulkRestore */
     DatabaseBulkRestore: {
+      /**
+       * Expected Trashed At
+       * @description When provided, each row must match its original trash timestamp.
+       */
+      expected_trashed_at?: {
+        [key: string]: string
+      } | null
       /** Row Ids */
       row_ids: string[]
     }
@@ -29626,6 +29633,8 @@ export interface operations {
       /** @description Successful Response */
       204: {
         headers: {
+          /** @description Trash timestamp returned for a conditional row deletion. */
+          'X-Trashed-At'?: string
           [name: string]: unknown
         }
         content?: never
@@ -29863,7 +29872,9 @@ export interface operations {
   }
   restore_database_row: {
     parameters: {
-      query?: never
+      query?: {
+        expected_trashed_at?: string | null
+      }
       header?: never
       path: {
         row_id: string

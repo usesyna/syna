@@ -47,6 +47,10 @@ export function useFilterSavePending(databaseId: string, viewId: string): boolea
   return useIsMutating(filterSaveOptions(databaseId, viewId)) > 0
 }
 
+function canRetryRestore(error: unknown): boolean {
+  return !isApiError(error) || [0, 408, 409, 429].includes(error.status) || error.status >= 500
+}
+
 /** Everything that changes a database: its page, schema, views and rows. */
 export function useDatabaseActions(database: Database) {
   const { t } = useTranslation('databases')
@@ -66,8 +70,8 @@ export function useDatabaseActions(database: Database) {
     const current = () => queryClient.getQueryData<Database>(detailKey)
     const setDetail = (change: (db: Database) => Database) =>
       queryClient.setQueryData<Database>(detailKey, (db) => (db ? change(db) : db))
-    const failed = (title: string) => (error: unknown) => {
-      notify({ tone: 'error', title, description: errorMessage(error) })
+    const failed = (title: string, description?: string) => (error: unknown) => {
+      notify({ tone: 'error', title, description: description ?? errorMessage(error) })
       void invalidateDatabase(queryClient, id)
     }
     /** A toast with Undo, which Cmd/Ctrl+Z in the table presses too while it is there. */
@@ -411,7 +415,11 @@ export function useDatabaseActions(database: Database) {
             })
           }
         }
-        failed(t('errors.saveView'))(error)
+        const description =
+          isApiError(error, 422) && error.code === 'database_view.detached_query_rules'
+            ? t('errors.detachedQueryRules')
+            : undefined
+        failed(t('errors.saveView'), description)(error)
         return null
       }
     }
@@ -546,7 +554,7 @@ export function useDatabaseActions(database: Database) {
       })
     }
 
-    async function restoreRows(rows: Row[], quiet = false) {
+    async function restoreRows(rows: Row[]) {
       // Together when there are several: all of them come back, or none and we say why.
       let failure: unknown = null
       if (rows.length > 1) {
@@ -578,12 +586,54 @@ export function useDatabaseActions(database: Database) {
           title: t('errors.restoreRows'),
           description: rows.length > 1 ? bulkRestoreMessage(failure, t) : errorMessage(failure),
         })
-      } else if (!quiet) {
+      } else {
         notify({ title: t('rows.restored', { count: rows.length }) })
       }
-      // A failed bulk restore is atomic. It does not identify an individual missing row.
-      if (!failure) return 'restored'
-      return rows.length === 1 && isApiError(failure, 404) ? 'gone' : 'retry'
+    }
+
+    async function restoreAppendedRows(rows: Row[]) {
+      const batch = rows.filter(
+        (row): row is Row & { trashed_at: string } => row.trashed_at !== null,
+      )
+      const restored: Row[] = []
+      const retry: Row[] = []
+      try {
+        if (batch.length > 1) {
+          try {
+            await bulkRestoreRows(
+              id,
+              batch.map((row) => row.id),
+              Object.fromEntries(batch.map((row) => [row.id, row.trashed_at])),
+            )
+            return { restored: batch.map((row) => ({ ...row, trashed_at: null })), retry }
+          } catch (error) {
+            if (!isApiError(error, 404)) {
+              return { restored, retry: canRetryRestore(error) ? batch : [] }
+            }
+          }
+        }
+        // The bulk request was atomic. Check each row so a missing one cannot block its siblings.
+        for (const row of batch) {
+          try {
+            restored.push(
+              await unwrap(
+                api.POST('/api/v1/database-rows/{row_id}/restore', {
+                  params: {
+                    path: { row_id: row.id },
+                    query: { expected_trashed_at: row.trashed_at },
+                  },
+                }),
+              ),
+            )
+          } catch (error) {
+            if (canRetryRestore(error)) retry.push(row)
+          }
+        }
+        return { restored, retry }
+      } finally {
+        void invalidateRows(queryClient, id)
+        void invalidatePages(queryClient)
+      }
     }
 
     async function trashRows(rows: Row[], quiet = false) {
@@ -631,23 +681,29 @@ export function useDatabaseActions(database: Database) {
 
     async function undoAppendedRows(rows: Row[]) {
       const results = await Promise.allSettled(
-        rows.map((row) =>
-          unwrap(
-            api.DELETE('/api/v1/database-rows/{row_id}', {
-              params: {
-                path: { row_id: row.id },
-                query: {
-                  expected_version: row.version,
-                  expected_updated_at: row.updated_at,
-                  expected_level_rank: row.level_rank,
-                  expected_position: row.position ?? undefined,
-                },
+        rows.map(async (row) => {
+          const request = api.DELETE('/api/v1/database-rows/{row_id}', {
+            params: {
+              path: { row_id: row.id },
+              query: {
+                expected_version: row.version,
+                expected_updated_at: row.updated_at,
+                expected_level_rank: row.level_rank,
+                expected_position: row.position ?? undefined,
               },
-            }),
-          ),
-        ),
+            },
+          })
+          await unwrap(request)
+          const { response } = await request
+          return response.headers.get('X-Trashed-At')
+        }),
       )
-      const trashed = rows.filter((_, index) => results[index]?.status === 'fulfilled')
+      const trashed = rows.flatMap((row, index) => {
+        const result = results[index]
+        return result?.status === 'fulfilled' && result.value
+          ? [{ ...row, trashed_at: result.value }]
+          : []
+      })
       if (trashed.length) {
         removeRows(
           queryClient,
@@ -763,6 +819,7 @@ export function useDatabaseActions(database: Database) {
       trashRows,
       undoAppendedRows,
       restoreRows,
+      restoreAppendedRows,
       bulkUpdate,
       duplicateRow,
       moveRow,

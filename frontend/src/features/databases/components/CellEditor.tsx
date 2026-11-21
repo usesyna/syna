@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
-import type { Property } from '../model/types'
+import type { FileValue, Property } from '../model/types'
 import {
   DateEditor,
   FilesEditor,
@@ -16,7 +16,12 @@ import type { Direction, EditorProps } from './editors'
 interface CellEditorProps extends EditorProps {
   rowLevel: number
   tableRow?: number
+  tableCol?: number
+  savedDraft?: string
+  onDraftChange?: (draft: string) => void
+  isDraftMoving?: () => boolean
   phone?: boolean
+  onFilesUploaded?: (added: FileValue[]) => void
   /** Where focus goes once the editor closes: the grid, a card. */
   onRestoreFocus?: () => void
 }
@@ -30,11 +35,34 @@ export function isInlineType(prop: Property): boolean {
  * the others open a picker anchored on it.
  */
 export function CellEditor(props: CellEditorProps) {
-  const { prop, onClose, onRestoreFocus, rowLevel, tableRow, phone, ...rest } = props
+  const {
+    prop,
+    onClose,
+    onRestoreFocus,
+    rowLevel,
+    tableRow,
+    tableCol,
+    savedDraft,
+    onDraftChange,
+    isDraftMoving,
+    phone,
+    onFilesUploaded,
+    ...rest
+  } = props
   const [interacted, setInteracted] = useState(false)
   if (isInlineType(prop))
     return (
-      <InlineEditor prop={prop} onClose={onClose} tableRow={tableRow} phone={phone} {...rest} />
+      <InlineEditor
+        prop={prop}
+        onClose={onClose}
+        tableRow={tableRow}
+        tableCol={tableCol}
+        savedDraft={savedDraft}
+        onDraftChange={onDraftChange}
+        isDraftMoving={isDraftMoving}
+        phone={phone}
+        {...rest}
+      />
     )
   let editor: ReactNode
   switch (prop.type) {
@@ -53,7 +81,15 @@ export function CellEditor(props: CellEditorProps) {
       editor = <RelationEditor prop={prop} onClose={onClose} {...rest} />
       break
     case 'files':
-      editor = <FilesEditor prop={prop} onClose={onClose} rowLevel={rowLevel} {...rest} />
+      editor = (
+        <FilesEditor
+          prop={prop}
+          onClose={onClose}
+          rowLevel={rowLevel}
+          onFilesUploaded={onFilesUploaded}
+          {...rest}
+        />
+      )
       break
     default:
       return null

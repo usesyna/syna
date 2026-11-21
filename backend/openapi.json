@@ -8557,6 +8557,25 @@
       },
       "DatabaseBulkRestore": {
         "properties": {
+          "expected_trashed_at": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When provided, each row must match its original trash timestamp.",
+            "title": "Expected Trashed At"
+          },
           "row_ids": {
             "items": {
               "format": "uuid",
@@ -43270,7 +43289,16 @@
         ],
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Trashed-At": {
+                "description": "Trash timestamp returned for a conditional row deletion.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -43688,6 +43716,23 @@
               "format": "uuid",
               "title": "Row Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_trashed_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Trashed At"
             }
           }
         ],

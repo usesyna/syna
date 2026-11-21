@@ -77,12 +77,23 @@ export function InlineEditor({
   onChange,
   onClose,
   tableRow,
+  tableCol,
+  savedDraft,
+  onDraftChange,
+  isDraftMoving,
   phone,
-}: EditorProps & { tableRow?: number; phone?: boolean }) {
+}: EditorProps & {
+  tableRow?: number
+  tableCol?: number
+  savedDraft?: string
+  onDraftChange?: (draft: string) => void
+  isDraftMoving?: () => boolean
+  phone?: boolean
+}) {
   const { t, i18n } = useTranslation('databases')
   const multiline = prop.type === 'text'
   const [original] = useState(() => initialText(prop, value, i18n.language))
-  const [draft, setDraft] = useState(initial ?? original)
+  const [draft, setDraft] = useState(savedDraft ?? initial ?? original)
   // Keys that arrived before the field had focus.
   const [seenInitial, setSeenInitial] = useState(initial)
   if (initial !== seenInitial) {
@@ -95,7 +106,7 @@ export function InlineEditor({
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const done = useRef(false)
   const dock = useRef<HTMLDivElement>(null)
-  const [interacted, setInteracted] = useState(false)
+  const [interacted, setInteracted] = useState(savedDraft !== undefined)
   const docked = phone && tableRow !== undefined
 
   useLayoutEffect(() => {
@@ -132,6 +143,12 @@ export function InlineEditor({
     const end = element.value.length
     element.setSelectionRange(end, end)
   }, [])
+
+  useLayoutEffect(() => {
+    if (tableRow !== undefined && document.activeElement === document.body) {
+      field.current?.focus({ preventScroll: true })
+    }
+  }, [tableRow, tableCol])
 
   function parsed(): { ok: boolean; value: unknown } {
     if (prop.type === 'number') {
@@ -198,12 +215,16 @@ export function InlineEditor({
     'data-grid-clipboard': tableRow !== undefined && initial === undefined && !interacted,
     onPointerDown: () => setInteracted(true),
     onChange: (event: { target: { value: string } }) => {
+      onDraftChange?.(event.target.value)
       setDraft(event.target.value)
       setInvalid(false)
       setInteracted(true)
     },
     onKeyDown,
-    onBlur: () => commit(),
+    onBlur: (event: { relatedTarget: EventTarget | null }) => {
+      // Moving a focused cell in the DOM can blur its field during a refresh.
+      if (event.relatedTarget || !isDraftMoving?.()) commit()
+    },
     className: cn(
       'block w-full resize-none bg-raised px-2 py-[9px] text-sm leading-[18px] text-fg caret-accent outline-none',
       prop.type === 'number' && 'text-right tabular-nums',
@@ -635,8 +656,9 @@ export function FilesEditor({
   prop,
   value,
   onChange,
+  onFilesUploaded,
   rowLevel,
-}: EditorProps & { rowLevel: number }) {
+}: EditorProps & { rowLevel: number; onFilesUploaded?: (added: FileValue[]) => void }) {
   const { t } = useTranslation('databases')
   const notify = useToast()
   const { project } = useDatabaseContext()
@@ -665,7 +687,10 @@ export function FilesEditor({
         setUploading((count) => count - 1)
       }
     }
-    if (added.length) onChange([...files, ...added])
+    if (added.length) {
+      if (onFilesUploaded) onFilesUploaded(added)
+      else onChange([...files, ...added])
+    }
   }
 
   return (

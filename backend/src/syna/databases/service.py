@@ -254,7 +254,7 @@ async def _save(
     database.schema_version += 1
     if deleted is not None or restored is not None or expired:
         await views.sync_property_references(
-            session, database.id, deleted=deleted, restored=restored, expired=set(expired)
+            session, database.id, schema, deleted=deleted, restored=restored, expired=set(expired)
         )
     await session.flush()
 

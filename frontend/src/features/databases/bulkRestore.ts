@@ -11,12 +11,22 @@ const CHUNK = 500
  * Takes rows of one database out of the trash together. It is all or nothing for
  * each batch of 500: when one row is gone for good or out of reach, none is restored.
  */
-export async function bulkRestoreRows(databaseId: string, rowIds: string[]): Promise<void> {
+export async function bulkRestoreRows(
+  databaseId: string,
+  rowIds: string[],
+  expectedTrashedAt?: Record<string, string>,
+): Promise<void> {
   for (let start = 0; start < rowIds.length; start += CHUNK) {
+    const batch = rowIds.slice(start, start + CHUNK)
     await unwrap(
       api.POST('/api/v1/databases/{database_id}/rows/bulk-restore', {
         params: { path: { database_id: databaseId } },
-        body: { row_ids: rowIds.slice(start, start + CHUNK) },
+        body: {
+          row_ids: batch,
+          expected_trashed_at: expectedTrashedAt
+            ? Object.fromEntries(batch.map((id) => [id, expectedTrashedAt[id]!]))
+            : undefined,
+        },
       }),
     )
   }

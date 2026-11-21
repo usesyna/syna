@@ -668,6 +668,7 @@
     "restoreProperty": "The property couldn't be restored",
     "createView": "The view couldn't be created",
     "saveView": "The view couldn't be saved",
+    "detachedQueryRules": "Rules for deleted properties count toward this view’s limits. Remove a filter condition or sort before saving.",
     "deleteView": "The view couldn't be deleted",
     "createRow": "The row couldn't be created",
     "trashRows": "The rows couldn't be moved to the trash",

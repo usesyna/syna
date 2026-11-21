@@ -403,6 +403,55 @@ async def test_conditional_trash_waits_for_concurrent_child_creation(world: Worl
     assert stored.json()["trashed_at"] is None
 
 
+@pytest.mark.parametrize("bulk", [False, True])
+async def test_conditional_restore_checks_the_original_trash_under_the_tree_lock(
+    world: World, bulk: bool
+) -> None:
+    database = await create_database(world.editor, world.general)
+    row = await create_row(world.editor, database, "Appended")
+    url = f"/database-rows/{row['id']}"
+    undo = await world.editor.client.delete(url, params=trash_condition(row))
+    assert undo.status_code == 204, undo.text
+    timestamp = undo.headers["X-Trashed-At"]
+
+    async def redo():
+        if bulk:
+            return await world.editor.client.post(
+                f"/databases/{database['id']}/rows/bulk-restore",
+                json={"row_ids": [row["id"]], "expected_trashed_at": {row["id"]: timestamp}},
+            )
+        return await world.editor.client.post(
+            f"{url}/restore", params={"expected_trashed_at": timestamp}
+        )
+
+    assert (await redo()).status_code == 200
+    await world.admin.client.patch(url, json={"base_version": row["version"], "title": "Edited"})
+    trashed = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def hold_trash(_: AsyncSession, event: Event) -> None:
+        if str(event.target_id) == row["id"]:
+            trashed.set()
+            await finish.wait()
+
+    events.subscribe(hold_trash, actions={"page.trash"})
+    second_trash = asyncio.create_task(world.admin.client.delete(url))
+    try:
+        await asyncio.wait_for(trashed.wait(), timeout=5)
+        pending = asyncio.create_task(redo())
+        await wait_until_blocked(pending)
+        assert not pending.done()
+    finally:
+        finish.set()
+        events.unsubscribe(hold_trash)
+        assert (await second_trash).status_code == 204
+    refused = await pending
+    assert refused.status_code == 404, refused.text
+    current = await get_row(world.editor, row)
+    assert current["trashed_at"] is not None
+    assert current["title"] == "Edited"
+
+
 async def test_bulk_restore(world: World, api) -> None:
     database = await create_database(world.editor, world.general)
     rows = [await create_row(world.editor, database, f"R{i}") for i in range(4)]
@@ -1063,6 +1112,56 @@ async def test_spreadsheet_confirms_history_and_applies_only_valid_cells(world: 
     [saved] = confirmed.json()["updated"]
     assert saved["previous_values"] == {number: 2}
     assert saved["row"]["values"][number] == 3
+
+
+async def test_spreadsheet_checks_file_ids_in_order_even_when_names_are_normalized(
+    world: World,
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    prop = (await add_property(actor, database, "Files", "files"))["id"]
+    row = await create_row(actor, database, "Draft")
+    ids = []
+    for name in ("draft?.txt", "notes.txt"):
+        upload = await actor.client.post(
+            f"/projects/{world.general}/attachments",
+            files={"file": (name, b"contents", "text/plain")},
+            data={"level_rank": str(row["level_rank"])},
+        )
+        assert upload.status_code == 201, upload.text
+        ids.append(upload.json()["id"])
+    url = f"/databases/{database['id']}/rows/spreadsheet"
+    cell = {"row_id": row["id"], "property_id": prop}
+
+    async def write(version, expected, value):
+        response = await actor.client.post(
+            url,
+            json={
+                "cells": [
+                    {
+                        **cell,
+                        "expected_version": version,
+                        "expected_value": expected,
+                        "value": value,
+                    }
+                ]
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    added = await write(row["version"], row["values"].get(prop), ids)
+    assert added["skipped"] == []
+    [saved] = added["updated"]
+    files = saved["row"]["values"][prop]
+    assert files[0]["file_name"] == "draft_.txt"
+    expected = [{**files[0], "file_name": "draft?.txt"}, files[1]]
+    version = saved["row"]["version"]
+    assert (await write(version, list(reversed(expected)), []))["skipped"] == [0]
+    assert (await write(row["version"], expected, []))["skipped"] == [0]
+    removed = await write(version, expected, [ids[1]])
+    assert removed["skipped"] == []
+    assert removed["updated"][0]["row"]["values"][prop] == [files[1]]
 
 
 async def test_spreadsheet_checks_clipboard_sources_from_other_databases(world: World) -> None:

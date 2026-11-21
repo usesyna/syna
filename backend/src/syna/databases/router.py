@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -132,7 +133,7 @@ LiveDatabase = Annotated[DatabaseAccess, Depends(_database())]
 EditableDatabase = Annotated[DatabaseAccess, Depends(_database(Role.EDITOR))]
 ReadableRow = Annotated[RowAccess, Depends(_row(in_trash=None))]
 EditableRow = Annotated[RowAccess, Depends(_row(Role.EDITOR))]
-TrashedRow = Annotated[RowAccess, Depends(_row(Role.EDITOR, in_trash=True))]
+RestorableRow = Annotated[RowAccess, Depends(_row(Role.EDITOR, in_trash=None))]
 PurgeableRow = Annotated[RowAccess, Depends(_row(Role.ADMIN, in_trash=True))]
 
 
@@ -729,11 +730,25 @@ async def duplicate_database_row(
     return await _row_out(session, principal, row_id)
 
 
-@router.delete("/database-rows/{row_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/database-rows/{row_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        204: {
+            "headers": {
+                "X-Trashed-At": {
+                    "description": "Trash timestamp returned for a conditional row deletion.",
+                    "schema": {"type": "string", "format": "date-time"},
+                }
+            }
+        }
+    },
+)
 async def trash_database_row(
     found: EditableRow,
     session: SessionDep,
     condition: Annotated[DatabaseRowTrashCondition, Query()],
+    response: Response,
 ) -> None:
     """Move the row to the trash, optionally requiring an unchanged row with no descendants."""
     expected = None
@@ -751,16 +766,21 @@ async def trash_database_row(
             position=condition.expected_position,
         )
         await rooms.flush(found.id)
-    trashed = await rows.trash_row(session, found, expected=expected)
+    trashed, trashed_at = await rows.trash_row(session, found, expected=expected)
     await session.commit()
     rooms.recheck(trashed)
+    if trashed_at is not None:
+        response.headers["X-Trashed-At"] = trashed_at.isoformat()
 
 
 @router.post("/database-rows/{row_id}/restore")
 async def restore_database_row(
-    found: TrashedRow, principal: PrincipalDep, session: SessionDep
+    found: RestorableRow,
+    principal: PrincipalDep,
+    session: SessionDep,
+    expected_trashed_at: datetime | None = None,
 ) -> DatabaseRowDetail:
-    await rows.restore_row(session, found)
+    await rows.restore_row(session, found, expected_trashed_at=expected_trashed_at)
     await session.commit()
     return await _row_out(session, principal, found.id)
 
@@ -824,7 +844,9 @@ async def bulk_restore_database_rows(
     session: SessionDep,
 ) -> DatabaseBulkOutcome:
     """Take up to 500 rows out of the trash. Answers 404 unless the caller can read all."""
-    restored = await rows.bulk_restore(session, principal, found, payload.row_ids)
+    restored = await rows.bulk_restore(
+        session, principal, found, payload.row_ids, expected_trashed_at=payload.expected_trashed_at
+    )
     await session.commit()
     return DatabaseBulkOutcome(row_ids=restored)
 

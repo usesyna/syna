@@ -132,6 +132,38 @@ it('invalidates cached rows and calculations only after a filter save commits', 
   expect(client.getQueryState(calculationsKey)?.isInvalidated).toBe(true)
 })
 
+it('redos surviving appended rows after a bulk 404 and retains only retryable rows', async () => {
+  const { result } = setup()
+  const rows = [row('purged', 'One'), row('surviving', 'Two'), row('busy', 'Three')]
+  const timestamp = '2026-11-21T10:30:00.123456+00:00'
+  const individual: [string, string | null][] = []
+  fetchMock.mockImplementation(async (request) => {
+    const url = new URL(request.url)
+    if (request.method === 'DELETE') {
+      return new Response(null, { status: 204, headers: { 'X-Trashed-At': timestamp } })
+    }
+    if (url.pathname.endsWith('/bulk-restore')) {
+      expect(await request.json()).toEqual({
+        row_ids: rows.map(({ id }) => id),
+        expected_trashed_at: Object.fromEntries(rows.map(({ id }) => [id, timestamp])),
+      })
+      return answer({}, 404)
+    }
+    const id = url.pathname.split('/').at(-2)!
+    individual.push([id, url.searchParams.get('expected_trashed_at')])
+    if (id === 'purged') return answer({}, 404)
+    if (id === 'busy') return answer({}, 503)
+    return answer({ ...rows[1], trashed_at: null })
+  })
+
+  const { trashed } = await result.current.undoAppendedRows(rows)
+  expect(trashed).toEqual(rows.map((row) => ({ ...row, trashed_at: timestamp })))
+  const { restored, retry } = await result.current.restoreAppendedRows(trashed)
+  expect(restored).toEqual([{ ...rows[1], trashed_at: null }])
+  expect(retry).toEqual([{ ...rows[2], trashed_at: timestamp }])
+  expect(individual).toEqual(rows.map(({ id }) => [id, timestamp]))
+})
+
 describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
   it('restores the trashed rows through the same call as the toast button', async () => {
     const calls: string[] = []

@@ -29,6 +29,12 @@ def _value(row: DatabaseRowDetail, property_id: str) -> Any:
     return row.title if property_id == TITLE_ID else row.values.get(property_id)
 
 
+def _reference_ids(value: Any) -> Any:
+    if isinstance(value, list):
+        return [item.get("id", item) if isinstance(item, dict) else item for item in value]
+    return value
+
+
 @dataclass
 class Snapshot:
     access: RowAccess
@@ -108,6 +114,7 @@ class Source:
 
 def _can_write(
     cell: SpreadsheetCell,
+    prop: Property,
     database: DatabaseAccess,
     snapshot: Snapshot | None,
     sources: list[Source | None],
@@ -119,10 +126,10 @@ def _can_write(
         if snapshot is None or snapshot.access.database_id != database.id:
             return False
         row = snapshot.row
-        if (
-            row.version != cell.expected_version
-            or _value(row, cell.property_id) != cell.expected_value
-        ):
+        actual, expected = _value(row, prop.id), cell.expected_value
+        if prop.type in REFERENCE_TYPES:
+            actual, expected = _reference_ids(actual), _reference_ids(expected)
+        if row.version != cell.expected_version or actual != expected:
             return False
         level = row.level_rank
     if level < cell.minimum_level:
@@ -171,7 +178,7 @@ async def apply(
             or (row_id, property_id) in protected
             or any(
                 request.cells[i].value != value
-                or not _can_write(request.cells[i], database, snapshot, sources)
+                or not _can_write(request.cells[i], prop, database, snapshot, sources)
                 for i in indices
             )
         ):
