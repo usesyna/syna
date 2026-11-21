@@ -17,6 +17,7 @@
     "cancel": "Cancel",
     "created": "Project “{{name}}” created"
   },
+  "rename": "Rename project",
   "home": {
     "default": "Every workspace starts with this project. Use it for anything that doesn't belong to a more specific one.",
     "private": "Private",

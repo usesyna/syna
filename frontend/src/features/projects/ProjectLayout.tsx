@@ -2,7 +2,7 @@ import { Lock, MessageCircle, ShieldCheck } from 'lucide-react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Outlet, useMatch, useParams } from 'react-router'
-import { useLevels, useProjects } from '@/api/hooks'
+import { isAdminRole, useLevels, useProjects } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
@@ -10,6 +10,7 @@ import { DotSeparator } from '@/components/ui/Citation'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { ProjectIcon } from './ProjectIcon'
+import { ProjectRename } from './ProjectRename'
 import { rememberRecentProject } from '@/features/settings/shell/memory'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -82,8 +83,13 @@ export function ProjectLayout() {
       <ScopeFrame
         leading={<ProjectIcon project={project} />}
         title={project.name}
+        titleAction={
+          isAdminRole(project.role) ? (
+            <ProjectRename key={project.id} project={project} />
+          ) : undefined
+        }
         meta={meta}
-        tabs={projectTabs(workspace, project, sources.shown)}
+        tabs={projectTabs(project, sources.shown)}
         sourcesAttention={sources.attention}
         project={project}
         fill={onGraph}

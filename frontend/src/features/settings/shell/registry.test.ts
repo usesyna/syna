@@ -72,16 +72,13 @@ describe('who may change what', () => {
   it('gives a personal workspace only what it has to manage', () => {
     const personal = workspace('me', 'owner', 'personal')
     expect(workspaceSections(personal)).toEqual(['general', 'models', 'sharing', 'data'])
-    expect(showsProjects(personal)).toBe(false)
+    expect(showsProjects(personal)).toBe(true)
   })
 
   it('lets the people who manage a project change it; the others read it', () => {
-    const acme = workspace('acme', 'editor')
-    expect(projectAccess(acme, project('atlas', 'admin'))).toBe('edit')
-    expect(projectAccess(acme, project('atlas', 'editor'))).toBe('read')
-    expect(projectAccess(workspace('me', 'owner', 'personal'), project('notes', 'owner'))).toBe(
-      'read',
-    )
+    expect(projectAccess(project('atlas', 'admin'))).toBe('edit')
+    expect(projectAccess(project('atlas', 'editor'))).toBe('read')
+    expect(projectAccess(project('notes', 'owner'))).toBe('edit')
   })
 })
 
@@ -139,12 +136,14 @@ describe('the addresses of Settings', () => {
 describe('the search of Settings', () => {
   const acme = workspace('acme', 'owner')
   const north = workspace('north', 'editor')
+  const personal = workspace('me', 'owner', 'personal')
   const partner = workspace('partner', 'guest')
   const index = searchIndex({
-    workspaces: [acme, north, partner],
+    workspaces: [acme, north, partner, personal],
     projects: {
       [acme.id]: [project('atlas', 'owner', 'Atlas'), project('vault', 'owner', 'Vault')],
       [north.id]: [project('beacon', 'editor', 'Beacon')],
+      [personal.id]: [project('notes', 'owner', 'Notes')],
     },
     instanceAdmin: false,
     names,
@@ -171,6 +170,14 @@ describe('the search of Settings', () => {
       '/settings/w/north/p/beacon',
     ])
     expect(searchSettings(index, 'vault private', acme.id)[0]?.label).toBe('Settings of Vault')
+  })
+
+  it('finds editable personal project settings through the controls they offer', () => {
+    expect(searchSettings(index, 'notes icon', personal.id)[0]).toMatchObject({
+      href: '/settings/w/me/p/notes',
+      editable: true,
+    })
+    expect(searchSettings(index, 'notes visibility', personal.id)).toEqual([])
   })
 
   it('narrows with the name of a workspace', () => {
@@ -211,13 +218,12 @@ describe('the index', () => {
   })
 
   it('filters the projects and keeps the read-only ones apart', () => {
-    const acme = workspace('acme', 'editor')
     const projects = [
       project('zeta', 'admin', 'Zeta launch'),
       project('alpha', 'editor', 'Alpha launch'),
       project('beta', 'admin', 'Beta'),
     ]
-    const lists = projectLists(acme, projects, 'LAUNCH', 'en')
+    const lists = projectLists(projects, 'LAUNCH', 'en')
     expect(lists.editable.map((item) => item.slug)).toEqual(['zeta'])
     expect(lists.readOnly.map((item) => item.slug)).toEqual(['alpha'])
     expect(lists.readOnlyTotal).toBe(1)
@@ -225,15 +231,14 @@ describe('the index', () => {
   })
 
   it('shows the projects used last under a workspace, else the first it manages', () => {
-    const acme = workspace('acme', 'editor')
     const projects = [
       project('zeta', 'admin'),
       project('alpha', 'editor'),
       project('beta', 'admin'),
     ]
-    expect(recentProjectsOf(acme, projects, ['alpha', 'gone']).map((item) => item.slug)).toEqual([
+    expect(recentProjectsOf(projects, ['alpha', 'gone']).map((item) => item.slug)).toEqual([
       'alpha',
     ])
-    expect(recentProjectsOf(acme, projects, []).map((item) => item.slug)).toEqual(['beta', 'zeta'])
+    expect(recentProjectsOf(projects, []).map((item) => item.slug)).toEqual(['beta', 'zeta'])
   })
 })

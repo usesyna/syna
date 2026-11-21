@@ -79,17 +79,14 @@ export function workspaceAccess(workspace: WorkspaceRole, section: WorkspaceSect
   return 'locked'
 }
 
-/** Whether a workspace lists its projects in Settings: never a personal one, never to a guest. */
+/** Guests do not get a project list in Settings. */
 export function showsProjects(workspace: WorkspaceRole): boolean {
-  return workspace.kind !== 'personal' && workspace.role !== 'guest'
+  return workspace.role !== 'guest'
 }
 
 /** The people who manage a project change its settings; everyone else who opens it reads them. */
-export function projectAccess(
-  workspace: Pick<Workspace, 'kind'>,
-  project: Pick<Project, 'role'>,
-): 'edit' | 'read' {
-  return workspace.kind !== 'personal' && isAdminRole(project.role) ? 'edit' : 'read'
+export function projectAccess(project: Pick<Project, 'role'>): 'edit' | 'read' {
+  return isAdminRole(project.role) ? 'edit' : 'read'
 }
 
 export function serverAccess(instanceAdmin: boolean): Access {
@@ -259,7 +256,8 @@ const WORKSPACE_PAGES: Record<WorkspaceSection, PageDef> = {
 }
 
 const PROJECT_KEYWORDS =
-  'project visibility private members starting level review facts progetto visibilità privato membri livello revisione fatti'
+  'project name icon starting level review facts progetto nome icona livello revisione fatti'
+const PROJECT_PEOPLE_KEYWORDS = 'visibility private members visibilità privato membri'
 
 const SERVER_PAGES: Record<AdminSection, PageDef> = {
   users: { keywords: 'users accounts deactivate admin utenti account disattiva amministratore' },
@@ -418,10 +416,12 @@ export function searchIndex({ workspaces, projects, instanceAdmin, names }: Sear
           href: settingsPaths.project(workspace.slug, project.slug),
           workspace,
           project,
-          editable: projectAccess(workspace, project) === 'edit',
+          editable: projectAccess(project) === 'edit',
         },
         names.project(project.name),
-        { keywords: `${project.name} ${PROJECT_KEYWORDS}` },
+        {
+          keywords: `${project.name} ${PROJECT_KEYWORDS} ${workspace.kind === 'personal' ? 'sources automations fonti automazioni' : PROJECT_PEOPLE_KEYWORDS}`,
+        },
         name,
       )
     }

@@ -39,6 +39,7 @@
   },
   "project": {
     "lead": "Decidi chi può aprire questo progetto e da che livello parte il suo contenuto. Proprietari e amministratori dello spazio di lavoro possono sempre aprirlo.",
+    "personalLead": "Imposta il livello di riservatezza iniziale e scegli quando usare i fatti estratti.",
     "open": "Apri il progetto",
     "settings": "Impostazioni del progetto",
     "name": "Nome del progetto",

@@ -212,11 +212,13 @@ export function ProjectView({ workspace, project }: { workspace: Workspace; proj
           {project.name}
         </span>
       </Row>
-      <Row label={t('shell.view.visibility')}>
-        {project.visibility === 'private'
-          ? t('shell.view.visibilityPrivate', { name })
-          : t('shell.view.visibilityWorkspace', { name })}
-      </Row>
+      {workspace.kind === 'personal' ? null : (
+        <Row label={t('shell.view.visibility')}>
+          {project.visibility === 'private'
+            ? t('shell.view.visibilityPrivate', { name })
+            : t('shell.view.visibilityWorkspace', { name })}
+        </Row>
+      )}
       <Row label={t('shell.view.level')} help={t('shell.view.levelHelp')}>
         {level ? <LevelTag level={level} plain /> : null}
       </Row>

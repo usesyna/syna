@@ -358,6 +358,36 @@ async def test_admin_creates_and_updates_projects(world: World) -> None:
     assert (await world.viewer.client.get(f"/projects/{project['id']}")).json()["role"] == "viewer"
 
 
+async def test_personal_workspace_owner_can_update_project_settings(api: Api, world: World) -> None:
+    owner = world.editor
+    [personal] = [
+        workspace
+        for workspace in (await owner.client.get("/workspaces")).json()
+        if workspace["kind"] == "personal"
+    ]
+    project = await api.default_project(owner, personal["id"])
+    url = f"/projects/{project['id']}"
+    changes = {
+        "name": "Research notes",
+        "icon": "📚",
+        "default_level_rank": 20,
+        "fact_review_mode": "queue",
+    }
+
+    refused = await world.owner.client.patch(url, json=changes)
+    assert refused.status_code == 404
+    updated = await owner.client.patch(url, json=changes)
+    assert updated.status_code == 200
+    assert updated.json()["role"] == "owner"
+    assert updated.json()["visibility_change"] is None
+
+    saved = (await owner.client.get(url)).json()
+    assert saved == {**project, **changes}
+    cleared = await owner.client.patch(url, json={"icon": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["icon"] is None
+
+
 async def test_widening_a_project_needs_a_preview_and_a_confirmation(
     api: Api, world: World
 ) -> None:

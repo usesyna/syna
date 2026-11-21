@@ -339,7 +339,8 @@ function WorkspaceFrameScope({
 
 function ProjectFrameScope({ workspace, project }: { workspace: Workspace; project: Project }) {
   const { t } = useTranslation('settings')
-  const editable = projectAccess(workspace, project) === 'edit'
+  if (workspace.kind === 'personal') return null
+  const editable = projectAccess(project) === 'edit'
   return (
     <>
       <ProjectScopeLine workspace={workspace} project={project} editable={editable} />

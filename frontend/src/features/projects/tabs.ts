@@ -13,16 +13,11 @@ type ProjectRole = Pick<Project, 'role'>
 /**
  * The tabs of a project's page this person may use, following the rule each tool
  * page already has: the review inbox, automations and health for the people who
- * edit the project, its settings for the people who manage it (a personal
- * workspace has nothing to manage), memories and the graph for everyone. Sources
+ * edit the project, its settings for the people who manage it, memories and the graph for everyone. Sources
  * when `sources` says so: for whoever sees one of the project's sources or may
  * add one (see `sourcesTab`).
  */
-export function projectTabs(
-  workspace: WorkspaceRole,
-  project: ProjectRole,
-  sources = false,
-): ScopeTab[] {
+export function projectTabs(project: ProjectRole, sources = false): ScopeTab[] {
   const writer = canEditIn(project)
   return [
     'overview',
@@ -32,7 +27,7 @@ export function projectTabs(
     ...(sources ? (['sources'] as const) : []),
     ...(writer ? (['health'] as const) : []),
     'graph',
-    ...(workspace.kind !== 'personal' && isAdminRole(project.role) ? (['settings'] as const) : []),
+    ...(isAdminRole(project.role) ? (['settings'] as const) : []),
   ]
 }
 

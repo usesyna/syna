@@ -3,12 +3,11 @@ import type { Role } from '@/api/hooks'
 import { projectTabs, tabPath, workspaceTabs } from './tabs'
 
 const company = (role: Role) => ({ kind: 'company' as const, role })
-const personal = { kind: 'personal' as const, role: 'owner' as const }
 const project = (role: Role) => ({ role })
 
 describe('projectTabs', () => {
   it('gives the people who manage a project every tab', () => {
-    expect(projectTabs(company('admin'), project('admin'))).toEqual([
+    expect(projectTabs(project('admin'))).toEqual([
       'overview',
       'review',
       'memories',
@@ -20,7 +19,7 @@ describe('projectTabs', () => {
   })
 
   it('gives an editor the tools but not the settings', () => {
-    expect(projectTabs(company('editor'), project('editor'))).toEqual([
+    expect(projectTabs(project('editor'))).toEqual([
       'overview',
       'review',
       'memories',
@@ -31,21 +30,17 @@ describe('projectTabs', () => {
   })
 
   it('gives a reader what they can read', () => {
-    expect(projectTabs(company('viewer'), project('viewer'))).toEqual([
-      'overview',
-      'memories',
-      'graph',
-    ])
+    expect(projectTabs(project('viewer'))).toEqual(['overview', 'memories', 'graph'])
   })
 
-  it('follows the role in the project, not in the workspace', () => {
-    expect(projectTabs(company('viewer'), project('admin'))).toContain('settings')
-    expect(projectTabs(company('editor'), project('viewer'))).not.toContain('review')
+  it('follows the project role', () => {
+    expect(projectTabs(project('admin'))).toContain('settings')
+    expect(projectTabs(project('viewer'))).not.toContain('review')
   })
 
-  it('has no settings in a personal workspace', () => {
-    expect(projectTabs(personal, project('owner'))).not.toContain('settings')
-    expect(projectTabs(personal, project('owner'))).toContain('health')
+  it('gives a project owner the settings and health tools', () => {
+    expect(projectTabs(project('owner'))).toContain('settings')
+    expect(projectTabs(project('owner'))).toContain('health')
   })
 })
 

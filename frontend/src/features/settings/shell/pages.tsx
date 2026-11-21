@@ -154,21 +154,21 @@ export function ProjectsListPage() {
   if (!showsProjects(workspace))
     return <Navigate to={settingsPaths.workspace(workspace.slug)} replace />
   const name = label(workspace)
-  const lists = projectLists(workspace, projects.data ?? [], filter, i18n.language)
+  const lists = projectLists(projects.data ?? [], filter, i18n.language)
   const row = (project: (typeof lists.all)[number]) => (
     <ListRow
       key={project.id}
       to={settingsPaths.project(workspace.slug, project.slug)}
       icon={<Avatar name={project.name} icon={project.icon} size="md" shape="square" decorative />}
       name={project.name}
-      end={projectAccess(workspace, project) === 'edit' ? undefined : t('shell.readOnly')}
+      end={projectAccess(project) === 'edit' ? undefined : t('shell.readOnly')}
     />
   )
   return (
     <Page
       eyebrow={<WorkspaceEyebrow workspace={workspace} />}
       title={t('shell.projectsPage.title', { name })}
-      lead={t('shell.projectsPage.lead')}
+      lead={workspace.kind === 'personal' ? undefined : t('shell.projectsPage.lead')}
     >
       {projects.isPending ? (
         <ListLoading rows={4} />
@@ -246,13 +246,17 @@ export function ProjectSettingsFrame() {
     return <LoadError error={projects.error} onRetry={() => void projects.refetch()} />
   }
   if (!project) return <NotFoundPage />
-  const editable = projectAccess(workspace, project) === 'edit'
+  const editable = projectAccess(project) === 'edit'
   return (
     <ProjectScopeContext.Provider value={project}>
       <Page
         eyebrow={frame?.eyebrow}
         title={t('shell.projectSettings', { name: project.name })}
-        lead={t('shell.lead.project', { name: project.name, workspace: label(workspace) })}
+        lead={
+          workspace.kind === 'personal'
+            ? t('project.personalLead')
+            : t('shell.lead.project', { name: project.name, workspace: label(workspace) })
+        }
         below={frame?.scope}
       >
         {editable ? (

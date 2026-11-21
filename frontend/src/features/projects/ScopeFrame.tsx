@@ -14,6 +14,7 @@ interface ScopeFrameProps {
   /** The project's mark, or nothing for "All projects". */
   leading?: ReactNode
   title: string
+  titleAction?: ReactNode
   /** One quiet line under the title. */
   meta?: ReactNode
   actions?: ReactNode
@@ -34,6 +35,7 @@ interface ScopeFrameProps {
 export function ScopeFrame({
   leading,
   title,
+  titleAction,
   meta,
   actions,
   tabs,
@@ -64,9 +66,12 @@ export function ScopeFrame({
           <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
             {leading}
             <div className="min-w-0">
-              <h1 className="truncate font-display text-2xl leading-tight font-bold tracking-display">
-                {title}
-              </h1>
+              <div className="flex min-w-0 items-center gap-1">
+                <h1 className="truncate font-display text-2xl leading-tight font-bold tracking-display">
+                  {title}
+                </h1>
+                {titleAction}
+              </div>
               {meta ? (
                 <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-subtle">
                   {meta}

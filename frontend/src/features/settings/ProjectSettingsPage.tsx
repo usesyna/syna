@@ -3,6 +3,7 @@ import { Lock, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -35,6 +36,7 @@ import { useMembers } from '@/features/people/api'
 import type { Member } from '@/features/people/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { visibilityChange } from './access'
@@ -60,7 +62,7 @@ export function ProjectSettingsPage() {
   const project = useProjectScope()!
   useScopedTitle(t('project.settings'))
 
-  if (workspace.kind === 'personal' || !isAdminRole(project.role)) {
+  if (!isAdminRole(project.role)) {
     return (
       <div className="px-4 pt-8 pb-16 sm:px-8">
         <EmptyState
@@ -76,7 +78,9 @@ export function ProjectSettingsPage() {
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
       <div className="max-w-200">
-        <p className="mb-8 max-w-(--measure) text-fg-muted">{t('project.lead')}</p>
+        <p className="mb-8 max-w-(--measure) text-fg-muted">
+          {t(workspace.kind === 'personal' ? 'project.personalLead' : 'project.lead')}
+        </p>
         <ProjectSettingsBody project={project} />
       </div>
     </div>
@@ -85,10 +89,28 @@ export function ProjectSettingsPage() {
 
 /** What the people who manage a project change in it: its settings, members and export. */
 export function ProjectSettingsBody({ project }: { project: Project }) {
+  const { t } = useTranslation('projects')
+  const workspace = useCurrentWorkspace()
+  const personal = workspace.kind === 'personal'
   return (
     <>
       <SettingsForm key={project.id} project={project} />
-      <ProjectMembers project={project} />
+      {personal ? (
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button asChild>
+            <Link to={paths.projectTab(workspace.slug, project.slug, 'sources')}>
+              {t('tabs.sources')}
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link to={paths.projectTab(workspace.slug, project.slug, 'automations')}>
+              {t('tabs.automations')}
+            </Link>
+          </Button>
+        </div>
+      ) : (
+        <ProjectMembers project={project} />
+      )}
       <ExportSection workspaceId={project.workspace_id} project={project} />
     </>
   )
@@ -102,8 +124,9 @@ function SettingsForm({ project }: { project: Project }) {
   const queryClient = useQueryClient()
   const notify = useToast()
   const levels = useLevels(workspace.id)
-  const access = useAccess(workspace.id)
-  const members = useProjectMembers(project.id)
+  const canChangeVisibility = workspace.kind !== 'personal'
+  const access = useAccess(workspace.id, canChangeVisibility)
+  const members = useProjectMembers(canChangeVisibility ? project.id : undefined)
   const [name, setName] = useState(project.name)
   const [icon, setIcon] = useState<string | null>(project.icon ?? null)
   const [visibility, setVisibility] = useState<Visibility>(project.visibility)
@@ -117,22 +140,15 @@ function SettingsForm({ project }: { project: Project }) {
 
   // Nobody assigns a level above their own clearance.
   const allowed = (levels.data ?? []).filter((item) => item.rank <= workspace.clearance_rank)
+  const visibilityChanged = canChangeVisibility && visibility !== project.visibility
   const changed =
     trimmed !== project.name ||
     icon !== (project.icon ?? null) ||
-    visibility !== project.visibility ||
+    visibilityChanged ||
     level !== project.default_level_rank ||
     review !== project.fact_review_mode
 
-  const body = (extra: { dry_run?: boolean; confirm_widening?: boolean } = {}) => ({
-    name: trimmed !== project.name ? trimmed : undefined,
-    icon: icon !== (project.icon ?? null) ? icon : undefined,
-    visibility: visibility !== project.visibility ? visibility : undefined,
-    default_level_rank: level !== project.default_level_rank ? level : undefined,
-    fact_review_mode: review !== project.fact_review_mode ? review : undefined,
-    ...extra,
-  })
-  const opening = visibility === 'workspace' && project.visibility !== 'workspace'
+  const opening = visibilityChanged && visibility === 'workspace'
 
   const preview = useMutation({
     mutationFn: () =>
@@ -153,8 +169,15 @@ function SettingsForm({ project }: { project: Project }) {
       unwrap(
         api.PATCH('/api/v1/projects/{project_id}', {
           params: { path: { project_id: project.id } },
-          // Widening is sent only after its audience was shown and confirmed.
-          body: body({ confirm_widening: opening && confirming }),
+          body: {
+            name: trimmed !== project.name ? trimmed : undefined,
+            icon: icon !== (project.icon ?? null) ? icon : undefined,
+            visibility: visibilityChanged ? visibility : undefined,
+            default_level_rank: level !== project.default_level_rank ? level : undefined,
+            fact_review_mode: review !== project.fact_review_mode ? review : undefined,
+            // Widening is sent only after its audience was shown and confirmed.
+            confirm_widening: opening && confirming ? true : undefined,
+          },
         }),
       ),
     onSuccess: async () => {
@@ -162,7 +185,8 @@ function SettingsForm({ project }: { project: Project }) {
       setWidening(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspace.id) }),
-        queryClient.invalidateQueries({ queryKey: settingsKeys.access(workspace.id) }),
+        canChangeVisibility &&
+          queryClient.invalidateQueries({ queryKey: settingsKeys.access(workspace.id) }),
       ])
       notify({ title: t('project.saved') })
     },
@@ -180,7 +204,7 @@ function SettingsForm({ project }: { project: Project }) {
   })
 
   const audience =
-    visibility !== project.visibility && access.data
+    visibilityChanged && access.data
       ? visibilityChange(
           access.data,
           project.id,
@@ -195,7 +219,7 @@ function SettingsForm({ project }: { project: Project }) {
     if (!trimmed || !changed) return
     // Who can open the project changes: show who gains or loses access first.
     if (opening) preview.mutate()
-    else if (visibility !== project.visibility) setConfirming(true)
+    else if (visibilityChanged) setConfirming(true)
     else save.mutate()
   }
 
@@ -221,23 +245,25 @@ function SettingsForm({ project }: { project: Project }) {
           />
         </FormField>
         <IconField value={icon} onChange={setIcon} help={t('project.iconHelp')} />
-        <ChoiceList<Visibility>
-          legend={t('project.visibility')}
-          value={visibility}
-          onValueChange={setVisibility}
-          choices={[
-            {
-              value: 'workspace',
-              label: t('project.workspace', { workspace: label }),
-              description: t('project.workspaceHelp'),
-            },
-            {
-              value: 'private',
-              label: t('project.private'),
-              description: t('project.privateHelp'),
-            },
-          ]}
-        />
+        {canChangeVisibility ? (
+          <ChoiceList<Visibility>
+            legend={t('project.visibility')}
+            value={visibility}
+            onValueChange={setVisibility}
+            choices={[
+              {
+                value: 'workspace',
+                label: t('project.workspace', { workspace: label }),
+                description: t('project.workspaceHelp'),
+              },
+              {
+                value: 'private',
+                label: t('project.private'),
+                description: t('project.privateHelp'),
+              },
+            ]}
+          />
+        ) : null}
         <FormField label={t('project.level')} help={t('project.levelHelp')}>
           <Select value={level} onChange={(event) => setLevel(Number(event.target.value))}>
             {allowed.map((item) => (

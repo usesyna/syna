@@ -17,6 +17,7 @@
     "cancel": "Annulla",
     "created": "Progetto «{{name}}» creato"
   },
+  "rename": "Rinomina progetto",
   "home": {
     "default": "Ogni spazio di lavoro parte con questo progetto. Usalo per tutto ciò che non appartiene a un progetto più specifico.",
     "private": "Privato",

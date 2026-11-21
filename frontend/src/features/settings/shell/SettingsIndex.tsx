@@ -49,16 +49,11 @@ export function recentFirst(
 }
 
 /** The projects of a workspace split for Settings: the ones the person changes, the others. */
-export function projectLists(
-  workspace: Pick<Workspace, 'kind'>,
-  projects: Project[],
-  filter: string,
-  language: string,
-) {
+export function projectLists(projects: Project[], filter: string, language: string) {
   const words = normalise(filter).trim()
   const sorted = [...projects].sort((a, b) => a.name.localeCompare(b.name, language))
   const matching = sorted.filter((project) => !words || normalise(project.name).includes(words))
-  const editable = (project: Project) => projectAccess(workspace, project) === 'edit'
+  const editable = (project: Project) => projectAccess(project) === 'edit'
   return {
     all: sorted,
     editable: matching.filter(editable),
@@ -68,16 +63,12 @@ export function projectLists(
 }
 
 /** The projects shown under a workspace before "All projects": the ones used last, else the first. */
-export function recentProjectsOf(
-  workspace: Pick<Workspace, 'kind'>,
-  projects: Project[],
-  recent: string[],
-) {
+export function recentProjectsOf(projects: Project[], recent: string[]) {
   const used = recent
     .map((slug) => projects.find((project) => project.slug === slug))
     .filter((project): project is Project => Boolean(project))
   if (used.length) return used.slice(0, RECENT_PROJECTS)
-  return projectLists(workspace, projects, '', 'en').editable.slice(0, RECENT_PROJECTS)
+  return projectLists(projects, '', 'en').editable.slice(0, RECENT_PROJECTS)
 }
 
 function useRole() {
@@ -476,15 +467,15 @@ function ProjectsBlock({
   const projects = useProjects(workspace.id).data ?? []
   const currentSlug =
     place?.scope === 'project' && place.workspace === workspace.slug ? place.project : undefined
-  const recent = recentProjectsOf(workspace, projects, recentProjects(workspace.slug))
+  const recent = recentProjectsOf(projects, recentProjects(workspace.slug))
   const currentProject = projects.find((project) => project.slug === currentSlug)
   const hidden = currentProject && !recent.some((project) => project.id === currentProject.id)
   const [all, setAll] = useState(Boolean(hidden))
   const [readOnly, setReadOnly] = useState(
-    Boolean(hidden && projectAccess(workspace, currentProject) !== 'edit'),
+    Boolean(hidden && projectAccess(currentProject) !== 'edit'),
   )
   const [filter, setFilter] = useState('')
-  const lists = projectLists(workspace, projects, filter, i18n.language)
+  const lists = projectLists(projects, filter, i18n.language)
 
   const projectRow = (project: Project) => (
     <Row
@@ -492,7 +483,7 @@ function ProjectsBlock({
       to={settingsPaths.project(workspace.slug, project.slug)}
       current={project.slug === currentSlug}
       icon={<Avatar name={project.name} icon={project.icon} size="xs" shape="square" decorative />}
-      locked={projectAccess(workspace, project) !== 'edit'}
+      locked={projectAccess(project) !== 'edit'}
       className="pl-6"
     >
       {project.name}
@@ -503,7 +494,9 @@ function ProjectsBlock({
     <div className="grid gap-px">
       <Sub className="grid pt-2.5 pl-6 text-fg-muted">
         {t('shell.projectsOf', { name: label(workspace) })}
-        <span className="font-normal text-fg-subtle">{t('shell.projectsScope')}</span>
+        {workspace.kind === 'personal' ? null : (
+          <span className="font-normal text-fg-subtle">{t('shell.projectsScope')}</span>
+        )}
       </Sub>
       {recent.map(projectRow)}
       {projects.length ? (
@@ -750,7 +743,7 @@ function PhoneWorkspaceBody({ workspace }: { workspace: Workspace }) {
   const { t } = useTranslation('settings')
   const label = useWorkspaceLabel()
   const projects = useProjects(showsProjects(workspace) ? workspace.id : undefined).data ?? []
-  const recent = recentProjectsOf(workspace, projects, recentProjects(workspace.slug))
+  const recent = recentProjectsOf(projects, recentProjects(workspace.slug))
   return (
     <>
       {workspaceSections(workspace).map((section) => (
@@ -768,7 +761,9 @@ function PhoneWorkspaceBody({ workspace }: { workspace: Workspace }) {
         <>
           <p className="border-b border-border pt-3 pb-1 pl-6 text-xs font-semibold text-fg-muted">
             {t('shell.projectsOf', { name: label(workspace) })}{' '}
-            <span className="font-normal text-fg-subtle">· {t('shell.projectsScope')}</span>
+            {workspace.kind === 'personal' ? null : (
+              <span className="font-normal text-fg-subtle">· {t('shell.projectsScope')}</span>
+            )}
           </p>
           {recent.map((project) => (
             <ListRow
@@ -784,7 +779,7 @@ function PhoneWorkspaceBody({ workspace }: { workspace: Workspace }) {
                   decorative
                 />
               }
-              meta={projectAccess(workspace, project) !== 'edit' ? t('shell.readOnly') : undefined}
+              meta={projectAccess(project) !== 'edit' ? t('shell.readOnly') : undefined}
             >
               {project.name}
             </ListRow>

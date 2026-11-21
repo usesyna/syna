@@ -39,6 +39,7 @@
   },
   "project": {
     "lead": "Change who can open this project and how its content starts out. Owners and admins of the workspace can always open it.",
+    "personalLead": "Set the default confidentiality level and choose when extracted facts are ready to use.",
     "open": "Open project",
     "settings": "Project settings",
     "name": "Project name",
