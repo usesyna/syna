@@ -486,8 +486,10 @@ async def test_recent_changes_watermark_seeks_the_requested_scope(
         return [plan, *(node for child in plan.get("Plans", []) for node in nodes(child))]
 
     plan = nodes(explained.scalar_one()[0]["Plan"])
-    [seek] = [node for node in plan if node.get("Relation Name") == model.__tablename__]
-    assert seek.get("Index Name") == f"ix_{model.__tablename__}_project_id_change_seq", plan
+    # Access checks may read the same table again; the feed's own scan is the index seek.
+    index = f"ix_{model.__tablename__}_project_id_change_seq"
+    [seek] = [node for node in plan if node.get("Index Name") == index]
+    assert seek.get("Relation Name") == model.__tablename__, plan
     assert seek.get("Scan Direction") == "Backward", plan
     assert "project_id =" in seek["Index Cond"], plan
     assert "change_seq >" in seek["Index Cond"], plan
