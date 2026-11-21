@@ -18,6 +18,7 @@ import { AgentCapabilities } from './AgentCapabilities'
 import { AgentLimits } from './AgentLimits'
 import { agentKeys, useClientConfig } from './api'
 import { ClientStep } from './ClientStep'
+import { ClaudeCodePage } from './ClaudeCodePage'
 import type { ClientId } from './snippets'
 import { Step } from './Step'
 import { TokenStep } from './TokenStep'
@@ -32,10 +33,12 @@ export function ConnectAgentPage() {
   const current = useCurrentWorkspace()
   const workspaces = useWorkspaces()
   const start = workspaces.find((item) => item.slug === params.get('workspace')) ?? current
-  const claudeCode = params.get('client') === 'claude-code'
+  if (params.get('client') === 'claude-code') {
+    return <ClaudeCodePage workspace={start} config={config} serverOff={<ServerOff />} />
+  }
 
   return (
-    <SettingsPage title={t(claudeCode ? 'claudeCode' : 'title')} lead={t('lead')}>
+    <SettingsPage title={t('title')} lead={t('lead')}>
       {config.isPending ? (
         <div aria-busy className="grid gap-4 py-2">
           <Skeleton className="w-1/2" />
@@ -49,7 +52,7 @@ export function ConnectAgentPage() {
       ) : (
         // Creating a token may ask for a fresh code from the authenticator app.
         <TwoStepConfirmProvider>
-          <Steps url={config.data.url} workspaceId={start.id} claudeCode={claudeCode} />
+          <Steps url={config.data.url} workspaceId={start.id} />
         </TwoStepConfirmProvider>
       )}
       <nav aria-label={t('manage.history')} className="mt-6 flex flex-wrap gap-2">
@@ -71,15 +74,7 @@ export function ConnectAgentPage() {
   )
 }
 
-function Steps({
-  url,
-  workspaceId,
-  claudeCode,
-}: {
-  url: string
-  workspaceId: string
-  claudeCode: boolean
-}) {
+function Steps({ url, workspaceId }: { url: string; workspaceId: string }) {
   const { t } = useTranslation('agents')
   const tokens = useTokens()
   const [choice, setChoice] = useState<TokenChoice>({
@@ -88,7 +83,6 @@ function Steps({
     existingId: null,
   })
   const [selectedClient, setClient] = useState<ClientId>('claude-code')
-  const client = claudeCode ? 'claude-code' : selectedClient
 
   const picked = tokens.data?.find((token) => token.id === choice.existingId && !isExpired(token))
   const tokenId = choice.created?.id ?? picked?.id ?? null
@@ -106,27 +100,20 @@ function Steps({
               onChange={setChoice}
               tokens={tokens.data ?? []}
               workspaceId={workspaceId}
-              defaultName={claudeCode ? t('client.names.claude-code') : undefined}
             />
           )}
         </Step>
-        <Step
-          number={2}
-          title={t('client.title')}
-          lead={claudeCode ? undefined : t('client.lead')}
-          locked={!ready}
-        >
+        <Step number={2} title={t('client.title')} lead={t('client.lead')} locked={!ready}>
           <ClientStep
-            client={client}
+            client={selectedClient}
             onClientChange={setClient}
             url={url}
             secret={choice.created?.token}
-            fixed={claudeCode}
           />
         </Step>
-        <Step number={3} title={t(claudeCode ? 'try.howItWorks' : 'try.title')} locked={!ready}>
+        <Step number={3} title={t('try.title')} locked={!ready}>
           <TryStep
-            client={client}
+            client={selectedClient}
             url={url}
             tokenId={tokenId}
             startCalls={picked?.mcp_calls ?? 0}

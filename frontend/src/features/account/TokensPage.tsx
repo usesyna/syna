@@ -3,17 +3,20 @@ import { ChevronRight, KeyRound } from 'lucide-react'
 import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { RecentWrites } from '@/features/agents/AgentHistory'
-import { agentActivityKey } from '@/features/agents/api'
+import { agentActivityKey, claudeBindingsKey, useClaudeBindings } from '@/features/agents/api'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
+import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { TokenReach } from './TokenReach'
 import { isExpired, tokenKeys, useTokens } from './tokens'
@@ -35,6 +38,7 @@ export function TokensPage({
   const { t, i18n } = useTranslation('agents')
   const { t: account } = useTranslation('account')
   const tokens = useTokens()
+  const bindings = useClaudeBindings()
   const [openToken, setOpenToken] = useState<string | null>(null)
   const [showRevoked, setShowRevoked] = useState(false)
   const [revoking, setRevoking] = useState<Token | null>(null)
@@ -98,6 +102,7 @@ export function TokensPage({
                 <TokenRow
                   key={token.id}
                   token={token}
+                  binding={bindings.data?.find((item) => item.token_id === token.id)}
                   weeklyWrites={weeklyWrites ? (weeklyWrites[token.id] ?? 0) : undefined}
                   open={openToken === token.id}
                   onToggle={() => setOpenToken(openToken === token.id ? null : token.id)}
@@ -130,12 +135,14 @@ export function TokensPage({
 
 function TokenRow({
   token,
+  binding,
   weeklyWrites,
   open,
   onToggle,
   onRevoke,
 }: {
   token: Token
+  binding?: Schemas['BindingOut']
   weeklyWrites?: number
   open: boolean
   onToggle: () => void
@@ -216,9 +223,26 @@ function TokenRow({
                     : account('tokens.noExpiry')}
                 </span>
               </dd>
+              {binding?.hooks.length ? (
+                <>
+                  <dt className="text-fg-subtle">{t('claude.hookDetails')}</dt>
+                  <dd className="flex flex-wrap gap-1.5">
+                    {binding.hooks.map((hook) => (
+                      <Badge key={hook}>{t(`claude.hook.${hook}.title`)}</Badge>
+                    ))}
+                  </dd>
+                </>
+              ) : null}
             </dl>
             <RecentWrites tokenId={token.id} />
-            <div className="flex justify-end border-t border-border px-4 py-2">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-2">
+              {binding ? (
+                <Button variant="ghost" size="sm" className="me-auto" asChild>
+                  <Link to={`${paths.tokens}/connect?client=claude-code&token=${token.id}`}>
+                    {t('claude.changeHooks')}
+                  </Link>
+                </Button>
+              ) : null}
               <Button
                 size="sm"
                 aria-label={account('tokens.revokeLabel', { name: token.name })}
@@ -247,6 +271,7 @@ function RevokeDialog({ token, onClose }: { token: Token; onClose: () => void })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: tokenKeys.all }),
         queryClient.invalidateQueries({ queryKey: agentActivityKey }),
+        queryClient.invalidateQueries({ queryKey: claudeBindingsKey }),
       ])
       notify({ title: t('tokens.revoked', { name: token.name }) })
       onClose()

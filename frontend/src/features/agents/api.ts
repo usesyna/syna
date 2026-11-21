@@ -30,3 +30,13 @@ export function useAgentActivity(
     enabled,
   })
 }
+
+export const claudeBindingsKey = ['claude-code', 'bindings'] as const
+
+export function useClaudeBindings(enabled = true) {
+  return useQuery({
+    queryKey: claudeBindingsKey,
+    queryFn: () => unwrap(api.GET('/api/v1/mcp/claude-code/bindings')),
+    enabled,
+  })
+}

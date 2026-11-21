@@ -189,6 +189,9 @@
     "target": "item",
     "open": "Open {{target}}",
     "tools": {
+      "claude_code_save": "Saved a Claude Code session note",
+      "claude_code_diary": "Logged a Claude Code session",
+      "claude_code_tasks": "Added a task reported by Claude Code",
       "create_whiteboard": "Created a whiteboard",
       "rename_whiteboard": "Renamed a whiteboard",
       "move_whiteboard": "Moved a whiteboard",

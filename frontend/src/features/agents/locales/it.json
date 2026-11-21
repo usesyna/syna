@@ -152,5 +152,106 @@
     "noMatches": "Nessuna attività corrisponde a questi filtri.",
     "newer": "Più recenti",
     "older": "Meno recenti"
+  },
+  "claude": {
+    "hookDetails": "Hook di Claude Code",
+    "changeHooks": "Cambia gli hook",
+    "lead": "Scegli cosa fa Syna mentre lavori. Un solo comando installa il collegamento MCP, gli hook scelti e un token limitato a un progetto. Puoi anche scaricare gli stessi file.",
+    "where": "Dove",
+    "repository": "Solo questo repository",
+    "global": "Tutto il computer",
+    "repositoryHelp": "Esegui il comando nel repository. Gli hook partono quando apri Claude Code lì.",
+    "globalHelp": "Gli hook usano il progetto Syna scelto in ogni cartella senza una propria installazione di Syna.",
+    "workspace": "Spazio di lavoro",
+    "project": "Progetto in Syna",
+    "level": "Fino al livello",
+    "levelHelp": "Claude Code legge fino a questo livello. I resoconti vengono salvati a questo livello.",
+    "chooseProject": "Scegli un progetto",
+    "emptyProjects": "Nessun progetto con l’accesso necessario per gli hook scelti.",
+    "hooks": "Cosa fa Syna",
+    "hookCount": "{{count}} hook su 4",
+    "noHooks": "Solo il collegamento MCP",
+    "read": "Legge",
+    "write": "Scrive",
+    "channel": "Scrivi anche in",
+    "noChannel": "Nessun avviso nel canale",
+    "channelHelp": "Scegli un canale pubblico di questo progetto a cui partecipi, al livello selezionato.",
+    "changeHelp": "Per cambiare gli hook, genera un nuovo link ed eseguilo nello stesso posto. Lo script sostituisce gli hook di Syna e conserva le altre impostazioni.",
+    "install": "Installa",
+    "yourCommand": "Il tuo comando",
+    "files": "File",
+    "command": "Comando",
+    "terminalRepo": "Terminale, nella cartella del repository",
+    "terminalGlobal": "Terminale",
+    "tokenRead": "Solo lettura",
+    "tokenWrite": "Legge e scrive",
+    "tokenScope": "Token Claude Code · {{access}} · {{project}} · fino a {{level}}",
+    "generate": "Genera un link nuovo",
+    "pendingCommand": "Preparazione del comando…",
+    "needsLink": "Genera un link per ottenere il comando.",
+    "expired": "Il link è scaduto. Generane uno nuovo.",
+    "linkHelp": "Il link scade tra 15 minuti. Usalo una volta sola per il comando, lo ZIP o il file del token. Il token viaggia dentro il download.",
+    "filesHelp": "Puoi scaricare ogni file una volta sola. Il file del token e lo ZIP contengono la credenziale. Tienili privati e proteggi il token installato con permessi 600.",
+    "prerequisites": "Servono Python 3 e una versione recente di Claude Code che supporti gli helper di autenticazione MCP.",
+    "writes": "Cosa scrive",
+    "preview": "Mostra cosa aggiunge a {{destination}}",
+    "download": "Scarica",
+    "downloadFile": "Scarica {{name}}",
+    "downloaded": "Scaricato",
+    "downloadError": "Scaricamento fallito. Genera un nuovo link se quello attuale è scaduto o già usato.",
+    "zip": "Scarica tutto, .zip",
+    "useFiles": "Scarica i file",
+    "useCommand": "Usa il comando",
+    "manualSteps": [
+      "Scarica lo ZIP e aprilo, oppure scarica un file alla volta.",
+      "Segui il README.txt per unire la configurazione e copiare ogni file.",
+      "Apri Claude Code e controlla il collegamento."
+    ],
+    "fileKind": {
+      "settings": "Impostazioni degli hook da unire",
+      "mcp": "Configurazione del server MCP da unire",
+      "token": "File privato del token",
+      "helper": "Script locale per gli hook e l’autenticazione",
+      "readme": "Istruzioni per installare e verificare"
+    },
+    "works": "Come sai che funziona",
+    "worksContext": "Se hai scelto il contesto all’avvio, quando apri Claude Code compare «Syna context».",
+    "worksWrite": "Per gli hook che scrivono, completa un turno e chiudi la sessione. Poi controlla il progetto selezionato.",
+    "worksMcp": "Esegui /mcp in Claude Code per controllare il collegamento con Syna.",
+    "worksList": "Controlla l’ultimo uso del token in",
+    "worksRetry": "Se l’installazione non è riuscita, genera un link nuovo ed esegui di nuovo il comando.",
+    "skillHeading": "Usi Claude sul web o sul desktop?",
+    "skillTitle": "La skill Syna per Claude sul web e sul desktop",
+    "skillBody": "La skill spiega come usare il collegamento MCP. Non contiene token né contenuti dei tuoi spazi. Carica lo ZIP nelle impostazioni delle skill di Claude.",
+    "skillDownload": "Scarica la skill",
+    "skillTopics": [
+      "Cerca prima di rispondere",
+      "Cita le fonti",
+      "Salva le decisioni",
+      "Rispetta i livelli",
+      "Segnala cosa manca"
+    ],
+    "hook": {
+      "context": {
+        "title": "Contesto all’avvio",
+        "body": "All’apertura ricevi le decisioni chiave, le pagine fissate e i task aperti. Al massimo 1.500 parole, dentro l’accesso del token.",
+        "sends": "Legge il contesto del progetto senza inviare dati del repository."
+      },
+      "save": {
+        "title": "Salva a fine lavoro",
+        "body": "Salva una nota nel progetto quando chiudi Claude Code.",
+        "sends": "Manda il riassunto, le decisioni e i percorsi dei file indicati da Claude Code."
+      },
+      "diary": {
+        "title": "Diario delle sessioni",
+        "body": "Salva una riga per sessione. Syna crea il database delle sessioni Claude Code al primo uso.",
+        "sends": "Manda il riassunto, il nome del repository e il branch."
+      },
+      "tasks": {
+        "title": "Task e avvisi",
+        "body": "Aggiunge i TODO e i problemi segnalati da Claude Code al database dei task del progetto.",
+        "sends": "Manda i titoli dei task segnalati."
+      }
+    }
   }
 }

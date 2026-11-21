@@ -152,5 +152,106 @@
     "noMatches": "No activity matches these filters.",
     "newer": "Newer",
     "older": "Older"
+  },
+  "claude": {
+    "hookDetails": "Claude Code hooks",
+    "changeHooks": "Change hooks",
+    "lead": "Choose what Syna does while you work. One command installs your MCP connection, the hooks you select, and a token limited to one Syna project. You can also download the files.",
+    "where": "Where",
+    "repository": "This repository",
+    "global": "This computer",
+    "repositoryHelp": "Run the command inside the repository. The hooks run there when you open Claude Code.",
+    "globalHelp": "The hooks use the selected Syna project in every folder without its own Syna install.",
+    "workspace": "Workspace",
+    "project": "Syna project",
+    "level": "Up to level",
+    "levelHelp": "Claude Code only reads up to this level. Reports are saved at this level.",
+    "chooseProject": "Select a project",
+    "emptyProjects": "There are no projects with the access these hooks require.",
+    "hooks": "What Syna does",
+    "hookCount": "{{count}} of 4 hooks",
+    "noHooks": "MCP connection only",
+    "read": "Reads",
+    "write": "Writes",
+    "channel": "Also post an alert to",
+    "noChannel": "No channel alert",
+    "channelHelp": "Choose a public channel you have joined in this project at the selected level.",
+    "changeHelp": "To change your selection later, generate a new link and run it in the same place. The installer replaces the Syna hooks and keeps your other settings.",
+    "install": "Install",
+    "yourCommand": "Your command",
+    "files": "Files",
+    "command": "Command",
+    "terminalRepo": "Terminal, in the repository",
+    "terminalGlobal": "Terminal",
+    "tokenRead": "Read only",
+    "tokenWrite": "Read and write",
+    "tokenScope": "Claude Code token · {{access}} · {{project}} · up to {{level}}",
+    "generate": "Generate a new link",
+    "pendingCommand": "Preparing your command…",
+    "needsLink": "Generate a link to get your command.",
+    "expired": "The link has expired. Generate a new one.",
+    "linkHelp": "The link expires after 15 minutes. Use it once for the command, ZIP, or token file. Your token travels inside the download.",
+    "filesHelp": "Each file can be downloaded once. The token file and ZIP contain your credential. Keep them private and protect the installed token with file mode 600.",
+    "prerequisites": "Requires Python 3 and a recent Claude Code with MCP header helper support.",
+    "writes": "What it writes",
+    "preview": "Show what it adds to {{destination}}",
+    "download": "Download",
+    "downloadFile": "Download {{name}}",
+    "downloaded": "Downloaded",
+    "downloadError": "Download failed. Generate a new link if this one was used or expired.",
+    "zip": "Download all as ZIP",
+    "useFiles": "Download the files",
+    "useCommand": "Use the command",
+    "manualSteps": [
+      "Download and open the ZIP, or download each file individually.",
+      "Follow README.txt to merge the configuration and place each file.",
+      "Open Claude Code and check the connection."
+    ],
+    "fileKind": {
+      "settings": "Claude Code hook settings to merge",
+      "mcp": "MCP server configuration to merge",
+      "token": "Private token file",
+      "helper": "Local hook and authentication helper",
+      "readme": "Installation and verification instructions"
+    },
+    "works": "How you know it works",
+    "worksContext": "With startup context selected, Claude Code shows “Syna context” when you open it.",
+    "worksWrite": "For write hooks, finish a turn and close the session, then check the selected project.",
+    "worksMcp": "Run /mcp in Claude Code to check the Syna connection.",
+    "worksList": "Check the token’s last use in",
+    "worksRetry": "If setup did not finish, generate a fresh link and run the command again.",
+    "skillHeading": "Using Claude on the web or desktop?",
+    "skillTitle": "The Syna skill for Claude web and desktop",
+    "skillBody": "The skill explains how to use your MCP connection. It contains no token or workspace content. Upload the ZIP in Claude’s skill settings.",
+    "skillDownload": "Download the skill",
+    "skillTopics": [
+      "Search before answering",
+      "Cite sources",
+      "Save decisions",
+      "Respect levels",
+      "Report what is missing"
+    ],
+    "hook": {
+      "context": {
+        "title": "Context at start",
+        "body": "Get key decisions, pinned pages, and open tasks when Claude Code opens. Up to 1,500 words within the token’s access.",
+        "sends": "Reads project context; sends no repository data."
+      },
+      "save": {
+        "title": "Save at the end",
+        "body": "Save a session note in the project when Claude Code closes.",
+        "sends": "Sends a summary, decisions and file paths written by Claude Code."
+      },
+      "diary": {
+        "title": "Session diary",
+        "body": "Save one row per session. Syna creates the Claude Code sessions database on first use.",
+        "sends": "Sends a summary, repository name and branch."
+      },
+      "tasks": {
+        "title": "Tasks and alerts",
+        "body": "Add TODOs and problems reported by Claude Code to the project’s Claude Code tasks database.",
+        "sends": "Sends the reported task titles."
+      }
+    }
   }
 }

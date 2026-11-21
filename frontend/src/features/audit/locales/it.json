@@ -189,6 +189,9 @@
     "target": "elemento",
     "open": "Apri {{target}}",
     "tools": {
+      "claude_code_save": "Ha salvato una nota di sessione di Claude Code",
+      "claude_code_diary": "Ha registrato una sessione di Claude Code",
+      "claude_code_tasks": "Ha aggiunto un task segnalato da Claude Code",
       "create_whiteboard": "Ha creato una lavagna",
       "rename_whiteboard": "Ha rinominato una lavagna",
       "move_whiteboard": "Ha spostato una lavagna",
