@@ -17046,6 +17046,18 @@
             "description": "When an item in the trash is removed for good.",
             "title": "Purge At"
           },
+          "review_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision of the fact's title and body.",
+            "title": "Review Revision"
+          },
           "review_status": {
             "anyOf": [
               {
@@ -17199,6 +17211,7 @@
           "provenance",
           "origin",
           "review_status",
+          "review_revision",
           "verified",
           "verified_by_id",
           "verified_at",
@@ -17370,6 +17383,18 @@
             "description": "When an item in the trash is removed for good.",
             "title": "Purge At"
           },
+          "review_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision of the fact's title and body.",
+            "title": "Review Revision"
+          },
           "review_status": {
             "anyOf": [
               {
@@ -17523,6 +17548,7 @@
           "provenance",
           "origin",
           "review_status",
+          "review_revision",
           "verified",
           "verified_by_id",
           "verified_at",
@@ -23972,6 +23998,18 @@
             "title": "Item Id",
             "type": "string"
           },
+          "review_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for approval. Use the revision you reviewed.",
+            "title": "Review Revision"
+          },
           "title": {
             "anyOf": [
               {
@@ -24157,6 +24195,18 @@
           },
           "decision": {
             "$ref": "#/components/schemas/ReviewDecision"
+          },
+          "review_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for approval. Use the revision you reviewed.",
+            "title": "Review Revision"
           },
           "title": {
             "anyOf": [
@@ -53392,6 +53442,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {

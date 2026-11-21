@@ -1206,6 +1206,7 @@ async def review_fact(
     fact_id: uuid.UUID,
     decision: ReviewDecision,
     *,
+    review_revision: str | None = None,
     title: str | None = None,
     body: str | None = None,
     expected_updated_at: datetime | None = None,
@@ -1240,6 +1241,19 @@ async def review_fact(
                 status.HTTP_403_FORBIDDEN,
                 "fact.self_review",
                 "You cannot approve this fact with your token.",
+            )
+    if decision is ReviewDecision.APPROVE:
+        if review_revision is None:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "fact.revision_required",
+                "A review revision is required to approve a fact.",
+            )
+        if review_revision != fact.review_revision:
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "fact.revision_conflict",
+                "The fact changed. Read it again before approving.",
             )
     changed = _apply_edit(fact, edits, principal)
     previous = fact.review_status

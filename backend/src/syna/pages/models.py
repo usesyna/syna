@@ -22,7 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base, string_enum
+from syna.db import Base, ChangeSequence, string_enum
 
 
 class PageKind(enum.StrEnum):
@@ -54,7 +54,7 @@ class PageRevisionAgent(enum.StrEnum):
     ASSISTANT = "assistant"
 
 
-class Page(Base):
+class Page(ChangeSequence, Base):
     """A node of the page tree.
 
     Invariants kept by ``syna.pages.service``: a page is in the project of its

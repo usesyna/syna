@@ -1,11 +1,16 @@
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from pydantic_core import to_json
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.db import SessionLocal
+from syna.memory import service as memory
 from syna.pages.models import Page, PageKind
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Api, World
@@ -184,7 +189,8 @@ async def test_recent_changes_drains_truncated_pages_with_tied_timestamps(
             if not payload["more"]:
                 assert "next_cursor" not in payload
                 break
-            assert "before advancing 'since'" in result.text
+            assert "same starting point and filters" in result.text
+            assert "checkpoint" not in result.data
             cursor = payload["next_cursor"]
             assert cursor == result.data["next_cursor"]
 
@@ -247,5 +253,59 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
     assert "Hidden project note" not in continued.dump()
     assert [entry["kind"] for entry in rows.data["changes"]] == ["row", "row"]
     assert rows.data["changes"][-1]["id"] == row["id"]
-    assert empty.data == {"changes": [], "more": False, "untrusted_content": True}
+    assert empty.data["changes"] == []
+    assert empty.data["more"] is False
+    assert empty.data["checkpoint"]
     assert invalid.error["code"] == "request.invalid"
+
+
+async def test_recent_changes_checkpoint_catches_late_commits_across_pages(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    since = await db.scalar(select(func.now()))
+    workspace_id, project_id = uuid.UUID(world.acme), uuid.UUID(world.general)
+    fields = {"workspace_id": workspace_id, "project_id": project_id, "level_rank": 0}
+    original = Page(kind=PageKind.DOC, title="Original", **fields)
+    db.add(original)
+    await db.commit()
+
+    writer_started = await db.scalar(select(func.now()))
+    original.title = "Edited by late writer"
+    original.updated_at = writer_started
+    late_note = await memory.create_note(
+        db, world.editor.principal, project_id=project_id, title="Late note", body="Note"
+    )
+    late_board = Whiteboard(title="Late board", **fields)
+    db.add(late_board)
+    await db.flush()
+
+    async with SessionLocal() as other:
+        settled = Page(kind=PageKind.DOC, title="Earlier commit", **fields)
+        other.add(settled)
+        await other.commit()
+        polled_at = await other.scalar(select(func.clock_timestamp()))
+
+    _, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        options = {"project_id": world.general, "kinds": ["doc", "source", "whiteboard"]}
+        since_options = {"since": since.isoformat(), "limit": 1, **options}
+        first = await asyncio.wait_for(ok(client, "recent_changes", **since_options), timeout=5)
+        assert first.data["changes"][0]["id"] == str(settled.id)
+        assert "checkpoint" not in first.data
+
+        await db.commit()
+        assert all(entry.updated_at < polled_at for entry in (original, late_note, late_board))
+        last = await ok(client, "recent_changes", **since_options, cursor=first.data["next_cursor"])
+        assert last.data["changes"] == []
+        assert last.data["more"] is False
+
+        resumed = await ok(client, "recent_changes", checkpoint=last.data["checkpoint"], **options)
+        assert {entry["id"]: entry["change"] for entry in resumed.data["changes"]} == {
+            str(original.id): "updated",
+            str(late_note.id): "created",
+            str(late_board.id): "created",
+        }
+        empty = await ok(client, "recent_changes", checkpoint=resumed.data["checkpoint"], **options)
+        assert empty.data["changes"] == []
+        invalid = await call(client, "recent_changes", checkpoint="invalid", **options)
+        assert invalid.error["code"] == "request.invalid"

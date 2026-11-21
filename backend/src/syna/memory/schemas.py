@@ -121,6 +121,7 @@ class MemoryItemOut(BaseModel):
     provenance: ProvenanceOut
     origin: FactOrigin | None = Field(description="Facts only: auto-extracted or written by hand.")
     review_status: ReviewStatus | None = Field(description="Facts only.")
+    review_revision: str | None = Field(description="The revision of the fact's title and body.")
     verified: bool = Field(description="Confirmed by a human.")
     verified_by_id: uuid.UUID | None
     verified_at: datetime | None
@@ -187,6 +188,7 @@ class MemoryItemOut(BaseModel):
             ),
             origin=item.origin,
             review_status=item.review_status,
+            review_revision=item.review_revision,
             verified=item.verified,
             verified_by_id=item.verified_by_id,
             verified_at=item.verified_at,
@@ -475,6 +477,9 @@ class ReviewCount(BaseModel):
 
 class ReviewRequest(BaseModel):
     decision: ReviewDecision
+    review_revision: str | None = Field(
+        default=None, description="Required for approval. Use the revision you reviewed."
+    )
     title: Title | None = Field(default=None, description="Correct the title before deciding.")
     body: Body | None = Field(default=None, description="Correct the text before deciding.")
 

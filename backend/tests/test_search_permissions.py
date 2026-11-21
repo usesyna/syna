@@ -381,7 +381,13 @@ async def test_facts_waiting_for_review_are_not_found(
 
     titles = [hit["title"] for hit in (await search_page(world.owner.client, "pending"))["hits"]]
     assert titles == []
-    await memory.review_fact(db, world.owner.principal, fact.id, memory.ReviewDecision.APPROVE)
+    await memory.review_fact(
+        db,
+        world.owner.principal,
+        fact.id,
+        memory.ReviewDecision.APPROVE,
+        review_revision=fact.review_revision,
+    )
     await db.commit()
     titles = [hit["title"] for hit in (await search_page(world.owner.client, "pending"))["hits"]]
     assert titles == ["Falcon pending"]

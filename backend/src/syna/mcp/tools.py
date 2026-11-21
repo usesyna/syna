@@ -24,10 +24,10 @@ from typing import Annotated, Any, Literal
 from pycrdt import Doc
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import to_json
-from sqlalchemy import Select, event, select, tuple_
+from sqlalchemy import Select, event, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import crypto, events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
 from syna.auth.principal import still_valid
@@ -1301,18 +1301,23 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
 _COMPACT_CHANGES_LIMIT = 100
 _COMPACT_CHANGES_BUDGET = 14_000
 _CHANGES_CONTINUATION = (
-    "More changes match. Pass 'next_cursor' as 'cursor' with the same 'since' and filters. "
-    "Drain all pages before advancing 'since'."
+    "More changes match. Pass 'next_cursor' as 'cursor' with the same starting point and filters."
 )
 
 type ChangeEntry = Page | MemoryItem | Whiteboard
 
 
 class RecentChanges(Arguments):
-    since: AwareDatetime = Field(description="Changes at or after this time (ISO 8601).")
+    since: AwareDatetime | None = Field(
+        default=None, description="Start with changes at or after this time (ISO 8601)."
+    )
+    checkpoint: str | None = Field(
+        default=None,
+        description="Resume polling from the last complete response. Use in place of since.",
+    )
     cursor: str | None = Field(
         default=None,
-        description="Next cursor from the previous call with the same since and filters.",
+        description="Next cursor from the previous page with the same starting point and filters.",
     )
     workspace_id: Id | None = Field(default=None, description="Only this workspace.")
     project_id: Id | None = Field(default=None, description="Only this project.")
@@ -1333,26 +1338,56 @@ class RecentChanges(Arguments):
     )
 
 
-def _changes_position(cursor: str) -> tuple[datetime, uuid.UUID]:
+def _encode_changes_checkpoint(position: int) -> str:
+    return crypto.encrypt(f"recent-changes:{position:020d}")
+
+
+def _decode_changes_checkpoint(checkpoint: str) -> int:
     try:
-        timestamp, entry_id = cursor.split("|", 1)
+        kind, _, position = crypto.decrypt(checkpoint).partition(":")
+        if kind == "recent-changes" and position.isascii() and position.isdecimal():
+            return int(position)
+    except crypto.DecryptionError:
+        pass
+    raise ToolError("request.invalid", "The recent changes checkpoint is invalid.")
+
+
+def _changes_position(cursor: str) -> tuple[datetime, uuid.UUID, str | None]:
+    try:
+        timestamp, _, rest = cursor.partition("|")
+        entry_id, _, checkpoint = rest.partition("|")
         updated_at = datetime.fromisoformat(timestamp)
         if updated_at.tzinfo is None:
             raise ValueError
-        return updated_at, uuid.UUID(entry_id)
+        return updated_at, uuid.UUID(entry_id), checkpoint or None
     except ValueError:
         raise ToolError("request.invalid", "The recent changes cursor is invalid.") from None
 
 
-def _changes_page_info(entries: list[ChangeEntry], emitted: int, more: bool) -> Json:
+def _changes_page_info(
+    entries: list[ChangeEntry], emitted: int, more: bool, checkpoint: str
+) -> Json:
     if not more:
-        return {"more": False}
+        return {"more": False, "checkpoint": checkpoint}
     last = entries[emitted - 1]
-    return {"more": True, "next_cursor": f"{last.updated_at.isoformat()}|{last.id}"}
+    return {"more": True, "next_cursor": f"{last.updated_at.isoformat()}|{last.id}|{checkpoint}"}
+
+
+def _change_kind(entry: ChangeEntry, since: datetime | None, after: int) -> str:
+    if since is not None:
+        created = entry.created_at >= since
+    else:
+        created = entry.created_change_seq is not None and entry.created_change_seq > after
+    return "created" if created else "updated"
 
 
 def _compact_changes(
-    entries: list[ChangeEntry], names: Names, since: datetime, more: bool
+    entries: list[ChangeEntry],
+    names: Names,
+    args: RecentChanges,
+    after: int,
+    more: bool,
+    checkpoint: str,
 ) -> Outcome:
     workspace_indices: dict[uuid.UUID, int] = {}
     project_indices: dict[uuid.UUID, int] = {}
@@ -1364,18 +1399,20 @@ def _compact_changes(
             "columns": ["id", "kind", "title", "updated_at", "change", "workspace", "project"],
             "places": places,
             "changes": changes,
-            **_changes_page_info(entries, len(changes), has_more),
+            **_changes_page_info(entries, len(changes), has_more, checkpoint),
         }
         text = "Nothing changed that you can read."
         if changes:
             text = (
-                f"{len(changes)} changes since {since.isoformat()}. "
+                f"{len(changes)} recent changes. "
                 "The workspace and project columns are zero-based indices into the corresponding "
                 "lists of [id, name] pairs in places."
             )
             if has_more:
                 text += f" {_CHANGES_CONTINUATION}"
             text += f"\n\n```json\n{to_json(data).decode()}\n```"
+        else:
+            text += f"\nCheckpoint for the next poll: {checkpoint}"
         return Outcome(data, text)
 
     for entry in entries:
@@ -1391,7 +1428,7 @@ def _compact_changes(
             "whiteboard" if isinstance(entry, Whiteboard) else entry.kind,
             title,
             entry.updated_at,
-            "created" if entry.created_at >= since else "updated",
+            _change_kind(entry, args.since, after),
             workspace_index,
             project_index,
         ]
@@ -1427,23 +1464,53 @@ def _compact_changes(
     description=(
         "What was created or updated since a time, newest first: memory items and pages you "
         "can read, including whiteboards, in a project, a workspace or everywhere. "
-        "Filter by kinds or use compact mode for an overview. Follow next_cursor with the same "
-        "since and filters until all pages are read, then advance since to the time of the "
-        "first call in that batch."
+        "Filter by kinds or use compact mode for an overview. Start with since. Follow "
+        "next_cursor with the same starting point and filters until the last page returns "
+        "a checkpoint. Pass that checkpoint in place of since on the next poll with the "
+        "same filters to include changes committed during the previous poll."
     ),
 )
 async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
+    if (args.since is None) == (args.checkpoint is None):
+        raise ToolError("request.invalid", "Provide either since or a recent changes checkpoint.")
     if args.project_id is not None:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
     if args.workspace_id is not None:
         await permissions.require_workspace_access(call.session, call.principal, args.workspace_id)
+    after = _decode_changes_checkpoint(args.checkpoint) if args.checkpoint is not None else 0
     position = _changes_position(args.cursor) if args.cursor is not None else None
+    if position is not None and position[2] is not None:
+        checkpoint = position[2]
+        through = _decode_changes_checkpoint(checkpoint)
+    else:
+        # Read the watermark in one snapshot. The sequence itself can be ahead
+        # of this snapshot when a writer is still committing.
+        through = (
+            await call.session.execute(
+                select(
+                    func.greatest(
+                        after,
+                        *(
+                            select(func.max(model.change_seq)).scalar_subquery()
+                            for model in (MemoryItem, Page, Whiteboard)
+                        ),
+                    )
+                )
+            )
+        ).scalar_one()
+        checkpoint = _encode_changes_checkpoint(through)
     entries: list[ChangeEntry] = []
 
     async def append_changes(stmt: Select, model: type[ChangeEntry]) -> None:
-        stmt = stmt.where(model.updated_at >= args.since)
+        if args.since is not None:
+            stmt = stmt.where(
+                model.updated_at >= args.since,
+                or_(model.change_seq.is_(None), model.change_seq <= through),
+            )
+        else:
+            stmt = stmt.where(model.change_seq > after, model.change_seq <= through)
         if position is not None:
-            stmt = stmt.where(tuple_(model.updated_at, model.id) < position)
+            stmt = stmt.where(tuple_(model.updated_at, model.id) < position[:2])
         entries.extend(
             await call.session.scalars(
                 stmt.order_by(model.updated_at.desc(), model.id.desc()).limit(args.limit + 1)
@@ -1484,11 +1551,11 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
     if isinstance(call.actor, McpActor) and (
         args.compact is True or (args.compact is None and args.limit >= _COMPACT_CHANGES_LIMIT)
     ):
-        return _compact_changes(entries, names, args.since, more)
+        return _compact_changes(entries, names, args, after, more, checkpoint)
     changes, lines = [], []
     for entry in entries:
         at = entry.updated_at
-        change = "created" if entry.created_at >= args.since else "updated"
+        change = _change_kind(entry, args.since, after)
         if isinstance(entry, Whiteboard):
             uri = content.whiteboard_uri(entry.id)
             changes.append(
@@ -1515,16 +1582,15 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
                 {"type": "memory_item", "change": change, "at": at, **_item_summary(entry, names)}
             )
             lines.append(f"- {at.isoformat()} {change}: {_item_line(entry, names)}")
-    page_info = _changes_page_info(entries, len(changes), more)
+    page_info = _changes_page_info(entries, len(changes), more, checkpoint)
     if more:
         lines.append(f"{_CHANGES_CONTINUATION} next_cursor = {page_info['next_cursor']}")
+    text = _lines("Recent changes:", lines, "Nothing changed that you can read.")
+    if not more:
+        text += f"\nCheckpoint for the next poll: {checkpoint}"
     return Outcome(
         {"changes": changes, **page_info},
-        _lines(
-            f"Changes since {args.since.isoformat()}:",
-            lines,
-            "Nothing changed that you can read.",
-        ),
+        text,
     )
 
 

@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { isSafeToBulkApprove } from './api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { approveAll, isSafeToBulkApprove, sendDecision } from './api'
 import type { ReviewEntry } from './api'
 import { highlight, keywords } from './highlight'
 
 function entry(evidence: Partial<ReviewEntry['evidence'][number]>[], reports = 0): ReviewEntry {
   return {
-    item: { kind: 'fact', review_status: 'pending' },
+    item: { id: 'fact-id', kind: 'fact', review_status: 'pending', review_revision: 'current' },
     body: 'x',
     evidence: evidence.map((item) => ({ state: 'available', changed: false, ...item })),
     reports: Array.from({ length: reports }, () => ({})),
@@ -19,6 +19,38 @@ describe('isSafeToBulkApprove', () => {
     expect(isSafeToBulkApprove(entry([{}, { state: 'restricted' }]))).toBe(false)
     expect(isSafeToBulkApprove(entry([{ changed: true }]))).toBe(false)
     expect(isSafeToBulkApprove(entry([{}], 1))).toBe(false)
+  })
+})
+
+describe('approval requests', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('sends the revision the edit was based on and each bulk entry’s revision', async () => {
+    const sent: unknown[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      sent.push(await request.json())
+      return Response.json({})
+    })
+    const fact = entry([{}])
+
+    await sendDecision(fact, 'approve')
+    await sendDecision(fact, 'approve', {
+      title: 'Corrected',
+      body: 'New body',
+      reviewRevision: 'before-refetch',
+    })
+    await approveAll([fact])
+
+    expect(sent).toEqual([
+      { decision: 'approve', review_revision: 'current' },
+      {
+        decision: 'approve',
+        review_revision: 'before-refetch',
+        title: 'Corrected',
+        body: 'New body',
+      },
+      { decisions: [{ item_id: 'fact-id', decision: 'approve', review_revision: 'current' }] },
+    ])
   })
 })
 

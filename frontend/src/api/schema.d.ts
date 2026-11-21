@@ -14937,6 +14937,11 @@ export interface components {
        * @description When an item in the trash is removed for good.
        */
       purge_at: string | null
+      /**
+       * Review Revision
+       * @description The revision of the fact's title and body.
+       */
+      review_revision: string | null
       /** @description Facts only. */
       review_status: components['schemas']['ReviewStatus'] | null
       /** Source Created At */
@@ -15054,6 +15059,11 @@ export interface components {
        * @description When an item in the trash is removed for good.
        */
       purge_at: string | null
+      /**
+       * Review Revision
+       * @description The revision of the fact's title and body.
+       */
+      review_revision: string | null
       /** @description Facts only. */
       review_status: components['schemas']['ReviewStatus'] | null
       /** Source Created At */
@@ -17836,6 +17846,11 @@ export interface components {
        */
       item_id: string
       /**
+       * Review Revision
+       * @description Required for approval. Use the revision you reviewed.
+       */
+      review_revision?: string | null
+      /**
        * Title
        * @description Correct the title before deciding.
        */
@@ -17909,6 +17924,11 @@ export interface components {
        */
       body?: string | null
       decision: components['schemas']['ReviewDecision']
+      /**
+       * Review Revision
+       * @description Required for approval. Use the revision you reviewed.
+       */
+      review_revision?: string | null
       /**
        * Title
        * @description Correct the title before deciding.
@@ -35757,6 +35777,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

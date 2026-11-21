@@ -158,6 +158,7 @@ async def get_manageable(
             .join(scope, reachable(principal, scope))
             .where(MemoryItem.id == item_id)
             .with_for_update(of=MemoryItem)
+            .execution_options(populate_existing=True)
         )
     ).one_or_none()
     if row is None:

@@ -66,6 +66,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'database_property.conversion_undo_conflict': 'conversionUndoConflict',
   'database_view.filter_revision_conflict': 'filterRevisionConflict',
   'database.conflict': 'databaseConflict',
+  'fact.revision_conflict': 'factRevisionConflict',
   'status.expiry_in_past': 'expiryInPast',
   'status.rate_limited': 'statusTooOften',
   'claude_code.https_required': 'claudeHttpsRequired',
@@ -137,6 +138,7 @@ type ErrorKey =
   | 'conversionUndoConflict'
   | 'filterRevisionConflict'
   | 'databaseConflict'
+  | 'factRevisionConflict'
   | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {

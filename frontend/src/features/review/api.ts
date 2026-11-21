@@ -6,6 +6,7 @@ import { memoryKeys } from '@/features/memories/api'
 
 export type ReviewEntry = Schemas['ReviewEntry']
 export type Decision = 'approve' | 'reject' | 'resolve' | 'dismiss'
+export type ReviewEdit = { title: string | null; body: string; reviewRevision: string | null }
 
 export const reviewKeys = {
   /** Every review count: refreshed after each decision. */
@@ -69,17 +70,16 @@ export function isSafeToBulkApprove(entry: ReviewEntry): boolean {
 }
 
 /** Sends one decision. Edits of the text go with an approval. */
-export async function sendDecision(
-  entry: ReviewEntry,
-  decision: Decision,
-  edit?: { title: string | null; body: string },
-) {
+export async function sendDecision(entry: ReviewEntry, decision: Decision, edit?: ReviewEdit) {
   if (decision === 'approve' || decision === 'reject') {
     return unwrap(
       api.POST('/api/v1/memory/items/{item_id}/review', {
         params: { path: { item_id: entry.item.id } },
         body: {
           decision,
+          ...(decision === 'approve'
+            ? { review_revision: edit ? edit.reviewRevision : entry.item.review_revision }
+            : {}),
           ...(edit ? { title: edit.title || undefined, body: edit.body } : {}),
         },
       }),
@@ -103,6 +103,7 @@ export async function approveAll(entries: ReviewEntry[]) {
         decisions: entries.map((entry) => ({
           item_id: entry.item.id,
           decision: 'approve' as const,
+          review_revision: entry.item.review_revision,
         })),
       },
     }),

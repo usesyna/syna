@@ -12,8 +12,8 @@ from syna.db import engine
 VERSIONS = Path(__file__).parent.parent / "migrations" / "versions"
 
 
-async def run_migration(revision: str) -> None:
-    """Run ``upgrade()`` of a revision again, on the data the test has written."""
+async def run_migration(revision: str, *, downgrade: bool = False) -> None:
+    """Run one revision directly on the data the test has written."""
     [path] = VERSIONS.glob(f"*_{revision}_*.py")
     spec = importlib.util.spec_from_file_location(f"migration_{revision}", path)
     assert spec is not None
@@ -21,9 +21,12 @@ async def run_migration(revision: str) -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    def upgrade(connection: Connection) -> None:
+    def migrate(connection: Connection) -> None:
         with Operations.context(MigrationContext.configure(connection)):
-            module.upgrade()
+            if downgrade:
+                module.downgrade()
+            else:
+                module.upgrade()
 
     async with engine.begin() as connection:
-        await connection.run_sync(upgrade)
+        await connection.run_sync(migrate)

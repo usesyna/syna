@@ -3,8 +3,10 @@
 import enum
 import uuid
 from datetime import datetime
+from hashlib import sha256
 from typing import Any, NamedTuple
 
+from pydantic_core import to_json
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -22,7 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base, UpdatedAtMixin, string_enum
+from syna.db import Base, ChangeSequence, UpdatedAtMixin, string_enum
 
 
 class MemoryKind(enum.StrEnum):
@@ -60,7 +62,7 @@ class ReportStatus(enum.StrEnum):
     DISMISSED = "dismissed"
 
 
-class MemoryItem(UpdatedAtMixin, Base):
+class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
     """One entry of the memory.
 
     ``workspace_id`` is repeated next to ``project_id`` so the database
@@ -230,6 +232,12 @@ class MemoryItem(UpdatedAtMixin, Base):
     evidence_changed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Some evidence was purged: set on the manual and verified facts that outlive it.
     evidence_lost: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+    @property
+    def review_revision(self) -> str | None:
+        if self.kind is MemoryKind.FACT:
+            return sha256(to_json([self.title, self.body])).hexdigest()
+        return None
 
 
 class FactEvidence(Base):

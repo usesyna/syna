@@ -79,7 +79,7 @@ On behalf of a caller (the principal's role, clearance and token limits apply):
   ``preview_level_change(...)`` -> ``AudienceChange``. Lowering is its own
   function on purpose: nothing lowers a level as a side effect.
 * ``trash_item(...)`` / ``restore_item(...)``.
-* ``review_fact(session, principal, fact_id, decision, title=, body=)`` and
+* ``review_fact(session, principal, fact_id, decision, review_revision=, title=, body=)`` and
   ``set_verified(session, principal, fact_id, verified)``.
 * ``report_item(session, principal, item_id, reason=, note=)`` and
   ``resolve_report(session, principal, report_id, resolution)``.

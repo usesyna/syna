@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base, string_enum
+from syna.db import Base, ChangeSequence, string_enum
 from syna.pages.models import ReferenceTarget
 
 
@@ -31,7 +31,7 @@ class MirrorState(enum.StrEnum):
     DONE = "done"
 
 
-class Whiteboard(Base):
+class Whiteboard(ChangeSequence, Base):
     """A whiteboard of a project, at its top level or under a page of the project.
 
     A whiteboard under a page is a leaf of the page tree: nothing goes under it.

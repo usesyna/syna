@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import DateTime, Enum, MetaData, Uuid, func, text
+from sqlalchemy import BigInteger, DateTime, Enum, MetaData, Uuid, func, text
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, SessionTransaction, mapped_column
@@ -47,6 +47,13 @@ class UpdatedAtMixin:
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), sort_order=101
     )
+
+
+class ChangeSequence:
+    """Positions assigned in commit order for the recent changes feed."""
+
+    change_seq: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    created_change_seq: Mapped[int | None] = mapped_column(BigInteger)
 
 
 def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> Enum:

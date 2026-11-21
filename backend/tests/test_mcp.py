@@ -400,7 +400,7 @@ async def test_no_tool_reaches_a_privilege_path(
             "list_review_items": {"project_id": world.general},
             "list_sources": {"project_id": world.general},
             "get_source": {"id": str(uuid.uuid4())},
-            "approve_fact": {"id": str(uuid.uuid4())},
+            "approve_fact": {"id": str(uuid.uuid4()), "review_revision": ""},
             "reject_fact": {"id": str(uuid.uuid4())},
             "get_backlinks": {"id": page_id},
             "give_feedback": {"kind": "other", "description": "Nothing to report."},

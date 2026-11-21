@@ -102,11 +102,12 @@ async def list_review_items(call: Call, args: ListReviewItems) -> Outcome:
                 **_item_summary(fact, names),
                 "body": fact.body,
                 "review_status": fact.review_status,
+                "review_revision": fact.review_revision,
                 "sources": sources,
             }
         )
         lines.append(
-            f"- {_item_line(fact, names)}\n  {excerpt(fact.body)}"
+            f"- {_item_line(fact, names)}\n  Review revision: {fact.review_revision}\n  {fact.body}"
             + "".join(
                 f"\n  source: {_item_line(entry.reference.item, names)}"
                 for entry in evidence[fact.id]
@@ -128,7 +129,13 @@ class DecideFact(Arguments):
     id: Id = Field(description="The id of a fact listed by list_review_items.")
 
 
-async def _decide(call: Call, fact_id: Id, decision: ReviewDecision) -> Outcome:
+class ApproveFact(DecideFact):
+    review_revision: str = Field(description="The review_revision of the fact you read.")
+
+
+async def _decide(
+    call: Call, fact_id: Id, decision: ReviewDecision, review_revision: str | None = None
+) -> Outcome:
     # Loaded and locked first, as the service does: one that cannot be reached answers
     # like one that does not exist, and a fact that was decided already is left alone.
     fact, _ = await memory_access.get_manageable(call.session, call.principal, fact_id)
@@ -138,7 +145,9 @@ async def _decide(call: Call, fact_id: Id, decision: ReviewDecision) -> Outcome:
             "This fact is not waiting for review: it was decided already, or its project "
             "saves facts approved.",
         )
-    fact = await memory.review_fact(call.session, call.principal, fact_id, decision)
+    fact = await memory.review_fact(
+        call.session, call.principal, fact_id, decision, review_revision=review_revision
+    )
     await _audit_write(
         call,
         workspace_id=fact.workspace_id,
@@ -161,19 +170,20 @@ async def _decide(call: Call, fact_id: Id, decision: ReviewDecision) -> Outcome:
 
 @tool(
     "approve_fact",
-    DecideFact,
+    ApproveFact,
     target="memory_item",
     writes=True,
     description=(
         "Approve a fact that waits for review in a project where you can edit: from then on "
-        "search, chat and agents can see it, at its level. It stays unverified: only a person "
-        "verifies a fact, in Syna. A fact that was decided already answers "
+        "search, chat and agents can see it, at its level. Pass the review_revision you read "
+        "in list_review_items. Read a changed fact again before approving it. It stays "
+        "unverified until a person verifies it in Syna. A fact that was decided already answers "
         "fact.not_pending. Approving a fact written by this token or by another agent "
         "acting for the same person answers fact.self_review."
     ),
 )
-async def approve_fact(call: Call, args: DecideFact) -> Outcome:
-    return await _decide(call, args.id, ReviewDecision.APPROVE)
+async def approve_fact(call: Call, args: ApproveFact) -> Outcome:
+    return await _decide(call, args.id, ReviewDecision.APPROVE, args.review_revision)
 
 
 @tool(

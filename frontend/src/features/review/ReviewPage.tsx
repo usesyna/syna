@@ -56,7 +56,7 @@ import {
   sendDecision,
   useReviewQueue,
 } from './api'
-import type { Decision, ReviewEntry } from './api'
+import type { Decision, ReviewEdit, ReviewEntry } from './api'
 import { highlight, keywords } from './highlight'
 
 // How long a decision can be taken back before it is sent.
@@ -65,7 +65,7 @@ const UNDO_WINDOW = 6000
 interface Pending {
   entry: ReviewEntry
   decision: Decision
-  edit?: { title: string | null; body: string }
+  edit?: ReviewEdit
   timer: number
 }
 
@@ -87,7 +87,7 @@ export function ReviewPage() {
   const [editing, setEditing] = useState(false)
   const [undo, setUndo] = useState<UndoMessage | null>(null)
   const [showKeys, setShowKeys] = useState(false)
-  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkEntries, setBulkEntries] = useState<ReviewEntry[] | null>(null)
   const [bulkPending, setBulkPending] = useState(false)
   const pending = useRef<Pending | null>(null)
 
@@ -115,9 +115,10 @@ export function ReviewPage() {
             return next
           })
           notify({ tone: 'error', title: t('failed'), description: errorMessage(error) })
+          void queryClient.invalidateQueries({ queryKey: memoryKeys.review(workspace.id) })
         })
     },
-    [queryClient, notify, t],
+    [queryClient, notify, t, workspace.id],
   )
 
   // Leaving the page sends what is still waiting for its undo window.
@@ -199,17 +200,18 @@ export function ReviewPage() {
   )
 
   async function bulkApprove() {
+    if (!bulkEntries) return
     setBulkPending(true)
     try {
       if (pending.current) {
         commit(pending.current)
         pending.current = null
       }
-      const result = await approveAll(safe)
+      const result = await approveAll(bulkEntries)
       const done = result.results.filter((outcome) => outcome.ok).map((outcome) => outcome.item_id)
       setDecided((set) => new Set([...set, ...done]))
       notify({ title: t('bulk.done', { count: done.length }) })
-      setBulkOpen(false)
+      setBulkEntries(null)
       void queryClient.invalidateQueries({ queryKey: memoryKeys.all })
     } catch (error) {
       notify({ tone: 'error', title: t('failed'), description: errorMessage(error) })
@@ -265,7 +267,7 @@ export function ReviewPage() {
               {more ? t('leftMore', { count: left }) : t('left', { count: left })}
             </span>
             {safe.length > 1 ? (
-              <Button size="sm" onClick={() => setBulkOpen(true)}>
+              <Button size="sm" onClick={() => setBulkEntries(safe)}>
                 <CheckCheck aria-hidden />
                 {t('bulk.action', { count: safe.length })}
               </Button>
@@ -341,10 +343,12 @@ export function ReviewPage() {
 
       <ShortcutsDialog open={showKeys} onOpenChange={setShowKeys} groups={shortcutGroups} />
       <ConfirmDialog
-        open={bulkOpen}
-        onOpenChange={setBulkOpen}
-        title={t('bulk.title', { count: safe.length })}
-        confirmLabel={t('bulk.confirm', { count: safe.length })}
+        open={bulkEntries !== null}
+        onOpenChange={(open) => {
+          if (!open) setBulkEntries(null)
+        }}
+        title={t('bulk.title', { count: bulkEntries?.length ?? 0 })}
+        confirmLabel={t('bulk.confirm', { count: bulkEntries?.length ?? 0 })}
         onConfirm={() => void bulkApprove()}
         pending={bulkPending}
       >
@@ -453,7 +457,7 @@ function EntryView({
   entry: ReviewEntry
   editing: boolean
   onEdit: (editing: boolean) => void
-  onDecide: (decision: Decision, edit?: { title: string | null; body: string }) => void
+  onDecide: (decision: Decision, edit?: ReviewEdit) => void
 }) {
   const { t } = useTranslation('review')
   const workspace = useCurrentWorkspace()
@@ -737,15 +741,16 @@ function EditForm({
 }: {
   entry: ReviewEntry
   onCancel: () => void
-  onSave: (edit: { title: string | null; body: string }) => void
+  onSave: (edit: ReviewEdit) => void
 }) {
   const { t } = useTranslation('review')
   const [title, setTitle] = useState(entry.item.title ?? '')
   const [body, setBody] = useState(entry.body)
+  const [reviewRevision] = useState(entry.item.review_revision)
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
-    if (body.trim()) onSave({ title: title.trim() || null, body })
+    if (body.trim()) onSave({ title: title.trim() || null, body, reviewRevision })
   }
 
   return (

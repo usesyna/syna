@@ -19,7 +19,7 @@ from syna import limits, permissions
 from syna.auth.principal import PrincipalDep
 from syna.automations import service as automations
 from syna.db import SessionDep
-from syna.errors import ApiError
+from syna.errors import ApiError, responses
 from syna.memory import access, service
 from syna.memory.access import ReferenceState
 from syna.memory.content import SourceItem
@@ -475,7 +475,7 @@ async def count_memory_review(
     return ReviewCount(count=count or 0)
 
 
-@router.post("/memory/items/{item_id}/review")
+@router.post("/memory/items/{item_id}/review", responses=responses(409))
 async def review_memory_fact(
     item_id: uuid.UUID, payload: ReviewRequest, principal: PrincipalDep, session: SessionDep
 ) -> MemoryItemOut:
@@ -484,7 +484,13 @@ async def review_memory_fact(
     Approving with changes to the text needs a browser session.
     """
     fact = await service.review_fact(
-        session, principal, item_id, payload.decision, title=payload.title, body=payload.body
+        session,
+        principal,
+        item_id,
+        payload.decision,
+        review_revision=payload.review_revision,
+        title=payload.title,
+        body=payload.body,
     )
     await session.commit()
     return MemoryItemOut.of(fact)
@@ -504,6 +510,7 @@ async def review_memory_facts(
                     principal,
                     decision.item_id,
                     decision.decision,
+                    review_revision=decision.review_revision,
                     title=decision.title,
                     body=decision.body,
                 )

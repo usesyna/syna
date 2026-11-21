@@ -392,15 +392,16 @@ async def test_http_token_fact_follows_project_review_mode(
         return
 
     url = f"/memory/items/{item['id']}/review"
+    decision = {"decision": "approve", "review_revision": item["review_revision"]}
     sibling, _ = await api.token(world.editor)
     for same_author in (author, sibling):
-        denied = await same_author.post(url, json={"decision": "approve"})
+        denied = await same_author.post(url, json=decision)
         assert denied.status_code == 403
         assert denied.json()["code"] == "fact.self_review"
     assert await status_of(world.viewer, item["id"]) == 404
 
     reviewer, _ = await api.token(world.admin)
-    approved = await reviewer.post(url, json={"decision": "approve"})
+    approved = await reviewer.post(url, json=decision)
     assert approved.status_code == 200, approved.text
     assert approved.json()["review_status"] == "approved"
     assert await status_of(world.viewer, item["id"]) == 200
@@ -438,7 +439,11 @@ async def test_token_approval_cannot_replace_fact_text(api: Api, world: World, f
     assert created.status_code == 201, created.text
     item_id = created.json()["id"]
     reviewer, _ = await api.token(world.editor)
-    decision = {"decision": "approve", field: "Replacement"}
+    decision = {
+        "decision": "approve",
+        "review_revision": created.json()["review_revision"],
+        field: "Replacement",
+    }
 
     refused = await reviewer.post(f"/memory/items/{item_id}/review", json=decision)
     assert refused.status_code == 403
@@ -456,7 +461,7 @@ async def test_token_approval_cannot_replace_fact_text(api: Api, world: World, f
     )
 
     approved = await reviewer.post(
-        f"/memory/items/{item_id}/review", json={"decision": "approve", field: pending[field]}
+        f"/memory/items/{item_id}/review", json={**decision, field: pending[field]}
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["review_status"] == "approved"
@@ -479,13 +484,14 @@ async def test_token_text_edit_returns_approved_fact_to_queue(api: Api, world: W
     retitled = await world.admin.client.patch(url, json={"title": "New title"})
     assert retitled.status_code == 200, retitled.text
     sibling, _ = await api.token(world.editor)
+    decision = {"decision": "approve", "review_revision": retitled.json()["review_revision"]}
     for same_writer in (writer, sibling):
-        denied = await same_writer.post(f"{url}/review", json={"decision": "approve"})
+        denied = await same_writer.post(f"{url}/review", json=decision)
         assert denied.status_code == 403
         assert denied.json()["code"] == "fact.self_review"
 
     reviewer, _ = await api.token(world.owner)
-    approved = await reviewer.post(f"{url}/review", json={"decision": "approve"})
+    approved = await reviewer.post(f"{url}/review", json=decision)
     assert approved.status_code == 200, approved.text
     visible = await get(world.viewer, item["id"])
     assert (visible["title"], visible["body"]) == ("New title", "Revised text")
@@ -502,13 +508,17 @@ async def test_rejecting_with_an_edit_records_the_writer(
     rejected = await token.post(url, json={"decision": "reject", "body": "Revised text"})
     assert rejected.status_code == 200, rejected.text
     assert rejected.json()["review_status"] == "rejected"
-    denied = await token.post(url, json={"decision": "approve"})
+    denied = await token.post(
+        url, json={"decision": "approve", "review_revision": rejected.json()["review_revision"]}
+    )
     assert denied.status_code == 403
     assert denied.json()["code"] == "fact.self_review"
 
     revised = await world.admin.client.patch(f"/memory/items/{item.id}", json={"body": "Fixed"})
     assert revised.status_code == 200, revised.text
-    approved = await token.post(url, json={"decision": "approve"})
+    approved = await token.post(
+        url, json={"decision": "approve", "review_revision": revised.json()["review_revision"]}
+    )
     assert approved.status_code == 200, approved.text
     assert (approved.json()["review_status"], approved.json()["excerpt"]) == ("approved", "Fixed")
 
@@ -547,7 +557,8 @@ async def test_pending_and_rejected_facts_are_invisible_outside_the_inbox(
     assert await status_of(world.editor, pending.id) == 200
 
     await world.editor.client.post(
-        f"/memory/items/{pending.id}/review", json={"decision": "approve"}
+        f"/memory/items/{pending.id}/review",
+        json={"decision": "approve", "review_revision": pending.review_revision},
     )
     assert await titles(world.viewer, kind="fact") == {"Pending fact"}
     assert [entry["title"] for entry in (await get(world.viewer, source.id))["facts"]] == [None]
@@ -1215,10 +1226,18 @@ async def test_approve_reject_and_edit_then_approve(
     third = await extracted(db, "Almost rihgt", source)
     review = world.editor.client.post
 
-    approved = await review(f"/memory/items/{first.id}/review", json={"decision": "approve"})
+    approved = await review(
+        f"/memory/items/{first.id}/review",
+        json={"decision": "approve", "review_revision": first.review_revision},
+    )
     rejected = await review(f"/memory/items/{second.id}/review", json={"decision": "reject"})
     corrected = await review(
-        f"/memory/items/{third.id}/review", json={"decision": "approve", "body": "Almost right"}
+        f"/memory/items/{third.id}/review",
+        json={
+            "decision": "approve",
+            "review_revision": third.review_revision,
+            "body": "Almost right",
+        },
     )
 
     assert [response.status_code for response in (approved, rejected, corrected)] == [200] * 3
@@ -1246,7 +1265,10 @@ async def test_approve_reject_and_edit_then_approve(
     assert {event["actor"]["user_id"] for event in decisions} == {str(world.editor.id)}
 
     # A decision can be reversed, and only facts are reviewed.
-    again = await review(f"/memory/items/{second.id}/review", json={"decision": "approve"})
+    again = await review(
+        f"/memory/items/{second.id}/review",
+        json={"decision": "approve", "review_revision": second.review_revision},
+    )
     assert again.json()["review_status"] == "approved"
     on_source = await review(f"/memory/items/{source.id}/review", json={"decision": "reject"})
     assert on_source.status_code == 422
@@ -1265,12 +1287,17 @@ async def test_batch_decisions_succeed_or_fail_one_by_one(db: AsyncSession, worl
     keep, drop, fix = [await extracted(db, body, source) for body in ("Keep", "Drop", "Fxi")]
     unreachable = await extracted(db, "Private", private)
     decisions = [
-        {"item_id": str(keep.id), "decision": "approve"},
+        {"item_id": str(keep.id), "decision": "approve", "review_revision": keep.review_revision},
         {"item_id": str(unreachable.id), "decision": "approve"},
         {"item_id": str(drop.id), "decision": "reject"},
         {"item_id": str(uuid.uuid4()), "decision": "approve"},
         {"item_id": str(source.id), "decision": "approve"},
-        {"item_id": str(fix.id), "decision": "approve", "body": "Fix"},
+        {
+            "item_id": str(fix.id),
+            "decision": "approve",
+            "review_revision": fix.review_revision,
+            "body": "Fix",
+        },
     ]
 
     response = await world.editor.client.post(
@@ -1298,6 +1325,59 @@ async def test_batch_decisions_succeed_or_fail_one_by_one(db: AsyncSession, worl
     assert too_many.status_code == 422
 
 
+@pytest.mark.parametrize(("batch", "field"), [(False, "body"), (True, "title")])
+async def test_approval_checks_the_reviewed_text_after_locking(
+    db: AsyncSession, world: World, batch: bool, field: str
+) -> None:
+    await queue_reviews(world, world.general)
+    pending = await extracted(
+        db, "Reviewed text", project_id=uuid.UUID(world.general), level_rank=0
+    )
+    item_id = str(pending.id)
+    [entry] = await inbox(world.admin)
+    revision = entry["item"]["review_revision"]
+
+    async def approve(**fields):
+        decision = {"decision": "approve", **fields}
+        if batch:
+            return await world.admin.client.post(
+                "/memory/review/decisions",
+                json={"decisions": [{"item_id": item_id, **decision}]},
+            )
+        return await world.admin.client.post(f"/memory/items/{item_id}/review", json=decision)
+
+    missing = await approve()
+    if batch:
+        [result] = missing.json()["results"]
+        assert not result["ok"]
+        assert result["error"] == "A review revision is required to approve a fact."
+    else:
+        assert missing.status_code == 422
+        assert missing.json()["code"] == "fact.revision_required"
+
+    await service.update_item(db, world.editor.principal, pending.id, {field: "Replacement"})
+    approval = asyncio.create_task(approve(review_revision=revision, body="Reviewer correction"))
+    await wait_until_blocked(approval)
+    assert not approval.done()
+    await db.commit()
+    stale = await approval
+    if batch:
+        [result] = stale.json()["results"]
+        assert not result["ok"]
+        assert result["error"] == "The fact changed. Read it again before approving."
+    else:
+        assert stale.status_code == 409
+        assert stale.json()["code"] == "fact.revision_conflict"
+    assert await status_of(world.viewer, item_id) == 404
+    current = await get(world.admin, item_id)
+    assert current[field] == "Replacement"
+    assert current["review_revision"] != revision
+
+    accepted = await approve(review_revision=current["review_revision"])
+    assert accepted.status_code == 200
+    assert (await get(world.viewer, item_id))[field] == "Replacement"
+
+
 async def test_verifying_needs_an_approved_fact(db: AsyncSession, world: World) -> None:
     await queue_reviews(world, world.general)
     source = await imported(db, world.general, "issue-1", level_rank=0)
@@ -1305,7 +1385,9 @@ async def test_verifying_needs_an_approved_fact(db: AsyncSession, world: World) 
     url = f"/memory/items/{pending.id}"
 
     early = await world.editor.client.put(f"{url}/verified", json={"verified": True})
-    await world.editor.client.post(f"{url}/review", json={"decision": "approve"})
+    await world.editor.client.post(
+        f"{url}/review", json={"decision": "approve", "review_revision": pending.review_revision}
+    )
     verified = await world.editor.client.put(f"{url}/verified", json={"verified": True})
     unverified = await world.editor.client.put(f"{url}/verified", json={"verified": False})
 
