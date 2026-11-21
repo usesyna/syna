@@ -98,6 +98,10 @@ class Source(Protocol):
 
     name: str
 
+    def tenancy(self) -> Select:
+        """Source id, workspace id and project id for internal delivery scheduling."""
+        ...
+
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
         """``SELECT id`` of the sources of this kind the principal can read now."""
         ...

@@ -455,6 +455,26 @@ async def _no_longer_valid(api: Api, token: str, email: str) -> None:
     assert signed_in.status_code == 401
 
 
+async def test_acceptance_keeps_a_valid_grant_for_a_trashed_channel(api: Api, world: World) -> None:
+    project = await api.create_project(world.owner, world.acme, "Projects in review")
+    active = await create_channel(world.owner, world.general, "welcome")
+    hidden = await create_channel(world.owner, project["id"], "planning", is_private=True)
+    token = await _invitation(world.owner, world.acme, "guest@example.com", active, hidden)
+    endpoint = f"/trash/project/{project['id']}"
+    assert (await world.owner.client.post(endpoint, json={"name": project["name"]})).is_success
+
+    client = api.client()
+    accepted = await client.post(
+        f"/auth/invites/{token}/accept", json={"name": "Gina Guest", "password": PASSWORD}
+    )
+    assert accepted.is_success, accepted.text
+    assert (await client.get(f"/conversations/{active['id']}")).is_success
+    hidden_url = f"/conversations/{hidden['id']}"
+    assert (await client.get(hidden_url)).status_code == 404
+    assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
+    assert (await client.get(hidden_url)).is_success
+
+
 async def test_acceptance_skips_channels_made_private_since_the_invitation(
     api: Api, world: World
 ) -> None:

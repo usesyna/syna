@@ -168,6 +168,9 @@ async def publish_notifications(session: AsyncSession, notifications: list[Notif
 class ConversationSource:
     name = "conversation"
 
+    def tenancy(self) -> Select:
+        return select(Conversation.id, Conversation.workspace_id, Conversation.project_id)
+
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
         """A token without the conversations option sees no conversation notification at
         all; one limited to projects or a level, none of a direct conversation: the

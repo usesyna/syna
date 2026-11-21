@@ -36,7 +36,14 @@ from syna.auth.models import User, avatar_url
 from syna.auth.principal import principal_of_user
 from syna.errors import ApiError
 from syna.messaging import conversations, presence
-from syna.messaging.access import ConversationAccess, lock_person, require_access
+from syna.messaging.access import (
+    ConversationAccess,
+    access_from_row,
+    active_conversation,
+    lock_person,
+    readable_conversations,
+    require_access,
+)
 from syna.messaging.models import (
     AuthorKind,
     Conversation,
@@ -284,7 +291,9 @@ async def invite_guests(
     )
 
 
-async def _still_granted(session: AsyncSession, invite: Invite) -> list[Conversation]:
+async def _still_granted(
+    session: AsyncSession, invite: Invite, *, include_trashed_projects: bool = False
+) -> list[Conversation]:
     """The conversations of a guest invitation it still opens, read again at acceptance.
 
     Nothing once the workspace has guests switched off or the inviter may no longer bring
@@ -322,11 +331,16 @@ async def _still_granted(session: AsyncSession, invite: Invite) -> list[Conversa
             )
         ):
             continue
-        try:
-            found = await require_access(session, inviter, conversation.id)
-        except ApiError:
+        row = (
+            await session.execute(
+                readable_conversations(
+                    inviter, include_trashed_projects=include_trashed_projects
+                ).where(Conversation.id == conversation.id)
+            )
+        ).one_or_none()
+        if row is None:
             continue
-        if is_admin or found.can_manage:
+        if is_admin or access_from_row(inviter, row).can_manage:
             granted.append(conversation)
     return granted
 
@@ -378,8 +392,15 @@ async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
         return
     user_id = event.actor_user_id
     await _hold_grant(session, invite)
-    granted = await _still_granted(session, invite)
-    if not granted:
+    granted = await _still_granted(session, invite, include_trashed_projects=True)
+    if not await session.scalar(
+        select(Conversation.id)
+        .where(
+            Conversation.id.in_([conversation.id for conversation in granted]),
+            active_conversation(Conversation.id),
+        )
+        .limit(1)
+    ):
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "invite.not_found", "This invitation is no longer valid"
         )

@@ -26,7 +26,7 @@ from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import jobs, weblinks
+from syna import events, jobs, permissions, weblinks
 from syna.auth.principal import principal_of_token, principal_of_user
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -341,6 +341,15 @@ async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage
     """Post it now as its author, or record why it cannot be posted. The row is locked."""
     if row.state is not ScheduledState.PENDING:
         return row
+    tenancy = (
+        await session.execute(
+            select(Conversation.workspace_id, Conversation.project_id).where(
+                Conversation.id == row.conversation_id
+            )
+        )
+    ).one_or_none()
+    if tenancy is not None and not await permissions.lock_active_tenancy(session, *tenancy):
+        return row
     # The author's membership and account, then the conversation, as posting locks it, then
     # the token: a member removed or suspended, an account deactivated or a token revoked
     # while the send waited for them is seen below, when sender and access are resolved.
@@ -447,6 +456,24 @@ async def sweep(session: AsyncSession) -> int:
     return len(stale)
 
 
+async def _resume_pending(session: AsyncSession, event: events.Event) -> None:
+    conversations = select(Conversation.id).where(
+        Conversation.workspace_id == event.workspace_id,
+        permissions.active_tenancy(Conversation.workspace_id, Conversation.project_id),
+    )
+    if event.action == "project.restore":
+        conversations = conversations.where(Conversation.project_id == event.target_id)
+    waiting = select(ScheduledMessage).where(
+        ScheduledMessage.conversation_id.in_(conversations),
+        ScheduledMessage.state == ScheduledState.PENDING,
+    )
+    for row in await session.scalars(waiting):
+        await _enqueue(session, row)
+
+
+events.subscribe(_resume_pending, actions=("workspace.restore", "project.restore"))
+
+
 # --- In the notification centre ------------------------------------------------------
 
 
@@ -454,6 +481,11 @@ class ScheduledSource:
     """A scheduled message that could not be sent, for its author only."""
 
     name = "scheduled_message"
+
+    def tenancy(self) -> Select:
+        return select(ScheduledMessage.id, Conversation.workspace_id, Conversation.project_id).join(
+            Conversation, Conversation.id == ScheduledMessage.conversation_id
+        )
 
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
         # Of the conversations the caller reads: none for a token without the option.

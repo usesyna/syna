@@ -57,6 +57,10 @@ class _TargetSource:
     def __init__(self, name: str) -> None:
         self.name = name
 
+    def tenancy(self) -> Select:
+        model = Page if self.name == "page" else MemoryItem
+        return select(model.id, model.workspace_id, model.project_id)
+
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
         if self.name == "page":
             stmt = (

@@ -19,7 +19,7 @@ too, as messaging does with deleted text; the mirror job writes what remains.
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs
@@ -71,7 +71,9 @@ async def _document(session: AsyncSession, page_id: uuid.UUID) -> document.Doc:
     )
 
 
-async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
+async def _blank(
+    session: AsyncSession, binding: AutomationPageBlock, *, refresh: bool = True
+) -> None:
     binding.input_ids = []
     binding.source_ids = []
     binding.content_hash = None
@@ -82,7 +84,7 @@ async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
     if document.blank_living_blocks(doc, {str(binding.rule_id)}):
         await _store(session, binding.page_id, doc)
         await memory.remove_page_mirror(session, binding.page_id, purge=True)
-    rule = await session.get(AutomationRule, binding.rule_id)
+    rule = await session.get(AutomationRule, binding.rule_id) if refresh else None
     if rule is not None:
         await jobs.enqueue(
             session,
@@ -134,22 +136,28 @@ async def purge_project_inputs(session: AsyncSession, project_id: uuid.UUID) -> 
         .order_by(MemoryItem.kind, MemoryItem.id)
     )
     blocks = derived.block_inputs
+    purged_rules = select(AutomationRule.id).where(AutomationRule.project_id == project_id)
+    purged_inputs = select(blocks.c.rule_id).where(
+        blocks.c.page_id == AutomationPageBlock.page_id,
+        blocks.c.project_id == project_id,
+    )
     bindings = list(
-        await session.scalars(
-            select(AutomationPageBlock)
+        await session.execute(
+            select(AutomationPageBlock, AutomationPageBlock.rule_id.in_(purged_rules))
             .join(Page)
             .where(
                 Page.project_id != project_id,
-                AutomationPageBlock.page_id == blocks.c.page_id,
-                AutomationPageBlock.rule_id == blocks.c.rule_id,
-                blocks.c.project_id == project_id,
+                or_(
+                    AutomationPageBlock.rule_id.in_(purged_rules),
+                    AutomationPageBlock.rule_id.in_(purged_inputs),
+                ),
             )
-            .distinct()
+            .order_by(Page.id, AutomationPageBlock.rule_id)
         )
     )
-    for binding in bindings:
-        if binding.input_ids:
-            await _blank(session, binding)
+    for binding, rule_purged in bindings:
+        if rule_purged or binding.input_ids:
+            await _blank(session, binding, refresh=not rule_purged)
     for item_id, kind in derived_items:
         if kind in (MemoryKind.FACT, MemoryKind.PAGE):
             await memory.purge_item(session, item_id, reason="source_project_purged")

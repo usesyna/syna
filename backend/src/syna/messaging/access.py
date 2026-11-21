@@ -141,11 +141,17 @@ def active_conversation(conversation_id: ColumnElement[uuid.UUID]) -> ColumnElem
 
 
 def readable_conversations(
-    principal: Principal, *, workspace_id: uuid.UUID | None = None
+    principal: Principal,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    include_trashed_projects: bool = False,
 ) -> Select[tuple[Conversation, ConversationMember | None, Role | None, int | None]]:
     """``SELECT conversation, membership of the caller, role and clearance in the project``
-    for every conversation the principal can read."""
-    scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
+    for every conversation the principal can read. Include trashed projects only
+    when validating grants that take effect on restore."""
+    scope = permissions.access_scope(
+        principal, workspace_id=workspace_id, include_trashed_projects=include_trashed_projects
+    ).cte()
     is_member = ConversationMember.id.is_not(None)
     channel = and_(
         Conversation.kind == ConversationKind.CHANNEL,

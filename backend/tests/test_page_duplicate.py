@@ -4,6 +4,7 @@ Acme's General project has the default level 10: owner (everything), admin (20),
 viewer (0).
 """
 
+import asyncio
 import json
 import uuid
 from pathlib import Path
@@ -255,19 +256,35 @@ async def test_who_may_duplicate_and_what_cannot_be_duplicated(api: Api, world: 
     }
 
 
-async def test_a_plain_duplicate_has_what_editors_just_typed(world: World) -> None:
+@pytest.mark.parametrize("include_subpages", [False, True])
+async def test_a_duplicate_has_what_editors_just_typed(
+    world: World, include_subpages: bool
+) -> None:
     page = await create(world.editor, world.general, "Plan", level_rank=0)
-    await store(page["id"], paragraph(t("Saved")))
+    source = (
+        await create(world.editor, world.general, "Details", parent_id=page["id"])
+        if include_subpages
+        else page
+    )
+    await store(source["id"], paragraph(t("Saved")))
 
     # An edit that is still in the room, not stored yet.
-    async with rooms.open(uuid.UUID(page["id"])) as room:
+    async with rooms.open(uuid.UUID(source["id"])) as room:
         room.apply_measured(
             lambda doc: document.append_content(doc, document.from_text("Typed just now")) or True
         )
         room.dirty = True
-        copy = await duplicate_of(world.editor, page["id"])
+        copy = await asyncio.wait_for(
+            duplicate_of(world.editor, page["id"], include_subpages=include_subpages), timeout=5
+        )
 
-    assert "Typed just now" in (await content_of(world.editor, copy["id"]))["text"]
+    copied_id = copy["id"]
+    if include_subpages:
+        response = await world.editor.client.get(f"/pages/{copied_id}/children")
+        assert response.is_success, response.text
+        [child] = response.json()
+        copied_id = child["id"]
+    assert "Typed just now" in (await content_of(world.editor, copied_id))["text"]
 
 
 # --- With sub-pages --------------------------------------------------------------

@@ -273,6 +273,48 @@ async def test_restore_retires_only_unused_default_replacements(world: World, ap
     assert (await world.owner.client.get(f"/pages/{kept['id']}")).status_code == 200
 
 
+async def test_restore_keeps_the_replacement_named_in_a_pending_invite(
+    world: World, api: Api
+) -> None:
+    endpoint = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(endpoint, json={"name": "General"})).is_success
+    replacement = await api.default_project(world.owner, world.acme)
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={
+            "email": "replacement-reader@example.com",
+            "role": "viewer",
+            "clearance_rank": 0,
+            "projects": [{"project_id": replacement["id"]}],
+        },
+    )
+    assert response.is_success, response.text
+    assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
+    assert (await api.default_project(world.owner, world.acme))["id"] == world.general
+    assert (await world.owner.client.get(f"/projects/{replacement['id']}")).is_success
+
+
+async def test_trash_preview_counts_only_message_attachments_the_owner_can_read(
+    world: World, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
+    channel = await create_channel(world.editor, world.general, "files")
+    attachment = f"/conversations/{channel['id']}/attachments"
+    summary = f"/trash/project/{world.general}/summary"
+    own = await world.owner.client.post(attachment, files={"file": ("own.txt", b"self")})
+    other = await world.editor.client.post(attachment, files={"file": ("other.txt", b"draft")})
+    assert own.is_success
+    assert other.is_success
+    assert (await world.owner.client.get(f"{attachment}/{other.json()['id']}")).status_code == 404
+    response = await world.owner.client.get(summary)
+    assert response.is_success, response.text
+    assert (response.json()["files"], response.json()["file_bytes"]) == (1, 4)
+
+    await post(world.editor, channel, "Published", attachment_ids=[other.json()["id"]])
+    response = await world.owner.client.get(summary)
+    assert (response.json()["files"], response.json()["file_bytes"]) == (2, 9)
+
+
 async def test_restore_defaults_out_of_order(world: World, api: Api) -> None:
     first = f"/trash/project/{world.general}"
     assert (await world.owner.client.post(first, json={"name": "General"})).is_success

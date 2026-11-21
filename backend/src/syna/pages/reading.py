@@ -12,6 +12,7 @@ from syna import derived
 from syna.errors import ApiError
 from syna.pages import document
 from syna.pages.models import Page, PageReference
+from syna.workspaces.models import Project
 
 # Stored edges have one row per target and carry no block identity.
 ActivePageReference = aliased(
@@ -64,6 +65,16 @@ async def contents(
 
 async def content(session: AsyncSession, page_id: uuid.UUID) -> Content:
     return (await contents(session, [page_id]))[page_id]
+
+
+async def lock_sources(session: AsyncSession, page_id: uuid.UUID) -> None:
+    inputs = derived.block_inputs
+    await session.execute(
+        select(Project.id)
+        .where(Project.id.in_(select(inputs.c.project_id).where(inputs.c.page_id == page_id)))
+        .order_by(Project.id)
+        .with_for_update(read=True)
+    )
 
 
 async def require_writable(session: AsyncSession, page_id: uuid.UUID) -> None:

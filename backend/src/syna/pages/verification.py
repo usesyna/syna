@@ -15,6 +15,7 @@ from sqlalchemy.orm import undefer
 from syna import events, permissions
 from syna.auth.models import User, UserKind
 from syna.errors import ApiError
+from syna.pages import reading
 from syna.pages.models import Page, PageKind, VerificationState
 from syna.pages.schemas import PageOwner, PageVerification
 from syna.permissions import Principal, Role
@@ -75,14 +76,17 @@ async def details(session: AsyncSession, found: PageAccess) -> PageVerification 
     )
 
 
-async def _lock(session: AsyncSession, found: PageAccess) -> PageAccess:
+async def _lock(
+    session: AsyncSession, found: PageAccess, *, verify_content: bool = False
+) -> PageAccess:
     from syna.pages import service
 
     project_id = found.page.project_id
     page_id = found.page.id
-    await session.execute(
-        select(Project.id).where(Project.id == project_id).with_for_update(read=True)
-    )
+    if not await permissions.lock_active_tenancy(session, found.page.workspace_id, project_id):
+        raise service._not_found("Page not found")
+    if verify_content:
+        await reading.lock_sources(session, page_id)
     await session.execute(select(Page.id).where(Page.id == page_id).with_for_update())
     current = await service.get_page(session, found.principal, page_id, in_trash=False)
     if current.page.project_id != project_id:
@@ -177,7 +181,7 @@ async def set_owner(session: AsyncSession, found: PageAccess, owner_id: uuid.UUI
 
 
 async def verify(session: AsyncSession, found: PageAccess) -> None:
-    current = await _lock(session, found)
+    current = await _lock(session, found, verify_content=True)
     if not can_verify(current):
         permissions.ensure_browser_session(current.principal)
         permissions.ensure_role(current.access, Role.EDITOR)
@@ -186,6 +190,7 @@ async def verify(session: AsyncSession, found: PageAccess) -> None:
     user = await session.get(User, actor)
     if user is None or user.kind is not UserKind.PERSON:
         raise ApiError(403, "page.verification_person_required", "A person must verify the page.")
+    await reading.require_writable(session, page.id)
     project = await session.get_one(Project, page.project_id, populate_existing=True)
     now = datetime.now(UTC)
     page.owner_id = page.owner_id or actor

@@ -30,6 +30,7 @@ import json
 import re
 import smtplib
 import ssl
+import uuid
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
@@ -656,14 +657,23 @@ async def send(email: Email) -> bool:
     return True
 
 
-async def enqueue(session: AsyncSession, email: Email) -> bool:
+async def enqueue(
+    session: AsyncSession,
+    email: Email,
+    *,
+    invitation: tuple[uuid.UUID, str] | None = None,
+) -> bool:
     """Send in the background once the caller commits. False when nothing will be sent."""
     if not configured() or not deliverable(email.to):
         return False
-    await jobs.enqueue(session, SEND_TASK, envelope=crypto.encrypt(json.dumps(asdict(email))))
+    args = {"envelope": crypto.encrypt(json.dumps(asdict(email)))}
+    if invitation is not None:
+        invite_id, token_hash = invitation
+        args.update(invite_id=str(invite_id), token_hash=token_hash)
+    await jobs.enqueue(session, SEND_TASK, **args)
     return True
 
 
-async def send_envelope(envelope: str) -> None:
-    """The task ``mail.send`` (declared in ``syna.notifications.tasks``)."""
-    await send(Email(**json.loads(crypto.decrypt(envelope))))
+def open_envelope(envelope: str) -> Email:
+    """Read the message stored by :func:`enqueue`."""
+    return Email(**json.loads(crypto.decrypt(envelope)))

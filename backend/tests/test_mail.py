@@ -23,6 +23,7 @@ from syna import cli, crypto, mail
 from syna.config import get_settings
 from syna.notifications import email as notification_email
 from syna.notifications.models import Notification
+from syna.notifications.tasks import send_mail
 from syna.pages import verification
 from syna.pages.models import Page
 from syna.palette_colors import COLOURS
@@ -30,6 +31,8 @@ from syna.realtime.models import RealtimeConnection
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, mention, post
+from .test_comments import mention as comment_mention
+from .test_comments import open_thread
 from .test_page_memory import create
 from .test_page_verification import expire
 
@@ -319,6 +322,33 @@ async def test_an_invitation_is_in_english_by_default(
     assert f"The link works until {mail.format_date(expires, 'en')}." in job["text"]
 
 
+@pytest.mark.parametrize("legacy_job", [False, True])
+async def test_invitation_mail_waits_for_its_project_to_be_restored(
+    db: AsyncSession, world: World, smtp: Outbox, legacy_job: bool
+) -> None:
+    invitation = await invite(world, projects=[{"project_id": world.general}])
+    query = text(
+        "SELECT args, scheduled_at FROM procrastinate_jobs WHERE task_name = 'mail.send' "
+        "ORDER BY id DESC LIMIT 1"
+    )
+    args, _ = (await db.execute(query)).one()
+    path = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(path, json={"name": "General"})).is_success
+    await send_mail.func(**({"envelope": args["envelope"]} if legacy_job else args))
+    assert smtp.messages == []
+    deferred_args, scheduled_at = (await db.execute(query)).one()
+    assert deferred_args == args
+    assert scheduled_at > datetime.now(UTC)
+
+    assert (await world.owner.client.post(f"{path}/restore")).is_success
+    restored_args, scheduled_at = (await db.execute(query)).one()
+    assert restored_args == args
+    assert scheduled_at <= datetime.now(UTC)
+    await send_mail.func(**restored_args)
+    assert len(smtp.messages) == 1
+    assert invitation["link"] in smtp.text()
+
+
 async def test_an_invitation_follows_the_invited_person_then_the_inviter(
     api: Api, db: AsyncSession, world: World, smtp: Outbox
 ) -> None:
@@ -491,6 +521,41 @@ async def test_pending_verification_email_is_requeued_after_project_restore(
     assert await send_due(db, rita, page["id"], source_type="page") == 0
     [message] = smtp.messages
     assert message["Subject"] == "Page verification expired in Shared policy"
+
+
+@pytest.mark.parametrize("source_type", ["page", "conversation"])
+async def test_mention_mail_waits_for_project_restore(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox, source_type: str
+) -> None:
+    if source_type == "page":
+        page = await create(world.owner, world.general, "Shared policy", level_rank=0)
+        source_id = page["id"]
+        await open_thread(world.owner, source_id, [comment_mention(rita)])
+    else:
+        channel = await create_channel(world.editor, world.general, "launch")
+        source_id = channel["id"]
+        await join(rita, channel)
+        await post(world.editor, channel, f"{mention(rita)} launch news")
+
+    endpoint = f"/trash/project/{world.general}"
+    client = world.owner.client
+    assert (await client.post(endpoint, json={"name": "General"})).is_success
+    assert await send_due(db, rita, source_id, source_type=source_type) == 0
+    notice = await db.scalar(select(Notification).where(Notification.user_id == rita.id))
+    assert notice is not None
+    assert notice.emailed_at is None
+    assert not smtp.messages
+    assert await notification_email.sweep(db) == 0
+
+    task = {"task": notification_email.EMAIL_TASK}
+    await db.execute(text("DELETE FROM procrastinate_jobs WHERE task_name = :task"), task)
+    await db.commit()
+    assert (await client.post(f"{endpoint}/restore")).is_success
+    assert await db.scalar(
+        text("SELECT args FROM procrastinate_jobs WHERE task_name = :task"), task
+    ) == {"user_id": str(rita.id), "source_type": source_type, "source_id": source_id}
+    assert await send_due(db, rita, source_id, source_type=source_type) == 1
+    assert len(smtp.messages) == 1
 
 
 async def test_an_unread_mention_is_e_mailed_once_without_its_text(

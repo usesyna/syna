@@ -70,7 +70,7 @@ test('offline edits survive the read-only snapshot and sync after restore', asyn
   await page.clock.install()
   let mode: 'online' | 'offline' | 'snapshot' = 'online'
   const connected: WebSocketRoute[] = []
-  await page.routeWebSocket(`**/realtime/pages/${doc.id}`, (socket) => {
+  await page.routeWebSocket(`**/realtime/pages/${doc.id}*`, (socket) => {
     if (mode === 'online') {
       connected.push(socket)
       socket.connectToServer()
@@ -85,7 +85,8 @@ test('offline edits survive the read-only snapshot and sync after restore', asyn
   )
   await page.goto(`/w/${workspace.slug}/p/${project.slug}/pages/${doc.id}`)
   const editor = page.locator('.syna-editor [contenteditable=true]').first()
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(editor).toContainText('Procedures for reviewers')
+  await expect(page.getByRole('main').getByText('Saved', { exact: true })).toBeVisible()
   mode = 'offline'
   for (const socket of connected) await socket.close({ code: 4000 })
   await expect(page.getByText('Offline, reconnecting', { exact: true })).toBeVisible()
@@ -97,10 +98,18 @@ test('offline edits survive the read-only snapshot and sync after restore', asyn
   await expect(page.getByText('Visible instructions', { exact: true })).toBeVisible()
   await expect(editor).toHaveCount(0)
   await expect(page.getByText('Keep this offline edit', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Unverified', exact: true }).click()
+  const verification = page.getByRole('dialog', { name: 'Verification' })
+  const verify = verification.getByRole('button', { name: 'Verify page' })
+  await expect(verification).toBeVisible()
+  await expect(verify).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.clock.fastForward(5_000)
   mode = 'online'
   await page.clock.fastForward(21_000)
   await expect(editor).toContainText('Keep this offline edit')
+  await page.getByRole('button', { name: 'Unverified', exact: true }).click()
+  await expect(verify).toBeEnabled()
   await expect
     .poll(async () => {
       const response = await page.request.get(`/api/v1/pages/${doc.id}/content`)

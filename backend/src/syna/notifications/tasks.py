@@ -7,12 +7,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import jobs, mail
 from syna.claude_code import notifications as _claude_code_notifications  # noqa: F401
 from syna.notifications import email, push
+from syna.workspaces import invites
 
 
 @jobs.task(mail.SEND_TASK)
-async def send_mail(*, envelope: str) -> None:
+async def send_mail(
+    *, envelope: str, invite_id: str | None = None, token_hash: str | None = None
+) -> None:
     """Send one e-mail composed earlier (an invitation)."""
-    await mail.send_envelope(envelope)
+    message = mail.open_envelope(envelope)
+    token_hash = token_hash or invites.legacy_email_token_hash(message.text)
+    if token_hash is not None:
+        await invites.deliver_email(
+            message, envelope, token_hash, invite_id=uuid.UUID(invite_id) if invite_id else None
+        )
+    else:
+        await mail.send(message)
 
 
 @jobs.task(email.EMAIL_TASK)

@@ -55,7 +55,7 @@ from .automation_support import (
 )
 from .conftest import BACKEND_DIR, Actor, Api, World, wait_for_waiters
 from .database_support import create_database, create_row
-from .messaging import create_channel, history
+from .messaging import create_channel, history, post
 from .search_support import imported, note, search
 from .test_database_view_block import view_block
 from .test_exports import build, download
@@ -946,6 +946,47 @@ async def test_a_digest_page_never_cites_what_its_readers_cannot_read(
         assert (await session.get(Page, uuid.UUID(page["id"]))).title == "Weekly"
 
 
+async def test_purging_a_rule_project_blanks_its_block_on_a_moved_page(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule_project = await api.create_project(world.owner, world.acme, "Old plans")
+    source_project = await api.create_project(world.owner, world.acme, "Vendors")
+    source = await note(
+        db, world.owner, source_project["id"], "Contract", "vendor risk: exclusive supplier"
+    )
+    page = await create(world.owner, rule_project["id"], "Risks")
+    rule = await add_block(world.owner, page, project_ids=[source_project["id"]])
+    await run_due()
+    binding = await db.scalar(
+        select(AutomationPageBlock).where(AutomationPageBlock.rule_id == uuid.UUID(rule["id"]))
+    )
+    assert binding.input_ids == [source.id]
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+    moved = await world.owner.client.post(
+        f"/pages/{page['id']}/move", json={"project_id": world.general, "parent_id": None}
+    )
+    assert moved.is_success, moved.text
+    for project in (rule_project, source_project):
+        response = await world.owner.client.post(
+            f"/trash/project/{project['id']}", json={"name": project["name"]}
+        )
+        assert response.is_success, response.text
+    assert (await content(world.owner, page))["snapshot_only"]
+
+    rule_project_id = uuid.UUID(rule_project["id"])
+    await db.execute(
+        sa_update(Project)
+        .where(Project.id == rule_project_id)
+        .values(trashed_at=datetime.now(UTC) - timedelta(days=31))
+    )
+    assert await trash.purge(db, "project", rule_project_id)
+    await db.commit()
+    after = await content(world.owner, page)
+    assert not after["snapshot_only"]
+    assert "Everything is on track." not in after["text"]
+
+
 async def test_channel_digest_is_withheld_when_an_uncited_input_is_trashed(
     api: Api, world: World, model: FakeModel, db: AsyncSession
 ) -> None:
@@ -982,9 +1023,28 @@ async def test_channel_digest_is_withheld_when_an_uncited_input_is_trashed(
     [hidden] = (await history(world.owner, channel))["items"]
     assert (hidden["withheld"], hidden["body"], hidden["mentions"]) == (True, "", [])
     assert await resolve(db, audience, [world.owner.id]) == set()
+
+    visible = await post(world.owner, channel, "Delivery is on schedule.")
+    search_path = f"/workspaces/{world.acme}/messages/search"
+    params = {"q": "delivery", "limit": 1}
+    first = await world.owner.client.get(search_path, params=params)
+    assert first.is_success, first.text
+    assert [item["id"] for item in first.json()["items"]] == [visible["id"]]
+    assert first.json()["has_more"] is False
+    next_page = await world.owner.client.get(search_path, params={**params, "offset": 1})
+    assert next_page.json() == {"items": [], "has_more": False}
+
     assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
-    [restored] = (await history(world.owner, channel))["items"]
+    restored = next(
+        item
+        for item in (await history(world.owner, channel))["items"]
+        if item["id"] == before["id"]
+    )
     assert restored["body"] == before["body"]
+    first = await world.owner.client.get(search_path, params=params)
+    assert first.json()["has_more"] is True
+    next_page = await world.owner.client.get(search_path, params={**params, "offset": 1})
+    assert [item["id"] for item in next_page.json()["items"]] == [before["id"]]
 
 
 async def test_http_content_cannot_replace_a_read_only_snapshot(
@@ -1013,6 +1073,32 @@ async def test_http_content_cannot_replace_a_read_only_snapshot(
 
     assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
     assert await content(world.editor, page) == before
+
+
+async def test_a_redacted_page_cannot_be_verified_until_its_source_is_restored(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    source = await api.create_project(world.owner, world.acme, "Vendors")
+    await note(db, world.owner, source["id"], "Contract", "vendor risk: exclusive supplier")
+    page = await create(world.owner, world.general, "Risks")
+    await add_block(world.owner, page)
+    await run_due()
+    assert "Everything is on track." in (await content(world.editor, page))["text"]
+
+    endpoint = f"/trash/project/{source['id']}"
+    assert (await world.owner.client.post(endpoint, json={"name": source["name"]})).is_success
+    assert (await content(world.editor, page))["snapshot_only"]
+    page_url = f"/pages/{page['id']}"
+    refused = await world.editor.client.post(f"{page_url}/verification")
+    assert (refused.status_code, refused.json()["code"]) == (409, "page.snapshot_only")
+
+    assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
+    restored = await world.editor.client.get(page_url)
+    assert restored.json()["verification"]["state"] == "unverified"
+    verified = await world.editor.client.post(f"{page_url}/verification")
+    assert verified.is_success, verified.text
+    assert verified.json()["verification"]["state"] == "verified"
 
 
 async def test_a_living_block_sends_only_passages_within_the_ceiling(

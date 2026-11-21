@@ -319,9 +319,9 @@ async def lock_active_tenancy(
     return project is not None and project.trashed_at is None
 
 
-def _reachable_projects(stmt: Select) -> Select:
+def _reachable_projects(stmt: Select, *, include_trashed_projects: bool = False) -> Select:
     """Join every membership that gives access to the projects it reaches."""
-    return (
+    stmt = (
         stmt.select_from(WorkspaceMember)
         .join(Project, Project.workspace_id == WorkspaceMember.workspace_id)
         .outerjoin(
@@ -333,7 +333,6 @@ def _reachable_projects(stmt: Select) -> Select:
         )
         .where(
             _HAS_ACCESS,
-            Project.trashed_at.is_(None),
             active_workspace(Project.workspace_id),
             # A guest reaches no project, whatever the project memberships say.
             _NOT_GUEST,
@@ -344,6 +343,9 @@ def _reachable_projects(stmt: Select) -> Select:
             ),
         )
     )
+    if not include_trashed_projects:
+        stmt = stmt.where(Project.trashed_at.is_(None))
+    return stmt
 
 
 # Workspaces whose setting ``require_two_step`` is on.
@@ -432,6 +434,7 @@ def access_scope(
     *,
     workspace_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
+    include_trashed_projects: bool = False,
 ) -> Select:
     """``SELECT workspace_id, project_id, role, clearance_rank``: one row per reachable project."""
     stmt = _reachable_projects(
@@ -440,7 +443,8 @@ def access_scope(
             Project.id.label("project_id"),
             _role(_PROJECT_ROLE, viewer=principal.read_only).label("role"),
             _clearance(principal).label("clearance_rank"),
-        )
+        ),
+        include_trashed_projects=include_trashed_projects,
     ).where(*_memberships(principal, workspace_id))
     if principal.project_ids is not None:
         stmt = stmt.where(Project.id.in_(principal.project_ids))

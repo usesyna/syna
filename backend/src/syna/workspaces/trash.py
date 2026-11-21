@@ -22,6 +22,7 @@ from syna.exports.models import Export
 from syna.memory.models import MemoryItem
 from syna.messaging.access import readable_conversations
 from syna.messaging.integration_models import Bot, BotDelivery
+from syna.messaging.messages import attachment_visible
 from syna.messaging.models import Conversation, MessageAttachment
 from syna.notifications import email as notification_email
 from syna.pages.models import Page, PageKind
@@ -33,6 +34,7 @@ from syna.whiteboards.service import visible_whiteboards
 from syna.workspaces import service
 from syna.workspaces.models import (
     FactReviewMode,
+    Invite,
     MembershipStatus,
     Project,
     ProjectVisibility,
@@ -201,7 +203,9 @@ async def summary(
         permissions.content_visible(principal, scope, Attachment.project_id, Attachment.level_rank),
     )
     message_files = select(MessageAttachment.attachment_id).where(
-        MessageAttachment.conversation_id.in_(select(conversation_ids.c.id))
+        MessageAttachment.conversation_id.in_(select(conversation_ids.c.id)),
+        attachment_visible(principal.user_id),
+        MessageAttachment.attachment_id == Attachment.id,
     )
     files, file_bytes = (
         await session.execute(
@@ -209,7 +213,7 @@ async def summary(
             .select_from(Attachment)
             .where(
                 Attachment.trashed_at.is_(None),
-                or_(Attachment.id.in_(project_files), Attachment.id.in_(message_files)),
+                or_(Attachment.id.in_(project_files), message_files.exists()),
             )
         )
     ).one()
@@ -466,6 +470,12 @@ async def _retire_replacement(session: AsyncSession, target: Project) -> None:
         select(literal(1)).where(PersonalAccessToken.project_ids.contains([replacement])),
         select(literal(1)).where(Export.contents["project_ids"].contains(project_ids)),
         select(literal(1)).where(
+            Invite.workspace_id == target.workspace_id,
+            Invite.accepted_at.is_(None),
+            Invite.expires_at > func.now(),
+            Invite.project_memberships.contains([{"project_id": str(replacement)}]),
+        ),
+        select(literal(1)).where(
             or_(
                 AutomationRule.conditions["project_ids"].contains(project_ids),
                 AutomationRule.action["project_ids"].contains(project_ids),
@@ -524,7 +534,7 @@ async def restore(
         target.was_default_when_trashed = False
     target.trashed_at = None
     await session.flush()
-    await notification_email.resume_verification(
+    await notification_email.resume_pending(
         session, _workspace_id(target), target.id if isinstance(target, Project) else None
     )
     await _record(session, target, kind, "restore", server=server)

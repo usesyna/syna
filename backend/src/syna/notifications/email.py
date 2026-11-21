@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, literal, select, union_all, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, mail, permissions, realtime, weblinks
@@ -34,7 +34,6 @@ from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.notifications import preferences, registry, service
 from syna.notifications.models import Notification, NotificationSettings
-from syna.pages.models import Page
 from syna.workspaces.models import Workspace
 
 logger = logging.getLogger("syna.notifications")
@@ -239,27 +238,43 @@ async def schedule(session: AsyncSession, created: list[Notification]) -> None:
 registry.add_delivery(schedule)
 
 
-async def resume_verification(
+def _source_tenancies():
+    return union_all(
+        *(
+            source.tenancy().add_columns(literal(source.name).label("source_type"))
+            for source in registry.sources()
+        )
+    ).subquery()
+
+
+async def resume_pending(
     session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID | None
 ) -> None:
-    """Requeue pending expiry mail when its page's tenancy is restored."""
+    """Requeue pending mail for the sources that became active again."""
+    sources = _source_tenancies()
     stmt = (
         select(Notification.user_id, Notification.source_id)
-        .join(Page, Page.id == Notification.source_id)
+        .add_columns(Notification.source_type)
+        .join(
+            sources,
+            and_(
+                sources.c.source_type == Notification.source_type,
+                sources.c.id == Notification.source_id,
+                sources.c.workspace_id == Notification.workspace_id,
+            ),
+        )
         .where(
             Notification.workspace_id == workspace_id,
-            Notification.source_type == "page",
-            Notification.kind == "page_verification_expired",
             Notification.emailed_at.is_(None),
             Notification.read_at.is_(None),
-            permissions.active_project(Page.project_id),
+            permissions.active_tenancy(sources.c.workspace_id, sources.c.project_id),
         )
         .distinct()
     )
     if project_id is not None:
-        stmt = stmt.where(Page.project_id == project_id)
-    for user_id, page_id in (await session.execute(stmt)).all():
-        await _enqueue(session, user_id, "page", page_id, timedelta(seconds=1))
+        stmt = stmt.where(sources.c.project_id == project_id)
+    for user_id, source_id, source_type in (await session.execute(stmt)).all():
+        await _enqueue(session, user_id, source_type, source_id, timedelta(seconds=1))
 
 
 async def sweep(session: AsyncSession) -> int:
@@ -267,6 +282,7 @@ async def sweep(session: AsyncSession) -> int:
     if not mail.configured():
         return 0
     now = func.now()
+    sources = _source_tenancies()
     rows = (
         await session.execute(
             select(Notification.user_id, Notification.source_type, Notification.source_id)
@@ -275,16 +291,15 @@ async def sweep(session: AsyncSession) -> int:
                 Notification.read_at.is_(None),
                 Notification.created_at < now - STALE_AFTER,
                 Notification.created_at > now - FORGOTTEN_AFTER,
-                ~(
-                    (Notification.source_type == "page")
-                    & (Notification.kind == "page_verification_expired")
-                    & select(Page.id)
-                    .where(
-                        Page.id == Notification.source_id,
-                        ~permissions.active_project(Page.project_id),
-                    )
-                    .exists()
-                ),
+                permissions.active_workspace(Notification.workspace_id),
+                ~select(sources.c.id)
+                .where(
+                    sources.c.source_type == Notification.source_type,
+                    sources.c.id == Notification.source_id,
+                    sources.c.workspace_id == Notification.workspace_id,
+                    ~permissions.active_tenancy(sources.c.workspace_id, sources.c.project_id),
+                )
+                .exists(),
             )
             .distinct()
             .limit(500)
@@ -346,15 +361,23 @@ async def _send(
         Notification.source_id == source_id,
         Notification.emailed_at.is_(None),
         Notification.read_at.is_(None),
+        permissions.active_workspace(Notification.workspace_id),
     )
-    if source_type == "page":
-        tenancy = (
-            await session.execute(
-                select(Page.workspace_id, Page.project_id).where(Page.id == source_id)
-            )
-        ).one_or_none()
-        if tenancy is not None and not await permissions.lock_active_tenancy(session, *tenancy):
-            stmt = stmt.where(Notification.kind != "page_verification_expired")
+    source = registry.get_source(source_type)
+    if source is not None:
+        sources = source.tenancy().subquery()
+        lookup = select(sources.c.workspace_id, sources.c.project_id).where(
+            sources.c.id == source_id
+        )
+        tenancy = (await session.execute(lookup)).one_or_none()
+        while tenancy is not None:
+            active = await permissions.lock_active_tenancy(session, *tenancy)
+            current = (await session.execute(lookup)).one_or_none()
+            if current == tenancy:
+                if not active:
+                    return 0
+                break
+            tenancy = current
     pending = list(
         await session.scalars(
             stmt.order_by(Notification.created_at, Notification.id).with_for_update(

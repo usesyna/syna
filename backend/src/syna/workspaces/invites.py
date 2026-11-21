@@ -9,21 +9,23 @@ accept an invite live in ``syna.auth.router``; this module holds the logic and
 the endpoints that manage the invites of a workspace.
 """
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, mail, permissions
+from syna import events, jobs, mail, permissions
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
-from syna.db import SessionDep
+from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError, raise_on_unique, responses
+from syna.messaging.models import Conversation
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.security import hash_token, new_token
 from syna.workspaces import service
@@ -69,6 +71,65 @@ async def still_grants(session: AsyncSession, invite: Invite) -> bool:
 def invite_link(token: str) -> str:
     """The page where the invited person accepts: ``<public base URL>/invite/<token>``."""
     return f"{get_settings().public_base_url.rstrip('/')}/invite/{token}"
+
+
+async def deliver_email(
+    message: mail.Email, envelope: str, token_hash: str, *, invite_id: uuid.UUID | None
+) -> None:
+    """Deliver a pending invitation once its workspace and named grants are active."""
+    async with SessionLocal() as session:
+        stmt = select(Invite).where(
+            Invite.token_hash == token_hash,
+            Invite.email == message.to,
+            Invite.accepted_at.is_(None),
+            Invite.expires_at > func.clock_timestamp(),
+        )
+        if invite_id is not None:
+            stmt = stmt.where(Invite.id == invite_id)
+        workspace_id = await session.scalar(stmt.with_only_columns(Invite.workspace_id))
+        if workspace_id is None:
+            return
+        active = await permissions.lock_active_tenancy(session, workspace_id, None)
+        invite = await session.scalar(stmt)
+        if invite is None:
+            return
+        projects = select(Project.id).where(
+            Project.workspace_id == workspace_id,
+            Project.trashed_at.is_not(None),
+            or_(
+                Project.id.in_(
+                    [uuid.UUID(entry["project_id"]) for entry in invite.project_memberships]
+                ),
+                Project.id.in_(
+                    select(Conversation.project_id).where(
+                        Conversation.workspace_id == workspace_id,
+                        Conversation.id.in_(
+                            [uuid.UUID(value) for value in invite.conversation_ids]
+                        ),
+                    )
+                ),
+            ),
+        )
+        if active and not await session.scalar(select(projects.exists())):
+            await mail.send(message)
+        else:
+            await jobs.enqueue(
+                session,
+                mail.SEND_TASK,
+                envelope=envelope,
+                invite_id=invite.id,
+                token_hash=token_hash,
+                delay=invite.expires_at - datetime.now(UTC),
+                idempotency_key=f"invite:{workspace_id}:{invite.id}:{token_hash}",
+            )
+            await session.commit()
+
+
+async def _resume_email(session: AsyncSession, event: events.Event) -> None:
+    await jobs.resume_deferred(session, mail.SEND_TASK, f"invite:{event.workspace_id}:")
+
+
+events.subscribe(_resume_email, actions=("workspace.restore", "project.restore"))
 
 
 _TEXT = {
@@ -202,6 +263,18 @@ def invitation_email(
         note_link=link,
         footer=text["footer"],
     )
+
+
+def legacy_email_token_hash(text: str) -> str | None:
+    """Identify invitations queued before the worker received invitation metadata."""
+    labels = {language["action"] for language in _TEXT.values()}
+    lines = text.splitlines()
+    for index in range(len(lines) - 2, -1, -1):
+        if lines[index] in labels:
+            link = re.fullmatch(r"https?://\S+/invite/([A-Za-z0-9_-]{43})", lines[index + 1])
+            if link is not None:
+                return hash_token(link[1])
+    return None
 
 
 async def _languages(session: AsyncSession, emails: Sequence[str]) -> dict[str, str | None]:
@@ -349,6 +422,7 @@ async def create_invites(
             invitation_email(
                 invite, workspace, inviter, link, invitee_language=languages.get(email.lower())
             ),
+            invitation=(invite.id, invite.token_hash),
         )
         result.invites.append(
             InviteCreated(
@@ -434,6 +508,7 @@ async def regenerate_invite(
         invitation_email(
             invite, workspace, inviter, link, invitee_language=languages.get(invite.email.lower())
         ),
+        invitation=(invite.id, invite.token_hash),
     )
     return InviteCreated(
         **_invite_out(invite, inviter_name).model_dump(), token=token, link=link, emailed=emailed

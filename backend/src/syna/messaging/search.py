@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.messaging.access import readable_conversations
-from syna.messaging.messages import serialize, withheld
+from syna.messaging.messages import serialize
 from syna.messaging.models import Conversation, Message, MessageAttachment
 from syna.messaging.schemas import MessageSearchPage
 from syna.permissions import Principal
@@ -57,8 +57,6 @@ async def search_messages(
             Message.search.op("@@")(func.websearch_to_tsquery("simple", query)),
         )
         .order_by(Message.created_at.desc(), Message.id)
-        .limit(limit + 1)
-        .offset(offset)
     )
     if conversation_id is not None:
         stmt = stmt.where(Message.conversation_id == conversation_id)
@@ -76,21 +74,29 @@ async def search_messages(
             .exists()
         )
         stmt = stmt.where(attached if has_attachment else ~attached)
-    found = (await session.execute(stmt)).all()
-    rows = [row.Message for row in found]
-    page = rows[:limit]
-    if places is not None:
-        for row in found[:limit]:
-            places[row.Message.conversation_id] = {
-                "workspace_id": row.workspace_id,
-                "project_id": row.project_id,
-                "level_rank": row.level_rank,
-                "audience_id": row.audience_id,
-                "is_private": row.is_private,
-            }
-    # An answer withheld from the caller is not found: matching its words would tell them.
-    hidden = await withheld(session, page, principal)
-    return MessageSearchPage(
-        items=await serialize(session, [row for row in page if row.id not in hidden], principal),
-        has_more=len(rows) > limit,
-    )
+    # Apply the offset and the lookahead only to matches whose sources are readable.
+    found = await session.stream(stmt.execution_options(yield_per=limit + 1))
+    items = []
+    try:
+        async for batch in found.partitions():
+            rendered = await serialize(session, [row.Message for row in batch], principal)
+            for row, message in zip(batch, rendered, strict=True):
+                if message.withheld:
+                    continue
+                if offset:
+                    offset -= 1
+                    continue
+                if len(items) == limit:
+                    return MessageSearchPage(items=items, has_more=True)
+                items.append(message)
+                if places is not None:
+                    places[message.conversation_id] = {
+                        "workspace_id": row.workspace_id,
+                        "project_id": row.project_id,
+                        "level_rank": row.level_rank,
+                        "audience_id": row.audience_id,
+                        "is_private": row.is_private,
+                    }
+    finally:
+        await found.close()
+    return MessageSearchPage(items=items, has_more=False)

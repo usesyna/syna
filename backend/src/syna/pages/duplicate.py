@@ -167,6 +167,30 @@ async def _place_after(session: AsyncSession, original: Page, copy: Page) -> Non
         await service.place(session, copy.project_id, copy.parent_id, copy.id, following)
 
 
+async def _descendants(session: AsyncSession, source: Page) -> list[Page]:
+    tree = service._subtree(source.id)
+    children = list(
+        await session.scalars(
+            select(Page)
+            .where(
+                Page.id.in_(select(tree.c.id)),
+                Page.id != source.id,
+                Page.trashed_at.is_(None),
+            )
+            .limit(MAX_PAGES)
+            .execution_options(populate_existing=True)
+        )
+    )
+    if len(children) >= MAX_PAGES:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "page.duplicate_too_large",
+            f"This would copy more than {MAX_PAGES} pages: duplicate parts of it instead",
+            params={"limit": MAX_PAGES},
+        )
+    return children
+
+
 async def duplicate_page(
     session: AsyncSession,
     principal: Principal,
@@ -180,14 +204,30 @@ async def duplicate_page(
     page that is not a doc or a database, or a database that leads to another database, and
     409 ``page.duplicate_too_large``; 403 when the subtree holds pages the caller cannot open.
     """
-    found = await service._relock(session, found, Role.EDITOR, in_trash=False)
-    source, access = found.page, found.access
+    source = found.page
     if source.kind not in (PageKind.DOC, PageKind.DATABASE):
         raise ApiError(
             status.HTTP_409_CONFLICT,
             "page.not_duplicable",
             "Only a doc page or a database can be duplicated",
         )
+    if include_subpages:
+        await service._ensure_subtree_reachable(
+            session,
+            principal,
+            source,
+            Page.trashed_at.is_(None),
+            boards=(Whiteboard.trashed_at.is_(None),),
+        )
+    flushed = {source.id}
+    if include_subpages:
+        flushed.update(page.id for page in await _descendants(session, source))
+    # Rooms store in their own transactions and need a share lock on the project.
+    for page_id in sorted(flushed):
+        await rooms.flush(page_id)
+
+    found = await service._relock(session, found, Role.EDITOR, in_trash=False)
+    source, access = found.page, found.access
     children: list[Page] = []
     boards: list[Whiteboard] = []
     if include_subpages:
@@ -198,16 +238,10 @@ async def duplicate_page(
             Page.trashed_at.is_(None),
             boards=(Whiteboard.trashed_at.is_(None),),
         )
+        children = await _descendants(session, source)
+        if any(page.id not in flushed for page in children):
+            raise service._conflict("The subtree changed in the meantime: try again")
         tree = service._subtree(source.id)
-        children = list(
-            await session.scalars(
-                select(Page).where(
-                    Page.id.in_(select(tree.c.id)),
-                    Page.id != source.id,
-                    Page.trashed_at.is_(None),
-                )
-            )
-        )
         boards = list(
             await session.scalars(
                 select(Whiteboard).where(
@@ -216,18 +250,6 @@ async def duplicate_page(
                 )
             )
         )
-        if len(children) + 1 > MAX_PAGES:
-            raise ApiError(
-                status.HTTP_409_CONFLICT,
-                "page.duplicate_too_large",
-                f"This would copy more than {MAX_PAGES} pages: duplicate parts of it instead",
-                params={"limit": MAX_PAGES},
-            )
-
-    # What is copied is what is stored: connected editors' last changes go first.
-    for page_id in [source.id, *(page.id for page in children)]:
-        await rooms.flush(page_id)
-
     by_parent: dict[uuid.UUID, list[Page | Whiteboard]] = {}
     for item in [*children, *boards]:
         parent = item.parent_page_id if isinstance(item, Whiteboard) else item.parent_id

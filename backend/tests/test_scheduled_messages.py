@@ -90,6 +90,46 @@ async def test_a_scheduled_message_is_private_until_sent_then_posted_as_its_auth
     assert kinds == ["mention"]
 
 
+async def test_trash_after_selection_keeps_a_scheduled_send_pending(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await create_channel(world.editor, world.general, "delivery")
+    item = await schedule(world.editor, channel, "Delivery when restored")
+    item_id = uuid.UUID(item["id"])
+    await _due(db, item["id"])
+    task = {"task": scheduled.SEND_TASK}
+    await db.execute(text("DELETE FROM procrastinate_jobs WHERE task_name = :task"), task)
+    await db.commit()
+
+    selected, proceed = asyncio.Event(), asyncio.Event()
+    send = scheduled.send
+
+    async def pause_send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage:
+        selected.set()
+        await proceed.wait()
+        return await send(session, row)
+
+    monkeypatch.setattr(scheduled, "send", pause_send)
+    sending = asyncio.create_task(scheduled.send_due(item_id))
+    endpoint = f"/trash/project/{world.general}"
+    try:
+        await asyncio.wait_for(selected.wait(), timeout=5)
+        assert (await world.owner.client.post(endpoint, json={"name": "General"})).is_success
+    finally:
+        proceed.set()
+        await asyncio.wait_for(sending, timeout=5)
+    row = await db.get_one(ScheduledMessage, item_id, populate_existing=True)
+    assert (row.state, row.failure) == (ScheduledState.PENDING, None)
+
+    assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
+    assert await db.scalar(
+        text("SELECT args FROM procrastinate_jobs WHERE task_name = :task"), task
+    ) == {"scheduled_id": item["id"]}
+    await scheduled.send_due(item_id)
+    [message] = (await history(world.editor, channel))["items"]
+    assert message["body"] == "Delivery when restored"
+
+
 async def test_edit_reschedule_send_now_and_cancel(world: World) -> None:
     channel = await create_channel(world.editor, world.general, "launch")
     item = await schedule(world.editor, channel)

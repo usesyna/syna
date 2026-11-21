@@ -34,7 +34,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import Select, and_, delete, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -1365,6 +1365,11 @@ async def upload_attachment(
     return attachment
 
 
+def attachment_visible(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """A conversation member can read posted files and their own uploads."""
+    return or_(MessageAttachment.message_id.is_not(None), Attachment.created_by_id == user_id)
+
+
 async def get_attachment(
     session: AsyncSession, access: ConversationAccess, attachment_id: uuid.UUID
 ) -> Attachment:
@@ -1376,10 +1381,7 @@ async def get_attachment(
             Attachment.id == attachment_id,
             Attachment.trashed_at.is_(None),
             MessageAttachment.conversation_id == access.conversation.id,
-            or_(
-                MessageAttachment.message_id.is_not(None),
-                Attachment.created_by_id == access.user_id,
-            ),
+            attachment_visible(access.user_id),
         )
     )
     if attachment is None:

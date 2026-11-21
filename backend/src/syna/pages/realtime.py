@@ -69,7 +69,7 @@ from syna.errors import ApiError
 from syna.events import Event
 from syna.pages import document, reading, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision
-from syna.workspaces.models import Project, Role
+from syna.workspaces.models import Role
 
 log = logging.getLogger(__name__)
 
@@ -500,17 +500,6 @@ class Room:
         self.deferred = False
         raise PageGone(self.page_id)
 
-    async def lock_sources(self, session: AsyncSession) -> None:
-        inputs = derived.block_inputs
-        await session.execute(
-            select(Project.id)
-            .where(
-                Project.id.in_(select(inputs.c.project_id).where(inputs.c.page_id == self.page_id))
-            )
-            .order_by(Project.id)
-            .with_for_update(read=True)
-        )
-
     def resume(self) -> None:
         if self.deferred and self._autosave is None:
             self._changed()
@@ -906,7 +895,7 @@ class RoomManager:
                     await room.lock_tenancy(session)
                     user_document = editor_id is not None and room.kind in DOCUMENT_KINDS
                     if user_document:
-                        await room.lock_sources(session)
+                        await reading.lock_sources(session, page_id)
                     await room.merge_stored(session)
                     if base_version is not None and room.version != base_version:
                         raise VersionConflict(room.version)
@@ -959,7 +948,7 @@ class RoomManager:
                     while room.dirty:
                         await room.store()
                     await room.lock_tenancy(session)
-                    await room.lock_sources(session)
+                    await reading.lock_sources(session, page_id)
                     await room.merge_stored(session)
                     await reading.require_writable(session, page_id)
                     found = await service.get_page(
