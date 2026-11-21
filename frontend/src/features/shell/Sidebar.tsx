@@ -882,8 +882,9 @@ function ProjectTree({ project }: { project: SidebarProject }) {
           />
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
         </Link>
-        {project.marker}
         {slot?.menu}
+        {/* Last, so the row's hover actions never move it out from under the pointer. */}
+        {project.marker}
       </div>
     )
   }
