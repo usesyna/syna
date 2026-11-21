@@ -76,16 +76,18 @@ test.afterAll(async () => {
   await adaContext?.close()
 })
 
-test('a person starts with three entries, All projects and no Favourites', async () => {
+test('a person starts with the unified navigation, All projects and no Favourites', async () => {
   await page.goto(`/w/${workspace.slug}`)
   const main = sidebarOf(page).getByRole('navigation', { name: 'Main' }).getByRole('link')
   await expect(main.first()).toBeVisible()
   expect((await main.allInnerTexts()).map((text) => text.split('\n')[0]!.trim())).toEqual([
     'Home',
+    'Inbox',
+    'My tasks',
     'Ask Syna',
-    'Captures',
   ])
-  await expect(sidebarOf(page).getByRole('link', { name: 'All projects' })).toBeVisible()
+  const projects = sidebarOf(page).locator('#sidebar-section-projects')
+  await expect(projects.getByRole('link').first()).toHaveAccessibleName(/^All projects/)
   await expect(sidebarOf(page).getByRole('heading', { name: 'Favourites' })).toHaveCount(0)
 })
 
@@ -94,6 +96,9 @@ test('a page, a channel and a project starred from the top bar line up in that o
   await expect(page.getByRole('banner').getByText('Roadmap')).toBeVisible()
   await star(page)
   await expect(sidebarOf(page).getByRole('heading', { name: 'Favourites' })).toBeVisible()
+  await expect(favouriteRows(page).first()).toHaveAttribute('title', 'Favourites Co')
+  // The workspace's own favourites support ordering and row actions.
+  await page.getByRole('button', { name: 'Only Favourites Co', exact: true }).click()
 
   await page.goto(`/w/${workspace.slug}/c/${channel.id}`)
   await star(page)
@@ -206,7 +211,7 @@ test('a favourite the person can no longer open leaves without an error', async 
   })
   expect(raised.ok()).toBe(true)
   await cleos.goto(`/w/${workspace.slug}`)
-  await expect(sidebarOf(cleos).getByRole('link', { name: 'All projects' })).toBeVisible()
+  await expect(sidebarOf(cleos).getByRole('link', { name: /^All projects/ })).toBeVisible()
   await expect(sidebarOf(cleos).getByRole('heading', { name: 'Favourites' })).toHaveCount(0)
   // Ada's list is her own, and she still reads the page.
   await page.goto(`/w/${workspace.slug}`)

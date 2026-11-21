@@ -1,5 +1,7 @@
 """The memory service as other domains call it: imports, facts, page mirrors, purge."""
 
+import subprocess
+import sys
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -28,6 +30,16 @@ from syna.memory.service import UpsertOutcome
 from .conftest import World
 
 T0 = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
+
+
+def test_memory_service_can_be_imported_first() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", "import syna.memory.service"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 class Connection:

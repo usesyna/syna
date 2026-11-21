@@ -36,6 +36,7 @@ let subpageId: string
 let pageUrl: string
 let adaContext: BrowserContext
 let page: Page
+let branchThreadCreated = false
 
 async function signedIn(browser: Browser, person: { email: string; password: string }) {
   const context = await browser.newContext({ viewport: WIDE })
@@ -146,6 +147,24 @@ async function openPanel(target: Page) {
     .or(target.getByRole('dialog', { name: 'Comments' }))
 }
 
+async function startBranchThread(target: Page) {
+  await target.goto(pageUrl)
+  await expect(editor(target)).toContainText('Freeze the branch')
+  await selectText(target, 'Freeze the branch')
+  await expect(target.getByRole('button', { name: 'Comment on the selection' })).toBeVisible()
+  await target.keyboard.press('ControlOrMeta+Shift+m')
+  await expect(target.getByRole('textbox', { name: 'New comment' })).toBeFocused()
+  await target.keyboard.type('Which branch exactly?')
+  await target.keyboard.press('Enter')
+}
+
+async function replyToBranchThread(target: Page) {
+  await editor(target).locator('[data-comment-thread]').click()
+  await rail(target).getByRole('textbox', { name: 'Reply' }).click()
+  await target.keyboard.type('The release branch, cut on Wednesday.')
+  await target.keyboard.press('Enter')
+}
+
 test.beforeAll(async ({ browser }) => {
   adaContext = await browser.newContext({ viewport: WIDE })
   const instance = await (await adaContext.request.get('/api/v1/instance')).json()
@@ -230,16 +249,7 @@ test('comment on selected text, and a collaborator sees the highlight live', asy
   await gracePage.goto(pageUrl)
   await expect(editor(gracePage)).toContainText('Freeze the branch')
 
-  await page.goto(pageUrl)
-  await expect(editor(page)).toContainText('Freeze the branch')
-  await selectText(page, 'Freeze the branch')
-  // The selection toolbar offers it; the shortcut does the same.
-  await expect(page.getByRole('button', { name: 'Comment on the selection' })).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+Shift+m')
-  const composer = page.getByRole('textbox', { name: 'New comment' })
-  await expect(composer).toBeFocused()
-  await page.keyboard.type('Which branch exactly?')
-  await page.keyboard.press('Enter')
+  await startBranchThread(page)
 
   const anchor = editor(page).locator('[data-comment-thread]')
   await expect(anchor).toHaveText('Freeze the branch')
@@ -255,16 +265,26 @@ test('comment on selected text, and a collaborator sees the highlight live', asy
     .toBe('pointer')
 
   // Clicking the highlight opens the thread with its reply box.
-  await theirs.click()
-  const reply = rail(gracePage).getByRole('textbox', { name: 'Reply' })
-  await reply.click()
-  await gracePage.keyboard.type('The release branch, cut on Wednesday.')
-  await gracePage.keyboard.press('Enter')
+  await replyToBranchThread(gracePage)
   await expect(rail(page)).toContainText('cut on Wednesday', { timeout: 15_000 })
+  branchThreadCreated = true
   await graceContext.close()
 })
 
-test('reply, edit, delete with undo, resolve and reopen', async () => {
+test('reply, edit, delete with undo, resolve and reopen', async ({ browser }) => {
+  // A line-filtered run skips the preceding test that opens this thread.
+  if (!branchThreadCreated) {
+    await startBranchThread(page)
+    const graceContext = await signedIn(browser, grace)
+    try {
+      const gracePage = await graceContext.newPage()
+      await gracePage.goto(pageUrl)
+      await replyToBranchThread(gracePage)
+      await expect(rail(gracePage)).toContainText('cut on Wednesday')
+    } finally {
+      await graceContext.close()
+    }
+  }
   await page.goto(pageUrl)
   const panel = await openPanel(page)
   const thread = panel.locator('[data-panel-thread]').first()
@@ -304,6 +324,7 @@ test('reply, edit, delete with undo, resolve and reopen', async () => {
   await expect(thread).not.toContainText('noted for Thursday')
   await page.waitForTimeout(7_000)
   await page.reload()
+  await expect(editor(page).locator('[data-comment-thread]')).toHaveText('Freeze the branch')
   const again = await openPanel(page)
   await expect(again.locator('[data-panel-thread]').first()).toContainText('cut on Wednesday')
   await expect(again).not.toContainText('noted for Thursday')
@@ -340,6 +361,7 @@ test('a thread follows edits around its text, and is kept when the text goes', a
   await page.keyboard.press('Enter')
   await expect(rail(page)).toContainText('Include the slow tests too.')
   await selectText(page, 'regression suite')
+  await expect(page.getByRole('button', { name: 'Comment on the selection' })).toBeVisible()
   await page.keyboard.press('Backspace')
   await expect(editor(page)).not.toContainText('regression suite')
   await expect(rail(page)).not.toContainText('Include the slow tests too.')
@@ -625,6 +647,7 @@ test('opening a private project to the workspace shows who gains access first', 
   expect(refused.status()).toBe(409)
 
   await page.goto(`/settings/w/${workspaceSlug}/p/${created.slug}`)
+  await page.waitForLoadState('networkidle')
   await page.getByRole('radio', { name: /Everyone in/ }).click()
   await page.getByRole('button', { name: 'Save changes' }).click()
   const dialog = page.getByRole('dialog')

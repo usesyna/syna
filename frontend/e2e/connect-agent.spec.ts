@@ -159,7 +159,15 @@ test('the connect screen builds the setup with the address of the instance', asy
   })
   expect(call.ok()).toBe(true)
   await expect(page.getByText('Your agent just reached Syna.')).toBeVisible({ timeout: 15_000 })
+})
 
+test('the personal and workspace logs identify a write and link to its target', async () => {
+  const tokenName = 'Cursor audit token'
+  const token = await context.request.post('/api/v1/auth/tokens', {
+    data: { name: tokenName, read_only: false },
+  })
+  expect(token.status()).toBe(201)
+  const { token: secret } = await token.json()
   const write = await page.request.post('/mcp', {
     headers: {
       Authorization: `Bearer ${secret}`,
@@ -169,7 +177,7 @@ test('the connect screen builds the setup with the address of the instance', asy
     },
     data: {
       jsonrpc: '2.0',
-      id: 2,
+      id: 1,
       method: 'tools/call',
       params: {
         name: 'create_page',
@@ -179,16 +187,14 @@ test('the connect screen builds the setup with the address of the instance', asy
   })
   expect(write.ok()).toBe(true)
   expect(await write.text()).toContain('Agent field notes')
-})
 
-test('the personal and workspace logs identify a write and link to its target', async () => {
   await page.goto('/settings/you/tokens')
   const row = page
     .getByRole('listitem')
-    .filter({ has: page.getByRole('button', { name: 'Claude Code laptop', exact: true }) })
+    .filter({ has: page.getByRole('button', { name: tokenName, exact: true }) })
   await expect(row).toContainText('Cursor test client')
   await expect(row).toContainText('1 write')
-  await row.getByRole('button', { name: 'Claude Code laptop' }).click()
+  await row.getByRole('button', { name: tokenName, exact: true }).click()
   await expect(row.getByRole('link', { name: 'Open Agent field notes' })).toHaveAttribute(
     'href',
     /\/pages\//,
@@ -198,7 +204,7 @@ test('the personal and workspace logs identify a write and link to its target', 
     history.getByText('Created a page “Agent field notes” · Cursor test client'),
   ).toBeVisible()
   await history.getByRole('link', { name: 'Workspace activity log' }).click()
-  await expect(page.getByLabel('Action')).toHaveValue('mcp.write')
+  await expect(page.getByRole('combobox', { name: 'What happened' })).toHaveValue('mcp.write')
   await expect(page.getByRole('link', { name: 'Open Agent field notes' })).toBeVisible()
   await expect(page.getByText('mcp.write', { exact: true })).toHaveCount(0)
 })

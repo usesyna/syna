@@ -151,6 +151,9 @@ test('first run explains conversations, then a channel is created and a post arr
   await expect(ada1.getByText('What you write here becomes searchable knowledge')).toBeVisible()
 
   await ada1.getByRole('button', { name: 'New channel' }).click()
+  const destination = ada1.getByRole('dialog', { name: 'Create something' })
+  await expect(destination.getByRole('radio', { name: 'Chat Lab' })).toBeChecked()
+  await destination.getByRole('button', { name: 'Continue' }).click()
   const dialog = ada1.getByRole('dialog', { name: 'New channel' })
   await dialog.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Atlas' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('launch')
@@ -165,6 +168,7 @@ test('first run explains conversations, then a channel is created and a post arr
     true,
   )
   await grace1.goto(`/w/${slug}`)
+  await grace1.getByRole('button', { name: 'Only Chat Lab', exact: true }).click()
   const row = sidebar(grace1).getByRole('link', { name: /^launch/ })
   await expect(row).toBeVisible()
   await expect(row).not.toHaveAccessibleName(/Unread/)
@@ -275,8 +279,7 @@ test('a private channel is invisible to a non-member, also by its address', asyn
 
 test('a direct conversation between two people', async () => {
   await ada1.goto(`/w/${slug}/c/${channelId}`)
-  await sidebar(ada1).getByRole('button', { name: 'New conversation' }).click()
-  await ada1.getByRole('menuitem', { name: 'New message' }).click()
+  await sidebar(ada1).getByRole('button', { name: 'New message' }).click()
   const dialog = ada1.getByRole('dialog', { name: 'New message' })
   await dialog.getByRole('searchbox', { name: 'To' }).fill('Margaret')
   await dialog.getByRole('option', { name: /Margaret Hamilton/ }).click()
@@ -393,6 +396,7 @@ test('a draft survives a reload and is marked in the sidebar', async () => {
   await ada1.reload()
   await expect(composer(ada1)).toContainText('Half a thought')
   await ada1.goto(`/w/${slug}`)
+  await ada1.getByRole('button', { name: 'Only Chat Lab', exact: true }).click()
   await expect(sidebar(ada1).getByRole('link', { name: /^launch.*Draft/ })).toBeVisible()
 })
 

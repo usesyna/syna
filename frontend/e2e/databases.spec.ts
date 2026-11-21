@@ -14,6 +14,7 @@ const alan = { name: 'Alan Turing', email: 'alan@example.com', password: 'enigma
 
 const INTERNAL = 10
 const CONFIDENTIAL = 30
+const WORKSPACE_NAME = 'Databases Lab'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -108,7 +109,7 @@ test.beforeAll(async ({ browser }) => {
     'post',
     '/api/v1/workspaces',
     {
-      name: 'Databases Lab',
+      name: WORKSPACE_NAME,
     },
   )
   workspaceId = workspace.id
@@ -201,6 +202,7 @@ test('Sub-pages shows readable chips and creates a child at the row level', asyn
 
 test('create a database and give it properties of several types', async () => {
   await page.goto(projectPath)
+  await page.getByRole('button', { name: `Only ${WORKSPACE_NAME}`, exact: true }).click()
   await page.getByRole('button', { name: 'New database' }).click()
   const gallery = page.getByRole('dialog', { name: 'New database' })
   await gallery.getByRole('button', { name: 'Empty database', exact: true }).click()
@@ -370,6 +372,7 @@ test('column menu and toolbar moves preserve the saved position of deleted colum
 })
 
 test('edit cells with the keyboard only', async () => {
+  await page.goto(databaseUrl)
   const newRow = page.getByRole('button', { name: 'New', exact: true }).last()
   await newRow.focus()
   await page.keyboard.press('Enter')
@@ -563,9 +566,10 @@ test('open a row beside the table, write in it, and see the change in the table'
   await row.getByRole('button', { name: 'Open' }).click()
   // Docked beside the table on wide screens, a floating sheet narrower.
   const peek = page
-    .getByRole('complementary', { name: 'Translate the site' })
-    .or(page.getByRole('dialog', { name: 'Translate the site' }))
+    .getByRole('complementary', { name: 'Open row' })
+    .or(page.getByRole('dialog', { name: 'Open row' }))
   await expect(peek).toBeVisible()
+  await expect(peek.getByRole('heading', { name: 'Translate the site' })).toBeVisible()
 
   // The level of the row is in view, and its properties sit above the text.
   await expect(peek.getByRole('button', { name: /Confidentiality level: Internal/ })).toBeVisible()
@@ -1305,5 +1309,7 @@ test('create a database from a preset with example rows', async () => {
   await gallery.getByRole('checkbox', { name: 'Add example rows' }).check()
   await gallery.getByRole('button', { name: 'Create “Issue tracker”' }).click()
   await expect(page.getByRole('textbox', { name: 'Database title' })).toHaveValue('Issue tracker')
-  await expect(page.getByText('Invoice PDF omits the discount', { exact: true })).toBeVisible()
+  await expect(
+    grid(page).getByRole('gridcell', { name: 'Invoice PDF omits the discount', exact: true }),
+  ).toBeVisible()
 })

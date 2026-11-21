@@ -95,6 +95,7 @@ test.afterAll(async () => {
 
 test('a whiteboard made under a page sits in the tree and moves by drag and drop', async () => {
   await page.goto(`${projectPath}/pages/${plansId}`)
+  await page.getByRole('button', { name: 'Only Embeds Lab', exact: true }).click()
   const tree = sidebar(page)
   const plansRow = tree.getByRole('link', { name: 'Plans', exact: true })
   await plansRow.hover()
@@ -236,37 +237,38 @@ test('an inline database adds a row from the page and switches to a board view',
   await expect(block.getByRole('row', { name: 'Calculations' })).toContainText('Count')
 })
 
-test('a reader without access to the whiteboard sees Restricted, and nothing of it', async ({
-  browser,
-}) => {
+test('a reader without access to the whiteboard sees no embed or title', async ({ browser }) => {
   // The board under Plans is raised above what Dorothy may read.
   // The server lists the blocks of a page shortly after the document is stored.
-  let embedded: { whiteboard_id: string; title: string } | undefined
+  let embedded: { whiteboard_id: string } | undefined
   await expect
     .poll(
       async () => {
         const references = await (
           await adaContext.request.get(`/api/v1/pages/${plansId}/references`)
         ).json()
-        embedded = (references.whiteboards as { whiteboard_id: string; title: string }[])[0]
+        embedded = (references.whiteboards as { whiteboard_id: string }[])[0]
         return Boolean(embedded)
       },
       { timeout: 20_000 },
     )
     .toBe(true)
-  const target = embedded!
-  const raised = await adaContext.request.put(`/api/v1/whiteboards/${target.whiteboard_id}/level`, {
+  const target = `/api/v1/whiteboards/${embedded!.whiteboard_id}`
+  const title = 'Restricted launch sketch'
+  const renamed = await adaContext.request.patch(target, { data: { title } })
+  expect(renamed.ok()).toBe(true)
+  const raised = await adaContext.request.put(`${target}/level`, {
     data: { level_rank: CONFIDENTIAL, dry_run: false, confirm_lowering: false },
   })
   expect(raised.ok()).toBe(true)
 
   const context = await signedIn(browser, dorothy)
+  expect((await context.request.get(target)).status()).toBe(404)
   const reader = await context.newPage()
   await reader.goto(`${projectPath}/pages/${plansId}`)
-  const block = editor(reader).locator('[data-content-type=whiteboard]')
-  await expect(block.getByText('Restricted')).toBeVisible()
-  await expect(block).not.toContainText(target.title || 'Untitled')
-  await expect(block.locator('img')).toHaveCount(0)
+  await expect(editor(reader).locator('[data-content-type=databaseView]')).toBeVisible()
+  await expect(editor(reader).locator('[data-content-type=whiteboard]')).toHaveCount(0)
+  await expect(reader.getByText(title, { exact: true })).toHaveCount(0)
   await context.close()
   expect(problems).toEqual([])
 })
@@ -312,9 +314,12 @@ test('an embedded view keeps a suspended condition when another filter is saved'
     expect((await request.post(`${base}/rows`, { data: row })).ok()).toBe(true)
   }
 
-  const views = await request.get(`${base}/views`)
-  expect(views.ok()).toBe(true)
-  const listedViews = (await views.json()) as { id: string; filter_revision: number }[]
+  const initial = await request.get(base)
+  expect(initial.ok()).toBe(true)
+  const { schema_version, views: listedViews } = (await initial.json()) as {
+    schema_version: number
+    views: { id: string; filter_revision: number }[]
+  }
   expect(listedViews).toHaveLength(1)
   const viewId = listedViews[0]!.id
   const viewUrl = `/api/v1/database-views/${viewId}`
@@ -325,6 +330,7 @@ test('an embedded view keeps a suspended condition when another filter is saved'
       await request.patch(viewUrl, {
         data: {
           config: { filter: { or: [open, high] } },
+          schema_version,
           filter_revision: listedViews[0]!.filter_revision,
         },
       })
@@ -441,7 +447,7 @@ test('builds a chart in an embedded database and opens only readable rows', asyn
     .getByRole('button', { name: 'Chart' })
     .click()
   const settings = block.getByRole('complementary', { name: 'Chart' })
-  await settings.getByLabel('Value', { exact: true }).selectOption('sum')
+  await settings.getByRole('combobox', { name: 'Value', exact: true }).selectOption('sum')
   await expect(block.getByRole('button', { name: 'All rows · 102' })).toBeVisible()
   await settings.getByRole('button', { name: 'Close chart settings' }).click()
 

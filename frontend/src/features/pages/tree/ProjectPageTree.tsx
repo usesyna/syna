@@ -34,7 +34,7 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { importPaths } from '@/features/imports/paths'
-import { previewWhiteboardMove, useMoveWhiteboard } from '@/features/whiteboards/api'
+import { previewWhiteboardMove, useMoveWhiteboard, useWhiteboard } from '@/features/whiteboards/api'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { MoveWhiteboardDialog } from '@/features/whiteboards/MoveWhiteboardDialog'
 import { whiteboardIdIn, whiteboardPaths } from '@/features/whiteboards/paths'
@@ -190,6 +190,7 @@ export function ProjectPageTree({
   const moveBoard = useMoveWhiteboard()
   const boards = useWhiteboardActions(workspace, project)
   const active = usePage(activeId ?? undefined)
+  const activeBoard = useWhiteboard(inside ? (whiteboardIdIn(pathname) ?? undefined) : undefined)
   // The sidebar's own handle and "…" for the project row: reorder and hide.
   const arrange = useArrangeSlot()
 
@@ -207,7 +208,8 @@ export function ProjectPageTree({
   }
   const projectOpen = expanded ?? inside
 
-  const ancestors = new Set(active.data?.breadcrumbs.map((crumb) => crumb.id) ?? [])
+  const breadcrumbs = active.data?.breadcrumbs ?? activeBoard.data?.breadcrumbs ?? []
+  const ancestors = new Set(breadcrumbs.map((crumb) => crumb.id))
   const context: TreeContext = {
     workspace,
     project,

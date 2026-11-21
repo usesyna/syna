@@ -72,9 +72,15 @@ test('loading the sample company lands in a workspace with pages', async () => {
 
   const banner = page.getByRole('region', { name: 'This is a sample workspace' })
   await expect(banner).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Customer support' })).toBeVisible()
-  const pages = await (await context.request.get('/api/v1/auth/me')).json()
-  expect(pages.workspaces.some((item: { is_sample: boolean }) => item.is_sample)).toBe(true)
+  const me = await (await context.request.get('/api/v1/auth/me')).json()
+  const sample = me.workspaces.find((item: { is_sample: boolean }) => item.is_sample)
+  expect(sample).toBeDefined()
+  await expect(page).toHaveURL(new RegExp(`/w/${sample.slug}$`))
+  await expect(
+    page.getByRole('complementary', { name: 'Workspace' }).getByRole('link', {
+      name: 'Customer support',
+    }),
+  ).toHaveAttribute('href', new RegExp(`^/w/${sample.slug}/p/`))
 
   // Who is in it: names and roles, nothing that lets anyone sign in.
   await banner.getByRole('button', { name: 'Who is here' }).click()
@@ -109,7 +115,7 @@ test('a screen that needs a model says so once, calmly', async () => {
   await expect(note.getByRole('link', { name: 'Choose a model provider' })).toBeVisible()
   await note.getByRole('button', { name: 'Hide this notice' }).click()
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Ask Syna', level: 1 })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Your question' })).toBeVisible()
   await expect(page.getByRole('note')).toHaveCount(0)
 })
 

@@ -146,8 +146,8 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
         timer.current = null
         const restore = before.current ?? current
         before.current = null
-        const order = (queryClient.getQueryData<Favourite[]>(key) ?? []).map(favouriteKey)
-        saveOrder(order).then(
+        // A refetch can replace the optimistic cache before the debounce ends.
+        saveOrder(keys).then(
           (saved) => {
             // Newer moves are waiting: they win over this answer.
             if (!timer.current) queryClient.setQueryData<Favourite[]>(key, saved.items)

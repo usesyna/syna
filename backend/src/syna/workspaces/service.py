@@ -979,14 +979,14 @@ async def update_project(
         project.fact_review_mode = fact_review_mode
     if page_display is not None:
         await _update_page_display(session, project, page_display)
-    policy = {
-        field: value
-        for field, value in {
-            "verification_days": verification_days,
-            "verification_reset_on_edit": verification_reset_on_edit,
-        }.items()
-        if value is not None and value != getattr(project, field)
-    }
+    policy: dict[str, int | bool] = {}
+    if verification_days is not None and verification_days != project.verification_days:
+        policy["verification_days"] = verification_days
+    if (
+        verification_reset_on_edit is not None
+        and verification_reset_on_edit != project.verification_reset_on_edit
+    ):
+        policy["verification_reset_on_edit"] = verification_reset_on_edit
     if policy:
         await events.emit(
             session,

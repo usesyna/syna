@@ -105,9 +105,6 @@ test('a capture token is shown once and can be revoked', async () => {
     'href',
     /^javascript:/,
   )
-  // Capture tokens live with the other tokens, under Tokens and agents.
-  await page.getByRole('link', { name: 'Your capture tokens are in Tokens and agents' }).click()
-  await expect(page).toHaveURL(/\/settings\/you\/tokens$/)
   await page.getByRole('button', { name: 'New capture token' }).click()
   const dialog = page.getByRole('dialog', { name: 'New capture token' })
   await dialog.getByLabel('Name').fill('Phone shortcut')

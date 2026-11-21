@@ -6,7 +6,6 @@ function without one is for trusted callers (the connector engine, jobs, the
 pages domain), which decided the audience before calling.
 """
 
-import enum
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -49,6 +48,7 @@ from syna.memory.models import (
     ReviewStatus,
     TrashReason,
 )
+from syna.memory.types import AudienceChange, ReviewDecision, UpsertOutcome
 from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.whiteboards.models import MirrorState, Whiteboard
@@ -476,15 +476,6 @@ async def purge_expired(
 
 
 # --- Source items: connectors and the ingest API ----------------------------
-
-
-class UpsertOutcome(enum.StrEnum):
-    CREATED = "created"
-    UPDATED = "updated"
-    # Same content as stored.
-    UNCHANGED = "unchanged"
-    # Older than what is stored: ignored.
-    STALE = "stale"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1239,11 +1230,6 @@ async def create_fact(
     return fact
 
 
-class ReviewDecision(enum.StrEnum):
-    APPROVE = "approve"
-    REJECT = "reject"
-
-
 _UNSET_TITLE: Any = object()
 
 
@@ -1424,20 +1410,6 @@ async def set_verified(
 
 
 # --- Levels -----------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class AudienceChange:
-    """How many people can read an item before and after a level change."""
-
-    from_level_rank: int
-    to_level_rank: int
-    before: int
-    after: int
-
-    @property
-    def gained(self) -> int:
-        return self.after - self.before
 
 
 @dataclass(frozen=True, slots=True)

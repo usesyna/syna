@@ -681,7 +681,7 @@ export function ShellLayout() {
                         shape="square"
                         decorative
                       />
-                      <span className="hidden sm:inline">{workspaceName}</span>
+                      <span className="hidden lg:inline">{workspaceName}</span>
                     </button>
                   )
                 }

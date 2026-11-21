@@ -104,6 +104,53 @@ async def test_private_project_templates_are_invisible_to_other_members(world: W
     assert saved in await gallery(world.owner, world.acme)
 
 
+async def test_private_page_templates_follow_the_source_audience(world: World, api: Api) -> None:
+    source = await create(world.editor, world.general, "Private draft", private=True)
+    await write(world.editor, source, "Private template content.")
+    saved = await save(world.editor, source, "Private template title", shared=True)
+    assert saved in await gallery(world.editor, world.acme)
+    assert saved not in await gallery(world.owner, world.acme)
+    assert not await api.audit(world.owner, world.acme, action="page_template.save")
+
+    url = f"/projects/{world.general}/pages/from-template"
+    assert (await world.owner.client.post(url, json={"template_id": saved})).status_code == 404
+    assert (await world.editor.client.post(url, json={"template_id": saved})).status_code == 409
+    copied = await world.editor.client.post(
+        url, json={"template_id": saved, "parent_id": source["id"]}
+    )
+    assert copied.status_code == 201, copied.text
+    assert copied.json()["private"]
+    assert (await world.owner.client.get(f"/pages/{copied.json()['id']}")).status_code == 404
+
+
+async def test_agent_activity_combines_template_scopes_across_workspaces(
+    api: Api, world: World
+) -> None:
+    me = (await world.editor.client.get("/auth/me")).json()
+    personal = next(workspace for workspace in me["workspaces"] if workspace["kind"] == "personal")
+    personal_project = await api.default_project(world.editor, personal["id"])
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        created = await ok(client, "create_page", project_id=world.general, title="Agent notes")
+        other = await ok(
+            client, "create_page", project_id=personal_project["id"], title="Personal notes"
+        )
+    page_id = created.data["page"]["id"]
+    other_id = other.data["page"]["id"]
+
+    response = await world.editor.client.get("/mcp/activity")
+    assert response.status_code == 200, response.text
+    assert [event["target_id"] for event in response.json()["items"]] == [other_id, page_id]
+    assert response.json()["weekly_writes"] == {token["id"]: 2}
+
+    raised = await world.owner.client.put(f"/pages/{page_id}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    response = await world.editor.client.get("/mcp/activity")
+    assert response.status_code == 200, response.text
+    assert [event["target_id"] for event in response.json()["items"]] == [other_id]
+    assert response.json()["weekly_writes"] == {token["id"]: 1}
+
+
 async def test_citations_are_checked_at_save_and_at_use(world: World, db: AsyncSession) -> None:
     common = await note(db, world.owner, world.general, "General note", level_rank=10)
     restricted = await note(db, world.owner, world.secret, "Other project", level_rank=10)

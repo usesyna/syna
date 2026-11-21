@@ -111,26 +111,26 @@ function CaptureRow({
   const name = captureName(capture)
   const failed = capture.fetch.state === 'failed'
 
-  function remove() {
-    discard.mutate(capture, {
-      onSuccess: () =>
-        notify({
-          title: t('deleted'),
-          action: {
-            label: t('undo'),
-            onClick: () =>
-              restore.mutate(restoreDraft(capture), {
-                onError: (error) =>
-                  notify({
-                    tone: 'error',
-                    title: t('undoFailed'),
-                    description: errorMessage(error),
-                  }),
-              }),
-          },
-        }),
-      onError: (error) =>
-        notify({ tone: 'error', title: t('deleteFailed'), description: errorMessage(error) }),
+  async function remove() {
+    try {
+      // Refreshing the inbox removes this row before the mutation finishes.
+      await discard.mutateAsync(capture)
+    } catch (error) {
+      notify({ tone: 'error', title: t('deleteFailed'), description: errorMessage(error) })
+      return
+    }
+    notify({
+      title: t('deleted'),
+      action: {
+        label: t('undo'),
+        onClick: () => {
+          void restore
+            .mutateAsync(restoreDraft(capture))
+            .catch((error: unknown) =>
+              notify({ tone: 'error', title: t('undoFailed'), description: errorMessage(error) }),
+            )
+        },
+      },
     })
   }
 
@@ -208,7 +208,7 @@ function CaptureRow({
           label={t('delete')}
           icon={<Trash2 aria-hidden />}
           disabled={discard.isPending}
-          onClick={remove}
+          onClick={() => void remove()}
         />
       </div>
     </li>

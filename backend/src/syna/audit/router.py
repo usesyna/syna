@@ -30,6 +30,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    text,
     tuple_,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -250,6 +251,9 @@ async def list_agent_activity(
     own = AuditEvent.actor_user_id == principal.user_id
     workspaces = []
     if kind in (None, "write"):
+        # The permission predicates make the plan large even for a short log.
+        # Compiling them with PostgreSQL JIT costs more than reading the events.
+        await session.execute(text("SET LOCAL jit = off"))
         for access in await list_workspace_access(session, principal, guests=True):
             workspaces.append(
                 await _workspace_log(session, principal, access.workspace_id, include_deleted=False)

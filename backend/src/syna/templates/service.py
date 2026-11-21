@@ -13,7 +13,7 @@ from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.errors import ApiError
 from syna.memory import access as memory
-from syna.pages import document, markdown, references
+from syna.pages import dependencies, document, markdown
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.realtime import rooms
@@ -49,7 +49,7 @@ class PageTemplateOut(BaseModel):
 
 
 def _visible(principal: Principal, workspace_id: uuid.UUID) -> Select:
-    scope = permissions.access_scope(principal, workspace_id=workspace_id).cte("template_scope")
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     return (
         select(PageTemplate, func.greatest(PageTemplate.level_rank, Page.level_rank))
         .join(Page, Page.id == PageTemplate.source_id)
@@ -58,7 +58,9 @@ def _visible(principal: Principal, workspace_id: uuid.UUID) -> Select:
             PageTemplate.workspace_id == workspace_id,
             Page.project_id == PageTemplate.project_id,
             Page.trashed_at.is_(None),
-            permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
             permissions.content_visible(
                 principal, scope, PageTemplate.project_id, PageTemplate.level_rank
             ),
@@ -168,11 +170,23 @@ async def _filtered(
     resolved = await memory.resolve_references(
         session, principal, item_ids, workspace_id=workspace_id
     )
-    mentions = await references.resolve_mentions(
-        session, principal, sorted(page_ids), workspace_id=workspace_id
-    )
     # The copy may have other readers. Only in-project references without a narrower
     # audience can travel with it.
+    mentions = (
+        await session.scalars(
+            pages.visible_pages(principal, project_id=project_id)
+            .with_only_columns(Page.id)
+            .where(
+                Page.id.in_(page_ids),
+                Page.workspace_id == workspace_id,
+                Page.trashed_at.is_(None),
+                Page.audience_id.is_(None),
+                Page.level_rank <= rank,
+            )
+        )
+        if page_ids
+        else ()
+    )
     return _prune(
         content,
         items={
@@ -183,13 +197,7 @@ async def _filtered(
             and ref.item.audience_id is None
             and ref.item.level_rank <= rank
         },
-        mentioned={
-            str(target.page_id)
-            for target in mentions
-            if target.project_id == project_id
-            and target.level_rank is not None
-            and target.level_rank <= rank
-        },
+        mentioned={str(page_id) for page_id in mentions},
         structure_only=structure_only,
     )
 
@@ -296,6 +304,7 @@ async def create_from_page_template(
     await permissions.require_workspace_access(session, principal, access.workspace_id)
     icon = None
     rank = None
+    source = None
     has_inserted_answer = False
     if args.template_id in BUILT_INS:
         title, _, body = BUILT_INS[args.template_id][args.language]
@@ -310,7 +319,9 @@ async def create_from_page_template(
         await pages.lock_tree(session, access.project_id)
         result = (
             await session.execute(
-                _visible(principal, access.workspace_id).where(
+                _visible(principal, access.workspace_id)
+                .add_columns(Page)
+                .where(
                     PageTemplate.id == template_id,
                     PageTemplate.project_id == access.project_id,
                 )
@@ -320,9 +331,10 @@ async def create_from_page_template(
             raise ApiError(
                 404, "page_template.not_found", "Page template not found in this project"
             )
-        template, rank = result
+        template, rank, source = result
         title, icon = template.name, template.icon
         has_inserted_answer = template.has_inserted_answer
+        parent_audience = None
         if args.parent_id is None:
             parent_rank = await session.scalar(
                 select(Project.default_level_rank).where(Project.id == access.project_id)
@@ -332,6 +344,9 @@ async def create_from_page_template(
             if parent.page.project_id != access.project_id:
                 raise ApiError(404, "page.not_found", "Parent page not found")
             parent_rank = parent.page.level_rank
+            parent_audience = parent.page.audience_id
+        if source.audience_id is not None and source.audience_id != parent_audience:
+            raise ApiError(409, "content.source_audience", "This audience cannot read every source")
         rank = max(rank, parent_rank or 0)
         snapshot = await _filtered(
             session, principal, access.workspace_id, access.project_id, template.content, rank
@@ -346,6 +361,8 @@ async def create_from_page_template(
         parent_id=args.parent_id,
         level_rank=rank,
     )
+    if source is not None:
+        await dependencies.inherit(session, source, page.id)
     page.has_inserted_answer = has_inserted_answer
     if snapshot is not None:
         doc = document.load(None)

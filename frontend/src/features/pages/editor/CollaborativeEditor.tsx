@@ -187,7 +187,19 @@ function BoundEditor({
       })
     }
 
-    provider.awareness.on('change', onAwareness)
+    const onAwarenessChange = ({
+      added,
+      updated,
+      removed,
+    }: {
+      added: number[]
+      updated: number[]
+      removed: number[]
+    }) => {
+      // BlockNote publishes the local user when the editor is recreated during render.
+      if ([...added, ...updated, ...removed].some((id) => id !== doc.clientID)) onAwareness()
+    }
+    provider.awareness.on('change', onAwarenessChange)
     onAwareness()
 
     controlsRef.current = {
@@ -211,7 +223,7 @@ function BoundEditor({
     return () => {
       stopped = true
       sync.stop()
-      provider.awareness.off('change', onAwareness)
+      provider.awareness.off('change', onAwarenessChange)
       controlsRef.current = null
     }
   }, [

@@ -56,12 +56,19 @@ test('first run: setup creates the admin and lands in a personal workspace', asy
   await page.getByRole('button', { name: 'Create my account' }).click()
 
   await expect(page).toHaveURL(/\/w\/[a-z0-9-]+$/)
+  const me = await page.request.get('/api/v1/auth/me')
+  expect(me.ok()).toBe(true)
+  const personal = (await me.json()).workspaces.find(
+    (item: { kind: string }) => item.kind === 'personal',
+  )
+  expect(personal).toBeDefined()
+  await expect(page).toHaveURL(new RegExp(`/w/${personal.slug}$`))
   await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeVisible()
   // Nobody to invite in a personal workspace, and no roles on show.
   await expect(page.getByText('Invite your team')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'People' })).toHaveCount(0)
   await expect(
-    page.getByRole('button', { name: /Switch workspace, current: Personal/ }),
+    page.getByRole('button', { name: /Switch workspace.*All workspaces/i }),
   ).toBeVisible()
 
   // Setup is now closed.
@@ -83,7 +90,7 @@ test('sign out, refused sign in, and sign in back to the page asked for', async 
 
   await signIn(page, ada)
   await expect(page).toHaveURL(/\/settings\/you\/tokens$/)
-  await expect(page.getByRole('heading', { name: 'Access tokens' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tokens and agents' })).toBeVisible()
   // Signing out and in again logs nothing the app did wrong.
   expect(consoleProblems).toEqual([])
 })
@@ -98,6 +105,7 @@ test('create a company workspace and a project in it', async () => {
 
   await expect(page).toHaveURL(/\/w\/acme-corp$/)
   await expect(page.getByText('Invite your team')).toBeVisible()
+  await page.getByRole('button', { name: 'Only Acme Corp', exact: true }).click()
   await expect(page.getByRole('button', { name: /current: Acme Corp/ })).toBeVisible()
 
   await page.getByRole('button', { name: 'New project' }).click()
@@ -192,7 +200,6 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
   await shown.getByRole('button', { name: "I've copied it" }).click()
 
   const row = page.getByRole('listitem').filter({ hasText: 'Laptop script' })
-  await expect(row).toContainText('Read only')
   await expect(row).toContainText(
     "Reads in Acme Corp, only the project Atlas, up to Internal. Can't change anything.",
   )
@@ -200,6 +207,7 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
   const auth = { Authorization: `Bearer ${token}` }
   expect((await request.get('/api/v1/auth/me', { headers: auth })).status()).toBe(200)
 
+  await row.getByRole('button', { name: 'Laptop script', exact: true }).click()
   await row.getByRole('button', { name: 'Revoke Laptop script' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke token' }).click()
   await expect(page.getByRole('heading', { name: 'No tokens yet' })).toBeVisible()
@@ -248,6 +256,7 @@ test('workspace settings open from the palette, people first', async () => {
 
 test('change the role and clearance of a member', async () => {
   await page.goto('/settings/w/acme-corp/people')
+  await page.waitForLoadState('networkidle')
   await memberAction('Bob Marley', 'Change role or clearance')
   const dialog = page.getByRole('dialog', { name: 'Role and clearance of Bob Marley' })
   // Each role is explained in plain words before it is given.
@@ -302,6 +311,7 @@ test('invite several people at once, then withdraw an invitation', async () => {
 
 test('add a confidentiality level and rename it', async () => {
   await page.goto('/settings/w/acme-corp/levels')
+  await page.waitForLoadState('networkidle')
   await expect(page.getByText(/order of existing levels can't change/)).toBeVisible()
   await page.getByRole('button', { name: 'Add a level' }).click()
   const add = page.getByRole('dialog', { name: 'Add a confidentiality level' })

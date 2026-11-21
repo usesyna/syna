@@ -33,7 +33,7 @@ async def _legacy_rule_audit(
 ):
     # Earlier preset creation events named only the project. The immutable entry
     # can be shown when its rule still identifies a database the reader can open.
-    scope = permissions.access_scope(principal, workspace_id=workspace_id).cte("preset_rule_scope")
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     readable = select(cast(Page.id, Text)).join(
         scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
     )

@@ -26,7 +26,7 @@ from syna.memory.models import (
     ReportStatus,
     ReviewStatus,
 )
-from syna.memory.service import AudienceChange, ReviewDecision, UpsertOutcome
+from syna.memory.types import AudienceChange, ReviewDecision, UpsertOutcome
 
 MAX_BODY_LENGTH = 1_000_000
 MAX_BATCH_SIZE = 100
