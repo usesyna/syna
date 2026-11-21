@@ -292,6 +292,7 @@ function DatabaseView({
 
   const openRowId = params.get('row')
   const rowMode = phoneScreen ? 'full' : config.row_open
+  const [leavingPreview, setLeavingPreview] = useState<string | null>(null)
   const { reportRows, queries, registered, viewRef } = useViewRowOrder()
   const openAsPage = useCallback(
     (id: string, fromView: boolean, replace = false) => {
@@ -315,6 +316,9 @@ function DatabaseView({
   const openRow = useCallback(
     (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
       if (mode === 'page' || rowMode === 'full') {
+        // The address can change before React commits the full page. Close its old
+        // preview now so it cannot handle a keyboard shortcut during that handoff.
+        if (row.id === openRowId) setLeavingPreview(location.key)
         openAsPage(
           row.id,
           mode === 'peek' || row.id === openRowId || viewRef.current.rowIds.has(row.id),
@@ -324,7 +328,7 @@ function DatabaseView({
       }
       updateParams((next) => next.set('row', row.id), Boolean(openRowId))
     },
-    [openAsPage, openRowId, rowMode, updateParams, viewRef],
+    [location.key, openAsPage, openRowId, rowMode, updateParams, viewRef],
   )
   useEffect(() => {
     if (openRowId && rowMode === 'full' && registered) openAsPage(openRowId, true, true)
@@ -583,7 +587,7 @@ function DatabaseView({
             </div>
           </div>
 
-          {openRowId && rowMode !== 'full' ? (
+          {openRowId && rowMode !== 'full' && leavingPreview !== location.key ? (
             <RowPeek
               userId={me.id}
               mode={rowMode}

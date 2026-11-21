@@ -137,6 +137,7 @@ function BoundEditor({
   const writable = useSyncExternalStore(session.subscribeWrite, session.writable)
   const canEdit = roleCanEdit && writable
   useEffect(() => onWriteCapability(writable), [writable, onWriteCapability])
+  const color = cursorColor(user.name)
 
   const editor = useCreateBlockNote(
     withCollaboration({
@@ -148,31 +149,42 @@ function BoundEditor({
       collaboration: {
         provider,
         fragment: doc.getXmlFragment(PAGE_FRAGMENT),
-        user: { id: user.id, name: user.name, color: cursorColor(user.name), canEdit },
+        user: { id: user.id, name: user.name, color },
         showCursorLabels: 'always',
       },
     }),
-    [session, language, user.id, user.name, canEdit, uploadFile],
+    [session, language, user.id, user.name, color, uploadFile],
   )
+  useEffect(() => {
+    // The write capability arrives before the first sync and can change after a reconnect.
+    // Update presence without replacing the editor that is about to receive focus.
+    provider.awareness.setLocalStateField('user', { id: user.id, name: user.name, color, canEdit })
+  }, [provider, editor, user.id, user.name, color, canEdit])
 
   const createSubPage = useCreateSubPage(editor as unknown as PageEditor, pageId)
 
   // Connection, saving and presence, reported to the page around the editor.
   useEffect(() => {
+    let stopped = false
     const sync = watchSync(provider, doc, onStatus, canEdit ? offlineUpdates?.current : undefined)
     const onAwareness = () => {
-      const people = new Map<string, PagePerson>()
-      for (const [clientId, state] of provider.awareness.getStates()) {
-        const other = (state as { user?: AwarenessUser }).user
-        if (clientId === doc.clientID || !other?.id || !other.name || other.id === user.id) continue
-        const known = people.get(other.id)
-        people.set(other.id, {
-          id: other.id,
-          name: other.name,
-          canEdit: Boolean(other.canEdit) || Boolean(known?.canEdit),
-        })
-      }
-      onPeople([...people.values()].sort((a, b) => a.name.localeCompare(b.name)))
+      // Recreating the editor can update awareness while React is rendering it.
+      queueMicrotask(() => {
+        if (stopped) return
+        const people = new Map<string, PagePerson>()
+        for (const [clientId, state] of provider.awareness.getStates()) {
+          const other = (state as { user?: AwarenessUser }).user
+          if (clientId === doc.clientID || !other?.id || !other.name || other.id === user.id)
+            continue
+          const known = people.get(other.id)
+          people.set(other.id, {
+            id: other.id,
+            name: other.name,
+            canEdit: Boolean(other.canEdit) || Boolean(known?.canEdit),
+          })
+        }
+        onPeople([...people.values()].sort((a, b) => a.name.localeCompare(b.name)))
+      })
     }
 
     provider.awareness.on('change', onAwareness)
@@ -197,6 +209,7 @@ function BoundEditor({
     onReady?.()
 
     return () => {
+      stopped = true
       sync.stop()
       provider.awareness.off('change', onAwareness)
       controlsRef.current = null

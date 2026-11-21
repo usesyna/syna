@@ -1,16 +1,9 @@
 import { expect, test } from '@playwright/test'
+import { signInAdmin } from './support'
 
 test('enable the issue tracker reporter notification from Automations', async ({ page }) => {
   const api = page.request
-  const setup = await api.post('/api/v1/auth/setup', {
-    data: {
-      setup_token: 'e2e-setup-token',
-      name: 'Project editor',
-      email: 'tracker@example.com',
-      password: 'issue-tracker-password',
-    },
-  })
-  expect(setup.ok()).toBe(true)
+  await signInAdmin(api)
   const workspace = await (
     await api.post('/api/v1/workspaces', { data: { name: 'Issues' } })
   ).json()

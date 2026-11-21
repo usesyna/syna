@@ -141,6 +141,7 @@ test.afterAll(async () => {
 
 test('create a page, write in it, and find the text after a reload', async () => {
   await page.goto(projectPath)
+  await page.getByRole('button', { name: 'Only Pages Lab', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'No pages yet' })).toBeVisible()
   await page.getByRole('button', { name: 'New page', exact: true }).click()
   await expect(page).toHaveURL(/\/pages\/[0-9a-f-]+$/)
@@ -168,8 +169,7 @@ test('create a page, write in it, and find the text after a reload', async () =>
   await expect(title).toHaveValue('Onboarding guide')
   await expect(editor(page)).toContainText('Every newcomer gets a buddy for the first two weeks.')
 
-  // The home knows a page was written: no more three ways to begin. The setup checklist
-  // stays on top while there is something to set up, and what changed is listed below it.
+  // Home lists recent work even while there is more to set up.
   await page.goto(`/w/${workspaceSlug}`)
   const recent = page.getByRole('region', { name: 'Recently updated' })
   const checklist = page.getByRole('region', { name: 'Set up Syna' })
@@ -273,6 +273,8 @@ test('a reader who loses access is told so at once', async ({ browser }) => {
   await dialog.getByRole('button', { name: 'Change level' }).click()
 
   await expect(reader.page.getByText('You no longer have access to this page')).toBeVisible()
+  await expect(editor(reader.page)).toHaveCount(0)
+  await expect(reader.page).not.toHaveTitle(/Onboarding guide/)
   await reader.context.close()
 
   await page.getByRole('button', { name: /Confidentiality level: Restricted/ }).click()

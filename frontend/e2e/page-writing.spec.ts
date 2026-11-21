@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { startFakeModel } from './fakeModel'
 import type { FakeModel } from './fakeModel'
+import { ada, signInAdmin } from './support'
 
 let model: FakeModel
 
@@ -17,11 +18,7 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   request,
   browser,
 }) => {
-  const person = { email: 'writing@example.com', password: 'a-long-writing-password' }
-  const setup = await request.post('/api/v1/auth/setup', {
-    data: { setup_token: 'e2e-setup-token', name: 'Page Writer', ...person },
-  })
-  expect(setup.ok()).toBe(true)
+  await signInAdmin(request)
   const workspace = await (
     await request.post('/api/v1/workspaces', { data: { name: 'Writing' } })
   ).json()
@@ -196,8 +193,8 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   await card.getByRole('button', { name: /close/i }).click()
   await editor.click()
   await editor.press('End')
-  await page.keyboard.type('@Page Writer')
-  await page.getByRole('option', { name: 'Page Writer', exact: true }).click()
-  await expect(peerEditor).toContainText('@Page Writer')
+  await page.keyboard.type(`@${ada.name}`)
+  await page.getByRole('option', { name: ada.name, exact: true }).click()
+  await expect(peerEditor).toContainText(`@${ada.name}`)
   await context.close()
 })

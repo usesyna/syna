@@ -80,6 +80,8 @@ function Level({ conversation, people }: { conversation: Conversation; people: P
         aria-label={t('settings.levels.for', { name: title })}
         className="w-48 shrink-0"
         value={membership.notify}
+        disabled={set.isPending}
+        aria-busy={set.isPending}
         onChange={(event) =>
           set.mutate(
             { notify: event.target.value as NotifyLevel },

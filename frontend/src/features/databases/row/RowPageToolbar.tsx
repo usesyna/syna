@@ -42,6 +42,8 @@ export function RowPageToolbar({
       if (!source || !next) return
       rememberRowVisit(source, next)
       void navigate(pagePaths.page(workspace.slug, project.slug, next), {
+        // Retire the old row's controls before another keyboard or pointer action.
+        flushSync: true,
         replace: true,
         state: { rowOrigin: source },
       })

@@ -268,9 +268,19 @@ it('clears cached shell titles on a successful WebSocket resume', async () => {
       ['tasks', 'me', 'rows'],
       ['sidebar', 'contents', 'navigation', 'me', 'revoked'],
     ]
+    const activeRouteKeys = [
+      ['workspaces', '0', 'projects'],
+      ['workspaces', '0', 'settings'],
+      ['messaging', 'list', '0'],
+    ]
     for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
+    for (const key of activeRouteKeys) client.setQueryData(key, { title: 'Just loaded' })
     act(() => Socket.instances[0]!.hello(false))
     for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+    for (const key of activeRouteKeys) {
+      expect(client.getQueryData(key)).toEqual({ title: 'Just loaded' })
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    }
     for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
     act(() => {
       Socket.instances[0]!.onclose?.({ code: 1006 })
@@ -278,7 +288,8 @@ it('clears cached shell titles on a successful WebSocket resume', async () => {
     })
     expect(Socket.instances[1]?.url).toContain('?cursor=12')
     act(() => Socket.instances[1]!.hello(true))
-    for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+    for (const key of [...keys, ...activeRouteKeys])
+      expect(client.getQueryData(key)).toBeUndefined()
   } finally {
     unmount()
     client.clear()

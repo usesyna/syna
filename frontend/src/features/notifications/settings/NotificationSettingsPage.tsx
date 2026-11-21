@@ -9,6 +9,7 @@ import { LoadError } from '@/components/LoadError'
 import { ListLoading } from '@/components/ListLoading'
 import { AccountSection } from '@/features/account/Section'
 import { useNotificationSettings } from '../api'
+import { toClock } from '../preferences'
 import { ConversationLevels } from './ConversationLevels'
 import { EmailSection } from './EmailSection'
 import { PushSection } from './PushSection'
@@ -38,7 +39,10 @@ export function NotificationSettingsPage() {
       </AccountSection>
       <AccountSection title={t('settings.quiet.title')} lead={t('settings.quiet.lead')}>
         {/* Keyed by the saved hours, so a change from another device shows here. */}
-        <QuietSection key={`${data.quiet_from}|${data.quiet_until}`} settings={data} />
+        <QuietSection
+          key={`${toClock(data.quiet_from)}|${toClock(data.quiet_until)}`}
+          settings={data}
+        />
       </AccountSection>
       <AccountSection title={t('settings.text.title')} lead={t('settings.text.lead')}>
         <TextSection settings={data} />

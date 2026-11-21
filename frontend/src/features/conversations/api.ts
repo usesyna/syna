@@ -399,6 +399,7 @@ export function useSetPreferences(conversationId: string) {
         api.PATCH('/api/v1/conversations/{conversation_id}/preferences', {
           params: { path: { conversation_id: conversationId } },
           body,
+          keepalive: true,
         }),
       ),
     onSuccess: (conversation) => storeConversation(queryClient, conversation),

@@ -1,15 +1,8 @@
 import { expect, test } from '@playwright/test'
+import { ada, signInAdmin } from './support'
 
 test('compare saved and current versions, then restore one block', async ({ page }) => {
-  const account = {
-    email: 'revisions@example.com',
-    password: 'chronicle-comparison',
-    name: 'Grace Tester',
-  }
-  const setup = await page.request.post('/api/v1/auth/setup', {
-    data: { ...account, setup_token: 'e2e-setup-token' },
-  })
-  expect(setup.ok()).toBe(true)
+  await signInAdmin(page.request)
   const workspaceResponse = await page.request.post('/api/v1/workspaces', {
     data: { name: 'Revision history' },
   })
@@ -80,7 +73,7 @@ test('compare saved and current versions, then restore one block', async ({ page
   const rows = comparison.getByRole('list', { name: 'Compared blocks' })
   await expect(rows.locator('del').first()).toHaveText('April')
   await expect(rows.locator('ins').first()).toHaveText('May')
-  await expect(rows.getByText(/Grace Tester/)).toHaveCount(2)
+  await expect(rows.getByText(ada.name)).toHaveCount(2)
   await expect(rows.getByRole('button', { name: 'Restore this block' })).toHaveCount(0)
 
   await comparison.getByRole('radio', { name: 'Side by side' }).click()

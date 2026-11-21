@@ -138,14 +138,15 @@ export function useNotificationSettings() {
   })
 }
 
-/** Changes some settings: they show at once and are put back if the server refuses. */
-export function useUpdateSettings() {
+/** Changes settings, optionally showing the change before the server confirms it. */
+export function useUpdateSettings({ optimistic = true } = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (change: SettingsChange) =>
-      unwrap(api.PATCH('/api/v1/notifications/settings', { body: change })),
+      unwrap(api.PATCH('/api/v1/notifications/settings', { body: change, keepalive: true })),
     onMutate: async (change) => {
       await queryClient.cancelQueries({ queryKey: settingsKeys.settings })
+      if (!optimistic) return
       const before = queryClient.getQueryData<Settings>(settingsKeys.settings)
       if (before) {
         const next = { ...before } as Record<string, unknown>

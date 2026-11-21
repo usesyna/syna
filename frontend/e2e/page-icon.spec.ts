@@ -78,7 +78,9 @@ test('searching, choosing, random and remove', async () => {
   await expect(icon).toHaveText('🚀')
 
   // Drawn where the page is named: the tree, the breadcrumb and the browser tab.
+  await page.getByRole('button', { name: 'Only Icons Co', exact: true }).click()
   await expect(treeRow(page, 'Roadmap')).toContainText('🚀')
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('🚀 Roadmap')
   await expect(page).toHaveTitle(/^🚀 Roadmap/)
   await page.reload()
   await expect(page.getByRole('button', { name: 'Change icon' })).toHaveText('🚀')
@@ -121,6 +123,7 @@ test('a database gets the same picker', async () => {
   await page.keyboard.type('bullseye')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Change icon' })).toHaveText('🎯')
+  await page.getByRole('button', { name: 'Only Icons Co', exact: true }).click()
   await expect(treeRow(page, 'Tasks')).toContainText('🎯')
 
   // Its menu has the same entry as a page's.

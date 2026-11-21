@@ -285,6 +285,7 @@ test('the palette and the pages menu start an import where you are', async () =>
   await expect(page.getByRole('radio', { name: /Obsidian/ })).toBeChecked()
 
   // The menu of a page in the tree imports inside that page.
+  await page.getByRole('button', { name: 'Only Import Lab', exact: true }).click()
   const tree = page.getByRole('complementary', { name: 'Workspace' })
   await tree.getByRole('link', { name: 'Handbook' }).hover()
   await tree.getByRole('button', { name: 'Actions for Handbook' }).click()

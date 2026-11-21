@@ -125,7 +125,9 @@ test('notification settings: quiet hours persist, a conversation level changes, 
   await idaPage.getByRole('switch', { name: 'Do not disturb every day' }).click()
   await expect(idaPage.getByLabel('From')).toHaveValue('22:00')
   await idaPage.getByLabel('From').fill('21:30')
-  await idaPage.getByRole('button', { name: 'Save hours' }).click()
+  const save = idaPage.getByRole('button', { name: 'Save hours' })
+  await save.click()
+  await expect(save).toBeHidden()
   await idaPage.reload()
   await expect(idaPage.getByLabel('From')).toHaveValue('21:30')
   await idaPage.getByRole('button', { name: 'For an hour' }).click()
@@ -135,14 +137,18 @@ test('notification settings: quiet hours persist, a conversation level changes, 
 
   const level = idaPage.getByRole('combobox', { name: 'Notify me about launch' })
   await level.selectOption('all')
+  await expect(level).toBeEnabled()
+  await expect(level).toHaveValue('all')
   await idaPage.reload()
   await expect(level).toHaveValue('all')
   await level.selectOption('mentions')
+  await expect(level).toHaveValue('mentions')
   await shot(idaPage, 'p3-settings')
 })
 
 test('a scheduled message is listed, can be cancelled, restored and sent now', async () => {
   await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  await idaPage.getByRole('button', { name: 'Only Signals Lab', exact: true }).click()
   const editor = idaPage
     .locator('section[aria-label] .syna-composer [contenteditable="true"]')
     .first()
@@ -391,11 +397,14 @@ test('a guest is invited to one channel, sees only that, and is tagged', async (
   // The home of the workspace is for members: a guest lands on their conversations.
   await expect(guestPage).toHaveURL(new RegExp(`/w/${slug}/c`))
   const side = guestPage.getByRole('complementary', { name: 'Workspace' })
-  await expect(side.getByRole('link', { name: /^launch/ })).toBeVisible()
+  const conversations = guestPage.getByRole('main').getByRole('list').getByRole('link')
+  await expect(conversations).toHaveCount(1)
+  await expect(conversations).toHaveAccessibleName(/^#launch/)
   for (const hidden of ['Memories', 'Search', 'People', 'Automations', 'Settings', 'Ask Syna']) {
     await expect(side.getByRole('link', { name: hidden, exact: true })).toHaveCount(0)
   }
-  await expect(side.getByText('Projects')).toHaveCount(0)
+  await expect(side.getByRole('heading', { name: 'Projects', exact: true })).toHaveCount(0)
+  await expect(side.getByRole('link', { name: /^All projects/ })).toHaveCount(0)
   await expect(side.getByRole('button', { name: 'Add a source' })).toHaveCount(0)
 
   // Another area is a calm page, not an error.

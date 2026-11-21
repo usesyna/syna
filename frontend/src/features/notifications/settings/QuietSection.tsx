@@ -20,7 +20,7 @@ import { useSave } from './useChange'
 /** Do-not-disturb hours every day, in a time zone, and a pause for a while. */
 export function QuietSection({ settings }: { settings: Settings }) {
   const { t, i18n } = useTranslation('notifications')
-  const { save } = useSave()
+  const { save, pending } = useSave({ optimistic: false })
   const [from, setFrom] = useState(toClock(settings.quiet_from))
   const [until, setUntil] = useState(toClock(settings.quiet_until))
   const [now] = useState(() => new Date())
@@ -37,6 +37,7 @@ export function QuietSection({ settings }: { settings: Settings }) {
         <Switch
           label={t('settings.quiet.switch')}
           checked={on}
+          disabled={pending}
           onCheckedChange={(checked) =>
             save(
               checked
@@ -49,12 +50,18 @@ export function QuietSection({ settings }: { settings: Settings }) {
           <>
             <div className="grid grid-cols-2 gap-3">
               <FormField label={t('settings.quiet.from')}>
-                <Input type="time" value={from} onChange={(event) => setFrom(event.target.value)} />
+                <Input
+                  type="time"
+                  value={from}
+                  disabled={pending}
+                  onChange={(event) => setFrom(event.target.value)}
+                />
               </FormField>
               <FormField label={t('settings.quiet.until')}>
                 <Input
                   type="time"
                   value={until}
+                  disabled={pending}
                   onChange={(event) => setUntil(event.target.value)}
                 />
               </FormField>
@@ -75,6 +82,7 @@ export function QuietSection({ settings }: { settings: Settings }) {
                 <Button
                   size="sm"
                   variant="primary"
+                  loading={pending}
                   disabled={!result || 'problem' in result}
                   onClick={() => result && 'change' in result && save(result.change)}
                 >
@@ -87,6 +95,7 @@ export function QuietSection({ settings }: { settings: Settings }) {
         <FormField label={t('settings.quiet.zone')} help={t('settings.quiet.zoneHelp')}>
           <Select
             value={settings.time_zone}
+            disabled={pending}
             onChange={(event) => save({ time_zone: event.target.value })}
           >
             {timeZones(settings.time_zone).map((zone) => (
@@ -105,7 +114,7 @@ export function QuietSection({ settings }: { settings: Settings }) {
             <p className="text-sm text-fg-muted">
               {t('settings.pause.until', { when: formatDateTime(pause, i18n.language) })}
             </p>
-            <Button size="sm" onClick={() => save({ paused_until: null })}>
+            <Button size="sm" disabled={pending} onClick={() => save({ paused_until: null })}>
               {t('settings.pause.resume')}
             </Button>
           </div>
@@ -117,6 +126,7 @@ export function QuietSection({ settings }: { settings: Settings }) {
                 <Button
                   key={preset.id}
                   size="sm"
+                  disabled={pending}
                   onClick={() => save({ paused_until: preset.until.toISOString() })}
                 >
                   {t(`settings.pause.${preset.id}`)}

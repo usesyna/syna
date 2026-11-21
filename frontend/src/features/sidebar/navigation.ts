@@ -2,7 +2,7 @@ import { useRealtime } from '@/api/RealtimeProvider'
 import { notificationKeys } from '@/features/notifications/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { queryKeys, useProjectNames } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { conversationKeys } from '@/features/conversations/api'
@@ -139,7 +139,12 @@ export function useSidebarContents(
   current?: string,
 ) {
   const client = useQueryClient()
-  function refreshAccess(workspaceId?: string, projectScopeChanged = true) {
+  const hasConnected = useRef(false)
+  function refreshAccess(
+    workspaceId?: string,
+    projectScopeChanged = true,
+    initialConnection = false,
+  ) {
     for (const queryKey of [
       ['home'],
       ['inbox'],
@@ -147,15 +152,19 @@ export function useSidebarContents(
       ['memory'],
       ['project-directory'],
       ['sidebar', 'contents'],
-      workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list'],
       ['favourites'],
       notificationKeys.counts,
     ])
       void client.resetQueries({ queryKey })
+    const scoped = [workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list']]
     if (projectScopeChanged)
-      void client.resetQueries({
-        queryKey: workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'],
-      })
+      scoped.push(workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'])
+    for (const queryKey of scoped) {
+      // These routes just loaded their scoped data over HTTP. Refresh it in place on
+      // the first connection so a form or editor someone already opened stays mounted.
+      if (initialConnection) void client.invalidateQueries({ queryKey })
+      else void client.resetQueries({ queryKey })
+    }
     void client.invalidateQueries({ queryKey: queryKeys.me })
   }
   useRealtime<{ workspace_id: string; project_scope_changed?: boolean }>(
@@ -163,7 +172,10 @@ export function useSidebarContents(
     (event) => refreshAccess(event.workspace_id, event.project_scope_changed),
   )
   // Access changes can be ephemeral, even when the server successfully replays the stream.
-  useRealtime('hello', () => refreshAccess())
+  useRealtime('hello', () => {
+    refreshAccess(undefined, true, !hasConnected.current)
+    hasConnected.current = true
+  })
   const refresh = () => client.invalidateQueries({ queryKey: ['sidebar', 'contents'] })
   const refreshLive = () =>
     client.invalidateQueries({ queryKey: ['sidebar', 'contents', 'conversations'] })

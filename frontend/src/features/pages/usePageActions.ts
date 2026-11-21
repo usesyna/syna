@@ -76,10 +76,12 @@ export function usePageActions(workspace: Workspace, project: Project) {
   }
 
   function moveToTrash(page: { id: string; title: string }, boards: number) {
-    const leaving = isShowing(page.id)
+    const wasShowing = isShowing(page.id)
     const title = page.title || t('untitled')
-    trash.mutate(page.id, {
-      onSuccess: () => {
+    // Access refreshes after trashing can unmount the page that started the mutation.
+    void trash.mutateAsync(page.id).then(
+      () => {
+        const leaving = wasShowing && window.location.pathname === pathname
         if (leaving) void navigate(paths.project(workspace.slug, project.slug))
         notify({
           title: t('trash.moved', { title }),
@@ -104,9 +106,9 @@ export function usePageActions(workspace: Workspace, project: Project) {
           },
         })
       },
-      onError: (error) =>
+      (error: unknown) =>
         notify({ tone: 'error', title: t('trash.failed'), description: errorMessage(error) }),
-    })
+    )
   }
 
   /** Copies a page next to the original; the toast offers to open the copy. */

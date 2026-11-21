@@ -123,7 +123,7 @@ export function PageRoute() {
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
   if (page.isError) {
     if (isApiError(page.error, 404) || isApiError(page.error, 403)) {
-      return <PageGone projectHref={projectHref} />
+      return <PageGone projectHref={projectHref} accessLost={Boolean(page.data)} />
     }
     return <LoadError error={page.error} onRetry={page.refetch} />
   }
@@ -758,14 +758,14 @@ function PageSkeleton() {
 }
 
 /** The page is gone, or out of reach: says so without telling whether it exists. */
-function PageGone({ projectHref }: { projectHref?: string }) {
+function PageGone({ projectHref, accessLost }: { projectHref?: string; accessLost: boolean }) {
   const { t } = useTranslation('pages')
   return (
     <div className="px-5 py-10 sm:px-12">
       <EmptyState
         titleAs="h2"
-        title={t('gone.title')}
-        description={t('gone.body')}
+        title={t(accessLost ? 'notice.noAccessTitle' : 'gone.title')}
+        description={t(accessLost ? 'notice.noAccess' : 'gone.body')}
         actions={
           projectHref ? (
             <Button asChild variant="primary">

@@ -5,10 +5,10 @@ import { useUpdateSettings } from '../api'
 import type { SettingsChange } from '../api'
 
 /** Saves a change of the settings at once; a refusal is said in a toast and the control goes back. */
-export function useSave() {
+export function useSave(options?: { optimistic?: boolean }) {
   const { t } = useTranslation('notifications')
   const notify = useToast()
-  const update = useUpdateSettings()
+  const update = useUpdateSettings(options)
   return {
     pending: update.isPending,
     save: (change: SettingsChange) =>
