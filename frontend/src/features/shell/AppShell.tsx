@@ -67,6 +67,8 @@ export function AppShell({
   const [sheet, setSheet] = useState<HTMLDivElement | null>(null)
   const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null)
   const [dockTarget, setDockTarget] = useState<HTMLDivElement | null>(null)
+  const [rowDockTarget, setRowDockTarget] = useState<HTMLDivElement | null>(null)
+  const [rowDocked, setRowDocked] = useState(false)
   const [docked, setDocked] = useState(0)
 
   const sidebarDocked = !phone
@@ -83,6 +85,11 @@ export function AppShell({
   const claimDock = useCallback(() => {
     setDocked((count) => count + 1)
     return () => setDocked((count) => count - 1)
+  }, [])
+
+  const claimRowDock = useCallback(() => {
+    setRowDocked(true)
+    return () => setRowDocked(false)
   }, [])
 
   // The top bar shows its hairline only while content passes under it. Set as
@@ -118,6 +125,8 @@ export function AppShell({
       panelMode,
       dockTarget,
       claimDock,
+      rowDockTarget,
+      claimRowDock,
     }),
     [
       sidebarDocked,
@@ -135,6 +144,8 @@ export function AppShell({
       panelMode,
       dockTarget,
       claimDock,
+      rowDockTarget,
+      claimRowDock,
     ],
   )
 
@@ -147,15 +158,21 @@ export function AppShell({
         className={cn(
           'canvas-ambient grid h-dvh grid-cols-1 overflow-hidden',
           sidebarDocked && 'gap-(--shell-gap) p-(--shell-gap)',
-          sidebarDocked && 'transition-[grid-template-columns] duration-(--duration-slow) ease-out',
           sidebarDocked &&
+            !rowDocked &&
+            'transition-[grid-template-columns] duration-(--duration-slow) ease-out',
+          sidebarDocked && 'grid-cols-[var(--app-sidebar)_minmax(0,1fr)]',
+          sidebarDocked &&
+            (collapsed ? '[--app-sidebar:0px]' : '[--app-sidebar:var(--sidebar-width)]'),
+          sidebarDocked &&
+            hasDock &&
+            !rowDocked &&
+            'grid-cols-[var(--app-sidebar)_minmax(0,1fr)_var(--panel-width)]',
+          sidebarDocked &&
+            rowDocked &&
             (hasDock
-              ? collapsed
-                ? 'grid-cols-[0px_minmax(0,1fr)_var(--panel-width)]'
-                : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--panel-width)]'
-              : collapsed
-                ? 'grid-cols-[0px_minmax(0,1fr)]'
-                : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]'),
+              ? 'grid-cols-[var(--app-sidebar)_minmax(0,1fr)_var(--panel-width)_auto] [--app-other-panel:var(--panel-width)]'
+              : 'grid-cols-[var(--app-sidebar)_minmax(0,1fr)_auto]'),
         )}
       >
         {sidebarDocked ? (
@@ -225,6 +242,7 @@ export function AppShell({
             {panel}
           </aside>
         ) : null}
+        <div ref={setRowDockTarget} className="contents" />
       </div>
 
       {panel !== undefined && !panelDocked ? (

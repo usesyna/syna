@@ -19,6 +19,7 @@ export interface Crumb {
 interface TopBarProps {
   /** Ancestors first; the last crumb is the current page. */
   breadcrumb: Crumb[]
+  back?: ReactNode
   /** Confidentiality level of the current page. Always shown when known. */
   level?: Level
   /** In place of `level`: a control that shows the level and changes it. */
@@ -39,6 +40,7 @@ interface TopBarProps {
  */
 export function TopBar({
   breadcrumb,
+  back,
   level,
   levelControl,
   presence,
@@ -98,6 +100,7 @@ export function TopBar({
         />
       ) : null}
 
+      {back}
       <nav
         aria-label={t('shell.breadcrumb')}
         className="-ml-1.5 flex min-w-0 items-center gap-0.5 whitespace-nowrap text-fg-muted"

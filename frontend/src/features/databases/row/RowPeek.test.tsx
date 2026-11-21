@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
@@ -14,6 +13,7 @@ import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import { databaseKeys } from '../api'
 import { RowPeek } from './RowPeek'
+import { rowPosition } from './navigation'
 
 const patch = vi.fn()
 vi.mock('@/api/client', async (original) => {
@@ -26,9 +26,6 @@ vi.mock('@/api/client', async (original) => {
     },
   }
 })
-vi.mock('@/features/shell/DockedPanel', () => ({
-  DockedPanel: ({ children }: { children: ReactNode }) => <aside>{children}</aside>,
-}))
 vi.mock('@/features/pages/editor/CollaborativeEditor', () => ({
   default: () => <div>editor</div>,
 }))
@@ -73,7 +70,15 @@ const child = (over: Partial<PageNode> = {}): PageNode => ({
   ...over,
 })
 
-function setup(page: PageOut, children?: PageNode[]) {
+function setup(
+  page: PageOut,
+  children?: PageNode[],
+  options: {
+    mode?: 'side' | 'center'
+    onStep?: (direction: -1 | 1) => void
+    onClose?: () => void
+  } = {},
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
@@ -83,7 +88,12 @@ function setup(page: PageOut, children?: PageNode[]) {
   })
   client.setQueryData(queryKeys.projects('w1'), [project])
   client.setQueryData(pageKeys.page('row1'), page)
-  client.setQueryData(databaseKeys.row('row1'), { id: 'row1', title: 'Fix login', values: {} })
+  client.setQueryData(databaseKeys.row('row1'), {
+    id: 'row1',
+    database_id: 'db1',
+    title: 'Fix login',
+    values: {},
+  })
   if (children) client.setQueryData(pageKeys.children('p1', 'row1'), children)
   const context = {
     workspace: workspace as unknown as Workspace,
@@ -96,11 +106,32 @@ function setup(page: PageOut, children?: PageNode[]) {
       <MemoryRouter>
         <TooltipProvider>
           <DatabaseContext.Provider value={context}>
-            <RowPeek rowId="row1" onClose={() => undefined} />
+            <Preview {...options} />
           </DatabaseContext.Provider>
         </TooltipProvider>
       </MemoryRouter>
     </QueryClientProvider>,
+  )
+}
+
+function Preview({
+  mode = 'side',
+  onStep = () => undefined,
+  onClose = () => undefined,
+}: {
+  mode?: 'side' | 'center'
+  onStep?: (direction: -1 | 1) => void
+  onClose?: () => void
+}) {
+  return (
+    <RowPeek
+      userId="u1"
+      mode={mode}
+      rowId="row1"
+      position={rowPosition(['row1', 'row2'], 'row1')}
+      onStep={onStep}
+      onClose={onClose}
+    />
   )
 }
 
@@ -173,5 +204,43 @@ describe('the sub-pages of a row peeked beside its view', () => {
     setup(rowPage({ role: 'viewer' }), [child()])
     await screen.findByRole('region', { name: 'Sub-pages1' })
     expect(screen.queryByRole('button', { name: 'Row actions' })).toBeNull()
+  })
+})
+
+describe('row opening controls', () => {
+  it('keeps the side width per reader after the panel is closed and reopened', async () => {
+    const user = userEvent.setup()
+    const first = setup(rowPage(), [])
+    const panel = screen.getByRole('complementary', { name: 'Open row' })
+    expect(panel).toHaveStyle({ width: '520px' })
+    const handle = screen.getByRole('separator', { name: 'Row panel width' })
+    handle.focus()
+    await user.keyboard('{ArrowLeft}')
+    expect(panel).toHaveStyle({ width: '544px' })
+    first.unmount()
+
+    setup(rowPage(), [])
+    expect(screen.getByRole('complementary', { name: 'Open row' })).toHaveStyle({ width: '544px' })
+  })
+
+  it('uses arrows in the centre sheet without taking them from the title field', async () => {
+    const user = userEvent.setup()
+    const onStep = vi.fn()
+    const onClose = vi.fn()
+    setup(rowPage(), [], { mode: 'center', onStep, onClose })
+    const dialog = screen.getByRole('dialog', { name: 'Open row' })
+    expect(dialog).toHaveTextContent('1 of 2')
+    expect(screen.getByRole('button', { name: 'Previous row' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Next row' }))
+    await user.keyboard('{ArrowDown}')
+    expect(onStep.mock.calls).toEqual([[1], [1]])
+
+    await user.click(screen.getByRole('textbox', { name: 'Title' }))
+    await user.keyboard('{ArrowDown}')
+    expect(onStep).toHaveBeenCalledTimes(2)
+    await user.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

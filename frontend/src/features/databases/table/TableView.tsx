@@ -1,3 +1,4 @@
+import { OpenRowContext, RevealRowContext, useReportRows } from '../row/navigation'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ChevronDown,
@@ -9,7 +10,16 @@ import {
   WrapText,
 } from 'lucide-react'
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type {
   ClipboardEvent,
   CSSProperties,
@@ -199,6 +209,15 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     () => (grouped ? sections.flatMap((section) => section.rows) : flatRows),
     [grouped, sections, flatRows],
   )
+  useReportRows(
+    rows,
+    0,
+    grouped
+      ? !groupsQuery.isPlaceholderData && !groupsQuery.isError
+      : !flat.isPlaceholderData && !flat.isError,
+  )
+  const revealRow = useContext(RevealRowContext)
+  const revealIndex = revealRow ? rows.findIndex((row) => row.id === revealRow.id) : -1
   const rowsRef = useRef(rows)
   rowsRef.current = rows
 
@@ -298,6 +317,12 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       .forEach((row) => virtualizer.resizeItem(Number(row.dataset.index), row.offsetHeight))
   }, [virtualizer, grouped, rowLayout, controls.view.id])
 
+  useLayoutEffect(() => {
+    if (!grouped && scroller && revealIndex >= 0) {
+      virtualizer.scrollToIndex(revealIndex, { align: 'auto' })
+    }
+  }, [grouped, scroller, revealIndex, virtualizer])
+
   const items = virtualizer.getVirtualItems()
   const lastIndex = items.at(-1)?.index ?? 0
   useEffect(() => {
@@ -306,6 +331,20 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       void flat.fetchNextPage()
     }
   }, [grouped, lastIndex, flatRows.length, flat])
+
+  useEffect(() => {
+    if (
+      !grouped &&
+      revealRow?.seek &&
+      revealIndex < 0 &&
+      flat.hasNextPage &&
+      !flat.isFetching &&
+      !flat.isError &&
+      !flat.isPlaceholderData
+    ) {
+      void flat.fetchNextPage()
+    }
+  }, [grouped, revealRow, revealIndex, flat])
 
   // --- Helpers ---------------------------------------------------------------
 
@@ -1316,7 +1355,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                   onSelect={() => open(menuRow, 'peek')}
                 >
                   <PanelRight aria-hidden />
-                  {t('rows.openPeek')}
+                  {t('rows.open')}
                 </ContextMenuPrimitive.Item>
                 <ContextMenuPrimitive.Item
                   className={menuItemClasses}
@@ -1443,6 +1482,7 @@ const TableRow = memo(function TableRow({
 }) {
   const { t } = useTranslation('databases')
   const { database, cells, openRow } = useDatabaseContext()
+  const open = useContext(OpenRowContext) === row.id
   const slice = parseSlice(useRowSlice(api.store, index))
   const { columns, template, canEdit } = api
   const editingOverflow = slice.editing !== null && columns[slice.editing]?.lineLimit !== undefined
@@ -1453,12 +1493,14 @@ const TableRow = memo(function TableRow({
       aria-rowindex={index + 2}
       aria-selected={selected || undefined}
       data-row-id={row.id}
+      data-database-row-id={row.id}
+      data-row-open={open || undefined}
       data-index={measureRow ? index : undefined}
       className={cn(
         'group/row grid border-b border-border bg-surface transition-colors duration-(--duration-fast)',
         editingOverflow && 'relative z-20',
         api.variableHeight ? 'min-h-9' : 'h-9',
-        selected ? 'bg-secondary-soft' : 'hover:bg-subtle',
+        selected || open ? 'bg-secondary-soft' : 'hover:bg-subtle',
       )}
       style={{
         ...(top === undefined
@@ -1473,7 +1515,7 @@ const TableRow = memo(function TableRow({
         role="gridcell"
         className={cn(
           'sticky left-0 z-10 flex items-center justify-center',
-          selected ? 'bg-secondary-soft' : 'bg-surface group-hover/row:bg-subtle',
+          selected || open ? 'bg-secondary-soft' : 'bg-surface group-hover/row:bg-subtle',
         )}
       >
         {canEdit ? (
@@ -1541,7 +1583,8 @@ const TableRow = memo(function TableRow({
               column.wraps ? 'items-start py-1.5 leading-5' : 'items-center',
               !column.wraps && !(isEditing && editingOverflow) && 'overflow-hidden',
               pinned && 'sticky z-10 font-medium shadow-[1px_0_0_var(--color-border)]',
-              pinned && (selected ? 'bg-secondary-soft' : 'bg-surface group-hover/row:bg-subtle'),
+              pinned &&
+                (selected || open ? 'bg-secondary-soft' : 'bg-surface group-hover/row:bg-subtle'),
               inRange && 'bg-secondary-soft/70',
               isCursor && 'z-[11] shadow-[inset_0_0_0_2px_var(--color-focus)]',
               isCursor && pinned && 'shadow-[inset_0_0_0_2px_var(--color-focus)]',
@@ -1580,7 +1623,7 @@ const TableRow = memo(function TableRow({
                   event.stopPropagation()
                   api.open(row, event.metaKey || event.ctrlKey ? 'page' : 'peek')
                 }}
-                className="ml-auto hidden h-6 shrink-0 cursor-pointer items-center gap-1 rounded-xs border border-border-strong bg-raised px-1.5 text-xs font-semibold text-fg-muted shadow-control group-hover/row:inline-flex hover:text-fg"
+                className="ml-auto hidden h-6 shrink-0 cursor-pointer items-center gap-1 rounded-xs border border-border-strong bg-raised px-1.5 text-xs font-semibold text-fg-muted shadow-control group-hover/row:inline-flex hover:text-fg pointer-coarse:inline-flex"
               >
                 <PanelRight aria-hidden className="size-3" />
                 {t('rows.open')}
@@ -1700,8 +1743,8 @@ function GroupSection({
   })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
   useEffect(() => {
-    onRows(groupKey, rows)
-  }, [groupKey, rows, onRows])
+    if (!query.isPlaceholderData) onRows(groupKey, rows)
+  }, [groupKey, rows, query.isPlaceholderData, onRows])
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []
     if (users.length) learnUsers(users)

@@ -331,6 +331,7 @@ export function TimelineView() {
                       {row.icon ? <span aria-hidden>{row.icon}</span> : null}
                       <button
                         type="button"
+                        data-database-row-id={row.id}
                         onClick={() => openRow(row)}
                         className={cn(
                           'min-w-0 cursor-pointer truncate text-left font-medium hover:underline',

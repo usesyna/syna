@@ -32,6 +32,11 @@ function subscribe(listener: () => void) {
 }
 
 export function setBlockUi(blockId: string, change: Partial<BlockUi>): void {
+  if (change.rowId) {
+    for (const [id, state] of states) {
+      if (id !== blockId && state.rowId) states.set(id, { ...state, rowId: null })
+    }
+  }
   states.set(blockId, { ...(states.get(blockId) ?? EMPTY), ...change })
   emit()
 }

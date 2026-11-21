@@ -136,6 +136,13 @@
     "settings": "Impostazioni della vista"
   },
   "settings": {
+    "rowOpen": "Apri le righe in",
+    "rowMode": {
+      "side": "Laterale",
+      "center": "Al centro",
+      "full": "Pagina intera"
+    },
+    "rowOpenNote": "Vale per questa vista. Sul telefono le righe si aprono sempre a tutto schermo.",
     "layout": "Layout",
     "dateProperty": "Data mostrata",
     "chooseDate": "Scegli una proprietà data",
@@ -476,7 +483,6 @@
     "new": "Nuova",
     "newIn": "Nuova riga in questo gruppo",
     "open": "Apri",
-    "openPeek": "Apri di lato",
     "openPage": "Apri come pagina",
     "duplicate": "Duplica",
     "trash": "Sposta nel cestino",
@@ -511,6 +517,13 @@
     "duplicateChangedHelp": "Non è stata copiata. Riaprila per vedere com’è ora, poi duplicala."
   },
   "row": {
+    "open": "Riga aperta",
+    "previous": "Riga precedente",
+    "next": "Riga successiva",
+    "position": "{{position}} di {{total}}",
+    "panelWidth": "Larghezza del pannello",
+    "addCover": "Aggiungi copertina",
+    "back": "Torna alla tabella",
     "properties": "Proprietà",
     "close": "Chiudi",
     "actions": "Azioni sulla riga",

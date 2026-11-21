@@ -155,6 +155,9 @@ export const WRAPPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>(
   'person',
 ])
 
+export const ROW_OPEN_MODES = ['side', 'center', 'full'] as const
+export type RowOpenMode = (typeof ROW_OPEN_MODES)[number]
+
 export interface ViewConfig {
   visible_properties: string[] | null
   property_widths: Record<string, number>
@@ -169,6 +172,7 @@ export interface ViewConfig {
   cover: string | null
   card_size: 'small' | 'medium' | 'large'
   wrap_cells: boolean
+  row_open: RowOpenMode
   /** `{property id: function}`: the calculations under the columns, in the table and the board. */
   calculations: Record<string, string>
   chart?: ChartConfig | null
@@ -188,6 +192,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   cover: null,
   card_size: 'medium',
   wrap_cells: false,
+  row_open: 'side',
   calculations: {},
 }
 

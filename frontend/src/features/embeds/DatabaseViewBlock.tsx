@@ -43,6 +43,14 @@ import {
 } from '@/features/databases/model/viewState'
 import type { Adhoc } from '@/features/databases/model/viewState'
 import { RowPeek } from '@/features/databases/row/RowPeek'
+import {
+  OpenRowContext,
+  RevealRowContext,
+  RowNavigationContext,
+  rowPosition,
+  useViewRowOrder,
+} from '@/features/databases/row/navigation'
+import type { RowOrigin } from '@/features/databases/row/navigation'
 import { useDatabaseActions, useFilterSavePending } from '@/features/databases/useDatabaseActions'
 import { ViewControlsContext } from '@/features/databases/viewContext'
 import type { ViewControls } from '@/features/databases/viewContext'
@@ -58,7 +66,7 @@ import { useMembers } from '@/features/people/api'
 import { useRestorePage } from '@/features/pages/api'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { embedState } from './embedState'
 import { failureOf, LoadFailed, Removed, Restricted, useHost, useNear, useTarget } from './parts'
 import { useBlockUi } from './state'
@@ -233,7 +241,7 @@ export function EmbeddedView({
   const me = useMe().data!.user
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const baseActions = useDatabaseActions(database)
-  const phone = !useMediaQuery('(min-width: 40rem)')
+  const phone = useMediaQuery(PHONE)
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const [ui, setUi] = useBlockUi(blockId)
   const canEdit = roleCanEdit(database.role) && database.trashed_at === null
@@ -404,16 +412,50 @@ export function EmbeddedView({
     setUi,
   ])
 
+  const rowMode = phone ? 'full' : config.row_open
+  const { reportRows, rowIds, rowIdsRef } = useViewRowOrder()
   const openRow = useCallback(
     (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
-      if (mode === 'page' || phone) {
-        void navigate(pagePaths.page(workspace.slug, project.slug, row.id))
+      if (mode === 'page' || rowMode === 'full') {
+        const params = new URLSearchParams({ v: view.id })
+        if (ui.search) params.set('q', ui.search)
+        if (latest.current) params.set('a', latest.current)
+        const origin: RowOrigin | undefined =
+          mode === 'peek' || row.id === ui.rowId || rowIdsRef.current.includes(row.id)
+            ? { databaseId: database.id, search: params.toString(), rowIds: rowIdsRef.current }
+            : undefined
+        setUi({ rowId: null })
+        void navigate(pagePaths.page(workspace.slug, project.slug, row.id), {
+          state: origin ? { rowOrigin: origin } : undefined,
+        })
         return
       }
       setUi({ rowId: row.id })
     },
-    [navigate, workspace.slug, project.slug, phone, setUi],
+    [
+      database.id,
+      navigate,
+      project.slug,
+      rowIdsRef,
+      rowMode,
+      setUi,
+      ui.rowId,
+      ui.search,
+      view.id,
+      workspace.slug,
+    ],
   )
+  useEffect(() => {
+    if (ui.rowId && rowMode === 'full') openRow({ id: ui.rowId })
+  }, [openRow, rowMode, ui.rowId])
+
+  const position = rowPosition(rowIds, ui.rowId ?? '')
+  const stepRow = (direction: -1 | 1) => {
+    const id = direction < 0 ? position.previous : position.next
+    if (id) setUi({ rowId: id })
+  }
+  const activeRow = rowMode === 'side' ? ui.rowId : null
+  const revealRow = useMemo(() => (activeRow ? { id: activeRow, seek: false } : null), [activeRow])
 
   const propertyMap = useMemo(
     () => new Map(database.properties.map((prop) => [prop.id, prop])),
@@ -522,19 +564,32 @@ export function EmbeddedView({
               className={cn('relative min-w-0 overscroll-x-contain', scrollClasses(view.layout))}
               data-embed-scroller=""
             >
-              <LayoutBody
-                scroller={scroller}
-                layout={view.layout}
-                chartSettings={{
-                  open: chartSettingsOpen,
-                  onClose: () => setChartSettingsView(null),
-                  embedded: true,
-                }}
-              />
+              <RowNavigationContext.Provider value={reportRows}>
+                <RevealRowContext.Provider value={revealRow}>
+                  <OpenRowContext.Provider value={activeRow}>
+                    <LayoutBody
+                      scroller={scroller}
+                      layout={view.layout}
+                      chartSettings={{
+                        open: chartSettingsOpen,
+                        onClose: () => setChartSettingsView(null),
+                        embedded: true,
+                      }}
+                    />
+                  </OpenRowContext.Provider>
+                </RevealRowContext.Provider>
+              </RowNavigationContext.Provider>
             </div>
           </section>
-          {ui.rowId ? (
-            <RowPeek key={ui.rowId} rowId={ui.rowId} onClose={() => setUi({ rowId: null })} />
+          {ui.rowId && rowMode !== 'full' ? (
+            <RowPeek
+              userId={me.id}
+              rowId={ui.rowId}
+              mode={rowMode}
+              position={position}
+              onStep={stepRow}
+              onClose={() => setUi({ rowId: null })}
+            />
           ) : null}
         </Announcer>
       </ViewControlsContext.Provider>

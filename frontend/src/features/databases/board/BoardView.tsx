@@ -1,3 +1,4 @@
+import { useReportRows } from '../row/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Ellipsis, EyeOff, Plus } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -379,6 +380,7 @@ export function BoardView() {
             <BoardColumn
               key={String(group.key)}
               group={group}
+              order={index}
               groupProp={groupProp}
               width={width}
               properties={properties}
@@ -444,6 +446,7 @@ export function BoardView() {
 }
 
 interface ColumnProps {
+  order: number
   group: QueryGroup
   groupProp: Property
   width: number
@@ -459,6 +462,7 @@ interface ColumnProps {
 
 const BoardColumn = memo(function BoardColumn({
   group,
+  order,
   groupProp,
   width,
   properties,
@@ -476,6 +480,7 @@ const BoardColumn = memo(function BoardColumn({
   const newRow = useNewRow()
   const query = useRows(database.id, spec, { group: group.key, pageSize: PAGE })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
+  useReportRows(rows, order, !query.isPlaceholderData && !query.isError)
   const [naming, setNaming] = useState<string | null>(null)
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []
@@ -589,6 +594,7 @@ const BoardColumn = memo(function BoardColumn({
                   row={row}
                   properties={properties}
                   data-card-id={row.id}
+                  data-database-row-id={row.id}
                   tabIndex={0}
                   role="button"
                   aria-roledescription={t('board.card')}

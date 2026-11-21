@@ -388,6 +388,15 @@ export function useDatabaseActions(database: Database) {
         }
         return view
       } catch (error) {
+        if (before && body.config?.row_open) {
+          const currentView = current()?.views.find((view) => view.id === viewId)
+          if (currentView?.config.row_open === body.config.row_open) {
+            setView({
+              ...currentView,
+              config: { ...currentView.config, row_open: before.config.row_open ?? 'side' },
+            })
+          }
+        }
         failed(t('errors.saveView'))(error)
         return null
       }

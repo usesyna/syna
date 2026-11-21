@@ -58,6 +58,16 @@ import {
 } from './model/viewState'
 import type { Adhoc } from './model/viewState'
 import { RowPeek } from './row/RowPeek'
+import {
+  OpenRowContext,
+  RevealRowContext,
+  RowNavigationContext,
+  rememberRowVisit,
+  rowPosition,
+  rowVisitedFrom,
+  useViewRowOrder,
+} from './row/navigation'
+import type { RowOrigin } from './row/navigation'
 import { useIndexing, useLiveRows } from './live'
 import { useDatabaseActions, useFilterSavePending } from './useDatabaseActions'
 import { ViewControlsContext } from './viewContext'
@@ -104,6 +114,7 @@ function DatabaseView({
 }) {
   const { t, i18n } = useTranslation('databases')
   const navigate = useNavigate()
+  const location = useLocation()
   const me = useMe().data!.user
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useDatabaseActions(database)
@@ -114,7 +125,6 @@ function DatabaseView({
   const phoneScreen = useMediaQuery(PHONE)
   const column = page.full_width ? 'max-w-full' : 'max-w-6xl'
   const [params, setParams] = useSearchParams()
-  const phone = !useMediaQuery('(min-width: 40rem)')
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const trashed = database.trashed_at !== null
   const canEdit = roleCanEdit(database.role) && !trashed
@@ -285,16 +295,98 @@ function DatabaseView({
   ])
 
   const openRowId = params.get('row')
+  const rowMode = phoneScreen ? 'full' : config.row_open
+  const { reportRows, rowIds, rowIdsRef } = useViewRowOrder()
+  const openAsPage = useCallback(
+    (id: string, fromView: boolean, replace = false) => {
+      const search = new URLSearchParams(location.search)
+      search.delete('row')
+      const origin: RowOrigin | undefined = fromView
+        ? {
+            databaseId: database.id,
+            search: search.toString(),
+            rowIds: rowIdsRef.current,
+          }
+        : undefined
+      if (origin) rememberRowVisit(origin, id)
+      void navigate(pagePaths.page(workspace.slug, project.slug, id), {
+        replace,
+        state: origin ? { rowOrigin: origin } : undefined,
+      })
+    },
+    [database.id, location.search, navigate, project.slug, rowIdsRef, workspace.slug],
+  )
   const openRow = useCallback(
     (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
-      if (mode === 'page' || phone) {
-        void navigate(pagePaths.page(workspace.slug, project.slug, row.id))
+      if (mode === 'page' || rowMode === 'full') {
+        openAsPage(
+          row.id,
+          mode === 'peek' || row.id === openRowId || rowIdsRef.current.includes(row.id),
+          row.id === openRowId,
+        )
         return
       }
-      updateParams((next) => next.set('row', row.id), false)
+      updateParams((next) => next.set('row', row.id), Boolean(openRowId))
     },
-    [navigate, workspace.slug, project.slug, phone, updateParams],
+    [openAsPage, openRowId, rowIdsRef, rowMode, updateParams],
   )
+  useEffect(() => {
+    if (openRowId && rowMode === 'full') openAsPage(openRowId, true, true)
+  }, [openRowId, openAsPage, rowMode])
+
+  const [lastClosed, setLastClosed] = useState<string | null>(null)
+  const closeRow = useCallback(() => {
+    setLastClosed(openRowId)
+    updateParams((next) => next.delete('row'))
+  }, [openRowId, updateParams])
+  const position = rowPosition(rowIds, openRowId ?? '')
+  const stepRow = useCallback(
+    (direction: -1 | 1) => {
+      const nextId = direction < 0 ? position.previous : position.next
+      if (nextId) updateParams((next) => next.set('row', nextId))
+    },
+    [position.previous, position.next, updateParams],
+  )
+  const returned =
+    (location.state as { revealRow?: string } | null)?.revealRow ??
+    rowVisitedFrom(database.id, params.toString())
+  const revealRow = rowMode === 'center' && openRowId ? null : (openRowId ?? lastClosed ?? returned)
+  const revealed = useRef<string | null>(null)
+  const revealRequest = useMemo(
+    () => (revealRow ? { id: revealRow, seek: !openRowId && revealRow === returned } : null),
+    [openRowId, returned, revealRow],
+  )
+  const revealKey = revealRow ? `${openRowId ? 'open' : 'return'}:${revealRow}` : null
+  useLayoutEffect(() => {
+    if (
+      !scroller ||
+      !revealRow ||
+      revealed.current === revealKey ||
+      (rowMode === 'center' && openRowId)
+    )
+      return
+    const reveal = () => {
+      const row = scroller.querySelector<HTMLElement>(
+        `[data-database-row-id="${CSS.escape(revealRow)}"]`,
+      )
+      if (!row) return false
+      row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (!openRowId) {
+        const focus = row.matches('[tabindex], button')
+          ? row
+          : row.querySelector<HTMLElement>('button')
+        focus?.focus({ preventScroll: true })
+      }
+      revealed.current = revealKey
+      return true
+    }
+    if (reveal()) return
+    const observer = new MutationObserver(() => {
+      if (reveal()) observer.disconnect()
+    })
+    observer.observe(scroller, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [openRowId, revealKey, revealRow, rowMode, scroller])
 
   const propertyMap = useMemo(
     () => new Map(database.properties.map((prop) => [prop.id, prop])),
@@ -463,22 +555,31 @@ function DatabaseView({
               </div>
             </div>
             <div className={cn('mx-auto pb-24 sm:px-12', column)}>
-              <LayoutBody
-                scroller={scroller}
-                layout={view.layout}
-                chartSettings={{ open: chartSettingsOpen, onClose: closeChartSettings }}
-              />
+              <RowNavigationContext.Provider value={reportRows}>
+                <RevealRowContext.Provider value={revealRequest}>
+                  <OpenRowContext.Provider value={rowMode === 'side' ? openRowId : null}>
+                    <LayoutBody
+                      scroller={scroller}
+                      layout={view.layout}
+                      chartSettings={{ open: chartSettingsOpen, onClose: closeChartSettings }}
+                    />
+                  </OpenRowContext.Provider>
+                </RevealRowContext.Provider>
+              </RowNavigationContext.Provider>
               <div className="sticky left-0 px-4 sm:px-0">
                 <PageSections workspace={workspace} page={page} />
               </div>
             </div>
           </div>
 
-          {openRowId ? (
+          {openRowId && rowMode !== 'full' ? (
             <RowPeek
-              key={openRowId}
+              userId={me.id}
+              mode={rowMode}
               rowId={openRowId}
-              onClose={() => updateParams((next) => next.delete('row'), false)}
+              position={position}
+              onStep={stepRow}
+              onClose={closeRow}
             />
           ) : null}
           {moving ? (

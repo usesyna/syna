@@ -55,6 +55,7 @@ const ListItem = memo(function ListItem({ row, properties }: { row: Row; propert
         role="button"
         tabIndex={0}
         data-list-item=""
+        data-database-row-id={row.id}
         onClick={(event) => {
           if (!(event.target as HTMLElement).closest('a,button')) openRow(row)
         }}

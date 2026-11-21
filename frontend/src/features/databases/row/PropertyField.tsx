@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { CellDisplay } from '../components/CellDisplay'
@@ -35,7 +35,7 @@ export function PropertyField({
   const [editing, setEditing] = useState(false)
   const target = useRef<HTMLDivElement>(null)
   const canChange = editable && isEditable(prop) && prop.type !== 'title'
-  const labelId = `field-${prop.id}`
+  const labelId = useId()
 
   function activate() {
     if (!canChange) return
@@ -44,8 +44,11 @@ export function PropertyField({
   }
 
   return (
-    <div className="grid grid-cols-[minmax(7rem,9.5rem)_minmax(0,1fr)] items-start gap-2">
-      <div id={labelId} className="flex h-8 min-w-0 items-center gap-1.5 text-sm text-fg-subtle">
+    <div className="grid grid-cols-[minmax(7rem,8.75rem)_minmax(0,1fr)] items-start">
+      <div
+        id={labelId}
+        className="flex h-8 min-w-0 items-center gap-1.5 pr-2 text-sm text-fg-subtle"
+      >
         <TypeIcon type={prop.type} />
         <span className="truncate">{prop.name}</span>
       </div>
@@ -73,7 +76,7 @@ export function PropertyField({
           <SubpagesCell row={row} value={value} editable={editable} />
         ) : isEmptyValue(value) && prop.type !== 'checkbox' ? (
           <span id={`${labelId}-empty`} className="text-fg-disabled">
-            {canChange ? t('cell.empty') : '—'}
+            {t('cell.empty')}
           </span>
         ) : (
           <CellDisplay prop={prop} value={value} ctx={cells} wrap onOpenRelation={onOpenRelation} />

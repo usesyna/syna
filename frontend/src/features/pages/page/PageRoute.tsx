@@ -38,7 +38,6 @@ import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
 import { EmbeddedList } from '@/features/embeds/EmbeddedList'
-import { PageReferencesProvider } from '../editor/references'
 import type { EditorControls, PagePerson } from '../editor/types'
 import { IconPicker } from '../IconPicker'
 import { pagePaths } from '../paths'
@@ -53,6 +52,7 @@ import { PageDisplayMenu } from './PageDisplayMenu'
 import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
 import { PageSections } from './PageSections'
+import { PageBody } from './PageBody'
 import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
@@ -61,13 +61,17 @@ import { holdTyping } from './holdTyping'
 import { TitleField } from './TitleField'
 import { VersionsPanel } from './VersionsPanel'
 
-// The editor and Yjs load with the first page opened, not with the app.
-const CollaborativeEditor = lazy(() => import('../editor/CollaborativeEditor'))
 // A database page shows its views; a row shows its properties above its content.
 const DatabaseScreen = lazy(() => import('@/features/databases/DatabaseScreen'))
 const RowPageProperties = lazy(() =>
   import('@/features/databases/row/RowProperties').then((module) => ({
     default: module.RowPageProperties,
+  })),
+)
+
+const RowPageToolbar = lazy(() =>
+  import('@/features/databases/row/RowPageToolbar').then((module) => ({
+    default: module.RowPageToolbar,
   })),
 )
 
@@ -211,6 +215,7 @@ function PageView({
       ? [...uploads.values()].reduce((sum, value) => sum + value, 0) / uploads.size
       : null
 
+  const isRow = page.kind === 'row'
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
   const mayEdit = roleCanEdit(page.role)
@@ -286,13 +291,18 @@ function PageView({
       textReady={status.kind !== 'loading'}
       initialThreadId={new URLSearchParams(location.search).get('thread')}
     >
+      {isRow ? (
+        <Suspense fallback={null}>
+          <RowPageToolbar workspace={workspace} project={project} rowId={page.id} />
+        </Suspense>
+      ) : null}
       {isPersonal ? null : (
         <TopBarSlot slot="level">
           <LevelControl workspace={workspace} page={page} canChange={canEdit} />
         </TopBarSlot>
       )}
       {people.length > 0 ? (
-        <TopBarSlot slot="presence">
+        <TopBarSlot slot={isRow ? 'actions' : 'presence'}>
           <Presence
             people={people.map((person) => ({
               name: person.name,
@@ -302,6 +312,17 @@ function PageView({
             label={presenceLabel}
             labelClassName="hidden min-[1240px]:inline"
           />
+        </TopBarSlot>
+      ) : null}
+      {isRow ? (
+        <TopBarSlot slot="actions">
+          <span className="hidden shrink-0 text-xs text-fg-subtle xl:inline-flex">
+            <SyncIndicator
+              status={shownStatus}
+              readOnly={!canEdit}
+              uploadProgress={uploadProgress}
+            />
+          </span>
         </TopBarSlot>
       ) : null}
       <TopBarSlot slot="actions">
@@ -411,7 +432,9 @@ function PageView({
           'mx-auto px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12',
           page.full_width
             ? 'max-w-full xl:px-24'
-            : 'max-w-[calc(var(--measure)+var(--space-16)*2)]',
+            : isRow
+              ? 'max-w-[760px]'
+              : 'max-w-[calc(var(--measure)+var(--space-16)*2)]',
         )}
       >
         <PageCover
@@ -474,43 +497,55 @@ function PageView({
             autoFocus={created}
             onEnter={focusText}
             onPendingChange={setTitlePending}
+            className={
+              isRow
+                ? 'text-[1.625rem] leading-tight font-bold tracking-display sm:text-[2rem]'
+                : undefined
+            }
           />
         </div>
-        <p className="mt-3 text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
-          {editedBy ? (
-            <Trans
-              t={tCommon}
-              i18nKey="page.edited"
-              values={{ time: timeAgo(page.updated_at, i18n.language), name: editedBy }}
-              components={{ b: <b /> }}
-            />
-          ) : (
-            t('page.edited', { time: timeAgo(page.updated_at, i18n.language) })
-          )}
-          {createdBy && !isPersonal ? (
-            <>
-              <DotSeparator className="mx-1.5 align-middle" />
+        {!isRow ? (
+          <p className="mt-3 text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
+            {editedBy ? (
               <Trans
                 t={tCommon}
-                i18nKey="page.created"
-                values={{ name: createdBy, date: shortDate(page.created_at, i18n.language) }}
+                i18nKey="page.edited"
+                values={{ time: timeAgo(page.updated_at, i18n.language), name: editedBy }}
                 components={{ b: <b /> }}
               />
-            </>
-          ) : null}
-          {page.kind === 'doc' && !trashed ? (
-            <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
-          ) : null}
-          <DotSeparator className="mx-1.5 align-middle" />
-          <SyncIndicator status={shownStatus} readOnly={!canEdit} uploadProgress={uploadProgress} />
-        </p>
+            ) : (
+              t('page.edited', { time: timeAgo(page.updated_at, i18n.language) })
+            )}
+            {createdBy && !isPersonal ? (
+              <>
+                <DotSeparator className="mx-1.5 align-middle" />
+                <Trans
+                  t={tCommon}
+                  i18nKey="page.created"
+                  values={{ name: createdBy, date: shortDate(page.created_at, i18n.language) }}
+                  components={{ b: <b /> }}
+                />
+              </>
+            ) : null}
+            {page.kind === 'doc' && !trashed ? (
+              <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
+            ) : null}
+            <DotSeparator className="mx-1.5 align-middle" />
+            <SyncIndicator
+              status={shownStatus}
+              readOnly={!canEdit}
+              uploadProgress={uploadProgress}
+            />
+          </p>
+        ) : null}
 
-        {page.kind === 'row' ? (
+        {isRow ? (
           <Suspense fallback={null}>
             <RowPageProperties
               workspace={workspace}
               project={project}
               rowId={page.id}
+              showDatabaseLink={false}
               editable={canEdit && !closed}
             />
           </Suspense>
@@ -548,23 +583,20 @@ function PageView({
           <RefusedNotice status={status} onReconnect={() => controlsRef.current?.reconnect()} />
         ) : null}
 
-        <PageReferencesProvider pageId={page.id} workspace={workspace} canEdit={canEdit}>
-          <div className="mt-6">
-            <Suspense fallback={<EditorSkeleton />}>
-              <CollaborativeEditor
-                pageId={page.id}
-                user={{ id: me.user.id, name: me.user.name }}
-                canEdit={canEdit}
-                editable={canEdit && !closed}
-                onStatus={onStatus}
-                onPeople={onPeople}
-                controlsRef={controlsRef}
-                onReady={onReady}
-                uploadFile={uploadFile}
-              />
-            </Suspense>
-          </div>
-        </PageReferencesProvider>
+        <PageBody
+          workspace={workspace}
+          className="mt-6"
+          fallback={<EditorSkeleton />}
+          pageId={page.id}
+          user={{ id: me.user.id, name: me.user.name }}
+          canEdit={canEdit}
+          editable={canEdit && !closed}
+          onStatus={onStatus}
+          onPeople={onPeople}
+          controlsRef={controlsRef}
+          onReady={onReady}
+          uploadFile={uploadFile}
+        />
         <EmbeddedList workspace={workspace} pageId={page.id} />
         <PageSections workspace={workspace} page={page} />
         <CommentRail />

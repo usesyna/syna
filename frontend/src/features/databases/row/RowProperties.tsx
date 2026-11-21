@@ -1,9 +1,11 @@
-import { ChevronDown, ChevronRight, Table2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, Table2 } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
+import { Button } from '@/components/ui/Button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
@@ -16,15 +18,26 @@ import { cellValue } from '../model/values'
 import type { PasteContext } from '../model/values'
 import { useDatabaseActions } from '../useDatabaseActions'
 import { writeValueOf } from '../components/editors'
+import { AddProperty, usePlaceInView } from '../properties/AddProperty'
+import type { PropertySetup } from '../properties/AddProperty'
+import { PropertyDialog } from '../properties/PropertyDialog'
 import { PropertyField } from './PropertyField'
 
 // Past this many, empty properties fold away behind a toggle.
 const FOLD_AFTER = 8
 
 /** The properties of a row, above its content: in the side peek and on the full page. */
-export function RowProperties({ row, editable }: { row: Row; editable: boolean }) {
+export function RowProperties({
+  row,
+  editable,
+  showAddProperty = false,
+}: {
+  row: Row
+  editable: boolean
+  showAddProperty?: boolean
+}) {
   const { t } = useTranslation('databases')
-  const { database, actions, openRow } = useDatabaseContext()
+  const { database, actions, openRow, canEdit } = useDatabaseContext()
   const [showEmpty, setShowEmpty] = useState(false)
   const properties = database.properties.filter((prop) => prop.type !== 'title')
   const empty = (prop: Property) => {
@@ -76,7 +89,43 @@ export function RowProperties({ row, editable }: { row: Row; editable: boolean }
           {showEmpty ? t('row.hideEmpty') : t('row.showEmpty', { count: hidden.length })}
         </button>
       ) : null}
+      {showAddProperty && editable && canEdit ? <AddRowProperty /> : null}
     </section>
+  )
+}
+
+function AddRowProperty() {
+  const { t } = useTranslation('databases')
+  const [adding, setAdding] = useState(false)
+  const [setup, setSetup] = useState<PropertySetup | null>(null)
+  const placeInView = usePlaceInView()
+  return (
+    <>
+      <Popover open={adding} onOpenChange={setAdding}>
+        <PopoverTrigger asChild>
+          <Button size="sm" variant="ghost" className="mt-1 -ml-1 w-fit text-fg-subtle">
+            <Plus aria-hidden className="size-3.5" />
+            {t('property.add')}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-auto p-0">
+          <AddProperty
+            onDone={() => setAdding(false)}
+            onSetup={(next) => {
+              setAdding(false)
+              setSetup(next)
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+      {setup ? (
+        <PropertyDialog
+          target={setup}
+          onClose={() => setSetup(null)}
+          onCreated={(prop) => placeInView(prop, setup.viewBeforeId)}
+        />
+      ) : null}
+    </>
   )
 }
 
@@ -86,14 +135,17 @@ export function RowPageProperties({
   project,
   rowId,
   editable,
+  showDatabaseLink = true,
 }: {
   workspace: Workspace
   project: Project
   rowId: string
   editable: boolean
+  showDatabaseLink?: boolean
 }) {
   const row = useRow(rowId)
   const database = useDatabase(row.data?.database_id)
+  if (row.isError || database.isError) return null
   if (row.isPending || database.isPending) {
     return (
       <div aria-busy className="mt-6 grid gap-3">
@@ -107,18 +159,24 @@ export function RowPageProperties({
   return (
     <RowDatabaseProvider workspace={workspace} project={project} database={database.data}>
       <div className="mt-6 border-b border-border pb-4">
-        <Link
-          to={pagePaths.page(workspace.slug, project.slug, database.data.id)}
-          className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-fg-subtle hover:text-fg"
-        >
-          {database.data.icon ? (
-            <span aria-hidden>{database.data.icon}</span>
-          ) : (
-            <Table2 aria-hidden className="size-3.5" />
-          )}
-          {database.data.title}
-        </Link>
-        <RowProperties row={row.data} editable={editable && roleCanEdit(database.data.role)} />
+        {showDatabaseLink ? (
+          <Link
+            to={pagePaths.page(workspace.slug, project.slug, database.data.id)}
+            className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-fg-subtle hover:text-fg"
+          >
+            {database.data.icon ? (
+              <span aria-hidden>{database.data.icon}</span>
+            ) : (
+              <Table2 aria-hidden className="size-3.5" />
+            )}
+            {database.data.title}
+          </Link>
+        ) : null}
+        <RowProperties
+          row={row.data}
+          editable={editable && roleCanEdit(database.data.role)}
+          showAddProperty={!showDatabaseLink}
+        />
       </div>
     </RowDatabaseProvider>
   )

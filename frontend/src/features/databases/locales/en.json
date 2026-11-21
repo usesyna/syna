@@ -136,6 +136,13 @@
     "settings": "View settings"
   },
   "settings": {
+    "rowOpen": "Open rows in",
+    "rowMode": {
+      "side": "Side panel",
+      "center": "Center",
+      "full": "Full page"
+    },
+    "rowOpenNote": "Applies to this view. On phones, rows always open full screen.",
     "layout": "Layout",
     "dateProperty": "Date shown",
     "chooseDate": "Choose a date property",
@@ -476,7 +483,6 @@
     "new": "New",
     "newIn": "New row in this group",
     "open": "Open",
-    "openPeek": "Open beside",
     "openPage": "Open as page",
     "duplicate": "Duplicate",
     "trash": "Move to trash",
@@ -511,6 +517,13 @@
     "duplicateChangedHelp": "It wasn’t copied. Open it again to see how it is now, then duplicate it."
   },
   "row": {
+    "open": "Open row",
+    "previous": "Previous row",
+    "next": "Next row",
+    "position": "{{position}} of {{total}}",
+    "panelWidth": "Row panel width",
+    "addCover": "Add cover",
+    "back": "Back to table",
     "properties": "Properties",
     "close": "Close",
     "actions": "Row actions",

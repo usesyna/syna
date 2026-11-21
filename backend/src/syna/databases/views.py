@@ -59,6 +59,7 @@ _DEFAULTS: dict[str, Any] = {
     "cover": None,
     "card_size": "medium",
     "wrap_cells": False,
+    "row_open": "side",
     "calculations": {},
     "chart": None,
 }
@@ -218,6 +219,9 @@ def clean_config(
             value = clean_chart(value, schema) if value is not None else None
         elif key == "calculations":
             value = calculations.clean_calculations(value, schema)
+        elif key == "row_open":
+            if value not in ("side", "center", "full"):
+                raise invalid("row_open is side, center or full")
         elif key == "card_size":
             if value not in ("small", "medium", "large"):
                 raise invalid("card_size is small, medium or large")

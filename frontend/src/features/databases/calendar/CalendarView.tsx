@@ -270,6 +270,7 @@ export function CalendarView() {
                     <button
                       key={item.id}
                       type="button"
+                      data-database-row-id={item.row.id}
                       onClick={() => openRow(item.row)}
                       className="min-w-0 cursor-pointer truncate rounded-xs border border-border-strong bg-raised px-2 py-1 text-left text-sm font-medium"
                     >

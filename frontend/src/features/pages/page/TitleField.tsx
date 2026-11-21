@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
+import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { useUpdatePage } from '../api'
 import type { PageOut } from '../api'
@@ -8,13 +9,13 @@ import { TypingHistory } from './typingHistory'
 import type { FieldState } from './typingHistory'
 
 const SAVE_AFTER_MS = 600
-const titleClasses =
-  'font-display text-3xl leading-tight font-bold tracking-display text-balance sm:text-4xl'
+const defaultTitleSize = 'text-3xl leading-tight font-bold tracking-display sm:text-4xl'
 
 interface TitleFieldProps {
   page: PageOut
   editable: boolean
   autoFocus?: boolean
+  className?: string
   /** Enter moves on to the text. */
   onEnter: () => void
   /** Reports whether a change of title is waiting to be stored. */
@@ -26,9 +27,11 @@ export function TitleField({
   page,
   editable,
   autoFocus,
+  className,
   onEnter,
   onPendingChange,
 }: TitleFieldProps) {
+  const titleClasses = cn('font-display text-balance wrap-anywhere', className ?? defaultTitleSize)
   const { t } = useTranslation('pages')
   const notify = useToast()
   const update = useUpdatePage()
@@ -60,6 +63,19 @@ export function TitleField({
     element.style.height = 'auto'
     element.style.height = `${element.scrollHeight}px`
   }, [draft, editable])
+  useLayoutEffect(() => {
+    const element = field.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    let width = element.clientWidth
+    const resize = new ResizeObserver(() => {
+      if (width === element.clientWidth) return
+      width = element.clientWidth
+      element.style.height = 'auto'
+      element.style.height = `${element.scrollHeight}px`
+    })
+    resize.observe(element)
+    return () => resize.disconnect()
+  }, [editable])
 
   useEffect(
     () => () => {

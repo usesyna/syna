@@ -1,19 +1,19 @@
 import { Command } from 'cmdk'
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import { PICKABLE_TYPES } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
-import { useViewControls } from '../viewContext'
+import { ViewControlsContext } from '../viewContext'
 import { NEEDS_SETUP } from './PropertyDialog'
 
 /** Where a property new in the database goes in a view that keeps its own order. */
 export function usePlaceInView() {
-  const controls = useViewControls()
+  const controls = useContext(ViewControlsContext)
   return (prop: Property, viewBeforeId: string | null) => {
-    const order = controls.config.visible_properties
-    if (!order) return
+    const order = controls?.config.visible_properties
+    if (!controls || !order) return
     const without = order.filter((id) => id !== prop.id)
     const index = viewBeforeId ? without.indexOf(viewBeforeId) : -1
     const next =

@@ -121,6 +121,7 @@ export function ShellLayout() {
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
+  const [backSlot, setBackSlot] = useState<HTMLElement | null>(null)
   const [levelSlot, setLevelSlot] = useState<HTMLElement | null>(null)
   const [presenceSlot, setPresenceSlot] = useState<HTMLElement | null>(null)
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null)
@@ -153,8 +154,8 @@ export function ShellLayout() {
     [],
   )
   const topBarSlots = useMemo<TopBarSlots>(
-    () => ({ level: levelSlot, presence: presenceSlot, actions: actionsSlot }),
-    [levelSlot, presenceSlot, actionsSlot],
+    () => ({ back: backSlot, level: levelSlot, presence: presenceSlot, actions: actionsSlot }),
+    [backSlot, levelSlot, presenceSlot, actionsSlot],
   )
   const pageValue = useMemo<ShellPageValue | null>(
     () => (workspace ? { workspace, setTitle, topBarSlots } : null),
@@ -442,6 +443,7 @@ export function ShellLayout() {
             topBar={
               <TopBar
                 breadcrumb={crumbs.length ? crumbs : [{ label: workspaceName }]}
+                back={<span ref={setBackSlot} className="contents" />}
                 levelControl={<span ref={setLevelSlot} className="contents" />}
                 presence={<span ref={setPresenceSlot} className="contents" />}
                 star={<FavouriteStar target={onScreen} name={onScreenName} />}

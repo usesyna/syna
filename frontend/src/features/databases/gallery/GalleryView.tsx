@@ -75,6 +75,7 @@ const GalleryCard = memo(function GalleryCard({
       row={row}
       properties={properties}
       data-gallery-card=""
+      data-database-row-id={row.id}
       role="button"
       tabIndex={0}
       onClick={(event) => {

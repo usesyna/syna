@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Copy, Ellipsis, Maximize2, Trash2, X } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Copy, Ellipsis, ImagePlus, Maximize2, SmilePlus, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { IconButton } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,10 +17,10 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { usePage, useUpdatePage } from '@/features/pages/api'
-import { DockedPanel } from '@/features/shell/DockedPanel'
-import { PageReferencesProvider } from '@/features/pages/editor/references'
 import type { EditorControls } from '@/features/pages/editor/types'
 import { IconPicker } from '@/features/pages/IconPicker'
+import { CoverPicker, PageCover } from '@/features/pages/page/Cover'
+import { PageBody } from '@/features/pages/page/PageBody'
 import { LevelControl } from '@/features/pages/page/LevelControl'
 import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
 import { PageSections } from '@/features/pages/page/PageSections'
@@ -29,18 +30,38 @@ import type { SyncStatus } from '@/features/pages/page/syncStatus'
 import { TitleField } from '@/features/pages/page/TitleField'
 import { uploadAttachment } from '@/features/pages/page/upload'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
+import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { patchRow, useRow } from '../api'
 import { useDatabaseContext } from '../context'
 import { RowProperties } from './RowProperties'
 
-const CollaborativeEditor = lazy(() => import('@/features/pages/editor/CollaborativeEditor'))
+import { RowHost } from './RowHost'
+import { RowNavigation } from './RowNavigation'
+import { useRowKeys } from './navigation'
+import type { RowPosition } from './navigation'
 
-/**
- * A row opened beside its view: title, level, properties and the shared
- * content, edited live. Escape or the close button brings the view back.
- */
-export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void }) {
+interface RowPeekProps {
+  userId: string
+  rowId: string
+  mode: 'side' | 'center'
+  position: RowPosition
+  onStep: (direction: -1 | 1) => void
+  onClose: () => void
+}
+
+export function RowPeek({ userId, ...props }: RowPeekProps) {
+  const { mode, rowId, onStep, onClose } = props
+  useRowKeys({ active: true, step: onStep, close: mode === 'side' ? onClose : undefined })
+  return (
+    <RowHost mode={mode} userId={userId} onClose={onClose}>
+      <RowPeekDocument key={rowId} {...props} />
+    </RowHost>
+  )
+}
+
+/** A row's document and controls in the side or centre host. */
+function RowPeekDocument({ rowId, mode, position, onStep, onClose }: Omit<RowPeekProps, 'userId'>) {
   const { t } = useTranslation('databases')
   const { workspace, database, openRow, actions } = useDatabaseContext()
   const queryClient = useQueryClient()
@@ -63,9 +84,14 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
     else focusWhenReady.current = true
   }
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
-  const [, setTitlePending] = useState(false)
+  const [titlePending, setTitlePending] = useState(false)
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const onPeople = useCallback(() => undefined, [])
+  const [coverOpen, setCoverOpen] = useState(false)
+  const frame = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    frame.current?.focus({ preventScroll: true })
+  }, [])
   const levelRef = useRef(0)
   const level = page.data?.level_rank ?? 0
   useEffect(() => {
@@ -91,86 +117,130 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
   const title = page.data?.title
   const icon = page.data?.icon
   useEffect(() => {
-    if (title === undefined) return
+    if (title === undefined || row.data?.database_id !== database.id || row.isError || page.isError)
+      return
     patchRow(queryClient, database.id, rowId, (item) =>
       item.title === title && item.icon === (icon ?? null)
         ? item
         : { ...item, title, icon: icon ?? null },
     )
-  }, [title, icon, queryClient, database.id, rowId])
+  }, [
+    title,
+    icon,
+    queryClient,
+    database.id,
+    rowId,
+    row.data?.database_id,
+    row.isError,
+    page.isError,
+  ])
 
   const editable = Boolean(page.data && roleCanEdit(page.data.role) && !page.data.trashed_at)
   const gone =
-    (row.isError && isApiError(row.error, 404)) || (page.isError && isApiError(page.error, 404))
+    (row.data && row.data.database_id !== database.id) ||
+    (row.isError && (isApiError(row.error, 404) || isApiError(row.error, 403))) ||
+    (page.isError && (isApiError(page.error, 404) || isApiError(page.error, 403)))
+
+  const navigation = <RowNavigation position={position} onStep={onStep} showPosition />
+  const closeButton = (
+    <IconButton
+      size="sm"
+      label={t('row.close')}
+      icon={<X aria-hidden />}
+      onClick={onClose}
+      shortcut="esc"
+    />
+  )
+  const expand = () => openRow({ id: rowId }, 'page')
+  const saveStatus = titlePending && status.kind === 'saved' ? { kind: 'saving' as const } : status
+  const headerAction =
+    'text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-hover/row-header:opacity-100 group-focus-within/row-header:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100'
 
   return (
-    <DockedPanel
-      label={page.data?.title || t('untitled')}
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
+    <div
+      ref={frame}
+      tabIndex={-1}
+      data-row-peek=""
+      className="flex min-h-0 flex-1 flex-col outline-none"
     >
-      <div
-        data-row-peek=""
-        className="flex min-h-0 flex-1 flex-col"
-        onKeyDown={(event) => {
-          // Escape brings the view back, unless it only closed a menu or a picker opened here.
-          if (event.key === 'Escape' && !event.defaultPrevented) onClose()
-        }}
-      >
-        <div className="flex h-(--topbar-height) shrink-0 items-center gap-1 border-b border-glass-divider pr-2 pl-3">
-          <IconButton
-            label={t('row.close')}
-            icon={<X aria-hidden />}
-            onClick={onClose}
-            shortcut="esc"
-          />
-          <IconButton
-            label={t('rows.openPage')}
-            icon={<Maximize2 aria-hidden />}
-            onClick={() => openRow({ id: rowId }, 'page')}
-          />
-          <span className="flex-1" />
-          {page.data && workspace.kind !== 'personal' ? (
-            <LevelControl workspace={workspace} page={page.data} canChange={editable} />
-          ) : null}
-          {editable && page.data && row.data ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <IconButton label={t('row.actions')} icon={<Ellipsis aria-hidden />} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <PageDisplayMenu page={page.data} projectName={project?.name} showWidth={false} />
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  icon={<Copy aria-hidden />}
-                  onSelect={() =>
-                    void actions.duplicateRow(row.data!).then((copy) => {
-                      if (copy) openRow(copy)
-                    })
-                  }
-                >
-                  {t('rows.duplicate')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  danger
-                  icon={<Trash2 aria-hidden />}
-                  onSelect={() => {
-                    onClose()
-                    void actions.trashRows([row.data!])
-                  }}
-                >
-                  {t('rows.trash')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
-        <div className="paper m-2 mt-0 min-h-0 flex-1 overflow-y-auto rounded-lg px-6 pt-8 pb-16 sm:px-10">
+      <div className="flex h-(--topbar-height) shrink-0 items-center gap-0.5 border-b border-border px-2">
+        {mode === 'side' ? (
+          <>
+            {closeButton}
+            <IconButton
+              size="sm"
+              label={t('rows.openPage')}
+              icon={<Maximize2 aria-hidden />}
+              onClick={expand}
+            />
+            <span className="mx-1 h-4 w-px bg-border" />
+          </>
+        ) : null}
+        {navigation}
+        <span className="flex-1" />
+        <span className="px-1 text-xs whitespace-nowrap text-fg-subtle">
+          <SyncIndicator status={saveStatus} readOnly={!editable} uploadProgress={null} />
+        </span>
+        {mode === 'center' ? (
+          <Button size="sm" variant="ghost" onClick={expand}>
+            <Maximize2 aria-hidden className="size-3.5" />
+            {t('rows.openPage')}
+          </Button>
+        ) : null}
+        {!gone && !page.isError && !row.isError && page.data && workspace.kind !== 'personal' ? (
+          <LevelControl workspace={workspace} page={page.data} canChange={editable} />
+        ) : null}
+        {!gone && editable && page.data && row.data ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton size="sm" label={t('row.actions')} icon={<Ellipsis aria-hidden />} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <PageDisplayMenu page={page.data} projectName={project?.name} showWidth={false} />
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                icon={<Copy aria-hidden />}
+                onSelect={() =>
+                  void actions.duplicateRow(row.data!).then((copy) => {
+                    if (copy) openRow(copy)
+                  })
+                }
+              >
+                {t('rows.duplicate')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                danger
+                icon={<Trash2 aria-hidden />}
+                onSelect={() => {
+                  onClose()
+                  void actions.trashRows([row.data!])
+                }}
+              >
+                {t('rows.trash')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {mode === 'center' ? closeButton : null}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <article
+          className={cn(
+            'mx-auto px-6 pt-6 pb-12',
+            mode === 'center' && 'max-w-[720px] px-10 pt-8 pb-16',
+          )}
+        >
           {gone ? (
             <EmptyState titleAs="h2" title={t('row.goneTitle')} description={t('row.gone')} />
+          ) : page.isError || row.isError ? (
+            <LoadError
+              error={page.error ?? row.error}
+              onRetry={() => {
+                void page.refetch()
+                void row.refetch()
+              }}
+            />
           ) : !page.data || !row.data ? (
             <div aria-busy className="grid gap-4">
               <span className="sr-only">{t('row.loading')}</span>
@@ -181,64 +251,90 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
             </div>
           ) : (
             <>
-              {editable ? (
-                <IconPicker
-                  value={page.data.icon}
-                  onChange={(next) => updatePage.mutate({ pageId: rowId, icon: next })}
-                >
-                  <button
-                    type="button"
-                    aria-label={page.data.icon ? t('row.changeIcon') : t('row.addIcon')}
-                    className={
-                      page.data.icon
-                        ? 'mb-2 -ml-1 grid min-h-12 min-w-12 cursor-pointer place-items-center rounded-md text-4xl leading-none hover:bg-subtle'
-                        : 'mb-1 -ml-1 h-6 cursor-pointer rounded-sm px-1 text-xs font-medium text-fg-subtle opacity-70 hover:bg-subtle hover:opacity-100'
-                    }
-                  >
-                    {page.data.icon ?? t('row.addIcon')}
-                  </button>
-                </IconPicker>
-              ) : page.data.icon ? (
-                <span aria-hidden className="mb-2 block text-4xl leading-none">
-                  {page.data.icon}
-                </span>
-              ) : null}
-              <div className="[&_textarea]:text-3xl [&_h1]:text-3xl">
+              <PageCover
+                page={page.data}
+                canEdit={editable}
+                open={coverOpen}
+                onOpenChange={setCoverOpen}
+              />
+              <div className="group/row-header relative">
+                {editable && (!page.data.icon || !page.data.cover) ? (
+                  <div className="flex h-7 items-center gap-0.5">
+                    {!page.data.icon ? (
+                      <IconPicker
+                        value={null}
+                        onChange={(icon) => updatePage.mutate({ pageId: rowId, icon })}
+                      >
+                        <Button size="xs" variant="ghost" className={headerAction}>
+                          <SmilePlus aria-hidden className="size-3.5" />
+                          {t('row.addIcon')}
+                        </Button>
+                      </IconPicker>
+                    ) : null}
+                    {!page.data.cover ? (
+                      <CoverPicker page={page.data} open={coverOpen} onOpenChange={setCoverOpen}>
+                        <Button size="xs" variant="ghost" className={headerAction}>
+                          <ImagePlus aria-hidden className="size-3.5" />
+                          {t('row.addCover')}
+                        </Button>
+                      </CoverPicker>
+                    ) : null}
+                  </div>
+                ) : null}
+                {page.data.icon ? (
+                  editable ? (
+                    <IconPicker
+                      value={page.data.icon}
+                      onChange={(icon) => updatePage.mutate({ pageId: rowId, icon })}
+                    >
+                      <button
+                        type="button"
+                        aria-label={t('row.changeIcon')}
+                        className="mb-2 -ml-1 grid min-h-12 min-w-12 cursor-pointer place-items-center rounded-md text-4xl leading-none hover:bg-subtle"
+                      >
+                        {page.data.icon}
+                      </button>
+                    </IconPicker>
+                  ) : (
+                    <span aria-hidden className="mb-2 block text-4xl leading-none">
+                      {page.data.icon}
+                    </span>
+                  )
+                ) : null}
                 <TitleField
                   page={page.data}
                   editable={editable}
                   onEnter={focusText}
                   onPendingChange={setTitlePending}
+                  className={
+                    mode === 'side'
+                      ? 'text-[1.5rem] leading-tight font-semibold tracking-heading'
+                      : 'text-[1.75rem] leading-tight font-semibold tracking-heading'
+                  }
                 />
               </div>
-              <div className="mt-5">
-                <RowProperties row={row.data} editable={editable} />
+              <div className="mt-4 border-b border-border pb-4">
+                <RowProperties row={row.data} editable={editable} showAddProperty />
               </div>
-              <div className="mt-6 mb-2 flex items-center gap-2 border-t border-border pt-4 text-xs text-fg-subtle">
-                <SyncIndicator status={status} readOnly={!editable} uploadProgress={null} />
-              </div>
-              <PageReferencesProvider pageId={rowId} workspace={workspace} canEdit={editable}>
-                <Suspense fallback={<Skeleton className="w-3/4" />}>
-                  <div className="text-lg leading-relaxed">
-                    <CollaborativeEditor
-                      pageId={rowId}
-                      user={{ id: me.id, name: me.name }}
-                      canEdit={editable}
-                      editable={editable}
-                      onStatus={onStatus}
-                      onPeople={onPeople}
-                      controlsRef={controlsRef}
-                      onReady={onReady}
-                      uploadFile={uploadFile}
-                    />
-                  </div>
-                </Suspense>
-              </PageReferencesProvider>
+              <PageBody
+                workspace={workspace}
+                fallback={<Skeleton className="w-3/4" />}
+                className={cn('mt-5 leading-relaxed', mode === 'center' && 'text-lg')}
+                pageId={rowId}
+                user={{ id: me.id, name: me.name }}
+                canEdit={editable}
+                editable={editable}
+                onStatus={onStatus}
+                onPeople={onPeople}
+                controlsRef={controlsRef}
+                onReady={onReady}
+                uploadFile={uploadFile}
+              />
               <PageSections workspace={workspace} page={page.data} />
             </>
           )}
-        </div>
+        </article>
       </div>
-    </DockedPanel>
+    </div>
   )
 }

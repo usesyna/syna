@@ -28,6 +28,8 @@ export interface ShellContextValue {
   dockTarget: HTMLElement | null
   /** Reserves the docked column while a panel is open; returns the release. */
   claimDock: () => () => void
+  rowDockTarget: HTMLElement | null
+  claimRowDock: () => () => void
 }
 
 const noop = () => {}
@@ -49,6 +51,8 @@ const fallback: ShellContextValue = {
   panelMode: 'docked',
   dockTarget: null,
   claimDock: () => noop,
+  rowDockTarget: null,
+  claimRowDock: () => noop,
 }
 
 export const ShellContext = createContext<ShellContextValue>(fallback)

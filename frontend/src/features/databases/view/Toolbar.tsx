@@ -32,8 +32,8 @@ import { useSearchParams } from 'react-router'
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import { countLeaves } from '../model/filters'
-import { DATE_TYPES, GROUPABLE_TYPES, NOT_SORTABLE } from '../model/types'
-import type { Sort } from '../model/types'
+import { DATE_TYPES, GROUPABLE_TYPES, NOT_SORTABLE, ROW_OPEN_MODES } from '../model/types'
+import type { RowOpenMode, Sort } from '../model/types'
 import { moveVisible, needsFilterReview, toggleVisible } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
@@ -515,11 +515,13 @@ function SettingsMenu() {
   const { database, canEdit, actions } = useDatabaseContext()
   const controls = useViewControls()
   const { view, saved } = controls
+  const [open, setOpen] = useState(false)
+  const [savingRowMode, setSavingRowMode] = useState(false)
   if (!canEdit) return null
   const dates = database.properties.filter((prop) => DATE_TYPES.has(prop.type))
   const files = database.properties.filter((prop) => prop.type === 'files')
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <IconButton
           size="sm"
@@ -554,6 +556,36 @@ function SettingsMenu() {
             })}
           </div>
         </div>
+        <fieldset disabled={savingRowMode} className="border-t border-glass-divider pt-2">
+          <legend className="pr-2 text-xs font-semibold text-fg-subtle">
+            {t('settings.rowOpen')}
+          </legend>
+          <div className="grid grid-cols-3 gap-1.5">
+            {ROW_OPEN_MODES.map((mode) => (
+              <label
+                key={mode}
+                className="group grid cursor-pointer justify-items-center gap-1 rounded-md border border-glass-divider bg-raised px-0.5 py-2 text-center text-xs font-semibold text-fg-muted hover:border-border-control has-checked:border-secondary has-checked:bg-secondary-soft has-checked:text-secondary-text has-focus-visible:outline-2 has-focus-visible:outline-focus"
+              >
+                <input
+                  type="radio"
+                  name={`row-open-${view.id}`}
+                  className="sr-only"
+                  checked={saved.row_open === mode}
+                  onChange={() => {
+                    setSavingRowMode(true)
+                    setOpen(false)
+                    void actions.updateView(view.id, { config: { row_open: mode } }).finally(() => {
+                      setSavingRowMode(false)
+                    })
+                  }}
+                />
+                <RowOpenIcon mode={mode} />
+                {t(`settings.rowMode.${mode}`)}
+              </label>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-fg-subtle">{t('settings.rowOpenNote')}</p>
+        </fieldset>
         {view.layout === 'calendar' || view.layout === 'timeline' ? (
           <label className="grid gap-1 text-sm">
             <span className="text-xs font-semibold text-fg-subtle">
@@ -630,5 +662,28 @@ function SettingsMenu() {
         ) : null}
       </PopoverContent>
     </Popover>
+  )
+}
+
+function RowOpenIcon({ mode }: { mode: RowOpenMode }) {
+  return (
+    <svg aria-hidden viewBox="0 0 44 30" className="h-7.5 w-11">
+      <rect x="1" y="1" width="42" height="28" rx="3.5" className="fill-surface stroke-current" />
+      {mode !== 'full' ? (
+        <path
+          d={mode === 'side' ? 'M6 8h14M6 13h14M6 18h10' : 'M6 8h32M6 22h32'}
+          strokeLinecap="round"
+          className="stroke-current opacity-35"
+        />
+      ) : null}
+      <rect
+        x={mode === 'side' ? 26 : mode === 'center' ? 11 : 4}
+        y={mode === 'center' ? 5 : 4}
+        width={mode === 'side' ? 14 : mode === 'center' ? 22 : 36}
+        height={mode === 'center' ? 20 : 22}
+        rx="2"
+        className="fill-current opacity-25 group-has-checked:opacity-40"
+      />
+    </svg>
   )
 }

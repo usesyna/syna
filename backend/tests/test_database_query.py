@@ -471,6 +471,34 @@ async def test_view_management(world: World, catalog: dict) -> None:
     assert foreign.status_code == 404
 
 
+async def test_row_open_mode_is_validated_and_saved_per_view(world: World) -> None:
+    database = await create_database(world.owner, world.general, "Row opening", level_rank=0)
+    client = world.editor.client
+    url = f"/databases/{database['id']}/views"
+    [original] = (await client.get(url)).json()
+    assert original["config"]["row_open"] == "side"
+
+    created = await client.post(
+        url, json={"name": "Centered", "config": {"row_open": "center", "wrap_cells": True}}
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["config"]["row_open"] == "center"
+
+    view_url = f"/database-views/{created.json()['id']}"
+    updated = await client.patch(view_url, json={"config": {"row_open": "full"}})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["config"]["wrap_cells"] is True
+    for value in ("dialog", None, False, []):
+        invalid = await client.patch(view_url, json={"config": {"row_open": value}})
+        assert invalid.status_code == 422, invalid.text
+    refused = await world.viewer.client.patch(view_url, json={"config": {"row_open": "side"}})
+    assert refused.status_code == 403, refused.text
+
+    first, second = (await world.viewer.client.get(url)).json()
+    assert first["config"]["row_open"] == "side"
+    assert second["config"]["row_open"] == "full"
+
+
 async def test_view_wrap_limits_are_saved_per_view(world: World) -> None:
     database = await create_database(world.owner, world.general, "Wrapped table", level_rank=0)
     notes = await add_property(world.editor, database, "Notes", "text")

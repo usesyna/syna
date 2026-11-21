@@ -6,6 +6,8 @@ import type { Crumb } from './TopBar'
 
 /** Places in the top bar that the current page fills with its own controls. */
 export interface TopBarSlots {
+  /** A contextual return action before the breadcrumbs. */
+  back?: HTMLElement | null
   /** Next to the breadcrumb: the confidentiality level of what is open. */
   level: HTMLElement | null
   /** On the right, before the actions: who else is here. */
