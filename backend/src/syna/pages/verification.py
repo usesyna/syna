@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -43,8 +44,8 @@ def state_column():
 
 
 def can_verify(found: PageAccess) -> bool:
-    return found.access.role.at_least(Role.EDITOR) or (
-        found.page.owner_id == found.access.user_id and found.principal.token_id is None
+    return found.principal.token_id is None and (
+        found.access.role.at_least(Role.EDITOR) or found.page.owner_id == found.access.user_id
     )
 
 
@@ -101,6 +102,29 @@ async def _record(session: AsyncSession, page: Page, action: str, **metadata) ->
     )
 
 
+async def _clear_expiry_notices(session: AsyncSession, page_id: uuid.UUID) -> None:
+    # Imported here: the notification centre imports the page service through its sources.
+    from syna.notifications.models import Notification
+    from syna.notifications.service import publish_read
+
+    cleared = await session.scalars(
+        update(Notification)
+        .where(
+            Notification.source_type == "page",
+            Notification.source_id == page_id,
+            Notification.kind == "page_verification_expired",
+            Notification.read_at.is_(None),
+        )
+        .values(read_at=func.now())
+        .returning(Notification)
+    )
+    by_user: dict[uuid.UUID, list[Notification]] = defaultdict(list)
+    for notice in cleared:
+        by_user[notice.user_id].append(notice)
+    for user_id, notices in by_user.items():
+        await publish_read(session, user_id, notices)
+
+
 async def eligible_owners(session: AsyncSession, found: PageAccess) -> list[PageOwner]:
     page = found.page
     if page.kind is not PageKind.DOC:
@@ -148,12 +172,14 @@ async def set_owner(session: AsyncSession, found: PageAccess, owner_id: uuid.UUI
             raise ApiError(422, "page.owner_unavailable", "Choose a person who can open this page.")
     page.owner_id = owner_id
     page.verification_notified_at = None
+    await _clear_expiry_notices(session, page.id)
     await _record(session, page, "page.change_owner", owner_id=owner_id)
 
 
 async def verify(session: AsyncSession, found: PageAccess) -> None:
     current = await _lock(session, found)
     if not can_verify(current):
+        permissions.ensure_browser_session(current.principal)
         permissions.ensure_role(current.access, Role.EDITOR)
     page = current.page
     actor = current.access.user_id
@@ -168,6 +194,7 @@ async def verify(session: AsyncSession, found: PageAccess) -> None:
     days = project.verification_days
     page.verification_expires_at = now + timedelta(days=days) if days else None
     page.verification_notified_at = None
+    await _clear_expiry_notices(session, page.id)
     await _record(session, page, "page.verify", interval_days=days)
 
 
@@ -209,6 +236,10 @@ async def reset_after_edit(
         )
 
 
+def expiry_notice_id(page_id: uuid.UUID, verified_at: datetime) -> uuid.UUID:
+    return uuid.uuid5(page_id, verified_at.isoformat())
+
+
 async def notify_expired(session: AsyncSession) -> int:
     """Send one notice per expiry, in the same transaction as recording delivery."""
     # Imported here: the notification centre imports the page service through its sources.
@@ -238,7 +269,7 @@ async def notify_expired(session: AsyncSession) -> int:
                 user_ids=[page.owner_id],
                 source=registry.Ref("page", page.id),
                 target=registry.Ref(
-                    "page_verification", uuid.uuid5(page.id, page.verified_at.isoformat())
+                    "page_verification", expiry_notice_id(page.id, page.verified_at)
                 ),
             ),
         )

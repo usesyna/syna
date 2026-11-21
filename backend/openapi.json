@@ -58372,6 +58372,7 @@
     },
     "/api/v1/pages/{page_id}/owner": {
       "put": {
+        "description": "Assign a page owner from a browser session as an editor.",
         "operationId": "assign_page_owner",
         "parameters": [
           {
@@ -59744,6 +59745,7 @@
     },
     "/api/v1/pages/{page_id}/verification": {
       "post": {
+        "description": "Verify a page from a browser session as its owner or an editor.",
         "operationId": "verify_page",
         "parameters": [
           {

@@ -10,7 +10,7 @@ from pycrdt import Doc
 from sqlalchemy import select
 
 from syna import errors
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
 from syna.pages import document, duplicate, realtime, references, revisions, service, verification
@@ -147,15 +147,19 @@ async def list_page_owners(found: Editable, session: SessionDep) -> list[PageOwn
 
 @router.put("/pages/{page_id}/owner", responses=errors.responses(403, 404, 409, 422))
 async def assign_page_owner(
-    payload: PageOwnerUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
+    payload: PageOwnerUpdate, principal: SessionPrincipalDep, found: Editable, session: SessionDep
 ) -> PageOut:
+    """Assign a page owner from a browser session as an editor."""
     await verification.set_owner(session, found, payload.owner_id)
     await session.commit()
     return await service.page_out(session, principal, found.page.id)
 
 
 @router.post("/pages/{page_id}/verification", responses=errors.responses(403, 404, 409))
-async def verify_page(found: Readable, principal: PrincipalDep, session: SessionDep) -> PageOut:
+async def verify_page(
+    principal: SessionPrincipalDep, found: Readable, session: SessionDep
+) -> PageOut:
+    """Verify a page from a browser session as its owner or an editor."""
     if verification.can_verify(found) and found.page.trashed_at is None:
         await rooms.flush(found.page.id)
     await verification.verify(session, found)

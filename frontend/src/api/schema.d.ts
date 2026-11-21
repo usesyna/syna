@@ -5613,7 +5613,10 @@ export interface paths {
       cookie?: never
     }
     get?: never
-    /** Assign Page Owner */
+    /**
+     * Assign Page Owner
+     * @description Assign a page owner from a browser session as an editor.
+     */
     put: operations['assign_page_owner']
     post?: never
     delete?: never
@@ -5891,7 +5894,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Verify Page */
+    /**
+     * Verify Page
+     * @description Verify a page from a browser session as its owner or an editor.
+     */
     post: operations['verify_page']
     delete?: never
     options?: never

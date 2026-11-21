@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import update
@@ -9,12 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.pages import service, verification
 from syna.pages.models import Page
+from syna.pages.realtime import rooms
 
 from .ask_support import ask, install_models
 from .conftest import Api, World
 from .mcp_support import connect, ok
 from .search_support import run_jobs, search
-from .test_notifications import centre, total
+from .test_notifications import centre, comment_mention, open_thread, total
 from .test_page_memory import build, create, settle
 
 
@@ -60,7 +62,9 @@ async def test_owner_can_verify_without_editor_access(api: Api, world: World) ->
     )
     assert response.is_success
     assert response.json()["verification"]["owner_id"] == str(world.viewer.id)
+    assert (await world.viewer.client.get(path)).json()["verification"]["can_verify"] is True
     viewer_token, _ = await api.token(world.viewer, read_only=True)
+    assert (await viewer_token.get(path)).json()["verification"]["can_verify"] is False
     assert (await viewer_token.post(f"{path}/verification")).status_code == 403
 
     response = await world.viewer.client.post(f"{path}/verification")
@@ -71,6 +75,31 @@ async def test_owner_can_verify_without_editor_access(api: Api, world: World) ->
     assert datetime.fromisoformat(saved["expires_at"]) - datetime.fromisoformat(
         saved["verified_at"]
     ) == timedelta(days=90)
+
+
+async def test_writable_editor_token_cannot_verify_or_assign_an_owner(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = await create(world.owner, world.general, level_rank=0)
+    path = f"/pages/{page['id']}"
+    editor_token, _ = await api.token(world.editor, read_only=False)
+    flush = AsyncMock(wraps=rooms.flush)
+    monkeypatch.setattr(rooms, "flush", flush)
+
+    assert (await world.editor.client.get(path)).json()["verification"]["can_verify"] is True
+    token_page = await editor_token.get(path)
+    assert token_page.is_success, token_page.text
+
+    verify = await editor_token.post(f"{path}/verification")
+    assign = await editor_token.put(f"{path}/owner", json={"owner_id": str(world.viewer.id)})
+    for response in (verify, assign):
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "auth.session_required"
+    flush.assert_not_awaited()
+    assert token_page.json()["verification"]["can_verify"] is False
+    saved = (await world.editor.client.get(path)).json()["verification"]
+    assert saved["state"] == "unverified"
+    assert saved["owner_id"] is None
 
 
 async def test_project_interval_and_opt_in_reset_on_other_peoples_edits(
@@ -148,16 +177,28 @@ async def test_expiry_is_listed_and_notifies_only_the_owner_once(
     assert notice["path"].endswith(path)
     assert await total(world.viewer) == 0
 
-    renewed = await world.editor.client.post(f"{path}/verification")
-    assert renewed.json()["verification"]["state"] == "verified"
-    health = await world.editor.client.get(f"/workspaces/{world.acme}/health/stale-pages")
-    assert health.json()["items"] == []
-
     # The title and unread count disappear as soon as the recipient loses clearance.
     await db.execute(update(Page).where(Page.id == uuid.UUID(page["id"])).values(level_rank=30))
     await db.commit()
     assert (await centre(world.editor))["items"] == []
     assert await total(world.editor) == 0
+    await db.execute(update(Page).where(Page.id == uuid.UUID(page["id"])).values(level_rank=0))
+    await db.commit()
+
+    assert (await client.put(f"{path}/owner", json={"owner_id": str(world.viewer.id)})).is_success
+    assert await total(world.editor) == 0
+    assert await verification.notify_expired(db) == 1
+    await db.commit()
+    assert await total(world.viewer) == 1
+
+    await open_thread(world.owner, page["id"], [comment_mention(world.viewer)])
+    renewed = await world.viewer.client.post(f"{path}/verification")
+    assert renewed.json()["verification"]["state"] == "verified"
+    inbox = await centre(world.viewer)
+    assert [item["kind"] for item in inbox["items"]] == ["comment_mention"]
+    assert inbox["unread_count"] == await total(world.viewer) == 1
+    health = await world.editor.client.get(f"/workspaces/{world.acme}/health/stale-pages")
+    assert health.json()["items"] == []
 
 
 async def test_search_ask_and_mcp_use_current_verification(

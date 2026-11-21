@@ -29,6 +29,7 @@ from syna.memory import access
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.notifications import registry
 from syna.notifications.registry import Notice, Ref, Rendered
+from syna.pages import verification
 from syna.pages.models import Page
 from syna.pages.service import visible_pages
 from syna.permissions import Principal
@@ -100,6 +101,27 @@ class _TargetSource:
         found = await targets.find(session, principal, self.name, ids)
         if not found:
             return {}
+        expiry_pages = {
+            n.source_id
+            for n in notifications
+            if n.target_type == "page_verification" and n.source_id in found
+        }
+        current_expiries = {}
+        if self.name == "page" and expiry_pages:
+            rows = await session.execute(
+                visible_pages(principal)
+                .with_only_columns(Page.id, Page.verified_at)
+                .where(
+                    Page.id.in_(expiry_pages),
+                    Page.trashed_at.is_(None),
+                    Page.owner_id == principal.user_id,
+                    verification.expired(),
+                )
+            )
+            current_expiries = {
+                page_id: verification.expiry_notice_id(page_id, verified_at)
+                for page_id, verified_at in rows
+            }
         slugs = dict(
             (
                 await session.execute(
@@ -138,9 +160,15 @@ class _TargetSource:
         rendered: dict[uuid.UUID, Rendered] = {}
         for notification in notifications:
             target = found.get(notification.source_id)
-            if target is None or (
-                notification.thread_id is not None and notification.thread_id not in threads
-            ):
+            if target is None:
+                continue
+            if notification.target_type == "page_verification":
+                if (
+                    notification.user_id != principal.user_id
+                    or current_expiries.get(target.id) != notification.target_id
+                ):
+                    continue
+            elif notification.thread_id is not None and notification.thread_id not in threads:
                 continue
             excerpt = None
             if notification.target_type == "comment":

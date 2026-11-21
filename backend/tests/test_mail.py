@@ -23,11 +23,15 @@ from syna import cli, crypto, mail
 from syna.config import get_settings
 from syna.notifications import email as notification_email
 from syna.notifications.models import Notification
+from syna.pages import verification
+from syna.pages.models import Page
 from syna.palette_colors import COLOURS
 from syna.realtime.models import RealtimeConnection
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, mention, post
+from .test_page_memory import create
+from .test_page_verification import expire
 
 
 class Outbox:
@@ -60,15 +64,21 @@ async def rita(api: Api, world: World) -> Actor:
     return await api.join(world.owner, world.acme, "rita@corp-mail.org", clearance_rank=10)
 
 
-async def send_due(db: AsyncSession, user: Actor, source_id: str) -> int:
+async def send_due(
+    db: AsyncSession, user: Actor, source_id: str, *, source_type: str = "conversation"
+) -> int:
     """Run the e-mail step as if the delay had passed."""
     await db.execute(
         update(Notification)
-        .where(Notification.user_id == user.id)
+        .where(
+            Notification.user_id == user.id,
+            Notification.source_type == source_type,
+            Notification.source_id == uuid.UUID(source_id),
+        )
         .values(created_at=Notification.created_at - timedelta(minutes=11))
     )
     await db.commit()
-    sent = await notification_email._send(db, user.id, "conversation", uuid.UUID(source_id))
+    sent = await notification_email._send(db, user.id, source_type, uuid.UUID(source_id))
     await db.commit()
     return sent
 
@@ -386,6 +396,48 @@ async def test_without_smtp_an_invitation_keeps_its_copyable_link(
 
 
 # --- Notification e-mails -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("change", ["current", "renewed", "expired_again", "new_owner"])
+async def test_page_expiry_email_requires_the_current_verification_and_owner(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox, change: str
+) -> None:
+    page = await create(world.owner, world.general, "Shared policy", level_rank=0)
+    path = f"/pages/{page['id']}"
+    client = world.owner.client
+    assert (await client.put(f"{path}/owner", json={"owner_id": str(rita.id)})).is_success
+    assert (await client.post(f"{path}/verification")).is_success
+    await expire(db, page["id"])
+    assert await verification.notify_expired(db) == 1
+    await db.commit()
+    assert (
+        await db.scalar(
+            text("SELECT count(*) FROM procrastinate_jobs WHERE task_name = :task"),
+            {"task": notification_email.EMAIL_TASK},
+        )
+        == 1
+    )
+
+    if change == "renewed":
+        assert (await client.post(f"{path}/verification")).is_success
+    elif change != "current":
+        # Keep the queued notice unread to exercise the delivery check on older rows.
+        values = (
+            {"verified_at": Page.verified_at + timedelta(seconds=1)}
+            if change == "expired_again"
+            else {"owner_id": world.editor.id}
+        )
+        await db.execute(update(Page).where(Page.id == uuid.UUID(page["id"])).values(**values))
+        await db.commit()
+
+    sent = await send_due(db, rita, page["id"], source_type="page")
+    if change == "current":
+        assert sent == 1
+        [message] = smtp.messages
+        assert message["Subject"] == "Page verification expired in Shared policy"
+    else:
+        assert sent == 0
+        assert smtp.messages == []
 
 
 async def test_an_unread_mention_is_e_mailed_once_without_its_text(
