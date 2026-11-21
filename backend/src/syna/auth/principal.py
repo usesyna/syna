@@ -240,7 +240,19 @@ def _valid_token() -> Select:
                 PersonalAccessToken.expires_at > func.clock_timestamp(),
             ),
             User.is_active,
+            confirmed_access_token(),
         )
+    )
+
+
+def confirmed_access_token():
+    return (
+        ~select(ClaudeCodeBinding.id)
+        .where(
+            ClaudeCodeBinding.token_id == PersonalAccessToken.id,
+            ClaudeCodeBinding.installation_id.is_(None),
+        )
+        .exists()
     )
 
 
@@ -311,6 +323,7 @@ async def still_valid(session: AsyncSession, principal: Principal) -> bool:
             .where(
                 PersonalAccessToken.id == principal.token_id,
                 PersonalAccessToken.user_id == principal.user_id,
+                confirmed_access_token(),
                 or_(
                     PersonalAccessToken.expires_at.is_(None),
                     PersonalAccessToken.expires_at > func.clock_timestamp(),

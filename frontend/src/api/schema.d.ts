@@ -4109,7 +4109,7 @@ export interface paths {
     patch?: never
     trace?: never
   }
-  '/api/v1/mcp/claude-code/install/retire': {
+  '/api/v1/mcp/claude-code/install/confirm': {
     parameters: {
       query?: never
       header?: never
@@ -4119,10 +4119,10 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Retire Claude Code Credential
-     * @description Let an installer revoke the exact Claude Code credential it has replaced.
+     * Confirm Claude Code Install
+     * @description Activate an installed credential and retire the owner's previous credential.
      */
-    post: operations['retire_claude_code_credential']
+    post: operations['confirm_claude_code_install']
     delete?: never
     options?: never
     head?: never
@@ -10513,6 +10513,13 @@ export interface components {
         | components['schemas']['CommentPageMention']
         | components['schemas']['CommentCitation']
       )[]
+    }
+    /** ConfirmInstallation */
+    ConfirmInstallation: {
+      /** Previous Installation Id */
+      previous_installation_id?: string | null
+      /** Token */
+      token: string
     }
     /**
      * ConnectionAudienceOut
@@ -17134,11 +17141,6 @@ export interface components {
      * @enum {string}
      */
     ReportStatus: 'open' | 'resolved' | 'dismissed'
-    /** RetireCredential */
-    RetireCredential: {
-      /** Token */
-      token: string
-    }
     /** ReviewBatch */
     ReviewBatch: {
       /** Decisions */
@@ -33275,7 +33277,7 @@ export interface operations {
       }
     }
   }
-  retire_claude_code_credential: {
+  confirm_claude_code_install: {
     parameters: {
       query?: never
       header?: never
@@ -33284,7 +33286,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['RetireCredential']
+        'application/json': components['schemas']['ConfirmInstallation']
       }
     }
     responses: {
@@ -33297,6 +33299,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

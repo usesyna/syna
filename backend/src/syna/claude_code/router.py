@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, select
 from syna import events, permissions
 from syna.auth import service as auth_service
 from syna.auth import two_step
-from syna.auth.models import PersonalAccessToken, UserSession
+from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.auth.principal import (
     PrincipalDep,
     SessionPrincipalDep,
@@ -29,11 +29,11 @@ from .models import ClaudeCodeBinding, ClaudeCodeInstall
 from .schemas import (
     AlertChannel,
     BindingOut,
+    ConfirmInstallation,
     Hook,
     HookInput,
     InstallOptions,
     InstallPreview,
-    RetireCredential,
     Scope,
     StartupContext,
     TerminalApproval,
@@ -112,7 +112,10 @@ async def list_claude_code_bindings(
                 PersonalAccessToken.max_level_rank,
             ),
         )
-        .where(PersonalAccessToken.user_id == principal.user_id)
+        .where(
+            PersonalAccessToken.user_id == principal.user_id,
+            ClaudeCodeBinding.installation_id.is_not(None),
+        )
     )
     return [BindingOut.model_validate(row._mapping) for row in rows]
 
@@ -270,7 +273,7 @@ async def _contents(session, principal, install, access, *, credential):
             name=artifacts.CLIENT_NAME,
             workspace_id=access.workspace_id,
             read_only=not bool(hooks - {"context"}),
-            expires_at=None,
+            expires_at=datetime.now(UTC) + _EXPIRY,
             project_ids=[access.project_id],
             max_level_rank=install.level_rank,
         )
@@ -398,24 +401,70 @@ async def exchange_claude_code_install(
     )
 
 
-@router.post("/install/retire", status_code=204, responses=responses(403))
-async def retire_claude_code_credential(
-    credential: RetireCredential, request: Request, session: SessionDep
+@router.post("/install/confirm", status_code=204, responses=responses(403, 404))
+async def confirm_claude_code_install(
+    confirmation: ConfirmInstallation, request: Request, session: SessionDep
 ) -> Response:
-    """Let an installer revoke the exact Claude Code credential it has replaced."""
+    """Activate an installed credential and retire the owner's previous credential."""
     _require_secure_request(request)
-    previous = (
+    await _ensure_enabled(session)
+    lookup = select(PersonalAccessToken).where(
+        PersonalAccessToken.token_hash == hash_token(confirmation.token)
+    )
+    # Serialize confirmations for the same owner before locking either credential.
+    owner = await session.scalar(
+        select(User.id)
+        .where(User.id == lookup.with_only_columns(PersonalAccessToken.user_id).scalar_subquery())
+        .where(User.is_active)
+        .with_for_update(key_share=True)
+    )
+    if owner is None:
+        raise _gone()
+    row = (
         await session.execute(
-            select(PersonalAccessToken.id, PersonalAccessToken.user_id)
+            lookup.add_columns(ClaudeCodeBinding)
             .join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id)
-            .where(PersonalAccessToken.token_hash == hash_token(credential.token))
             .with_for_update(of=PersonalAccessToken)
         )
     ).one_or_none()
+    if row is None:
+        raise _gone()
+    pat, binding = row
+    installation_id = confirmation.previous_installation_id or binding.id
+    if binding.installation_id is not None:
+        if binding.installation_id != installation_id:
+            raise _gone()
+        return Response(status_code=204, headers=_NO_STORE)
+    if pat.expires_at is None or pat.expires_at <= datetime.now(UTC):
+        raise _gone()
+
+    previous = await session.scalar(
+        select(PersonalAccessToken)
+        .join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id)
+        .where(
+            PersonalAccessToken.user_id == owner,
+            ClaudeCodeBinding.installation_id == installation_id,
+            ClaudeCodeBinding.scope == binding.scope,
+        )
+        .with_for_update(of=PersonalAccessToken)
+    )
+    if previous is not None and previous.created_at > pat.created_at:
+        raise _gone()
+    if pat.expires_at <= datetime.now(UTC):
+        raise _gone()
+    events.set_actor(owner, None)
     if previous is not None:
-        events.set_actor(previous.user_id, previous.id)
-        await auth_service.delete_access_token(session, previous.user_id, previous.id)
-        await session.commit()
+        await auth_service.delete_access_token(session, owner, previous.id)
+    binding.installation_id = installation_id
+    pat.expires_at = None
+    await events.emit(
+        session,
+        "token.activate",
+        workspace_id=pat.workspace_id,
+        target_type="token",
+        target_id=pat.id,
+    )
+    await session.commit()
     return Response(status_code=204, headers=_NO_STORE)
 
 

@@ -6937,6 +6937,32 @@
         "title": "CommentWrite",
         "type": "object"
       },
+      "ConfirmInstallation": {
+        "properties": {
+          "previous_installation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Installation Id"
+          },
+          "token": {
+            "pattern": "^syna_pat_[A-Za-z0-9_-]{43}$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ConfirmInstallation",
+        "type": "object"
+      },
       "ConnectionAudienceOut": {
         "description": "Who will be able to read what the connection imports.",
         "properties": {
@@ -22772,20 +22798,6 @@
         ],
         "title": "ReportStatus",
         "type": "string"
-      },
-      "RetireCredential": {
-        "properties": {
-          "token": {
-            "pattern": "^syna_pat_[A-Za-z0-9_-]{43}$",
-            "title": "Token",
-            "type": "string"
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "title": "RetireCredential",
-        "type": "object"
       },
       "ReviewBatch": {
         "properties": {
@@ -48625,15 +48637,15 @@
         ]
       }
     },
-    "/api/v1/mcp/claude-code/install/retire": {
+    "/api/v1/mcp/claude-code/install/confirm": {
       "post": {
-        "description": "Let an installer revoke the exact Claude Code credential it has replaced.",
-        "operationId": "retire_claude_code_credential",
+        "description": "Activate an installed credential and retire the owner's previous credential.",
+        "operationId": "confirm_claude_code_install",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RetireCredential"
+                "$ref": "#/components/schemas/ConfirmInstallation"
               }
             }
           },
@@ -48653,6 +48665,16 @@
             },
             "description": "The caller is not allowed to do this."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -48664,7 +48686,7 @@
             "description": "The request is not valid."
           }
         },
-        "summary": "Retire Claude Code Credential",
+        "summary": "Confirm Claude Code Install",
         "tags": [
           "mcp"
         ]

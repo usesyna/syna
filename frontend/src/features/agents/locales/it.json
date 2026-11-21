@@ -192,7 +192,6 @@
     "expired": "Il link è scaduto. Generane uno nuovo.",
     "linkHelp": "Il link scade tra 15 minuti. Usalo una volta sola per il comando, lo ZIP o il file del token.",
     "commandApproval": "Esegui il comando, poi apri il link che compare nel terminale per approvare l’installazione.",
-    "commandReplacement": "Stai sostituendo un’installazione precedente o fatta tramite file? Annota il suo ID prima di eseguire il comando, poi revoca il token precedente nella scheda File.",
     "approval": {
       "title": "Approva l’installazione di Claude Code",
       "instructions": "Controlla che il codice coincida con quello nel terminale. Approva solo un’installazione avviata da te.",
@@ -202,7 +201,7 @@
       "invalid": "Il link di approvazione non è valido. Genera un nuovo comando e riprova.",
       "back": "Torna a Token e agenti"
     },
-    "filesHelp": "Puoi scaricare ogni file una volta sola. Il file del token e lo ZIP contengono la credenziale. Tienili privati e proteggi il token installato con permessi 600.",
+    "filesHelp": "Puoi scaricare ogni file una volta sola. Tieni privati il file del token e lo ZIP.",
     "prerequisites": "Serve Python 3. Per MCP serve anche una versione recente di Claude Code che supporti gli helper di autenticazione.",
     "writes": "Cosa scrive",
     "preview": "Mostra cosa aggiunge a {{destination}}",
@@ -215,16 +214,8 @@
     "useCommand": "Usa il comando",
     "manualSteps": [
       "Scarica lo ZIP e aprilo, oppure scarica un file alla volta.",
-      "Segui il README.txt per unire la configurazione e copiare ogni file."
+      "Segui il README.txt per controllare i file ed eseguire il programma di installazione scaricato. Il token scade se non completi l’installazione entro 15 minuti dal download."
     ],
-    "retire": {
-      "title": "Stai sostituendo un’installazione?",
-      "help": "Prima di apportare modifiche, annota l’ID nel vecchio percorso ~/.claude/syna/<id>/ nelle impostazioni degli hook o nella configurazione MCP. Dopo aver salvato entrambi i file di configurazione, inserisci l’ID e revoca il token precedente.",
-      "binding": "ID dell’installazione precedente",
-      "action": "Revoca il token precedente",
-      "current": "Questo ID appartiene alla nuova installazione.",
-      "done": "Token precedente revocato. Elimina ~/.claude/syna/{{id}}/token dal computer."
-    },
     "fileKind": {
       "settings": "Impostazioni degli hook da unire",
       "mcp": "Configurazione del server MCP da unire",

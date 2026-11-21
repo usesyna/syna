@@ -12,6 +12,7 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.mcp.server import mcp_url
 
+from .install_client import CONFIG_PATHS
 from .schemas import Hook, InstallFile, Scope
 from .transport_client import secure_url
 
@@ -61,19 +62,18 @@ def files_for(binding: uuid.UUID | None, scope: Scope, hooks: set[Hook]) -> list
         if mcp_available()
         else {}
     )
-    global_install = scope == "global"
+    prefix = "~/" if scope == "global" else ""
+    paths = CONFIG_PATHS[scope]
     return [
         InstallFile(
             name="settings.hooks.json",
-            destination="~/.claude/settings.json"
-            if global_install
-            else ".claude/settings.local.json",
+            destination=prefix + paths["settings"],
             kind="settings",
             preview=json_text({"hooks": settings}),
         ),
         InstallFile(
             name="mcp-server.json",
-            destination="~/.claude.json" if global_install else ".mcp.json",
+            destination=prefix + paths["mcp"],
             kind="mcp",
             preview=json_text({"mcpServers": servers}),
         ),
@@ -85,11 +85,6 @@ def files_for(binding: uuid.UUID | None, scope: Scope, hooks: set[Hook]) -> list
 
 def _readme(files: list[InstallFile], scope: Scope) -> str:
     location = "any folder" if scope == "global" else "the repository root"
-    mcp_step = (
-        "Replace only mcpServers.syna with the supplied entry."
-        if mcp_available()
-        else "MCP requires HTTPS. Remove any existing mcpServers.syna entry."
-    )
     mcp_check = (
         " Approve the Syna MCP server if prompted, and\nrun /mcp to check the connection."
         if mcp_available()
@@ -98,24 +93,18 @@ def _readme(files: list[InstallFile], scope: Scope) -> str:
     return f"""Syna for Claude Code
 
 You need Python 3. MCP also needs Claude Code with headersHelper support.
-Place the files as follows. For a repository install, paths are relative to the repository root.
+Keep the downloaded files together in a private directory. Review the two
+JSON fragments, then run the downloaded helper from {location}:
+
+  python3 -I -S /path/to/downloads/syna-claude.py install
+
+The installer merges the fragments and writes these files:
 
 {chr(10).join(f"{file.name} -> {file.destination}" for file in files if file.kind != "readme")}
 
-Create the token's parent directory with mode 700. Copy the token with mode 600
-(for example, install -m 600 token DESTINATION). Keep the downloaded token and
-zip private and remove those copies after installing.
-
-The JSON files are fragments. In the destination settings, remove older Syna
-command hooks (their command contains {MANAGED}), then append the hooks in the
-fragment by event. Keep all other hooks and settings. For the MCP destination:
-{mcp_step}
-If the destination does not exist, use the supplied JSON as-is.
-
-If you are replacing a Syna installation, first note the previous ID in the
-~/.claude/syna/<id>/ path in your old settings or MCP configuration. After
-saving both configuration files, enter that ID in the Files tab in Syna,
-click Revoke previous token, and delete its old token file.
+Run the installer within 15 minutes of downloading the token. Syna activates
+the token after both configuration files are saved. Keep the token and ZIP
+private and remove the downloaded copies after installing.
 
 Open Claude Code from {location}.{mcp_check} With the startup hook selected, look for
 “Syna context” when opening the session. With a write hook selected, finish a
@@ -127,17 +116,34 @@ The hooks send only the selected fields. Review the reported text in Claude Code
 def file_contents(
     files: list[InstallFile], scope: Scope, hooks: set[Hook], token: str | None
 ) -> dict[str, str]:
-    helper = _client_source("transport_client.py") + "\n" + _client_source("hook_client.py")
+    helper = "\n".join(
+        _client_source(name)
+        for name in ("transport_client.py", "install_client.py", "hook_client.py")
+    )
     base = public_base()
     mcp = mcp_url() if mcp_available() else ""
     config = (
         f"\nAPI_URL = {base + HOOK_PATH!r}\nMCP_URL = {mcp!r}\n"
         f"HOOKS = {sorted(hooks)!r}\nSCOPE = {scope!r}\n"
     )
+    downloads = [
+        (file.kind, file.destination, file.name) for file in files if file.kind != "readme"
+    ]
+    install = (
+        '\nif __name__ == "__main__":\n'
+        '    if sys.argv[1:] == ["install"]:\n'
+        "        source = Path(__file__).resolve().parent\n"
+        f"        enter_repository({scope!r})\n"
+        f"        entries = [(kind, dest, (source / name).read_text(encoding='utf-8'))\n"
+        f"                   for kind, dest, name in {downloads!r}]\n"
+        f"        finish_install(entries, {base + INSTALL_PATH + '/confirm'!r}, {scope!r})\n"
+        "    else:\n"
+        "        main()\n"
+    )
     return {
         **{file.name: file.preview for file in files if file.preview is not None},
         "token": f"{token}\n" if token else "",
-        "syna-claude.py": helper + config + '\nif __name__ == "__main__":\n    main()\n',
+        "syna-claude.py": helper + config + install,
         "README.txt": _readme(files, scope),
     }
 

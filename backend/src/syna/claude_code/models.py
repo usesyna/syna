@@ -33,6 +33,8 @@ class ClaudeCodeBinding(Base):
     token_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("personal_access_tokens.id", ondelete="CASCADE"), unique=True
     )
+    # An unconfirmed credential has no installation identity and cannot authenticate.
+    installation_id: Mapped[uuid.UUID | None] = mapped_column()
     scope: Mapped[str] = mapped_column(String(12))
     hooks: Mapped[list[str]] = mapped_column(ARRAY(String(12)))
     channel_id: Mapped[uuid.UUID | None] = mapped_column()

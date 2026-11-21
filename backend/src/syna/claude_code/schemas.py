@@ -49,8 +49,9 @@ class TerminalExchange(BaseModel):
     verifier: Grant
 
 
-class RetireCredential(BaseModel):
+class ConfirmInstallation(BaseModel):
     token: Annotated[str, StringConstraints(pattern=r"^syna_pat_[A-Za-z0-9_-]{43}$")]
+    previous_installation_id: uuid.UUID | None = None
 
 
 class BindingOut(BaseModel):

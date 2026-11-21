@@ -23,6 +23,7 @@ from syna.auth.models import (
     User,
     UserSession,
 )
+from syna.auth.principal import confirmed_access_token
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal
@@ -178,7 +179,7 @@ async def list_access_tokens(
 ) -> list[PersonalAccessToken]:
     tokens = await session.scalars(
         select(PersonalAccessToken)
-        .where(PersonalAccessToken.user_id == user_id)
+        .where(PersonalAccessToken.user_id == user_id, confirmed_access_token())
         .order_by(PersonalAccessToken.created_at.desc(), PersonalAccessToken.id)
     )
     return list(tokens)

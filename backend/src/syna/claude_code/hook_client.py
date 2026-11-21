@@ -6,12 +6,14 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
 if __package__:
+    from .install_client import INSTALLATION_ENV, open_directory, read_file
     from .transport_client import secure_opener, secure_url
 
 API_URL = ""
@@ -69,22 +71,21 @@ def has_repository_install(cwd):
     root = git(cwd, "rev-parse", "--show-toplevel")
     if not root:
         return False
-    repo = Path(root)
     try:
-        config = json.loads((repo / ".mcp.json").read_text())
-        helper = config.get("mcpServers", {}).get("syna", {}).get("headersHelper", "")
-        if isinstance(helper, str) and "/.claude/syna/" in helper:
-            return True
-    except (OSError, ValueError, AttributeError):
-        pass
-    try:
-        config = json.loads((repo / ".claude" / "settings.local.json").read_text())
-        return any(
-            "/.claude/syna/" in hook.get("command", "")
-            for groups in config.get("hooks", {}).values()
-            for group in groups
-            for hook in group.get("hooks", [])
-        )
+        with open_directory(root) as repo:
+            with suppress(OSError, ValueError, AttributeError):
+                mcp = json.loads(read_file(repo, ".mcp.json") or "{}")
+                helper = mcp.get("mcpServers", {}).get("syna", {}).get("headersHelper", "")
+                if isinstance(helper, str) and "/.claude/syna/" in helper:
+                    return True
+            with open_directory(".claude", parent=repo) as claude:
+                config = json.loads(read_file(claude, "settings.local.json") or "{}")
+                return INSTALLATION_ENV in config.get("env", {}) or any(
+                    "/.claude/syna/" in hook.get("command", "")
+                    for groups in config.get("hooks", {}).values()
+                    for group in groups
+                    for hook in group.get("hooks", [])
+                )
     except (OSError, ValueError, AttributeError, TypeError):
         return False
 

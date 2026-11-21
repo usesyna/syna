@@ -5,12 +5,16 @@ import hashlib
 import json
 import os
 import secrets
+import stat
 import subprocess
 import sys
-import tempfile
 import time
+from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request
+from uuid import UUID
 
 if __package__:
     from .transport_client import secure_opener
@@ -80,118 +84,202 @@ def merge(existing, fragment, kind):
     return existing
 
 
-def atomic_write(path, content):
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=path.parent, delete=False
-    ) as new:
-        temporary = Path(new.name)
-        try:
-            new.write(content)
-            new.close()
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+INSTALLATION_ENV = "SYNA_INSTALLATION"
+CONFIG_PATHS = {
+    "repository": {"settings": ".claude/settings.local.json", "mcp": ".mcp.json"},
+    "global": {"settings": ".claude/settings.json", "mcp": ".claude.json"},
+}
+_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
-def retire(url, token):
-    with post(url, {"token": token.strip()}) as response:
-        if response.status != 204:
-            raise ValueError("Credential revocation failed")
+@contextmanager
+def open_directory(path, *, parent=None, create=False):
+    if create:
+        with suppress(FileExistsError):
+            os.mkdir(path, mode=0o700, dir_fd=parent)
+    descriptor = os.open(path, _DIRECTORY, dir_fd=parent)
+    try:
+        yield descriptor
+    finally:
+        os.close(descriptor)
 
 
-def retire_previous(managed, binding, url):
-    directory = managed / binding
-    token = directory / "token"
-    if directory.is_symlink() or token.is_symlink():
-        raise ValueError("Invalid credential path")
-    retire(url, token.read_text(encoding="utf-8"))
-    token.unlink()
+def read_file(directory, name):
+    try:
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(descriptor, encoding="utf-8") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("Invalid configuration file")
+        return source.read()
 
 
-def install(entries, retire_url):
-    managed = Path.home() / ".claude" / "syna"
-    managed.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if managed.is_symlink():
-        raise ValueError("Invalid credential directory")
-    _, destination, token = next(entry for entry in entries if entry[0] == "token")
-    token_path = Path(destination).expanduser()
-    # Each destination holds its current binding followed by pending retirements.
-    state_file = managed / "installations.json"
+def validate_file(directory, name):
+    try:
+        current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(current.st_mode):
+        raise ValueError("Invalid configuration file")
 
-    with (managed / ".install.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        writes = []
-        changed = []
-        created_directory = False
-        try:
-            if state_file.is_symlink():
-                raise ValueError("Invalid installer state path")
-            state = json.loads(state_file.read_text()) if state_file.exists() else {}
-            legacy = False
-            for kind, destination, content in entries:
-                if kind == "readme":
-                    continue
-                path = Path(destination).expanduser()
-                original = None
-                if kind in ("settings", "mcp"):
-                    if path.is_symlink():
-                        raise ValueError("Invalid configuration path")
-                    path = path.resolve()
-                    original = path.read_text(encoding="utf-8") if path.exists() else None
-                    existing = json.loads(original) if original is not None else {}
-                    if kind == "mcp":
-                        key = str(path)
-                        legacy |= "syna" in existing.get("mcpServers", {})
-                    if kind == "settings" and original:
-                        legacy |= "/.claude/syna/" in original
-                    content = (
-                        json.dumps(merge(existing, json.loads(content), kind), indent=2) + "\n"
-                    )
-                writes.append((kind, path, content, original))
 
-            retirements = state.get(key, [])
-            current = [token_path.parent.name, retire_url]
-            state[key] = [current, *retirements]
-            token_path.parent.mkdir(mode=0o700)
-            created_directory = True
-            # Credentials and the helper must be in place before Claude Code reads either config.
-            order = {"token": 0, "helper": 1, "mcp": 2, "settings": 3}
-            for kind, path, content, original in sorted(writes, key=lambda entry: order[entry[0]]):
-                atomic_write(path, content)
-                if kind in ("settings", "mcp"):
-                    changed.append((path, original))
-            atomic_write(state_file, json.dumps(state))
-        except (OSError, ValueError, AttributeError, TypeError, KeyboardInterrupt):
-            for path, original in reversed(changed):
+def atomic_write(directory, name, content, *, check=None):
+    if check is not None:
+        check()
+    validate_file(directory, name)
+    temp = f".syna-{secrets.token_hex(12)}"
+    descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            output.write(content)
+        if check is not None:
+            check()
+        validate_file(directory, name)
+        os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(temp, dir_fd=directory)
+
+
+def installation_id(settings, fingerprint):
+    value = settings.get("env", {}).get(INSTALLATION_ENV, "")
+    if isinstance(value, str):
+        checkout, _, previous = value.partition(":")
+        if checkout == fingerprint:
+            try:
+                return str(UUID(previous))
+            except ValueError:
+                pass
+    return None
+
+
+def save_configuration(entries, paths, scope, root, private, confirm_url, token, binding):
+    with (
+        open_directory("." if scope == "repository" else root) as checkout,
+        open_directory(".claude", parent=checkout, create=True) as claude,
+    ):
+        info = os.fstat(checkout)
+        # A checkout keeps its directory identity when renamed. A fresh clone or
+        # a copied configuration cannot inherit that identity from the old path.
+        fingerprint = hashlib.sha256(
+            f"{confirm_url} {scope} {info.st_dev} {info.st_ino}".encode()
+        ).hexdigest()
+        dirs = {"settings": claude, "mcp": checkout}
+        names = {kind: Path(path).name for kind, path in paths.items()}
+        originals = {kind: read_file(dirs[kind], name) for kind, name in names.items()}
+        existing = {
+            kind: json.loads(value) if value is not None else {}
+            for kind, value in originals.items()
+        }
+        previous = installation_id(existing["settings"], fingerprint)
+        for kind, config in existing.items():
+            merge(config, json.loads(entries[kind][1]), kind)
+        existing["settings"].setdefault("env", {})[INSTALLATION_ENV] = (
+            f"{fingerprint}:{previous or binding}"
+        )
+
+        def check_path(kind):
+            if not os.path.samestat(info, os.stat(root, follow_symlinks=False)):
+                raise ValueError("Installation root moved")
+            if kind == "settings" and not os.path.samestat(
+                os.fstat(claude), os.stat(".claude", dir_fd=checkout, follow_symlinks=False)
+            ):
+                raise ValueError("Configuration directory moved")
+
+        def rollback():
+            for kind in reversed(changed):
+                check_path(kind)
+                original = originals[kind]
                 if original is None:
-                    path.unlink(missing_ok=True)
+                    os.unlink(names[kind], dir_fd=dirs[kind])
                 else:
-                    atomic_write(path, original)
-            retire(retire_url, token)
-            if created_directory:
-                token_path.unlink(missing_ok=True)
+                    atomic_write(dirs[kind], names[kind], original, check=partial(check_path, kind))
+
+        atomic_write(private, "token", token)
+        atomic_write(private, "syna-claude.py", entries["helper"][1])
+        changed = []
+        try:
+            for kind in ("mcp", "settings"):
+                atomic_write(
+                    dirs[kind],
+                    names[kind],
+                    json.dumps(existing[kind], indent=2) + "\n",
+                    check=partial(check_path, kind),
+                )
+                changed.append(kind)
+            for kind, name in names.items():
+                check_path(kind)
+                validate_file(dirs[kind], name)
+        except (OSError, ValueError, KeyboardInterrupt):
+            rollback()
             raise
 
-        pending = []
-        for binding, url in retirements:
-            try:
-                retire_previous(managed, binding, url)
-            except (OSError, ValueError):
-                pending.append([binding, url])
-        if retirements != pending:
-            state[key] = [current, *pending]
-            atomic_write(state_file, json.dumps(state))
-        if pending or (legacy and not retirements):
+        # A lost response can follow a committed confirmation. Keep the saved
+        # configuration in that case so the same installation can be retried.
+        try:
+            with post(
+                confirm_url, {"token": token.strip(), "previous_installation_id": previous}
+            ) as response:
+                if response.status != 204:
+                    raise ValueError("Install confirmation failed")
+        except HTTPError as error:
+            if error.code in (403, 404):
+                rollback()
+            raise
+        if previous is None and any(
+            value and ("/.claude/syna/" in value or INSTALLATION_ENV in value)
+            for value in originals.values()
+        ):
             print(
                 message(
-                    "If you replaced a Syna installation, revoke any remaining previous token "
-                    "in the Syna setup Files tab and delete its old token file.",
-                    "Se hai sostituito un'installazione Syna, revoca il token precedente "
-                    "dalla scheda File della configurazione Syna ed elimina il suo file.",
+                    "If this replaced an older installation, select its token in Tokens and "
+                    "agents to revoke it.",
+                    "Se hai sostituito un'installazione precedente, seleziona il suo token in "
+                    "Token e agenti per revocarlo.",
                 ),
                 file=sys.stderr,
             )
+
+
+def install(entries, confirm_url, scope):
+    entries = {kind: (destination, content) for kind, destination, content in entries}
+    paths = CONFIG_PATHS[scope]
+    home = Path.home().resolve()
+    root = Path.cwd() if scope == "repository" else home
+    for kind, path in paths.items():
+        expected = path if scope == "repository" else f"~/{path}"
+        if entries[kind][0] != expected:
+            raise ValueError("Invalid configuration path")
+
+    token_path, token = entries["token"]
+    binding = str(UUID(Path(token_path).parent.name))
+    private_path = f"~/.claude/syna/{binding}"
+    if (
+        token_path != f"{private_path}/token"
+        or entries["helper"][0] != f"{private_path}/syna-claude.py"
+    ):
+        raise ValueError("Invalid credential path")
+
+    with (
+        open_directory(home) as home_dir,
+        open_directory(".claude", parent=home_dir, create=True) as claude,
+        open_directory("syna", parent=claude, create=True) as managed,
+    ):
+        lock_fd = os.open(
+            ".install.lock",
+            os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o600,
+            dir_fd=managed,
+        )
+        with os.fdopen(lock_fd, "a") as lock:
+            if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+                raise ValueError("Invalid lock file")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with open_directory(binding, parent=managed, create=True) as private:
+                save_configuration(
+                    entries, paths, scope, root, private, confirm_url, token, binding
+                )
     print(
         message(
             "Syna is installed. Open Claude Code to check your setup.",
@@ -200,20 +288,38 @@ def install(entries, retire_url):
     )
 
 
-def run_installer(url, approval_url, scope):
-    if scope == "repository":
-        root = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
-        )
-        if root.returncode:
-            raise SystemExit(
-                message(
-                    "Run this command from inside the repository you want to connect.",
-                    "Esegui questo comando nel repository che vuoi collegare.",
-                )
+def enter_repository(scope):
+    if scope != "repository":
+        return
+    root = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+    )
+    if root.returncode:
+        raise SystemExit(
+            message(
+                "Run this command from inside the repository you want to connect.",
+                "Esegui questo comando nel repository che vuoi collegare.",
             )
-        os.chdir(root.stdout.rstrip("\n"))
+        )
+    os.chdir(root.stdout.rstrip("\n"))
 
+
+def finish_install(entries, confirm_url, scope):
+    try:
+        install(entries, confirm_url, scope)
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+        raise SystemExit(
+            message(
+                "Could not update Claude Code. Check its configuration files and use a fresh "
+                "install link.",
+                "Impossibile aggiornare Claude Code. Controlla i file di configurazione e usa "
+                "un nuovo link.",
+            )
+        ) from None
+
+
+def run_installer(url, approval_url, scope):
+    enter_repository(scope)
     try:
         entries = exchange(url, approval_url)
     except (OSError, ValueError):
@@ -223,14 +329,4 @@ def run_installer(url, approval_url, scope):
                 "Impossibile completare l'approvazione. Genera un nuovo link e riprova.",
             )
         ) from None
-    try:
-        install(entries, url.rsplit("/", 1)[0] + "/retire")
-    except (OSError, ValueError, AttributeError, TypeError):
-        raise SystemExit(
-            message(
-                "Could not update Claude Code. Check its configuration files "
-                "and Tokens and agents.",
-                "Impossibile aggiornare Claude Code. Controlla i file di configurazione "
-                "e Token e agenti.",
-            )
-        ) from None
+    finish_install(entries, url.rsplit("/", 1)[0] + "/confirm", scope)
