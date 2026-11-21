@@ -29770,6 +29770,11 @@
             "title": "Files",
             "type": "object"
           },
+          "scene_hash": {
+            "description": "SHA-256 digest of the stored scene and file references.",
+            "title": "Scene Hash",
+            "type": "string"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -29777,6 +29782,7 @@
         },
         "required": [
           "version",
+          "scene_hash",
           "elements",
           "files"
         ],
@@ -63218,7 +63224,7 @@
         ]
       },
       "put": {
-        "description": "Store the preview drawn by the client: the body is a PNG or an SVG, at most 512 KiB.",
+        "description": "Store the preview for the matching scene: a PNG or an SVG, at most 512 KiB.",
         "operationId": "put_whiteboard_preview",
         "parameters": [
           {
@@ -63234,17 +63240,20 @@
           {
             "in": "query",
             "name": "version",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Version"
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scene_hash",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Scene Hash",
+              "type": "string"
             }
           }
         ],

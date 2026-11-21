@@ -308,10 +308,11 @@ export function useWhiteboardLevelPreview(whiteboardId: string, levelRank: numbe
 }
 
 /** The latest stored scene, including its version. */
-export function fetchScene(whiteboardId: string) {
+export function fetchScene(whiteboardId: string, signal?: AbortSignal) {
   return unwrap(
     api.GET('/api/v1/whiteboards/{whiteboard_id}/scene', {
       params: { path: { whiteboard_id: whiteboardId } },
+      signal,
     }),
   )
 }
@@ -388,14 +389,18 @@ export async function uploadPreview(
   whiteboardId: string,
   image: Blob,
   version: number,
+  sceneHash: string,
+  signal: AbortSignal,
 ): Promise<void> {
+  const query = new URLSearchParams({ version: String(version), scene_hash: sceneHash })
   const response = await fetch(
-    `/api/v1/whiteboards/${encodeURIComponent(whiteboardId)}/preview?version=${version}`,
+    `/api/v1/whiteboards/${encodeURIComponent(whiteboardId)}/preview?${query}`,
     {
       method: 'PUT',
       credentials: 'include',
       headers: { 'Content-Type': image.type },
       body: image,
+      signal,
     },
   )
   if (!response.ok) throw new ApiError(response.status)

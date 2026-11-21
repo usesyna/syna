@@ -18,6 +18,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ApiError } from '@/api/client'
 import { TargetPicker } from '@/features/embeds/TargetPicker'
 import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
 import type { RealtimeSession } from '@/features/pages/editor/realtimeSession'
@@ -26,6 +27,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useTheme } from '@/lib/theme'
 import { fetchScene, uploadImage, uploadPreview } from '../api'
 import { attachmentUrl } from './binding'
+import type { FileReference } from './binding'
 import { bindBoard, dataUrlOf } from './bindBoard'
 import type { BoardBinding } from './bindBoard'
 import { canvasBackground } from './canvasColor'
@@ -51,6 +53,23 @@ const sessions = realtimeSessions('whiteboards')
 
 // The preview is drawn once edits settle, not on every stroke.
 const PREVIEW_DELAY_MS = 4000
+const CLOSE_PREVIEW_ATTEMPTS = 3
+const CLOSE_PREVIEW_WINDOW_MS = 5000
+const CLOSE_PREVIEW_RETRY_MS = 1000
+
+function previewSceneKey(elements: readonly object[], files: object): string {
+  // The binding may assign new indexes. The array already records the rendered z-order.
+  const ordered = elements.map((element) => {
+    const content = { ...element } as { index?: unknown }
+    delete content.index
+    return content
+  })
+  return JSON.stringify({ elements: ordered, files }, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : Number(a > b))))
+      : value,
+  )
+}
 
 // New shapes in the product's hand: straight edges, thin strokes, a sans label.
 // What is already drawn keeps its own style.
@@ -272,41 +291,58 @@ function BoundCanvas({
   useEffect(() => {
     if (!excalidraw) return
     let previewTimer: ReturnType<typeof setTimeout> | null = null
-    const savePreview = async () => {
-      previewTimer = null
+    let previewPending = false
+    let previewRequest: AbortController | null = null
+    const savePreview = async (attempts: number, signal: AbortSignal) => {
       if (!canEdit || !writable.current || !provider.synced) return
       try {
         const elements = structuredClone(excalidraw.getSceneElements())
-        const files = { ...excalidraw.getFiles() }
-        const scene = await fetchScene(whiteboardId)
-        // The canvas may be ahead of the stored scene, or still loading its images.
-        if (
-          elements.length === 0 ||
-          elements.length !== scene.elements.length ||
-          elements.some((element, index) => {
-            const stored = scene.elements[index]!
-            return (
-              stored.id !== element.id ||
-              stored.version !== element.version ||
-              stored.versionNonce !== element.versionNonce ||
-              (element.type === 'image' &&
-                (!element.fileId || !scene.files[element.fileId] || !files[element.fileId]))
-            )
-          })
-        )
-          return
-        const image = await previewOf(elements, files, kindName)
-        if (image) {
-          await uploadPreview(whiteboardId, image, scene.version)
+        if (elements.length === 0) return
+        const files = structuredClone(excalidraw.getFiles())
+        const references = new Map<string, FileReference>()
+        for (const element of elements) {
+          if (element.type !== 'image') continue
+          const file = element.fileId ? files[element.fileId] : undefined
+          const reference = file && bound.referenceOf(file)
+          if (!element.fileId || !reference) return
+          references.set(element.fileId, reference)
+        }
+        const captured = previewSceneKey(elements, Object.fromEntries(references))
+        let image: Blob | null = null
+        for (let attempt = 0; attempt < attempts && !signal.aborted; attempt++) {
+          if (attempt > 0) {
+            await new Promise((resolve) => setTimeout(resolve, CLOSE_PREVIEW_RETRY_MS))
+            signal.throwIfAborted()
+          }
+          const scene = await fetchScene(whiteboardId, signal)
+          if (captured !== previewSceneKey(scene.elements, scene.files)) continue
+          image ??= await previewOf(elements, files, kindName)
+          signal.throwIfAborted()
+          if (!image) return
+          try {
+            await uploadPreview(whiteboardId, image, scene.version, scene.scene_hash, signal)
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 409) continue
+            throw error
+          }
+          signal.throwIfAborted()
+          previewPending = false
           onPreviewSaved()
+          return
         }
       } catch {
         // The worker provides a preview if the client cannot save one.
       }
     }
     const schedulePreview = () => {
+      previewPending = true
+      previewRequest?.abort()
       if (previewTimer) clearTimeout(previewTimer)
-      previewTimer = setTimeout(() => void savePreview(), PREVIEW_DELAY_MS)
+      previewTimer = setTimeout(() => {
+        previewTimer = null
+        previewRequest = new AbortController()
+        void savePreview(1, previewRequest.signal)
+      }, PREVIEW_DELAY_MS)
     }
     let fitted = false
     const fit = (synced: boolean) => {
@@ -336,9 +372,10 @@ function BoundCanvas({
     binding.current = bound
     flushPreview.current = () => {
       bound.flush()
-      if (previewTimer) {
-        clearTimeout(previewTimer)
-        void savePreview()
+      if (previewTimer) clearTimeout(previewTimer)
+      previewRequest?.abort()
+      if (previewPending) {
+        void savePreview(CLOSE_PREVIEW_ATTEMPTS, AbortSignal.timeout(CLOSE_PREVIEW_WINDOW_MS))
       }
     }
 
@@ -349,6 +386,7 @@ function BoundCanvas({
       window.removeEventListener('pagehide', leave)
       provider.off('sync', fit)
       if (previewTimer) clearTimeout(previewTimer)
+      previewRequest?.abort()
       flushPreview.current = null
       bound.destroy()
       binding.current = null

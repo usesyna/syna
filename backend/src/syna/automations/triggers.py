@@ -24,7 +24,7 @@ from syna.automations.defaults import ensure_defaults
 from syna.automations.engine import RUN_TASK, definition_of, job_key
 from syna.automations.models import AutomationRule
 from syna.automations.origin import imported_echo, written_by_rule
-from syna.automations.schedule import matches_weekday, next_run_at
+from syna.automations.schedule import matches_weekly_slot, next_run_at
 from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
 from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
@@ -174,8 +174,8 @@ async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int
         assert workspace is not None
         time_zone = get_settings(workspace).time_zone
         scheduled_at = rule.next_run_at
-        # An earlier refresh policy could leave a daily slot on a weekly living block.
-        if definition.action.type == "living_block" and not matches_weekday(
+        # An earlier refresh policy can leave a slot from a different time or day.
+        if definition.action.type == "living_block" and not matches_weekly_slot(
             trigger, time_zone, scheduled_at
         ):
             scheduled_at = next_run_at(trigger, time_zone, scheduled_at)

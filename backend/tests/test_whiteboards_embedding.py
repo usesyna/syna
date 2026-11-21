@@ -34,6 +34,17 @@ async def board(actor: Actor, project_id: str, title: str = "Board", **fields) -
     return response.json()
 
 
+async def upload_preview(actor: Actor, whiteboard_id: str, data: bytes):
+    url = f"/whiteboards/{whiteboard_id}"
+    scene = (await actor.client.get(f"{url}/scene")).json()
+    return await actor.client.put(
+        f"{url}/preview",
+        params={key: scene[key] for key in ("version", "scene_hash")},
+        content=data,
+        headers={"content-type": "image/png"},
+    )
+
+
 def paragraph(text: str) -> dict:
     return {
         "type": "blockContainer",
@@ -195,7 +206,7 @@ async def test_the_preview_is_cached_by_its_content_and_never_served_to_others(
 ) -> None:
     sketch = await board(world.owner, world.general, "Sketch", level_rank=10)
     url = f"/whiteboards/{sketch['id']}/preview"
-    stored = await world.owner.client.put(url, content=PNG, headers={"content-type": "image/png"})
+    stored = await upload_preview(world.owner, sketch["id"], PNG)
     assert stored.status_code == 204
 
     first = await world.editor.client.get(url)
@@ -209,7 +220,7 @@ async def test_the_preview_is_cached_by_its_content_and_never_served_to_others(
         refused = await actor.client.get(url, headers={"if-none-match": etag})
         assert refused.status_code == 404
     changed = PNG + b"\x01"
-    await world.owner.client.put(url, content=changed, headers={"content-type": "image/png"})
+    await upload_preview(world.owner, sketch["id"], changed)
     fresh = await world.editor.client.get(url, headers={"if-none-match": etag})
     assert (fresh.status_code, fresh.content) == (200, changed)
 
@@ -240,9 +251,7 @@ async def test_public_links_serve_nothing_of_whiteboards(
     child = await page(world.owner, world.general, "Chapter", parent_id=root["id"])
     nested = await board(world.owner, world.general, "Nested", parent_page_id=root["id"])
     shown = await board(world.owner, world.general, "Shown", level_rank=0)
-    await world.owner.client.put(
-        f"/whiteboards/{shown['id']}/preview", content=PNG, headers={"content-type": "image/png"}
-    )
+    assert (await upload_preview(world.owner, shown["id"], PNG)).status_code == 204
     await store(root["id"], paragraph("Written by hand"), embed(shown["id"]), embed(nested["id"]))
 
     preview = await world.owner.client.post(

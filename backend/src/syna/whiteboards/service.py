@@ -931,19 +931,21 @@ async def set_preview(
     *,
     data: bytes,
     content_type: str,
-    version: int | None = None,
+    version: int,
+    scene_hash: str,
 ) -> None:
+    # _fresh holds the row lock through the scene check and the preview write.
     found = await _fresh(session, found)
-    statement = update(Whiteboard).where(Whiteboard.id == found.whiteboard.id)
-    if version is not None:
-        statement = statement.where(Whiteboard.version == version)
-    saved = await session.scalar(
-        statement.values(preview=data, preview_type=content_type)
-        .returning(Whiteboard.id)
+    current = Whiteboard.id == found.whiteboard.id, Whiteboard.version == version
+    row = (await session.execute(select(Whiteboard.content_json).where(*current))).one_or_none()
+    if row is None or document.scene_hash(row.content_json) != scene_hash:
+        raise ApiError(409, "whiteboard.preview_conflict", "The whiteboard has changed.")
+    await session.execute(
+        update(Whiteboard)
+        .where(*current)
+        .values(preview=data, preview_type=content_type)
         .execution_options(synchronize_session=False)
     )
-    if saved is None:
-        raise ApiError(409, "whiteboard.preview_conflict", "The whiteboard has changed.")
 
 
 async def refresh_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> None:

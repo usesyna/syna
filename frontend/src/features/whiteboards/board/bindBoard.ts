@@ -57,11 +57,18 @@ export interface BoardBinding {
   }) => void
   /** Writes what is waiting, at once. */
   flush: () => void
+  referenceOf: (file: BinaryFileData) => FileReference | undefined
   destroy: () => void
 }
 
 /** Origin of the transactions written here, so that they are not applied again. */
 const LOCAL = Symbol('whiteboard-local')
+
+// Keep the reference tied to the bytes the canvas holds, even if it is rebound.
+const imageReferences = new WeakMap<
+  ExcalidrawImperativeAPI,
+  Map<string, { dataURL: string; reference: FileReference }>
+>()
 
 /** An image read as a data URL, the way Excalidraw keeps its files in memory. */
 export async function dataUrlOf(url: string): Promise<string> {
@@ -125,17 +132,22 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
 
   const uploading = new Set<string>()
   const failed = new Set<string>()
+  const loadedImages = imageReferences.get(excalidraw) ?? new Map()
+  imageReferences.set(excalidraw, loadedImages)
   const uploadNew = (elements: readonly BoardElement[]) => {
     const files = excalidraw.getFiles()
     const busy = new Set([...uploading, ...failed])
     for (const fileId of filesToUpload(elements, files, filesMap, busy)) {
       const file = files[fileId]
       if (!file) continue
+      const { dataURL } = file
       uploading.add(fileId)
       options
         .upload(file)
         .then((reference) => {
-          if (!destroyed) doc.transact(() => filesMap.set(fileId, reference), LOCAL)
+          if (destroyed) return
+          loadedImages.set(fileId, { dataURL, reference })
+          doc.transact(() => filesMap.set(fileId, reference), LOCAL)
         })
         .catch(() => failed.add(fileId))
         .finally(() => uploading.delete(fileId))
@@ -164,14 +176,16 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
       dataUrlOf(attachmentUrl(reference))
         .then((dataURL) => {
           if (destroyed) return
-          excalidraw.addFiles([
-            {
-              id: fileId,
-              dataURL,
-              mimeType: reference.mimeType,
-              created: reference.created,
-            } as BinaryFileData,
-          ])
+          const file = {
+            id: fileId,
+            dataURL,
+            mimeType: reference.mimeType,
+            created: reference.created,
+          } as BinaryFileData
+          excalidraw.addFiles([file])
+          if (excalidraw.getFiles()[fileId] === file) {
+            loadedImages.set(fileId, { dataURL: file.dataURL, reference })
+          }
         })
         .catch(() => undefined)
         .finally(() => loading.delete(fileId))
@@ -247,6 +261,10 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
       publish()
     },
     flush: () => flush.flush(),
+    referenceOf(file) {
+      const loaded = loadedImages.get(file.id)
+      return loaded?.dataURL === file.dataURL ? loaded.reference : undefined
+    },
     destroy() {
       flush.flush()
       publish.cancel()

@@ -71,6 +71,8 @@ every value is one a document and PostgreSQL can hold.
 """
 
 import contextlib
+import hashlib
+import json
 import math
 import uuid
 from dataclasses import dataclass
@@ -239,6 +241,12 @@ def scene(doc: Doc) -> Json:
     used = {file_id for element in elements if isinstance(file_id := element.get("fileId"), str)}
     files = {key: value for key, value in _files(doc).items() if key in used}
     return {"elements": elements, "files": files}
+
+
+def scene_hash(snapshot: Json | None) -> str:
+    """Identify the stored elements and attachment references, independently of the version."""
+    data = json.dumps(snapshot or {"elements": [], "files": {}}, sort_keys=True)
+    return hashlib.sha256(data.encode()).hexdigest()
 
 
 def text_of(elements: list[Json]) -> str:

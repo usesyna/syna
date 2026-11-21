@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -419,22 +420,39 @@ def parse_statements(
     return statements[:limit]
 
 
+def _citation_url(url: str) -> tuple[str, ...] | None:
+    """Normalize the origin while preserving paths, queries and source anchors."""
+    try:
+        parts = urlsplit(url.strip())
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not host or parts.scheme not in {"http", "https"}:
+        return None
+    default_port = 443 if parts.scheme == "https" else 80
+    return (
+        parts.scheme,
+        host,
+        str(default_port if port is None else port),
+        parts.netloc.rpartition("@")[0],
+        parts.path or "/",
+        parts.query,
+        parts.fragment,
+    )
+
+
 def _distinct_statement_sources(
     cited: list[uuid.UUID], items: dict[uuid.UUID, MemoryItem]
 ) -> list[uuid.UUID]:
     """Keep the first citation for each source, including copies with different item IDs."""
-    groups: dict[uuid.UUID, set[tuple[str, str]]] = {}
+    groups: dict[uuid.UUID, set[tuple[str, ...]]] = {}
     for item_id in cited:
         item = items[item_id]
-        keys = {
-            (field, value)
-            for field, value in (
-                ("external_id", item.external_id),
-                ("url", item.url),
-                ("title", " ".join((item.title or "").casefold().split())),
-            )
-            if value
-        }
+        keys: set[tuple[str, ...]] = set()
+        if item.url and (url := _citation_url(item.url)) is not None:
+            keys.add(("url", *url))
+        if item.external_id and item.connection_id is not None:
+            keys.add(("external_id", item.source_type, str(item.connection_id), item.external_id))
         matches = [first for first, known in groups.items() if not known.isdisjoint(keys)]
         if not matches:
             groups[item_id] = keys

@@ -147,6 +147,7 @@ class WhiteboardScene(BaseModel):
     """The scene of a whiteboard, as Excalidraw loads it."""
 
     version: int
+    scene_hash: str = Field(description="SHA-256 digest of the stored scene and file references.")
     elements: list[dict[str, Any]] = Field(
         description="Excalidraw elements, back to front, without the deleted ones."
     )

@@ -44,7 +44,7 @@ from syna.automations.models import (
     RunStatus,
 )
 from syna.automations.origin import imported_echo
-from syna.automations.schedule import matches_weekday
+from syna.automations.schedule import matches_weekly_slot
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
@@ -498,6 +498,11 @@ async def run_rule(
     """The job: run a rule once for an event, a scheduled time or a request."""
     async with SessionLocal() as session:
         rule = await session.get(AutomationRule, rule_id)
+        if rule is not None and trigger == "schedule" and rule.action["type"] == "living_block":
+            # Read the schedule again under the lock held through the run claim.
+            rule = await session.get(
+                AutomationRule, rule_id, populate_existing=True, with_for_update=True
+            )
         if rule is None or not rule.enabled or rule.paused_at is not None:
             return
         principal, code, reason = await owner_access(session, rule)
@@ -514,12 +519,14 @@ async def run_rule(
             schedule = definition.trigger
             if schedule.type != "schedule":
                 return
-            if schedule.every == "weekly" and key is not None:
+            if schedule.every == "weekly":
+                if key is None:
+                    return
                 try:
                     slot = datetime.fromisoformat(key)
                 except ValueError:
                     return
-                if not matches_weekday(schedule, get_settings(workspace).time_zone, slot):
+                if not matches_weekly_slot(schedule, get_settings(workspace).time_zone, slot):
                     return
         ready = await model_ready(session, workspace)
         if action in MODEL_ACTIONS and not ready:

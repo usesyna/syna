@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, WebSocket, status
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -292,7 +292,12 @@ async def _scene(session: SessionDep, whiteboard_id: uuid.UUID) -> WhiteboardSce
         )
     ).one()
     scene = row.content_json or {"elements": [], "files": {}}
-    return WhiteboardScene(version=row.version, elements=scene["elements"], files=scene["files"])
+    return WhiteboardScene(
+        version=row.version,
+        scene_hash=document.scene_hash(scene),
+        elements=scene["elements"],
+        files=scene["files"],
+    )
 
 
 @router.get("/whiteboards/{whiteboard_id}/scene")
@@ -432,9 +437,13 @@ def _is_preview(data: bytes, content_type: str) -> bool:
     responses=responses(409),
 )
 async def put_whiteboard_preview(
-    request: Request, found: Editable, session: SessionDep, version: int | None = None
+    request: Request,
+    found: Editable,
+    session: SessionDep,
+    version: int,
+    scene_hash: Annotated[str, Query(pattern=r"^[0-9a-f]{64}$")],
 ) -> None:
-    """Store the preview drawn by the client: the body is a PNG or an SVG, at most 512 KiB."""
+    """Store the preview for the matching scene: a PNG or an SVG, at most 512 KiB."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type not in service.PREVIEW_TYPES:
         raise HTTPException(
@@ -453,7 +462,12 @@ async def put_whiteboard_preview(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The body is not a valid image of that type"
         )
     await service.set_preview(
-        session, found, data=bytes(data), content_type=content_type, version=version
+        session,
+        found,
+        data=bytes(data),
+        content_type=content_type,
+        version=version,
+        scene_hash=scene_hash,
     )
     await session.commit()
 

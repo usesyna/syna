@@ -6601,7 +6601,7 @@ export interface paths {
     get: operations['get_whiteboard_preview']
     /**
      * Put Whiteboard Preview
-     * @description Store the preview drawn by the client: the body is a PNG or an SVG, at most 512 KiB.
+     * @description Store the preview for the matching scene: a PNG or an SVG, at most 512 KiB.
      */
     put: operations['put_whiteboard_preview']
     post?: never
@@ -20366,6 +20366,11 @@ export interface components {
       files: {
         [key: string]: components['schemas']['WhiteboardFile']
       }
+      /**
+       * Scene Hash
+       * @description SHA-256 digest of the stored scene and file references.
+       */
+      scene_hash: string
       /** Version */
       version: number
     }
@@ -42128,8 +42133,9 @@ export interface operations {
   }
   put_whiteboard_preview: {
     parameters: {
-      query?: {
-        version?: number | null
+      query: {
+        version: number
+        scene_hash: string
       }
       header?: never
       path: {

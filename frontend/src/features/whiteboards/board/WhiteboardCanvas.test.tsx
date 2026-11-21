@@ -13,6 +13,7 @@ const canvas = {
   getFiles: vi.fn(),
   updateScene: vi.fn(),
 }
+const reference = { attachmentId: 'attachment', mimeType: 'image/png', created: 0 }
 
 vi.mock('@excalidraw/excalidraw', () => {
   const empty = () => null
@@ -53,7 +54,7 @@ vi.mock('../cards/CardView', async () => {
 })
 vi.mock('../cards/useCardsHost', () => ({ useCardsHost: () => ({ value: null }) }))
 vi.mock('./bindBoard', () => ({
-  bindBoard: vi.fn(() => ({ flush: vi.fn(), destroy: vi.fn() })),
+  bindBoard: vi.fn(() => ({ flush: vi.fn(), referenceOf: () => reference, destroy: vi.fn() })),
 }))
 vi.mock('./images', () => ({ previewOf: vi.fn() }))
 
@@ -63,19 +64,50 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it.each([true, false])(
-  'flushes a pending preview on close and uploads only for the matching scene (match: %s)',
-  async (matches) => {
+it.each(['matching', 'delayed edit', 'moved rectangle', 'replaced attachment'])(
+  'flushes a pending preview on close for a %s scene',
+  async (scenario) => {
     vi.useFakeTimers()
-    const element = { id: 'image', type: 'image', fileId: 'file', version: 2, versionNonce: 11 }
-    const files = { file: { dataURL: 'data:image/png;base64,AA==' } }
-    canvas.getSceneElements.mockReturnValue([element])
+    const image = { id: 'image', type: 'image', fileId: 'file', version: 2, versionNonce: 11 }
+    const rectangle = { id: 'shape', type: 'rectangle', version: 2, versionNonce: 11, x: 80 }
+    const files = { file: { id: 'file', dataURL: 'data:image/png;base64,AA==' } }
+    canvas.getSceneElements.mockReturnValue([rectangle, image])
     canvas.getFiles.mockReturnValue(files)
-    vi.mocked(fetchScene).mockResolvedValue({
+    const stored = {
       version: 12,
-      elements: [{ ...element, version: matches ? element.version : 1 }],
-      files: { file: { attachmentId: 'attachment', mimeType: 'image/png', created: 0 } },
-    })
+      scene_hash: 'current-hash',
+      elements: [{ ...rectangle, index: 'a0' }, image],
+      files: { file: reference },
+    }
+    vi.mocked(fetchScene).mockResolvedValue(stored)
+    if (scenario === 'delayed edit') {
+      vi.mocked(fetchScene).mockResolvedValueOnce({
+        ...stored,
+        version: 11,
+        scene_hash: 'previous-hash',
+        elements: [image],
+      })
+    }
+    let releaseScene: (() => void) | undefined
+    if (scenario === 'moved rectangle' || scenario === 'replaced attachment') {
+      const changed = {
+        ...stored,
+        elements: [{ ...rectangle, x: scenario === 'moved rectangle' ? 300 : rectangle.x }, image],
+        files: {
+          file:
+            scenario === 'replaced attachment'
+              ? { ...reference, attachmentId: 'other' }
+              : reference,
+        },
+      }
+      vi.mocked(fetchScene)
+        .mockResolvedValue(changed)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            releaseScene = () => resolve(changed)
+          }),
+        )
+    }
     const preview = new Blob(['preview'], { type: 'image/png' })
     vi.mocked(previewOf).mockResolvedValue(preview)
     const onPreviewSaved = vi.fn()
@@ -102,16 +134,24 @@ it.each([true, false])(
     unmount()
     expect(canvas.getSceneElements()).toEqual([])
     expect(canvas.getFiles()).toEqual({})
-    expect(fetchScene).toHaveBeenCalledWith('board')
+    expect(fetchScene).toHaveBeenCalledWith('board', expect.any(AbortSignal))
+    releaseScene?.()
 
     await vi.advanceTimersByTimeAsync(4000)
 
-    expect(fetchScene).toHaveBeenCalledTimes(1)
-    if (matches) {
-      expect(previewOf).toHaveBeenCalledWith([element], files, expect.any(Function))
-      expect(uploadPreview).toHaveBeenCalledExactlyOnceWith('board', preview, 12)
+    if (scenario === 'matching' || scenario === 'delayed edit') {
+      expect(fetchScene).toHaveBeenCalledTimes(scenario === 'matching' ? 1 : 2)
+      expect(previewOf).toHaveBeenCalledWith([rectangle, image], files, expect.any(Function))
+      expect(uploadPreview).toHaveBeenCalledExactlyOnceWith(
+        'board',
+        preview,
+        12,
+        stored.scene_hash,
+        expect.any(AbortSignal),
+      )
       expect(onPreviewSaved).toHaveBeenCalledTimes(1)
     } else {
+      expect(fetchScene).toHaveBeenCalledTimes(3)
       expect(previewOf).not.toHaveBeenCalled()
       expect(uploadPreview).not.toHaveBeenCalled()
       expect(onPreviewSaved).not.toHaveBeenCalled()

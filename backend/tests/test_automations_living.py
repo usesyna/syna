@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm as llm_module
 from syna.audiences import service as audiences
-from syna.automations import actions, engine, living, triggers
+from syna.automations import actions, engine, living, schedule, service, triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
+from syna.automations.schemas import RuleScheduleTrigger
 from syna.db import SessionLocal
 from syna.llm import middleware
 from syna.llm.types import LlmCall
@@ -283,31 +284,40 @@ async def test_living_block_cites_each_source_once_per_statement(
     ]
 
 
-@pytest.mark.parametrize("shared_field", ["title", "external_id", "url"])
-async def test_living_block_groups_different_items_from_the_same_source_within_a_statement(
+@pytest.mark.parametrize("shared_field", ["title", "jira_id", "canonical_url", "url_anchor"])
+async def test_living_block_groups_citations_by_source_identity(
     world: World, model: FakeModel, db: AsyncSession, shared_field: str
 ) -> None:
     await only_defaults(world.acme)
     page = await create(world.owner, world.general, "Risks")
-    first = await imported(
-        db, world.general, "Contract", f"{INSTRUCTION}: contract", url="https://example.com/first"
+    first_fields = {"title": "Release checklist", "url": "https://one.example/browse/REL-1"}
+    second_fields = {"title": "Contract copy", "url": "https://one.example/browse/REL-2"}
+    if shared_field == "title":
+        second_fields["title"] = first_fields["title"]
+    elif shared_field == "jira_id":
+        first_fields.update(source_type="jira", external_id="10000")
+        second_fields.update(
+            source_type="jira", external_id="10000", url="https://two.example/browse/REL-1"
+        )
+    elif shared_field == "canonical_url":
+        second_fields["url"] = "HTTPS://ONE.EXAMPLE:443/browse/REL-1"
+    else:
+        second_fields["url"] = "https://one.example/browse/REL-1#comment-2"
+    first = await imported(db, world.general, body=f"{INSTRUCTION}: contract", **first_fields)
+    second = await imported(
+        db, world.general, body=f"{INSTRUCTION}: contract copy", **second_fields
     )
-    copy = {"title": "Contract copy", "url": "https://example.com/copy"}
-    copy[shared_field] = getattr(first, shared_field)
-    duplicate = await imported(db, world.general, body=f"{INSTRUCTION}: contract copy", **copy)
     other = await note(db, world.owner, world.general, "Backups", f"{INSTRUCTION}: backups")
 
     def answer(body: dict) -> dict:
-        assert set(FakeModel.source_ids(body)) == {
-            str(item.id) for item in (first, duplicate, other)
-        }
+        assert set(FakeModel.source_ids(body)) == {str(item.id) for item in (first, second, other)}
         return {
             "statements": [
                 {
                     "text": "The contract needs backups.",
-                    "source_ids": [str(item.id) for item in (first, duplicate, other)],
+                    "source_ids": [str(item.id) for item in (first, second, other)],
                 },
-                {"text": "The contract expires in May.", "source_ids": [str(duplicate.id)]},
+                {"text": "The contract expires in May.", "source_ids": [str(second.id)]},
             ]
         }
 
@@ -318,9 +328,31 @@ async def test_living_block_groups_different_items_from_the_same_source_within_a
     [block] = living_blocks((await content(world.owner, page))["content"])
     [group] = json.loads(block["body"])
     bullets = [container["content"][0]["content"] for container in group["content"]]
+    distinct = (first, other) if shared_field == "canonical_url" else (first, second, other)
     assert [[node["attrs"]["itemId"] for node in bullet[1:]] for bullet in bullets] == [
-        [str(first.id), str(other.id)],
-        [str(duplicate.id)],
+        [str(item.id) for item in distinct],
+        [str(second.id)],
+    ]
+
+
+def test_external_id_groups_citations_only_with_the_same_connector_and_connection() -> None:
+    connection = uuid.uuid4()
+    jira = MemoryItem(
+        id=uuid.uuid4(), source_type="jira", connection_id=connection, external_id="1"
+    )
+    moved = MemoryItem(
+        id=uuid.uuid4(), source_type="jira", connection_id=connection, external_id="1"
+    )
+    github = MemoryItem(
+        id=uuid.uuid4(), source_type="github", connection_id=connection, external_id="1"
+    )
+    unscoped = [
+        MemoryItem(id=uuid.uuid4(), source_type="ingest", external_id="1") for _ in range(2)
+    ]
+    items = {item.id: item for item in (jira, moved, github, *unscoped)}
+
+    assert actions._distinct_statement_sources(list(items), items) == [
+        item.id for item in (jira, github, *unscoped)
     ]
 
 
@@ -413,6 +445,76 @@ async def test_living_blocks_keep_explicit_manual_and_weekly_choices(
     await run_due()
     assert (await load_rule(weekly["id"])).next_run_at == friday + timedelta(weeks=1)
     assert [run.trigger for run in await runs_of(weekly["id"])] == ["manual", "schedule"]
+
+
+async def test_a_weekly_time_change_invalidates_queued_and_persisted_slots_on_the_same_day(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    morning = datetime(2026, 1, 9, 8, tzinfo=UTC)
+    evening = morning + timedelta(hours=8)
+
+    class Friday(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (morning - timedelta(hours=1)).astimezone(tz)
+
+    monkeypatch.setattr(service, "datetime", Friday)
+    await only_defaults(world.acme)
+    settings = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
+    )
+    assert settings.status_code == 200, settings.text
+    page = await create(world.owner, world.general, "Risks")
+    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    trigger = {"type": "schedule", "every": "weekly", "weekday": "friday", "time": "09:00"}
+    weekly = await add_block(world.owner, page, trigger=trigger)
+    rule_id = uuid.UUID(weekly["id"])
+    assert datetime.fromisoformat(weekly["next_run_at"]) == morning
+    await run_due()
+
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, morning) == 1
+        await session.commit()
+    [queued] = await waiting_jobs()
+    assert datetime.fromisoformat(queued["args"]["key"]) == morning
+
+    changed = await world.owner.client.patch(
+        f"/automation-rules/{rule_id}", json={"trigger": {**trigger, "time": "17:00"}}
+    )
+    assert changed.status_code == 200, changed.text
+    assert datetime.fromisoformat(changed.json()["next_run_at"]) == evening
+    await run_due()
+    assert [run.trigger for run in await runs_of(rule_id)] == ["manual"]
+    assert (await load_rule(rule_id)).next_run_at == evening
+
+    async with SessionLocal() as session:
+        rule = await session.get(AutomationRule, rule_id)
+        assert rule is not None
+        rule.next_run_at = morning
+        await session.flush()
+        assert await triggers.enqueue_due(session, morning) == 1
+        await session.commit()
+    assert await waiting_jobs() == []
+    assert (await load_rule(rule_id)).next_run_at == evening
+
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, evening) == 1
+        await session.commit()
+    await run_due()
+    assert [run.trigger for run in await runs_of(rule_id)] == ["manual", "schedule"]
+    assert (await load_rule(rule_id)).next_run_at == evening + timedelta(weeks=1)
+
+
+@pytest.mark.parametrize(
+    "slot",
+    [datetime(2026, 3, 29, 1, 30, tzinfo=UTC), datetime(2026, 10, 25, 0, 30, tzinfo=UTC)],
+)
+def test_weekly_slot_matches_the_scheduled_instant_across_clock_changes(slot: datetime) -> None:
+    rule = RuleScheduleTrigger(every="weekly", weekday="sunday", time="02:30")
+    zone = "Europe/Rome"
+    assert schedule.next_run_at(rule, zone, slot - timedelta(minutes=1)) == slot
+    assert schedule.matches_weekly_slot(rule, zone, slot)
+    assert not schedule.matches_weekly_slot(rule, zone, slot + timedelta(hours=1))
 
 
 async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_page(

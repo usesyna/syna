@@ -71,6 +71,10 @@ async def put_scene(actor: Actor, board: dict, elements: list[dict], files: dict
     )
 
 
+def preview_params(scene: dict) -> dict:
+    return {key: scene[key] for key in ("version", "scene_hash")}
+
+
 async def mirror_of(db: AsyncSession, board: dict) -> MemoryItem | None:
     await db.rollback()
     return await db.scalar(
@@ -351,7 +355,8 @@ async def test_a_change_waiting_for_the_whiteboard_is_refused_when_access_is_gon
             "json": {"project_id": (await api.create_project(world.owner, world.acme, "D"))["id"]}
         }
     if path == "/preview":
-        body = {**body, "headers": {"Content-Type": "image/png"}}
+        scene = (await world.editor.client.get(f"{url}/scene")).json()
+        body = {**body, "headers": {"Content-Type": "image/png"}, "params": preview_params(scene)}
     await hold_raised(db, board, 30)
 
     actor: Actor = getattr(world, who)
@@ -542,11 +547,8 @@ async def test_a_scene_with_values_the_server_cannot_read_is_refused_with_a_reas
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "whiteboard.invalid_element"
     assert response.json()["params"] == {"index": 1, "field": field}
-    assert (await world.editor.client.get(url)).json() == {
-        "version": 0,
-        "elements": [],
-        "files": {},
-    }
+    scene = (await world.editor.client.get(url)).json()
+    assert (scene["version"], scene["elements"], scene["files"]) == (0, [], {})
 
 
 @pytest.mark.parametrize(
@@ -671,6 +673,7 @@ async def test_a_scene_with_odd_values_is_stored_read_mirrored_and_previewed(
         assert "Still searchable" in (await mirror_of(db, board)).body
         preview = await world.editor.client.put(
             f"/whiteboards/{board['id']}/preview",
+            params=preview_params(scene.json()),
             content=PNG,
             headers={"Content-Type": "image/png"},
         )
@@ -835,21 +838,50 @@ async def test_stale_client_previews_are_rejected_and_empty_scenes_clear_preview
     url = f"/whiteboards/{board['id']}/preview"
     headers = {"Content-Type": "image/png"}
     scene = await put_scene(world.editor, board, [rectangle("shape")])
-    version = scene.json()["version"]
-    saved = await world.editor.client.put(
-        url, params={"version": version}, content=PNG, headers=headers
-    )
+    params = preview_params(scene.json())
+    saved = await world.editor.client.put(url, params=params, content=PNG, headers=headers)
     assert saved.status_code == 204
     await tasks.render_preview.func(whiteboard_id=board["id"])
     assert (await world.viewer.client.get(url)).content == PNG
 
     assert (await put_scene(world.editor, board, [])).status_code == 200
-    stale = await world.editor.client.put(
-        url, params={"version": version}, content=PNG, headers=headers
-    )
+    stale = await world.editor.client.put(url, params=params, content=PNG, headers=headers)
     assert stale.status_code == 409
     await tasks.render_preview.func(whiteboard_id=board["id"])
     assert (await world.viewer.client.get(url, params={"outline": True})).status_code == 404
+
+
+@pytest.mark.parametrize("change", ["position", "attachment"])
+async def test_preview_rejects_old_scene_hash_even_with_current_version(
+    world: World, change: str
+) -> None:
+    board = await create(world.editor, world.general, level_rank=0)
+    url = f"/whiteboards/{board['id']}/preview"
+    shape = rectangle("shape", version=2, versionNonce=11)
+    image = {"type": "image", "id": "embedded", "fileId": "file"}
+    file = (await upload_image(world.editor, board))["file"]
+    original = (await put_scene(world.editor, board, [shape, image], {"file": file})).json()
+
+    if change == "position":
+        shape["x"] += 80
+    else:
+        file = (await upload_image(world.editor, board))["file"]
+    current = (await put_scene(world.editor, board, [shape, image], {"file": file})).json()
+    headers = {"Content-Type": "image/png"}
+    stale = await world.editor.client.put(
+        url,
+        params={"version": current["version"], "scene_hash": original["scene_hash"]},
+        content=PNG,
+        headers=headers,
+    )
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "whiteboard.preview_conflict"
+    assert (await world.viewer.client.get(url)).status_code == 404
+    saved = await world.editor.client.put(
+        url, params=preview_params(current), content=PNG, headers=headers
+    )
+    assert saved.status_code == 204
+    assert (await world.viewer.client.get(url)).content == PNG
 
 
 async def test_the_preview_is_stored_by_editors_and_served_to_readers(
@@ -858,9 +890,16 @@ async def test_the_preview_is_stored_by_editors_and_served_to_readers(
     board = await create(world.owner, world.general, "Preview", level_rank=0)
     restricted = await create(world.owner, world.general, "Hidden", level_rank=20)
     url = f"/whiteboards/{board['id']}/preview"
+    params = preview_params(
+        (await world.editor.client.get(f"/whiteboards/{board['id']}/scene")).json()
+    )
 
     assert (await world.viewer.client.get(url)).status_code == 404
-    png = await world.editor.client.put(url, content=PNG, headers={"Content-Type": "image/png"})
+    headers = {"Content-Type": "image/png"}
+    assert (
+        await world.editor.client.put(url, params={"version": 0}, content=PNG, headers=headers)
+    ).status_code == 422
+    png = await world.editor.client.put(url, params=params, content=PNG, headers=headers)
     assert png.status_code == 204
     served = await world.viewer.client.get(url)
     assert (served.status_code, served.content, served.headers["content-type"]) == (
@@ -872,23 +911,32 @@ async def test_the_preview_is_stored_by_editors_and_served_to_readers(
     assert (await world.editor.client.get(f"/whiteboards/{board['id']}")).json()[
         "has_preview"
     ] is True
-    svg = await world.editor.client.put(url, content=SVG, headers={"Content-Type": "image/svg+xml"})
+    svg = await world.editor.client.put(
+        url, params=params, content=SVG, headers={"Content-Type": "image/svg+xml"}
+    )
     assert svg.status_code == 204
     assert (await world.viewer.client.get(url)).content == SVG
 
-    headers = {"Content-Type": "image/png"}
-    assert (await world.viewer.client.put(url, content=PNG, headers=headers)).status_code == 403
+    assert (
+        await world.viewer.client.put(url, params=params, content=PNG, headers=headers)
+    ).status_code == 403
     assert (await world.outsider.client.get(url)).status_code == 404
     assert (await api.client().get(url)).status_code == 401
-    assert (await world.editor.client.put(url, content=SVG, headers=headers)).status_code == 422
     assert (
-        await world.editor.client.put(url, content=b"<html>", headers={"Content-Type": "text/html"})
+        await world.editor.client.put(url, params=params, content=SVG, headers=headers)
+    ).status_code == 422
+    assert (
+        await world.editor.client.put(
+            url, params=params, content=b"<html>", headers={"Content-Type": "text/html"}
+        )
     ).status_code == 415
     huge = PNG + b"\x00" * service.PREVIEW_MAX_BYTES
-    assert (await world.editor.client.put(url, content=huge, headers=headers)).status_code == 413
+    assert (
+        await world.editor.client.put(url, params=params, content=huge, headers=headers)
+    ).status_code == 413
     # Another whiteboard's preview, above the clearance of the reader, is not found.
     hidden = f"/whiteboards/{restricted['id']}/preview"
-    await world.admin.client.put(hidden, content=PNG, headers=headers)
+    await world.admin.client.put(hidden, params=params, content=PNG, headers=headers)
     assert (await world.editor.client.get(hidden)).status_code == 404
     assert (await world.admin.client.get(hidden)).status_code == 200
 
