@@ -65,6 +65,7 @@ from syna.messaging import assistant as conversation_assistant
 from syna.messaging import hooks as conversation_hooks
 from syna.messaging.models import RULE_SOURCE_PREFIX, Conversation, ConversationKind
 from syna.messaging.references import literal
+from syna.notifications import registry
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
@@ -645,22 +646,30 @@ async def classify(ctx: RunContext, item: MemoryItem) -> None:
 
 
 async def notify(
-    ctx: RunContext, item: MemoryItem, *, row_recipients: list[uuid.UUID] | None = None
+    ctx: RunContext, item: MemoryItem, *, row: tuple[uuid.UUID, list[uuid.UUID]] | None = None
 ) -> None:
     """A notification event with ids only, for the chosen people who can read the item, and
     a message with the item's id in the chosen channel when all its readers can read it."""
-    user_ids = ctx.action.user_ids if row_recipients is None else row_recipients
-    conversation_id = ctx.action.conversation_id if row_recipients is None else None
     ctx.read += 1
     recipients = []
-    for user_id in user_ids:
-        reader = Principal(user_id=user_id, workspace_id=ctx.workspace.id)
-        try:
-            await get_readable(ctx.session, reader, item.id)
-        except (ItemNotFound, HTTPException):
-            ctx.skip("no_access")
-            continue
-        recipients.append(user_id)
+    conversation_id = None
+    if row is not None:
+        page_id, user_ids = row
+        source = registry.get_source("page")
+        assert source is not None
+        readers = await source.readers(ctx.session, ctx.workspace.id, page_id, user_ids)
+        recipients = [user_id for user_id in user_ids if user_id in readers]
+        ctx.skip("no_access", len(user_ids) - len(recipients))
+    else:
+        conversation_id = ctx.action.conversation_id
+        for user_id in ctx.action.user_ids:
+            reader = Principal(user_id=user_id, workspace_id=ctx.workspace.id)
+            try:
+                await get_readable(ctx.session, reader, item.id)
+            except (ItemNotFound, HTTPException):
+                ctx.skip("no_access")
+                continue
+            recipients.append(user_id)
     ctx.preview["recipient_ids"] = recipients
     channel = None
     if conversation_id is not None:
@@ -1348,11 +1357,15 @@ async def _digest_targets(
 ) -> list[tuple[uuid.UUID | None, AutomationPageBlock | None]]:
     """(project covered, existing binding) for each page the digest keeps."""
     action: RuleDigestAction = ctx.action
-    bindings = list(
-        await ctx.session.scalars(
-            select(AutomationPageBlock).where(AutomationPageBlock.rule_id == ctx.rule.id)
+    query = select(AutomationPageBlock).where(AutomationPageBlock.rule_id == ctx.rule.id)
+    if action.rows:
+        # A generated digest stays in its own project when its database moves.
+        query = query.join(Page, Page.id == AutomationPageBlock.page_id).where(
+            Page.project_id == ctx.rule.project_id
         )
-    )
+        if action.page_id is not None:
+            query = query.where(AutomationPageBlock.page_id == action.page_id)
+    bindings = list(await ctx.session.scalars(query))
     if not action.per_project:
         return [(ctx.rule.project_id, bindings[0] if bindings else None)]
     if ctx.rule.project_id is not None:
@@ -1367,7 +1380,10 @@ async def _digest_targets(
 
 
 async def _digest_page(
-    ctx: RunContext, project_id: uuid.UUID | None, binding: AutomationPageBlock | None
+    ctx: RunContext,
+    project_id: uuid.UUID | None,
+    binding: AutomationPageBlock | None,
+    level_rank: int | None,
 ) -> AutomationPageBlock | None:
     """The page of a digest, created with its block on the first run."""
     action: RuleDigestAction = ctx.action
@@ -1393,13 +1409,7 @@ async def _digest_page(
             kind=PageKind.DOC,
             icon=None,
             parent_id=None,
-            level_rank=(
-                await pages.get_page(
-                    ctx.session, ctx.principal, action.rows.database_id, in_trash=False
-                )
-            ).page.level_rank
-            if action.rows
-            else None,
+            level_rank=level_rank,
         )
         page_id = page.id
     elif await _editable_page(ctx, page_id) is None:
@@ -1540,12 +1550,16 @@ async def _digest_statements(
 
 async def digest(ctx: RunContext) -> None:
     action: RuleDigestAction = ctx.action
+    database_level = None
     if action.rows:
         from syna.automations.database_rules import validate
 
-        await validate(
+        if not ctx.dry_run:
+            await pages.lock_tree(ctx.session, ctx.rule.project_id)
+        database = await validate(
             ctx.session, ctx.principal, ctx.workspace.id, ctx.rule.project_id, ctx.definition
         )
+        database_level = database.page.level_rank
     since = await _since(ctx)
     if action.target == "channel":
         await _digest_channel(ctx, since)
@@ -1554,7 +1568,7 @@ async def digest(ctx: RunContext) -> None:
         binding: AutomationPageBlock | None = None
         page: Page | None = None
         if ctx.dry_run:
-            # Nothing is created: the page that exists, or one at the project's default level.
+            # Use the level of the page that exists or would be created.
             page_id = existing.page_id if existing else action.page_id
             if page_id is not None:
                 if not await _caller_reads_page(ctx, page_id):
@@ -1571,12 +1585,12 @@ async def digest(ctx: RunContext) -> None:
                     is None
                 ):
                     continue
-                level = target.default_level_rank
+                level = target.default_level_rank if database_level is None else database_level
                 scope = await page_scope(
                     ctx.session, ctx.workspace.id, target.id, level, uuid.uuid4()
                 )
         else:
-            binding = await _digest_page(ctx, project_id, existing)
+            binding = await _digest_page(ctx, project_id, existing, database_level)
             if binding is None:
                 continue
             page = await _editable_page(ctx, binding.page_id)

@@ -138,6 +138,14 @@ def _prune(
             )
             is not None
         ]
+    if kind == document.COLUMN and not result.get("content"):
+        result["content"] = [
+            {
+                "type": "blockContainer",
+                "attrs": {"id": str(uuid.uuid4())},
+                "content": [{"type": "paragraph"}],
+            }
+        ]
     return result
 
 

@@ -46,7 +46,7 @@ export function PageQuestionCard({
   const [answer, setAnswer] = useState<Schemas['PageAnswer'] | null>(null)
   const [busy, setBusy] = useState(false)
   const [inserting, setInserting] = useState(false)
-  const [inserted, setInserted] = useState(false)
+  const [insertion, setInsertion] = useState<'ready' | 'inserted' | 'stale'>('ready')
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
   const anchored = useRef(editor.prosemirrorState.selection.$head.pos)
@@ -95,10 +95,10 @@ export function PageQuestionCard({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const next = question.trim()
-    if (!next || busy || blocked) return
+    if (!next || busy || inserting || blocked) return
     setBusy(true)
     setError('')
-    setInserted(false)
+    setInsertion('ready')
     setCopied(false)
     setAnswer(null)
     setAsked(next)
@@ -107,7 +107,7 @@ export function PageQuestionCard({
       setAnswer(
         await askPage(pageId, {
           question: next,
-          previous_question: lastQuestion.current,
+          previous_question: next === lastQuestion.current ? null : lastQuestion.current,
           include_memory: withMemory,
           language,
         }),
@@ -122,7 +122,7 @@ export function PageQuestionCard({
   }
 
   async function insert() {
-    if (!answer || !editable || inserted || inserting || blocked) return
+    if (!answer || !editable || insertion !== 'ready' || inserting || blocked) return
     setInserting(true)
     setError('')
     try {
@@ -137,7 +137,7 @@ export function PageQuestionCard({
         return
       }
       insertedDoc.current = editor.prosemirrorState.doc
-      setInserted(true)
+      setInsertion('inserted')
       const block = editor.prosemirrorView?.dom.querySelector(
         `[data-id="${CSS.escape(answer.block_id)}"]`,
       )
@@ -258,7 +258,7 @@ export function PageQuestionCard({
                 </p>
               ) : null}
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
-                {inserted ? (
+                {insertion === 'inserted' ? (
                   <>
                     <span
                       role="status"
@@ -274,7 +274,9 @@ export function PageQuestionCard({
                         if (!insertedDoc.current?.eq(editor.prosemirrorState.doc)) return
                         if (editor.undo()) {
                           presented.current = editor.prosemirrorState.doc
-                          setInserted(false)
+                          setInsertion('stale')
+                          setQuestion((current) => current || asked)
+                          input.current?.focus()
                         }
                       }}
                     >
@@ -283,7 +285,11 @@ export function PageQuestionCard({
                   </>
                 ) : (
                   <>
-                    {editable ? (
+                    {insertion === 'stale' ? (
+                      <span role="status" className="text-fg-muted">
+                        {t('writing.insertUndone')}
+                      </span>
+                    ) : editable ? (
                       <Button
                         size="xs"
                         variant="primary"
@@ -361,7 +367,7 @@ export function PageQuestionCard({
             size="sm"
             variant="accent"
             aria-label={t('writing.send')}
-            disabled={busy || !question.trim()}
+            disabled={busy || inserting || !question.trim()}
             className="aspect-square px-0"
           >
             <ArrowUp aria-hidden className="m-0! size-4" />

@@ -182,6 +182,19 @@ class AutomationPageBlock(Base):
     state: Mapped[str] = mapped_column(String(16), server_default=text("'preparing'"))
 
 
+class AutomationMeetingTask(Base):
+    """A meeting checklist block produces at most one task across rules and runs."""
+
+    __tablename__ = "automation_meeting_tasks"
+    __table_args__ = (UniqueConstraint("meeting_row_id", "action_block_id"),)
+
+    meeting_row_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    action_block_id: Mapped[str] = mapped_column(Text)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("pages.id", ondelete="SET NULL"), index=True
+    )
+
+
 class AutomationOutboundWrite(Base):
     """What a rule wrote in a source through a connection, by its address there.
 

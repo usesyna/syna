@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.automations import actions, engine
+from syna.automations.models import AutomationMeetingTask
 from syna.automations.schemas import RuleDefinition, RuleRowScope, RuleTrigger
 from syna.databases.access import DatabaseAccess, get_database
 from syna.databases.models import DatabaseRow
@@ -137,7 +138,7 @@ async def execute(ctx: actions.RunContext, row_id: uuid.UUID | None) -> None:
 async def _notify(
     ctx: actions.RunContext, page: Page, item: MemoryItem, recipients: list[str]
 ) -> None:
-    await actions.notify(ctx, item, row_recipients=[uuid.UUID(id) for id in recipients])
+    await actions.notify(ctx, item, row=(page.id, [uuid.UUID(id) for id in recipients]))
     if not ctx.dry_run and ctx.preview["recipient_ids"]:
         notice = registry.Notice(
             kind="database_reminder",
@@ -153,8 +154,21 @@ async def _create_tasks(ctx: actions.RunContext, database: DatabaseAccess, page:
     ctx.read += 1
     source = document.load(await ctx.session.scalar(select(Page.state).where(Page.id == page.id)))
     document.blank_living_blocks(source)
-    for node in document.nodes(document.to_json(source)):
+    mapped = set(
+        await ctx.session.scalars(
+            select(AutomationMeetingTask.action_block_id).where(
+                AutomationMeetingTask.meeting_row_id == page.id
+            )
+        )
+    )
+    for container in document.nodes(document.to_json(source)):
+        if container["type"] != "blockContainer" or not container.get("content"):
+            continue
+        node = container["content"][0]
         if node["type"] != "checkListItem" or node.get("attrs", {}).get("checked"):
+            continue
+        block_id = container.get("attrs", {}).get("id")
+        if not isinstance(block_id, str) or not block_id or block_id in mapped:
             continue
         inline = node.get("content", [])
         if not any(child["type"] == document.USER_MENTION for child in inline):
@@ -186,6 +200,12 @@ async def _create_tasks(ctx: actions.RunContext, database: DatabaseAccess, page:
                 snapshot=snapshot,
                 editor_id=ctx.principal.user_id,
             )
+            ctx.session.add(
+                AutomationMeetingTask(
+                    meeting_row_id=page.id, action_block_id=block_id, task_id=task.id
+                )
+            )
+        mapped.add(block_id)
         ctx.written += 1
 
 

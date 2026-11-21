@@ -515,6 +515,7 @@
     "copied": "Copiato",
     "copyFailed": "Impossibile copiare la risposta.",
     "inserted": "Inserita",
+    "insertUndone": "Inserimento annullato. Ripeti la domanda per ottenere una nuova risposta da inserire.",
     "undo": "Annulla",
     "noCitations": "Il rimando a questa pagina non viene inserito nel testo.",
     "leftOut": "Qualcosa è rimasto fuori. La risposta può essere incompleta.",

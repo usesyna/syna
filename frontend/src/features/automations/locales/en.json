@@ -262,6 +262,7 @@
     "owner_lost_access": "It runs as someone who can no longer reach what it needs.",
     "repeated_failures": "It stopped after failing several times in a row.",
     "block_removed": "The block it kept up to date was removed from its page.",
+    "database_moved": "The database moved to another project. Update the rule’s configuration before resuming it.",
     "unknown": "It is paused."
   },
   "fix": {

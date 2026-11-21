@@ -22,7 +22,7 @@ from syna.pages.models import DOCUMENT_KINDS, Page
 from syna.pages.realtime import rooms
 from syna.pages.service import PageAccess
 from syna.search import service as search
-from syna.sharing.service import share_state
+from syna.sharing.service import lock_audience, share_state
 from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.settings import get_settings
 
@@ -301,6 +301,8 @@ async def _lock_context(
     await session.execute(
         select(Project.id).where(Project.id == context.project_id).with_for_update(read=True)
     )
+    if inserting and context.item_ids:
+        await lock_audience(session, found.page.id, publishing=False)
     if context.item_ids:
         await session.execute(
             select(MemoryItem.id)

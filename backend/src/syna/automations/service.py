@@ -226,6 +226,8 @@ async def model_configured(session: AsyncSession, workspace_id: uuid.UUID) -> bo
 
 
 def state_of(rule: AutomationRule, model_ready: bool) -> str:
+    if rule.pause_code == engine.PAUSE_DATABASE_MOVED:
+        return "paused"
     if not rule.enabled:
         return "disabled"
     if rule.paused_at is not None:
@@ -291,6 +293,8 @@ async def _check_references(
     if action.type == "database_action" or (action.type == "digest" and action.rows):
         from syna.automations.database_rules import validate
 
+        if project_id is not None:
+            await pages.lock_tree(session, project_id)
         await validate(session, principal, workspace_id, project_id, definition)
     if action.type == "living_block":
         raise _invalid(
@@ -455,6 +459,55 @@ def _dump(definition: RuleDefinition) -> dict[str, Any]:
 
 
 # --- Changes ------------------------------------------------------------------
+
+
+async def _check_moved_database_rule(
+    session: AsyncSession, principal: Principal, rule: AutomationRule
+) -> None:
+    definition = engine.definition_of(rule)
+    projects = definition.conditions.project_ids
+    if _database_of(rule) and projects and rule.project_id not in projects:
+        raise _invalid("database_scope", "Include the database's new project in the conditions.")
+    await _require_could_create(session, principal, rule)
+
+
+async def rebind_moved_databases(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    source_project: uuid.UUID,
+    target_project: uuid.UUID,
+    page_ids: list[uuid.UUID],
+) -> None:
+    """Move rules with their database under the same project locks as the tree change."""
+    moved_ids = [str(page_id) for page_id in page_ids]
+    rules = await session.scalars(
+        select(AutomationRule)
+        .where(
+            AutomationRule.workspace_id == workspace_id,
+            AutomationRule.project_id == source_project,
+            (AutomationRule.action["database_id"].astext.in_(moved_ids))
+            | (AutomationRule.action["rows"]["database_id"].astext.in_(moved_ids)),
+        )
+        .execution_options(populate_existing=True)
+    )
+    for rule in rules:
+        database_id = _database_of(rule)
+        assert database_id is not None
+        rule.project_id = target_project
+        owner, code, reason = await engine.owner_access(session, rule)
+        if owner is not None:
+            if await pages.find_page(session, owner, uuid.UUID(database_id)) is None:
+                code = engine.PAUSE_OWNER
+                reason = "The rule's owner can no longer open its database."
+            else:
+                try:
+                    await _check_moved_database_rule(session, owner, rule)
+                except ApiError:
+                    code = engine.PAUSE_DATABASE_MOVED
+                    reason = "Review the rule's configuration after moving its database."
+        if code:
+            await engine.pause(session, rule, code, reason, database_id=database_id)
+        await _emit(session, "move", rule, from_project_id=source_project)
 
 
 async def _creatable(
@@ -705,6 +758,11 @@ async def resume(session: AsyncSession, principal: Principal, rule_id: uuid.UUID
         raise _conflict(
             "block_removed", "The block of this rule is gone: create a new living block"
         )
+    if _database_of(rule) or rule.pause_code == engine.PAUSE_DATABASE_MOVED:
+        try:
+            await _check_moved_database_rule(session, owner, rule)
+        except ApiError as exc:
+            raise _conflict("database_scope", exc.detail) from exc
     _unpause(rule)
     await _schedule(session, rule, engine.definition_of(rule))
     await session.flush()

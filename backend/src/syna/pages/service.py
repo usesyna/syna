@@ -1118,6 +1118,12 @@ async def move_page(
         raised = [page.id, *await _raise_descendants(session, page)]
         boards_raised = await _raise_whiteboards(session, page)
 
+    if affected:
+        from syna.automations.service import rebind_moved_databases
+
+        await rebind_moved_databases(
+            session, page.workspace_id, origin["project_id"], target_project, affected
+        )
     await _follow_covers(session, affected or raised)
     if origin != {"project_id": target_project, "parent_id": parent_id}:
         await events.emit(

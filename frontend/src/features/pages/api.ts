@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { useInvalidateRules } from '@/features/automations/api'
 import { invalidateSubpageValues } from '@/features/databases/api'
 
 export type PageNode = Schemas['PageNode']
@@ -272,6 +273,7 @@ export function wideningOf(error: unknown): Schemas['ContentMoveChange'] | null 
 
 export function useMovePage() {
   const queryClient = useQueryClient()
+  const invalidateRules = useInvalidateRules()
   return useMutation({
     mutationFn: ({
       pageId,
@@ -293,7 +295,10 @@ export function useMovePage() {
       await queryClient.cancelQueries({ queryKey: pageKeys.all })
       moveTreeNode(queryClient, pageId, target)
     },
-    onSuccess: () => void invalidateSubpageValues(queryClient),
+    onSuccess: (_, { target }) => {
+      void invalidateSubpageValues(queryClient)
+      if (target.projectId) void invalidateRules()
+    },
     onSettled: () => invalidatePages(queryClient),
   })
 }

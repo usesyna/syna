@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events
 from syna.audit.models import AuditEvent
 from syna.automations import engine
-from syna.automations.models import AutomationRule
+from syna.automations.models import AutomationMeetingTask, AutomationPageBlock, AutomationRule
 from syna.notifications.models import Notification
 from syna.pages.markdown import markdown_blocks
 from syna.templates.models import PageTemplate
@@ -24,6 +24,8 @@ from .mcp_support import connect, ok
 from .search_support import note, run_jobs
 from .test_pages import create, write
 from .test_sharing import cite, paragraph, person, store, t
+from .test_two_step import enrol
+from .test_two_step_domains import require_two_step
 
 
 async def save(actor: Actor, page: dict, name: str, **fields: object) -> str:
@@ -179,6 +181,37 @@ async def test_structure_only_preserves_headings_and_resets_checklists(world: Wo
     assert blocks[-1]["content"][0]["attrs"]["checked"] is False
 
 
+async def test_template_preserves_columns_emptied_by_living_block_removal(world: World) -> None:
+    source = await create(world.editor, world.general, "Digest and notes")
+    living = paragraph()
+    living["content"] = [{"type": "livingBlock", "attrs": {"ruleId": str(uuid.uuid4())}}]
+    columns = {
+        "type": "columnList",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [
+            {"type": "column", "attrs": {"width": 1.5}, "content": [living]},
+            {"type": "column", "attrs": {"width": 0.5}, "content": [paragraph(t("Keep me"))]},
+        ],
+    }
+    await store(source["id"], columns)
+    template = await save(world.editor, source, "Columns")
+    client = world.editor.client
+    made = await client.post(
+        f"/projects/{world.general}/pages/from-template", json={"template_id": template}
+    )
+    assert made.status_code == 201, made.text
+    body = (await client.get(f"/pages/{made.json()['id']}/content")).json()
+    [layout] = body["content"]["content"][0]["content"]
+    assert layout["type"] == "columnList"
+    left, right = layout["content"]
+    assert (left["attrs"]["width"], right["attrs"]["width"]) == (1.5, 0.5)
+    [blank] = left["content"]
+    assert blank["type"] == "blockContainer"
+    assert blank["content"][0]["type"] == "paragraph"
+    assert not blank["content"][0].get("content")
+    assert body["text"] == "Keep me"
+
+
 async def test_built_in_page_template_is_created_in_selected_language(world: World) -> None:
     catalog = await world.editor.client.get(
         f"/workspaces/{world.acme}/page-templates", params={"language": "it"}
@@ -323,6 +356,159 @@ async def test_presets_create_the_previewed_schema_views_and_disabled_automation
         assert preview.status_code == 200, preview.text
         assert "Fattura" in preview.text or "fattura" in preview.text
         assert "SSO" not in preview.text
+
+
+async def make_preset(actor: Actor, project_id: str, preset: str, **fields) -> dict:
+    response = await actor.client.post(
+        f"/projects/{project_id}/databases/from-preset", json={"preset": preset, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_preset_reminder_reaches_row_readers_with_required_two_step(world, db):
+    await require_two_step(world)
+    await enrol(world.editor)
+    await enrol(world.viewer)
+    database = await make_preset(world.owner, world.general, "issue-tracker")
+    rule = await db.scalar(
+        select(AutomationRule).where(AutomationRule.action["operation"].astext == "notify")
+    )
+    enabled = await world.owner.client.patch(f"/automation-rules/{rule.id}", json={"enabled": True})
+    assert enabled.status_code == 200, enabled.text
+    row = await create_row(
+        world.owner,
+        database,
+        level_rank=10,
+        values={rule.action["recipient_property"]: [str(world.editor.id), str(world.viewer.id)]},
+    )
+    assert (await world.editor.client.get(f"/pages/{row['id']}")).status_code == 200
+    assert (await world.viewer.client.get(f"/pages/{row['id']}")).status_code == 404
+    await update_row(world.owner, row, {rule.trigger["property"]: rule.trigger["to"]})
+    await run_jobs()
+    [notice] = await db.scalars(
+        select(Notification).where(Notification.kind == "database_reminder")
+    )
+    assert (notice.user_id, str(notice.source_id)) == (world.editor.id, row["id"])
+
+
+async def test_moving_preset_database_rebinds_rules_and_flags_old_digest_destination(
+    world, api, db
+):
+    owner = world.owner
+    destination = await api.create_project(owner, world.acme, "Support")
+    database = await make_preset(owner, world.general, "issue-tracker")
+    rules = {
+        rule.action["type"]: rule
+        for rule in await db.scalars(select(AutomationRule))
+        if rule.project_id == uuid.UUID(world.general)
+    }
+    reminder = rules["database_action"]
+    digest = rules["digest"]
+    reminder_url, digest_url = f"/automation-rules/{reminder.id}", f"/automation-rules/{digest.id}"
+    old_digest_page = await create(owner, world.general, "Issue roundup")
+    for url, changes in (
+        (reminder_url, {}),
+        (digest_url, {"action": {**digest.action, "page_id": old_digest_page["id"]}}),
+    ):
+        enabled = await owner.client.patch(url, json={"enabled": True, **changes})
+        assert enabled.status_code == 200, enabled.text
+    row = await create_row(
+        owner, database, values={reminder.action["recipient_property"]: [str(owner.id)]}
+    )
+
+    moved = await owner.client.post(
+        f"/pages/{database['id']}/move", json={"project_id": destination["id"], "parent_id": None}
+    )
+    assert moved.status_code == 200, moved.text
+    url = f"/workspaces/{world.acme}/automation-rules"
+    new_rules = await owner.client.get(url, params={"project_id": destination["id"]})
+    assert new_rules.status_code == 200, new_rules.text
+    by_id = {rule["id"]: rule for rule in new_rules.json()}
+    assert by_id[str(reminder.id)]["state"] == "active"
+    assert by_id[str(digest.id)]["pause_code"] == "database_moved"
+    assert by_id[str(digest.id)]["state"] == "paused"
+    previous = await owner.client.get(url, params={"project_id": world.general})
+    assert {rule["id"] for rule in previous.json()}.isdisjoint({str(reminder.id), str(digest.id)})
+
+    await update_row(owner, row, {reminder.trigger["property"]: reminder.trigger["to"]})
+    await run_jobs()
+    [notice] = await db.scalars(
+        select(Notification).where(Notification.kind == "database_reminder")
+    )
+    assert str(notice.source_id) == row["id"]
+    assert (await owner.client.post(f"{digest_url}/resume")).status_code == 409
+    repaired = await owner.client.patch(
+        digest_url, json={"action": {**digest.action, "page_id": None}}
+    )
+    assert repaired.status_code == 200, repaired.text
+    resumed = await owner.client.post(f"{digest_url}/resume")
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["state"] == "active"
+
+
+async def test_meeting_tasks_are_unique_across_completed_manual_runs(world, db):
+    editor = world.editor
+    database = await make_preset(editor, world.general, "meeting-notes")
+    rule = await db.scalar(
+        select(AutomationRule).where(
+            AutomationRule.action["operation"].astext == "create_tasks_from_actions"
+        )
+    )
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+    meeting = await create_row(editor, database, values={rule.action["date_property"]: yesterday})
+    action = paragraph(t("Send the minutes "), person(editor))
+    action["content"][0]["type"] = "checkListItem"
+    await store(meeting["id"], action)
+    url = f"/automation-rules/{rule.id}"
+    assert (await editor.client.patch(url, json={"enabled": True})).status_code == 200
+    for _ in range(2):
+        queued = await editor.client.post(f"{url}/run")
+        assert queued.status_code == 202, queued.text
+        assert queued.json()["queued"]
+        await run_jobs()
+    children = await editor.client.get(f"/pages/{meeting['id']}/children")
+    [task] = children.json()
+    assert task["title"] == "Send the minutes"
+    [entry] = await db.scalars(select(AutomationMeetingTask))
+    assert str(entry.meeting_row_id) == meeting["id"]
+    assert entry.action_block_id == action["attrs"]["id"]
+    assert str(entry.task_id) == task["id"]
+
+
+async def test_first_preset_digest_preview_uses_database_confidentiality(world, db):
+    owner = world.owner
+    parent = await create(owner, world.general, "Confidential delivery", level_rank=20)
+    database = await make_preset(owner, world.general, "issue-tracker", parent_id=parent["id"])
+    rule = await db.scalar(
+        select(AutomationRule).where(
+            AutomationRule.action["rows"]["database_id"].astext == database["id"]
+        )
+    )
+    properties = {prop["name"]: prop for prop in database["properties"]}
+    status, priority = properties["Status"], properties["Priority"]
+    title = "Confidential open issue"
+    await create_row(
+        owner,
+        database,
+        title=title,
+        values={
+            status["id"]: status["config"]["options"][0]["id"],
+            priority["id"]: priority["config"]["options"][0]["id"],
+        },
+    )
+    url = f"/automation-rules/{rule.id}"
+    preview = await owner.client.post(f"{url}/dry-run", json={})
+    assert preview.status_code == 200, preview.text
+    assert title in preview.text
+    assert await db.scalar(select(AutomationPageBlock.page_id)) is None
+    assert (await owner.client.patch(url, json={"enabled": True})).status_code == 200
+    await engine.run_rule(rule_id=rule.id, trigger="manual", key="first")
+    digest_id = await db.scalar(select(AutomationPageBlock.page_id))
+    digest = await owner.client.get(f"/pages/{digest_id}")
+    assert digest.json()["level_rank"] == database["level_rank"] == 20
+    body = await owner.client.get(f"/pages/{digest_id}/content")
+    assert title in body.text
 
 
 async def test_mcp_creates_pages_and_databases_from_catalog(api: Api, world: World) -> None:

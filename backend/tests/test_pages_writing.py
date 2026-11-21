@@ -20,7 +20,7 @@ from pycrdt import (
     create_update_message,
     handle_sync_message,
 )
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import ClientConnection, connect
 
@@ -32,6 +32,7 @@ from syna.mcp import content as mcp_content
 from syna.pages import document, mirror, revisions, writing, writing_edits
 from syna.pages.models import Page
 from syna.pages.schemas import RevisionChangeAuthor
+from syna.sharing import service as sharing
 from syna.templates.models import PageTemplate
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, install_models
@@ -45,7 +46,7 @@ from .test_page_memory import mirror_of
 from .test_pages import create, write
 from .test_pages_realtime import Server
 from .test_pages_realtime import server as server
-from .test_sharing import cite, link_to, paragraph, t
+from .test_sharing import allow, cite, link_to, paragraph, publish, read, t
 
 
 @pytest.fixture
@@ -372,8 +373,12 @@ async def test_writing_attribution_requires_the_exact_proposal(
     assert (await world.owner.client.get(f"{url}/content")).json()["text"] == "Proposed"
 
 
-async def ask_with_sources(world: World, db: AsyncSession, model: FakeChat):
-    page = await create(world.owner, world.general, "Falcon plan", level_rank=0)
+async def ask_with_sources(
+    world: World, db: AsyncSession, model: FakeChat, *, parent_id: str | None = None
+):
+    page = await create(
+        world.owner, world.general, "Falcon plan", level_rank=0, parent_id=parent_id
+    )
     await write(world.owner, page, "The ordinary page text.")
     cited = await note(
         db, world.owner, world.general, "Falcon cited", "Falcon cited passage.", level_rank=0
@@ -406,6 +411,67 @@ async def test_insertion_revalidates_even_uncited_inputs_in_the_websocket_transa
         assert raised.status_code == 200, raised.text
         assert await insert(socket, doc, answer["proposal"]) == 2
     assert (await owner.get(f"{url}/content")).json()["text"] == "The ordinary page text."
+
+
+@pytest.mark.parametrize("include_subpages", [False, True])
+async def test_publication_serializes_with_cited_answer_insertion(
+    world: World,
+    db: AsyncSession,
+    api: Api,
+    model: FakeChat,
+    server: Server,
+    monkeypatch: pytest.MonkeyPatch,
+    include_subpages: bool,
+) -> None:
+    await allow(world, "editors")
+    parent = (
+        await create(world.owner, world.general, "Parent", level_rank=0)
+        if include_subpages
+        else None
+    )
+    page, answer, _ = await ask_with_sources(
+        world, db, model, parent_id=parent["id"] if parent else None
+    )
+    publication_written, commit_publication = asyncio.Event(), asyncio.Event()
+    insertion_pid = asyncio.get_running_loop().create_future()
+    create_link, lock_proposal = sharing.create_link, writing.lock_proposal
+
+    async def hold_publication(*args, **kwargs):
+        result = await create_link(*args, **kwargs)
+        publication_written.set()
+        await commit_publication.wait()
+        return result
+
+    async def track_insertion(session, found, token):
+        insertion_pid.set_result(await session.scalar(select(func.pg_backend_pid())))
+        return await lock_proposal(session, found, token)
+
+    monkeypatch.setattr(sharing, "create_link", hold_publication)
+    monkeypatch.setattr(writing, "lock_proposal", track_insertion)
+    async with (
+        connected(server, world.owner, page) as (socket, doc),
+        asyncio.timeout(8),
+        asyncio.TaskGroup() as tasks,
+    ):
+        publication = tasks.create_task(
+            publish(world.owner, (parent or page)["id"], include_subpages=include_subpages)
+        )
+        await publication_written.wait()
+        insertion = tasks.create_task(insert(socket, doc, answer["proposal"]))
+        pid = await insertion_pid
+        while not insertion.done():
+            if await db.scalar(select(func.pg_blocking_pids(pid))):
+                break
+            await asyncio.sleep(0.01)
+        commit_publication.set()
+
+    assert insertion.result() == 2
+    token = publication.result()["link"]["token"]
+    path = f"/pages/{page['id']}" if include_subpages else ""
+    public = await read(api.client(), token, path)
+    assert public.status_code == 200, public.text
+    assert "The ordinary page text." in public.text
+    assert "Derived answer marker" not in public.text
 
 
 async def test_committed_answer_is_authored_page_content_across_reads_and_round_trips(

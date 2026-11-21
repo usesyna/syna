@@ -515,6 +515,7 @@
     "copied": "Copied",
     "copyFailed": "Could not copy the answer.",
     "inserted": "Inserted",
+    "insertUndone": "Insertion undone. Ask again to get a fresh answer you can insert.",
     "undo": "Undo",
     "noCitations": "A reference to this page stays out of the inserted text.",
     "leftOut": "Some material was left out. The answer may be incomplete.",

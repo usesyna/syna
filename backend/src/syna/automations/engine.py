@@ -90,6 +90,7 @@ PAUSE_OWNER = "owner_lost_access"
 PAUSE_FAILURES = "repeated_failures"
 PAUSE_BLOCK = "block_removed"
 PAUSE_TWO_STEP = "two_step_required"
+PAUSE_DATABASE_MOVED = "database_moved"
 
 
 def definition_of(rule: AutomationRule) -> RuleDefinition:
@@ -168,7 +169,14 @@ async def model_ready(session: AsyncSession, workspace: Workspace) -> bool:
     return True
 
 
-async def pause(session: AsyncSession, rule: AutomationRule, code: str, reason: str) -> None:
+async def pause(
+    session: AsyncSession,
+    rule: AutomationRule,
+    code: str,
+    reason: str,
+    *,
+    database_id: str | None = None,
+) -> None:
     rule.paused_at = datetime.now(UTC)
     rule.pause_code = code
     rule.pause_reason = reason
@@ -179,7 +187,7 @@ async def pause(session: AsyncSession, rule: AutomationRule, code: str, reason: 
         workspace_id=rule.workspace_id,
         target_type="automation_rule",
         target_id=rule.id,
-        metadata={"code": code},
+        metadata={"code": code, **({"database_id": database_id} if database_id else {})},
     )
 
 

@@ -345,6 +345,22 @@ async def share_state(session: AsyncSession, page_id: uuid.UUID) -> ShareState:
     return ShareState(own, False, None)
 
 
+async def lock_audience(session: AsyncSession, page_id: uuid.UUID, *, publishing: bool) -> None:
+    """Serialize publication with cited inserts, including through an ancestor's link.
+
+    Call under the project lock so the ancestor chain stays fixed. The lock is separate
+    from the page row so a realtime room can flush pending edits before the insert.
+    """
+    if publishing:
+        lock = func.pg_advisory_xact_lock
+        page_ids = [page_id]
+    else:
+        lock = func.pg_advisory_xact_lock_shared
+        page_ids = sorted(await _ancestors(session, page_id))
+    for candidate in page_ids:
+        await session.execute(select(lock(func.hashtextextended(f"page.audience:{candidate}", 0))))
+
+
 async def has_public_link(session: AsyncSession, page_id: uuid.UUID) -> bool:
     """For the level-change preview of a page: it has a link of its own (even suspended)
     or is published through the link of an ancestor."""
@@ -569,11 +585,16 @@ async def preview(
 
 async def lock_page(session: AsyncSession, found: PageAccess) -> PageAccess:
     """Before confirming: wait for level, tree and trash changes in the page's project,
-    and hold them off until the transaction ends; then read the page again."""
+    and hold them off until the transaction ends, along with cited inserts."""
+    project_id = found.page.project_id
     await session.execute(
-        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+        select(Project.id).where(Project.id == project_id).with_for_update(read=True)
     )
-    return await pages.get_page(session, found.principal, found.page.id)
+    fresh = await pages.get_page(session, found.principal, found.page.id)
+    if fresh.page.project_id != project_id:
+        raise _conflict("preview_stale", "The page moved: check the new preview, then confirm it")
+    await lock_audience(session, fresh.page.id, publishing=True)
+    return fresh
 
 
 def _confirmed_scope(

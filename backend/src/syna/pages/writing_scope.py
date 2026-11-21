@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import permissions
 from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import Principal, principal_of_token
+from syna.db import SessionLocal
 from syna.extensions import registry
 from syna.memory import access
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
@@ -55,8 +56,11 @@ async def source_items(
 async def fits_page(session: AsyncSession, page: Page, ids: list[uuid.UUID]) -> bool:
     if not ids:
         return True
-    if (await share_state(session, page.id)).published:
-        return False
+    # The caller holds the publication lock. Its serializable snapshot may predate a
+    # publication that finished while it waited, so check the link in a fresh snapshot.
+    async with SessionLocal() as current:
+        if (await share_state(current, page.id)).published:
+            return False
     items = await source_items(session, page, ids)
     if items is None:
         return False
