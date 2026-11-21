@@ -24,7 +24,7 @@ from typing import Annotated, Any, Literal
 from pycrdt import Doc
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import to_json
-from sqlalchemy import BigInteger, Select, String, case, event, func, or_, select, tuple_
+from sqlalchemy import BigInteger, Select, String, case, event, func, or_, select, tuple_, update
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +46,7 @@ from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.pages import document, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
+from syna.pages.markdown import mark_inserted_answer, take_inserted_answer
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent
 from syna.pages.realtime import DocumentTooLarge, PageGone, RoomManager, VersionConflict, rooms
 from syna.pages.template_catalog import Language
@@ -502,6 +503,7 @@ async def _room_write(
     metadata: Callable[[], Json] = dict,
     agent_revision: pages.AgentRevision | None = None,
     capture_result: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
+    has_inserted_answer: bool = False,
 ) -> tuple[int, bool]:
     """Change a page or a board through its room; returns the version and whether it changed.
 
@@ -518,6 +520,10 @@ async def _room_write(
     recorded: list[bool] = []
 
     async def record(session: AsyncSession, version: int) -> None:
+        if has_inserted_answer:
+            await session.execute(
+                update(Page).where(Page.id == target_id).values(has_inserted_answer=True)
+            )
         await _audit_entry(
             call,
             session,
@@ -1142,13 +1148,21 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
     found = await pages.get_page(call.session, call.principal, args.id, in_trash=False)
     await rooms.flush(found.page.id)
     page = found.page
-    body = await reading.content(call.session, page.id)
-    version = body.version
-    snapshot = body.snapshot if page.kind in DOCUMENT_KINDS else None
+    stored = await reading.content(call.session, page.id)
+    version = stored.version
+    snapshot = stored.snapshot if page.kind in DOCUMENT_KINDS else None
+    has_inserted_answer = bool(
+        await call.session.scalar(select(Page.has_inserted_answer).where(Page.id == page.id))
+    )
     crumbs = await pages.breadcrumbs(call.session, call.principal, page)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     rendered = await _render(call, page, snapshot, names)
     structure, heading = await _database_part(call, page)
+    body = rendered.markdown.strip()
+    markdown = "\n\n".join(part for part in (heading, body) if part)
+    if has_inserted_answer:
+        body = mark_inserted_answer(body)
+        markdown = mark_inserted_answer(markdown)
     data = {
         "page": {
             **_page_summary(page, names),
@@ -1157,8 +1171,8 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind in DOCUMENT_KINDS,
         },
         **structure,
-        **({"body": rendered.markdown.strip()} if page.kind is PageKind.ROW else {}),
-        "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
+        **({"body": body} if page.kind is PageKind.ROW else {}),
+        "markdown": markdown,
         "citations": rendered.citations,
         "mentions": rendered.mentions,
         "whiteboards": rendered.whiteboards,
@@ -1989,7 +2003,8 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
         level_rank=args.level_rank,
     )
     # A page nobody could open yet: its content is stored with it, in one transaction.
-    state, text, snapshot = _new_state(content.from_markdown(args.markdown))
+    markdown, has_inserted_answer = take_inserted_answer(args.markdown)
+    state, text, snapshot = _new_state(content.from_markdown(markdown))
     version = await pages.store_content(
         call.session,
         page.id,
@@ -1998,6 +2013,7 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
         snapshot=snapshot,
         editor_id=access.user_id,
         agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
+        has_inserted_answer=has_inserted_answer,
     )
     page = (await pages.get_page(call.session, call.principal, page.id, in_trash=False)).page
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
@@ -2133,7 +2149,8 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         )
     found = await pages.lock_for_content(call.session, found)
     page_id = found.page.id
-    page_content = content.from_markdown(args.markdown)
+    markdown, has_inserted_answer = take_inserted_answer(args.markdown)
+    page_content = content.from_markdown(markdown)
 
     def write(doc: Doc) -> bool:
         if args.mode == "append":
@@ -2188,6 +2205,7 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
                 authorize_rename_retry=authorize_rename_retry,
             ),
             capture_result=capture_result,
+            has_inserted_answer=has_inserted_answer,
         )
     except VersionConflict as conflict:
         raise ToolError(

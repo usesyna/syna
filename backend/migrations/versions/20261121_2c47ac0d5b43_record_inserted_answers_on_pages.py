@@ -71,6 +71,11 @@ async def _mark_answer_states(connection: AsyncConnection) -> None:
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    schema = sa.inspect(bind)
+    tracks_legacy_answers = any(
+        column["name"] == "has_inserted_answer" for column in schema.get_columns("pages")
+    )
     op.add_column(
         "pages",
         sa.Column(
@@ -78,8 +83,13 @@ def upgrade() -> None:
         ),
         if_not_exists=True,
     )
-    bind = op.get_bind()
-    if sa.inspect(bind).has_table("page_writing_answers"):
+    op.add_column(
+        "page_templates",
+        sa.Column(
+            "has_inserted_answer", sa.Boolean(), server_default=sa.text("false"), nullable=False
+        ),
+    )
+    if schema.has_table("page_writing_answers"):
         op.execute(
             """
             UPDATE pages SET has_inserted_answer = true
@@ -91,13 +101,16 @@ def upgrade() -> None:
         UPDATE pages SET has_inserted_answer = true
         WHERE id IN (SELECT page_id FROM page_answer_provenance)
            OR content_json @? '$.** ? (@.type == "writingAnswer")'
-           OR EXISTS (
-               SELECT 1
-               FROM audit_events e
-               WHERE e.workspace_id = pages.workspace_id
-                 AND e.action = 'page.insert_answer' AND e.outcome = 'success'
-                 AND e.target_type = 'page' AND e.target_id = pages.id::text
-           )
+        """
+    )
+    # Earlier conversions could already have removed the protected node and its record.
+    op.execute(
+        """
+        UPDATE pages p SET has_inserted_answer = true
+        FROM audit_events e
+        WHERE NOT p.has_inserted_answer AND e.workspace_id = p.workspace_id
+          AND e.action = 'page.insert_answer' AND e.outcome = 'success'
+          AND e.target_type = 'page' AND e.target_id = p.id::text
         """
     )
     # Prior copies kept the block id even when the originating page was purged.
@@ -113,10 +126,50 @@ def upgrade() -> None:
         """
     )
     await_only(_mark_answer_states(AsyncConnection(AsyncEngine(bind.engine), bind)))
+    op.execute(
+        """
+        UPDATE page_templates t SET has_inserted_answer = true
+        WHERE content @? '$.** ? (@.type == "writingAnswer")' OR EXISTS (
+            SELECT 1
+            FROM jsonb_path_query(t.content, '$.** ? (@.type == "blockContainer")') AS block
+            JOIN page_answer_provenance a ON a.workspace_id = t.workspace_id
+                 AND a.id::text = block #>> '{attrs,id}'
+        )
+        """
+    )
+    if not tracks_legacy_answers:
+        # The original conversion discarded answer records before insertion audits existed.
+        # The usage ledger identifies workspaces that may still hold those answers.
+        op.execute(
+            """
+            WITH affected AS (
+                SELECT DISTINCT workspace_id FROM llm_usage WHERE feature = 'page.answer'
+            ), templates AS (
+                UPDATE page_templates t SET has_inserted_answer = true
+                FROM affected a WHERE t.workspace_id = a.workspace_id AND t.content IS NOT NULL
+            )
+            UPDATE pages p SET has_inserted_answer = true
+            FROM affected a
+            WHERE p.workspace_id = a.workspace_id
+              AND (p.state IS NOT NULL OR p.content_json IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM page_revisions r WHERE r.page_id = p.id
+              ))
+            """
+        )
     op.drop_table("page_answer_provenance")
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    bind.execute(sa.text("LOCK TABLE pages, page_templates IN ACCESS EXCLUSIVE MODE"))
+    if bind.scalar(
+        sa.text(
+            "SELECT EXISTS (SELECT 1 FROM pages WHERE has_inserted_answer) "
+            "OR EXISTS (SELECT 1 FROM page_templates WHERE has_inserted_answer)"
+        )
+    ):
+        raise RuntimeError("Cannot downgrade while pages or page templates have inserted answers")
+    op.drop_column("page_templates", "has_inserted_answer")
     op.drop_column("pages", "has_inserted_answer")
     op.create_table(
         "page_answer_provenance",

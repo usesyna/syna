@@ -18,7 +18,6 @@ from sqlalchemy.util import await_only
 
 from syna.pages import document, writing_scope
 from syna.pages.models import Page, PageRevision
-from syna.templates.models import PageTemplate
 
 revision: str = "c1779e13dc46"
 down_revision: str | Sequence[str] | None = "c3439d323acf"
@@ -71,17 +70,21 @@ async def _convert(connection: AsyncConnection) -> None:
                         row.memory_sync_requested_at = sa.func.now()
                     await session.flush()
         # Template snapshots never granted access to answers on the original page.
-        templates = await session.scalars(
-            sa.select(PageTemplate).where(
+        templates = sa.table(
+            "page_templates", sa.column("id", sa.UUID()), sa.column("content", postgresql.JSONB())
+        )
+        rows = await session.execute(
+            sa.select(templates.c.id, templates.c.content).where(
                 sa.text("""content @? '$.** ? (@.type == "column" || @.type == "writingAnswer")'""")
             )
         )
-        for template in templates:
-            for node in document.nodes(template.content):
+        for template_id, content in rows:
+            changed = False
+            for node in document.nodes(content):
                 if node["type"] == "writingAnswer":
                     node.clear()
                     node["type"] = "paragraph"
-                    sa.orm.attributes.flag_modified(template, "content")
+                    changed = True
                 elif node["type"] == "column" and not node.get("content"):
                     node["content"] = [
                         {
@@ -90,8 +93,11 @@ async def _convert(connection: AsyncConnection) -> None:
                             "content": [{"type": "paragraph"}],
                         }
                     ]
-                    sa.orm.attributes.flag_modified(template, "content")
-        await session.flush()
+                    changed = True
+            if changed:
+                await session.execute(
+                    templates.update().where(templates.c.id == template_id).values(content=content)
+                )
 
 
 def upgrade() -> None:

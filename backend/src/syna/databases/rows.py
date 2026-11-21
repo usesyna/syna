@@ -1007,6 +1007,9 @@ async def duplicate_row(
     copy.show_subpages = now.page.show_subpages
     copy.show_backlinks = now.page.show_backlinks
     await pages.copy_content(session, found.id, row_id, editor_id=found.access.user_id)
+    copy.has_inserted_answer = bool(
+        await session.scalar(select(Page.has_inserted_answer).where(Page.id == found.id))
+    )
     return row_id
 
 

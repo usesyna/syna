@@ -1,8 +1,10 @@
 """Writing proposals and page answers use only the material permitted for the page."""
 
 import asyncio
+import io
 import json
 import uuid
+import zipfile
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -39,17 +41,31 @@ from syna.templates.models import PageTemplate
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, install_models
 from .conftest import BACKEND_DIR, PASSWORD, Actor, Api, World
+from .database_support import create_database, create_row
 from .mcp_support import connect as connect_mcp
 from .mcp_support import ok
 from .search_support import imported, note, run_jobs
-from .test_exports import build, download, request
+from .test_exports import build, request
+from .test_imports import run_import
 from .test_llm import set_ceiling
 from .test_page_memory import mirror_of
 from .test_pages import create, write
 from .test_pages_realtime import Server
 from .test_pages_realtime import server as server
-from .test_sharing import allow, cite, link_to, paragraph, preview, publish, read, scope_of, t
+from .test_sharing import (
+    allow,
+    cite,
+    link_to,
+    paragraph,
+    preview,
+    publish,
+    read,
+    scope_of,
+    store,
+    t,
+)
 from .test_sharing import state as link_state
+from .test_templates import save as save_template
 
 
 @pytest.fixture
@@ -590,6 +606,66 @@ async def test_inserted_answer_without_citations_blocks_publication(
     assert "Uncited answer marker." in (await owner.client.get(f"{url}/content")).json()["text"]
 
 
+async def test_duplicating_a_row_with_an_inserted_answer_blocks_publication(
+    world: World, model: FakeChat, server: Server, api: Api
+) -> None:
+    await allow(world)
+    owner = world.owner
+    database = await create_database(owner, world.general, "Meeting notes", level_rank=0)
+    row = await create_row(owner, database)
+    await write(owner, row, "Meeting agenda.")
+    model.reply = "Meeting answer."
+    response = await owner.client.post(f"/pages/{row['id']}/question", json={"question": "What?"})
+    assert response.status_code == 200, response.text
+    async with connected(server, owner, row) as (socket, doc):
+        await insert(socket, doc, response.json()["proposal"])
+
+    duplicate = await owner.client.post(f"/database-rows/{row['id']}/duplicate")
+    assert duplicate.status_code == 201, duplicate.text
+    duplicate_id = duplicate.json()["id"]
+    body = await owner.client.get(f"/pages/{duplicate_id}/content")
+    assert model.reply in body.json()["text"]
+    assert (await publish(owner, duplicate_id, expect=409))["code"] == "public_link.answer_blocks"
+
+    token = (await api.token(owner))[1]["token"]
+    async with connect_mcp(token) as client:
+        original = await ok(client, "get_page", id=row["id"])
+        created = await ok(
+            client,
+            "create_rows",
+            database_id=database["id"],
+            rows=[{"title": "Markdown copy", "body": original.data["body"]}],
+        )
+    mcp_row_id = created.data["rows"][0]["id"]
+    assert (await publish(owner, mcp_row_id, expect=409))["code"] == "public_link.answer_blocks"
+
+
+async def test_saving_a_template_with_an_inserted_answer_blocks_publication(
+    world: World, model: FakeChat, server: Server, db: AsyncSession
+) -> None:
+    await allow(world)
+    owner = world.owner
+    page = await create(owner, world.general, "Meeting notes", level_rank=0)
+    await write(owner, page, "Meeting agenda.")
+    model.reply = "Meeting answer."
+    response = await owner.client.post(f"/pages/{page['id']}/question", json={"question": "What?"})
+    assert response.status_code == 200, response.text
+    async with connected(server, owner, page) as (socket, doc):
+        await insert(socket, doc, response.json()["proposal"])
+
+    template_id = await save_template(owner, page, "Follow-up meeting")
+    template = await db.get_one(PageTemplate, uuid.UUID(template_id))
+    assert template.has_inserted_answer
+    made = await owner.client.post(
+        f"/projects/{world.general}/pages/from-template", json={"template_id": template_id}
+    )
+    assert made.status_code == 201, made.text
+    page_id = made.json()["id"]
+    body = await owner.client.get(f"/pages/{page_id}/content")
+    assert model.reply in body.json()["text"]
+    assert (await publish(owner, page_id, expect=409))["code"] == "public_link.answer_blocks"
+
+
 async def test_committed_answer_is_authored_page_content_across_reads_and_round_trips(
     world: World,
     api: Api,
@@ -615,10 +691,35 @@ async def test_committed_answer_is_authored_page_content_across_reads_and_round_
     assert history[0]["agent"] is None
     assert history[0]["created_by_id"] == str(world.owner.id)
 
+    destination = await create(world.admin, world.general, "MCP destination", level_rank=0)
     token = (await api.token(world.admin))[1]["token"]
     async with connect_mcp(token) as client:
         result = await ok(client, "get_page", id=page["id"])
         assert derived in result.data["markdown"]
+        copied = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title="MCP copy",
+            markdown=result.data["markdown"],
+        )
+        saved_revision = await ok(
+            client, "get_page_revision", id=page["id"], revision_id=history[0]["id"]
+        )
+        revision_copy = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title="MCP revision copy",
+            markdown=saved_revision.data["markdown"],
+        )
+        await ok(
+            client,
+            "update_page",
+            id=destination["id"],
+            markdown=result.data["markdown"],
+            mode="append",
+        )
         await ok(
             client,
             "update_page",
@@ -626,6 +727,17 @@ async def test_committed_answer_is_authored_page_content_across_reads_and_round_
             base_version=result.data["page"]["version"],
             markdown=result.data["markdown"].replace("ordinary", "edited"),
         )
+    for copied_id in (
+        copied.data["page"]["id"],
+        revision_copy.data["page"]["id"],
+        destination["id"],
+    ):
+        copy_body = (await admin.get(f"/pages/{copied_id}/content")).json()["text"]
+        assert derived in copy_body
+        assert "syna:has_inserted_answer" not in copy_body
+        assert (await publish(world.owner, copied_id, expect=409))[
+            "code"
+        ] == "public_link.answer_blocks"
     assert (await publish(world.owner, page["id"], expect=409))[
         "code"
     ] == "public_link.answer_blocks"
@@ -644,8 +756,22 @@ async def test_committed_answer_is_authored_page_content_across_reads_and_round_
     assert await mirror.sync_page(db, page_id)
     await db.commit()
     assert derived in (await mirror_of(db, page_id)).body
-    archive = await download(world.admin, await build(await request(world.admin, world.acme)))
-    assert derived in archive.read("pages/general/Falcon plan.md").decode()
+    export = await build(await request(world.admin, world.acme))
+    downloaded = await admin.get(f"/exports/{export['id']}/download")
+    assert downloaded.status_code == 200, downloaded.text
+    with zipfile.ZipFile(io.BytesIO(downloaded.content)) as archive:
+        assert derived in archive.read("pages/general/Falcon plan.md").decode()
+    imported = await run_import(world.admin, world.general, downloaded.content, level_rank=0)
+    assert imported["state"] == "done", imported
+    [imported_page] = [
+        page for page in imported["report"]["created"] if page["title"] == "Falcon plan"
+    ]
+    imported_body = (await admin.get(f"/pages/{imported_page['page_id']}/content")).json()["text"]
+    assert derived in imported_body
+    assert "syna:has_inserted_answer" not in imported_body
+    assert (await publish(world.owner, imported_page["page_id"], expect=409))[
+        "code"
+    ] == "public_link.answer_blocks"
     async with connected(server, world.admin, page) as (_, doc):
         assert derived in document.plain_text(doc)
     saved = await admin.put(
@@ -1046,7 +1172,6 @@ async def test_migration_marks_converted_answers_and_withholds_existing_public_l
     owner = world.owner
     recorded = await create(owner, world.general, "Provenance row", level_rank=0)
     copied = await create(owner, world.general, "Copy with the old block id", level_rank=0)
-    audited = await create(owner, world.general, "Audit only", level_rank=0)
     protected = await create(owner, world.general, "Protected snapshot", level_rank=0)
     historical = await create(owner, world.general, "Protected revision", level_rank=0)
     historical_copy = await create(owner, world.general, "Copied answer revision", level_rank=0)
@@ -1067,13 +1192,6 @@ async def test_migration_marks_converted_answers_and_withholds_existing_public_l
                 "VALUES (:id, :page, :workspace, '{}')"
             ),
             {"id": block_id, "page": uuid.UUID(recorded["id"]), "workspace": uuid.UUID(world.acme)},
-        )
-        await events.emit(
-            db,
-            "page.insert_answer",
-            workspace_id=uuid.UUID(world.acme),
-            target_type="page",
-            target_id=audited["id"],
         )
         snapshot = marker(str(block_id))
         snapshot["content"][0]["content"][0]["content"] = [
@@ -1109,7 +1227,7 @@ async def test_migration_marks_converted_answers_and_withholds_existing_public_l
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
 
-    for page in (recorded, copied, audited, protected, historical, historical_copy):
+    for page in (recorded, copied, protected, historical, historical_copy):
         assert (await publish(owner, page["id"], expect=409))["code"] == "public_link.answer_blocks"
     assert (await link_state(owner, copied["id"]))["link"]["status"] == "unavailable"
     assert (await read(api.client(), existing)).status_code == 404
@@ -1117,6 +1235,114 @@ async def test_migration_marks_converted_answers_and_withholds_existing_public_l
         "Previously stored answer"
         in (await owner.client.get(f"/pages/{copied['id']}/content")).text
     )
+    await publish(owner, ordinary["id"])
+
+
+async def test_migration_marks_template_snapshots_with_recorded_answer_blocks(world, db):
+    await allow(world)
+    owner = world.owner
+    source = await create(owner, world.general, "Template source", level_rank=0)
+    answer = paragraph(t("Previously inserted answer"))
+    await store(source["id"], answer)
+    marked = await save_template(owner, source, "Template with an answer")
+    await write(owner, source, "Ordinary text")
+    ordinary = await save_template(owner, source, "Ordinary template")
+
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, "ee42eb066cd1")
+    try:
+        await db.execute(
+            text(
+                "INSERT INTO page_answer_provenance(id, workspace_id, source_ids) "
+                "VALUES (:id, :workspace, '{}')"
+            ),
+            {"id": uuid.UUID(answer["attrs"]["id"]), "workspace": uuid.UUID(world.acme)},
+        )
+        await db.commit()
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    url = f"/projects/{world.general}/pages/from-template"
+    made = await owner.client.post(url, json={"template_id": marked})
+    assert made.status_code == 201, made.text
+    assert (await publish(owner, made.json()["id"], expect=409))[
+        "code"
+    ] == "public_link.answer_blocks"
+    made = await owner.client.post(url, json={"template_id": ordinary})
+    assert made.status_code == 201, made.text
+    await publish(owner, made.json()["id"])
+
+
+@pytest.mark.parametrize("marked_template", [False, True])
+async def test_marker_migration_refuses_downgrade_with_marked_content(world, db, marked_template):
+    owner = world.owner
+    source = await create(owner, world.general, level_rank=0)
+    id = await save_template(owner, source, "Saved page") if marked_template else source["id"]
+    model = PageTemplate if marked_template else Page
+    await db.execute(
+        update(model).where(model.id == uuid.UUID(id)).values(has_inserted_answer=True)
+    )
+    await db.commit()
+
+    config = Config(BACKEND_DIR / "alembic.ini")
+    with pytest.raises(RuntimeError, match=r"Cannot downgrade.*have inserted answers"):
+        await asyncio.to_thread(command.downgrade, config, "ee42eb066cd1")
+    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "2c47ac0d5b43"
+    assert await db.scalar(select(model.has_inserted_answer).where(model.id == uuid.UUID(id)))
+
+
+@pytest.mark.parametrize("with_insertion_audit", [True, False])
+async def test_migration_protects_previously_converted_legacy_answers(
+    world, db, with_insertion_audit
+):
+    await allow(world)
+    owner = world.owner
+    page = await create(owner, world.general, "Converted answer", level_rank=0)
+    ordinary = await create(owner, world.general, "Ordinary page", level_rank=0)
+    await write(owner, page, "Converted into a normal paragraph.")
+    if with_insertion_audit:
+        await write(owner, ordinary, "Unrelated paragraph.")
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, "ee42eb066cd1")
+    try:
+        workspace_id = uuid.UUID(world.acme)
+        if with_insertion_audit:
+            await events.emit(
+                db,
+                "page.insert_answer",
+                workspace_id=workspace_id,
+                target_type="page",
+                target_id=page["id"],
+            )
+            await events.emit(
+                db,
+                "page.insert_answer",
+                workspace_id=workspace_id,
+                target_type="page",
+                target_id=ordinary["id"],
+                outcome="failure",
+            )
+        else:
+            db.add(
+                LlmUsage(
+                    workspace_id=workspace_id,
+                    user_id=owner.id,
+                    feature="page.answer",
+                    operation="completion",
+                    slot="chat",
+                    provider="openai",
+                    model=CHAT_MODEL,
+                    input_tokens=1,
+                    output_tokens=1,
+                )
+            )
+        await db.commit()
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    assert (await publish(owner, page["id"], expect=409))["code"] == "public_link.answer_blocks"
     await publish(owner, ordinary["id"])
 
 

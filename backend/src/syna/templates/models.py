@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, String, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,3 +25,4 @@ class PageTemplate(Base):
     description: Mapped[str] = mapped_column(String(500))
     icon: Mapped[str | None] = mapped_column(String(64))
     content: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    has_inserted_answer: Mapped[bool] = mapped_column(server_default=text("false"))

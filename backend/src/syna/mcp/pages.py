@@ -13,6 +13,7 @@ import uuid
 from typing import Any
 
 from pydantic import Field
+from sqlalchemy import select
 
 from syna import permissions
 from syna.db import after_outer_commit
@@ -33,6 +34,7 @@ from syna.mcp.tools import (
 )
 from syna.pages import document, duplicate, service
 from syna.pages import references as page_references
+from syna.pages.markdown import mark_inserted_answer
 from syna.pages.models import DOCUMENT_KINDS, Page
 from syna.pages.realtime import rooms
 from syna.pages.schemas import PageRevisionOut
@@ -516,6 +518,8 @@ async def get_page_revision(call: Call, args: GetPageRevision) -> Outcome:
         _, snapshot = document.derive(doc)
         rendered = await _render(call, page, snapshot, names)
         markdown = rendered.markdown.strip()
+        if await call.session.scalar(select(Page.has_inserted_answer).where(Page.id == page.id)):
+            markdown = mark_inserted_answer(markdown)
         citations, mentions = rendered.citations, rendered.mentions
     heading = f"# {summary.title or '(untitled)'}"
     where = f"[revision of {content.page_uri(page.id)}: {_revision_line(summary)}]"

@@ -247,8 +247,12 @@ async def save_page_template(
         raise ApiError(
             409, "page_template.source_kind", "Only document pages can be saved as templates"
         )
-    state = await session.scalar(select(Page.state).where(Page.id == page.id))
-    _, snapshot = document.derive(document.for_copy(state)) if state else ("", None)
+    source = (
+        await session.execute(
+            select(Page.state, Page.has_inserted_answer).where(Page.id == page.id)
+        )
+    ).one()
+    _, snapshot = document.derive(document.for_copy(source.state)) if source.state else ("", None)
     template = PageTemplate(
         workspace_id=page.workspace_id,
         project_id=page.project_id,
@@ -259,6 +263,7 @@ async def save_page_template(
         description=args.description,
         level_rank=page.level_rank,
         icon=page.icon,
+        has_inserted_answer=source.has_inserted_answer,
         content=await _filtered(
             session,
             principal,
@@ -288,6 +293,7 @@ async def create_from_page_template(
     await permissions.require_workspace_access(session, principal, access.workspace_id)
     icon = None
     rank = None
+    has_inserted_answer = False
     if args.template_id in BUILT_INS:
         title, _, body = BUILT_INS[args.template_id][args.language]
         snapshot = markdown.markdown_to_page_content(body)
@@ -313,6 +319,7 @@ async def create_from_page_template(
             )
         template, rank = result
         title, icon = template.name, template.icon
+        has_inserted_answer = template.has_inserted_answer
         if args.parent_id is None:
             parent_rank = await session.scalar(
                 select(Project.default_level_rank).where(Project.id == access.project_id)
@@ -336,6 +343,7 @@ async def create_from_page_template(
         parent_id=args.parent_id,
         level_rank=rank,
     )
+    page.has_inserted_answer = has_inserted_answer
     if snapshot is not None:
         doc = document.load(None)
         document.replace_content(doc, snapshot)

@@ -58,6 +58,7 @@ from syna.pages.markdown import (
     safe_image,
     safe_link,
     table_block,
+    take_inserted_answer,
 )
 
 DATABASE_MAX_ROWS = 1000
@@ -114,8 +115,8 @@ class Plan:
 
     def render(
         self, *, page_url: Callable[[str], str], file_url: Callable[[str, str], str]
-    ) -> tuple[dict[str, Json], Json, list[Issue]]:
-        """The content of every page, of the root page, and what was degraded on the way.
+    ) -> tuple[dict[str, Json], Json, list[Issue], set[str]]:
+        """Page and root content, degraded entries, and pages with inserted answers.
 
         ``file_url`` takes the path of a file and the key of the page linking it.
         """
@@ -125,7 +126,7 @@ class Plan:
         root = renderer.render(
             PlannedPage(ROOT_KEY, self.root_title, None, "folder", files=self.root_files)
         )
-        return contents, root, _unique(renderer.degraded)
+        return contents, root, _unique(renderer.degraded), renderer.marked_pages
 
     def read(self, path: str) -> bytes:
         assert self.index is not None
@@ -321,6 +322,7 @@ class _Renderer:
         # Each linked file and the pages that link it, in order.
         self.referenced: dict[str, list[str]] = {}
         self.degraded: list[Issue] = []
+        self.marked_pages: set[str] = set()
         self.current: str = ""
 
     def _lookup(self, target: str, base_dir: str, wiki: bool) -> Target | None:
@@ -436,6 +438,13 @@ class _Renderer:
             match = _TITLE_LINE.match(text)
             if match:
                 text = text[match.end() :]
+            elif (header := _FRONT_MATTER.match(text)) and take_inserted_answer(
+                text[header.end() :]
+            )[1]:
+                text = text[header.end() :]
+        text, marked = take_inserted_answer(text)
+        if marked:
+            self.marked_pages.add(page.key)
         blocks += markdown_blocks(
             text,
             link=self.link_resolver(source),

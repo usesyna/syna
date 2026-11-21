@@ -67,6 +67,7 @@ from syna.mcp.tools import (
     tool,
 )
 from syna.pages import service as pages
+from syna.pages.markdown import take_inserted_answer
 from syna.pages.models import Page, PageKind
 from syna.pages.realtime import rooms
 from syna.pages.template_catalog import Language
@@ -969,7 +970,8 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
     for row_id, entry in zip(row_ids, args.rows, strict=True):
         if entry.body.strip():
             # A row nobody could open yet: its body is stored with it, in one transaction.
-            state, text, snapshot = _new_state(content.from_markdown(entry.body))
+            body, has_inserted_answer = take_inserted_answer(entry.body)
+            state, text, snapshot = _new_state(content.from_markdown(body))
             await pages.store_content(
                 call.session,
                 row_id,
@@ -977,6 +979,7 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
                 text=text,
                 snapshot=snapshot,
                 editor_id=found.access.user_id,
+                has_inserted_answer=has_inserted_answer,
             )
     await _audit_write(
         call,

@@ -97,6 +97,20 @@ _DIRECTIVE_OPEN = re.compile(
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
 _TASK = re.compile(r"^\[([ xX])\](?:\s+|$)")
+_INSERTED_ANSWER = "<!-- syna:has_inserted_answer -->"
+
+
+def mark_inserted_answer(markdown: str) -> str:
+    """Carry the publishing restriction when a page body travels as Markdown."""
+    return f"{_INSERTED_ANSWER}\n\n{markdown}"
+
+
+def take_inserted_answer(markdown: str) -> tuple[str, bool]:
+    """Separate the leading marker from the body before parsing Markdown."""
+    line, _, body = markdown.lstrip().partition("\n")
+    if line.rstrip() == _INSERTED_ANSWER:
+        return body.removeprefix("\r\n").removeprefix("\n"), True
+    return markdown, False
 
 
 @dataclass(frozen=True, slots=True)

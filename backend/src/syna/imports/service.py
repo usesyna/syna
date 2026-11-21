@@ -528,13 +528,24 @@ async def _spool(attachment: Attachment) -> IO[bytes]:
 
 
 async def _store_content(
-    session: AsyncSession, page_id: uuid.UUID, content: Json, editor_id: uuid.UUID
+    session: AsyncSession,
+    page_id: uuid.UUID,
+    content: Json,
+    editor_id: uuid.UUID,
+    *,
+    has_inserted_answer: bool = False,
 ) -> None:
     doc = document.load(None)
     document.replace_content(doc, content)
     text, snapshot = document.derive(doc)
     await pages.store_content(
-        session, page_id, state=doc.get_update(), text=text, snapshot=snapshot, editor_id=editor_id
+        session,
+        page_id,
+        state=doc.get_update(),
+        text=text,
+        snapshot=snapshot,
+        editor_id=editor_id,
+        has_inserted_answer=has_inserted_answer,
     )
 
 
@@ -615,14 +626,18 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
         await session.flush()
 
         await _progress(row.id, "content", 0, total)
-        contents, root_content, degraded = plan.render(
+        contents, root_content, degraded, marked_pages = plan.render(
             page_url=lambda key: f"{PAGE_LINK_PREFIX}{ids[key]}",
             file_url=lambda path, page_key: urls[path, page_key],
         )
         await _store_content(session, root.id, root_content, principal.user_id)
         for number, planned in enumerate(plan.pages, start=1):
             await _store_content(
-                session, ids[planned.key], contents[planned.key], principal.user_id
+                session,
+                ids[planned.key],
+                contents[planned.key],
+                principal.user_id,
+                has_inserted_answer=planned.key in marked_pages,
             )
             if number % _PROGRESS_EVERY == 0:
                 await _progress(row.id, "content", number + 1, total)

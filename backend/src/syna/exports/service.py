@@ -33,7 +33,7 @@ from syna.files.models import MemoryFile
 from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
 from syna.pages import document, reading
-from syna.pages.markdown import page_content_to_markdown
+from syna.pages.markdown import mark_inserted_answer, page_content_to_markdown
 from syna.pages.models import Page, PageKind
 from syna.pages.service import visible_pages
 from syna.permissions import Principal, Role
@@ -743,6 +743,13 @@ async def _write_pages(
     for start in range(0, total, _BATCH):
         batch = content.pages[start : start + _BATCH]
         bodies = await reading.contents(session, [page.id for page in batch])
+        inserted = set(
+            await session.scalars(
+                select(Page.id).where(
+                    Page.id.in_([page.id for page in batch]), Page.has_inserted_answer
+                )
+            )
+        )
         for page in batch:
             body = bodies[page.id]
             content.source_projects.update(body.project_ids)
@@ -782,6 +789,8 @@ async def _write_pages(
                 }
             )
             body = page_content_to_markdown(_rewrite(content, page, snapshot) if snapshot else None)
+            if page.id in inserted:
+                body = mark_inserted_answer(body)
             archive.text(content.paths[page.id], header + body)
         await progress("pages", (start + len(batch)) * 40 // max(total, 1))
     return total
