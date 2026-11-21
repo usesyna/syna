@@ -499,17 +499,15 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
     # Two invites of the same person can be accepted at the same time.
     with raise_on_unique({"uq_workspace_members_workspace_id_user_id": _already_member}):
         await session.flush()
-    # Projects deleted since the invite was sent are skipped.
+    # A trashed project keeps its grant for restore. Purged projects are skipped.
     granted = {
         uuid.UUID(entry["project_id"]): Role(entry["role"]) if entry["role"] else None
         for entry in invite.project_memberships
     }
     existing = await session.scalars(
-        select(Project.id).where(
-            Project.workspace_id == invite.workspace_id,
-            Project.id.in_(granted),
-            permissions.active_project(Project.id),
-        )
+        select(Project.id)
+        .where(Project.workspace_id == invite.workspace_id, Project.id.in_(granted))
+        .with_for_update(read=True, key_share=True)
     )
     session.add_all(
         ProjectMember(

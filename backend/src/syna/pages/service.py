@@ -476,10 +476,9 @@ async def lock_for_content(session: AsyncSession, found: PageAccess) -> PageAcce
     The write itself may run in a session of its own (the realtime room): the
     share lock does not block it.
     """
-    await session.execute(
-        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
-    )
     project_id = found.page.project_id
+    if not await permissions.lock_active_tenancy(session, found.page.workspace_id, project_id):
+        raise _not_found("Page not found")
     fresh = await get_page(session, found.principal, found.page.id, Role.EDITOR, in_trash=False)
     if fresh.page.project_id != project_id:
         raise _conflict("The page was moved in the meantime: try again")

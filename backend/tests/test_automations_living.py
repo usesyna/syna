@@ -36,6 +36,8 @@ from syna.pages import document, realtime
 from syna.pages import mirror as page_mirror
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
+from syna.realtime import Recipients, resolve
+from syna.realtime.models import RealtimeEvent
 from syna.search import service as search_service
 from syna.whiteboards import tasks as board_tasks
 from syna.workspaces import trash
@@ -53,6 +55,7 @@ from .automation_support import (
 )
 from .conftest import BACKEND_DIR, Actor, Api, World, wait_for_waiters
 from .database_support import create_database, create_row
+from .messaging import create_channel, history
 from .search_support import imported, note, search
 from .test_database_view_block import view_block
 from .test_exports import build, download
@@ -941,6 +944,75 @@ async def test_a_digest_page_never_cites_what_its_readers_cannot_read(
         assert binding.source_ids == [visible.id]
         assert await session.get(AutomationRule, uuid.UUID(rule["id"])) is not None
         assert (await session.get(Page, uuid.UUID(page["id"]))).title == "Weekly"
+
+
+async def test_channel_digest_is_withheld_when_an_uncited_input_is_trashed(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    project = await api.create_project(world.owner, world.acme, "Vendors")
+    source = await note(db, world.owner, project["id"], "Suppliers", "Vendor risk", level_rank=0)
+    local = await note(db, world.owner, world.general, "Roadmap", "Delivery risk", level_rank=0)
+    channel = await create_channel(world.owner, world.general, "weekly", level_rank=0)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Weekly",
+        trigger={"type": "schedule", "every": "weekly", "weekday": "friday", "time": "17:00"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    model.replies.append(
+        {"statements": [{"text": "Delivery is at risk.", "source_ids": [str(local.id)]}]}
+    )
+    assert (await world.owner.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+    assert str(source.id) in " ".join(model.prompts)
+    [before] = (await history(world.owner, channel))["items"]
+    assert "Delivery is at risk." in before["body"]
+    assert before["mentions"] == [{"type": "memory", "id": str(local.id)}]
+    event = await db.scalar(
+        select(RealtimeEvent).where(RealtimeEvent.subject == f"message:{before['id']}")
+    )
+    assert event is not None
+    audience = Recipients.from_json(event.recipients)
+    assert await resolve(db, audience, [world.owner.id]) == {world.owner.id}
+
+    endpoint = f"/trash/project/{project['id']}"
+    assert (await world.owner.client.post(endpoint, json={"name": project["name"]})).is_success
+    [hidden] = (await history(world.owner, channel))["items"]
+    assert (hidden["withheld"], hidden["body"], hidden["mentions"]) == (True, "", [])
+    assert await resolve(db, audience, [world.owner.id]) == set()
+    assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
+    [restored] = (await history(world.owner, channel))["items"]
+    assert restored["body"] == before["body"]
+
+
+async def test_http_content_cannot_replace_a_read_only_snapshot(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    source = await api.create_project(world.owner, world.acme, "Vendors")
+    await note(db, world.owner, source["id"], "Contract", "vendor risk: exclusive supplier")
+    page = await create(world.owner, world.general, "Risks")
+    await write(world.owner, page, "Risk register.")
+    await add_block(world.owner, page)
+    await run_due()
+    before = await content(world.editor, page)
+    assert "Everything is on track." in before["text"]
+
+    endpoint = f"/trash/project/{source['id']}"
+    assert (await world.owner.client.post(endpoint, json={"name": source["name"]})).is_success
+    snapshot = await content(world.editor, page)
+    assert snapshot["snapshot_only"]
+    response = await world.editor.client.put(
+        f"/pages/{page['id']}/content",
+        json={"base_version": snapshot["version"], "text": snapshot["text"]},
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "page.snapshot_only"
+
+    assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
+    assert await content(world.editor, page) == before
 
 
 async def test_a_living_block_sends_only_passages_within_the_ceiling(

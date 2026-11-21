@@ -35,6 +35,7 @@ export function realtimeSessions(endpoint: string) {
       const provider = new WebsocketProvider(realtimeUrl(), id, doc, {
         connect: false,
         disableBc: true,
+        params: endpoint === 'pages' ? { ack: '1' } : undefined,
       })
       entry = { session: { doc, provider }, users: 0, timer: null }
       entries.set(id, entry)

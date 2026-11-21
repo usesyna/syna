@@ -21,14 +21,17 @@ from syna.favourites import router as favourites_router
 from syna.imports.models import Import
 from syna.imports.service import run_import
 from syna.memory.models import MemoryItem
+from syna.pages import realtime as page_realtime
 from syna.pages.models import Page, PageRevision
 from syna.search.models import MemoryChunk
 from syna.storage.models import Attachment
+from syna.whiteboards import realtime as board_realtime
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces import tasks, trash
 from syna.workspaces.models import Project, Workspace
 
 from .automation_support import create_rule, load_rule, runs_of, waiting_jobs
-from .conftest import Api, World
+from .conftest import PASSWORD, Api, World
 from .connection_fakes import Scenario, install, load
 from .mcp_support import connect as mcp_connect
 from .mcp_support import ok
@@ -38,7 +41,97 @@ from .test_connections_engine import connect
 from .test_favourites import add, favourites
 from .test_imports import analyze, notion_export
 from .test_notifications import centre
+from .test_pages import create as create_page
+from .test_pages_realtime import Collaborator, Server, eventually
+from .test_pages_realtime import server as realtime_server  # noqa: F401
 from .test_sharing import allow, page, publish, read, upload
+from .test_whiteboards import create as create_board
+from .test_whiteboards import rectangle
+from .test_whiteboards_realtime import draw
+
+
+async def test_accepting_an_invite_preserves_a_trashed_private_project_grant(
+    world: World, api: Api
+) -> None:
+    project = await api.create_project(world.owner, world.acme, "Private", visibility="private")
+    invite = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={
+            "email": "new-viewer@example.com",
+            "role": "viewer",
+            "clearance_rank": 10,
+            "projects": [{"project_id": project["id"]}],
+        },
+    )
+    assert invite.status_code == 201, invite.text
+    endpoint = f"/trash/project/{project['id']}"
+    assert (await world.owner.client.post(endpoint, json={"name": project["name"]})).is_success
+    client = api.client()
+    accepted = await client.post(
+        f"/auth/invites/{invite.json()['token']}/accept",
+        json={"name": "New viewer", "password": PASSWORD},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    async def visible() -> dict[str, str]:
+        response = await client.get(f"/workspaces/{world.acme}/projects")
+        assert response.is_success, response.text
+        return {entry["id"]: entry["role"] for entry in response.json()}
+
+    assert project["id"] not in await visible()
+    assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
+    assert (await visible())[project["id"]] == "viewer"
+
+
+@pytest.mark.parametrize("whiteboard", [False, True], ids=["page", "whiteboard"])
+async def test_realtime_edits_wait_for_project_restore(
+    world: World,
+    db: AsyncSession,
+    realtime_server: Server,  # noqa: F811
+    monkeypatch,
+    whiteboard: bool,
+) -> None:
+    monkeypatch.setattr(page_realtime, "SAVE_DEBOUNCE_SECONDS", 60)
+    monkeypatch.setattr(page_realtime, "SAVE_MAX_WAIT_SECONDS", 60)
+    if whiteboard:
+        realtime_server.url = realtime_server.url.replace(
+            "/realtime/pages", "/realtime/whiteboards"
+        )
+        entry = await create_board(world.editor, world.general, "Shared")
+        manager, model = board_realtime.rooms, Whiteboard
+    else:
+        entry = await create_page(world.editor, world.general, "Shared")
+        manager, model = page_realtime.rooms, Page
+    entry_id = uuid.UUID(entry["id"])
+    version = select(model.version).where(model.id == entry_id)
+    before = await db.scalar(version)
+    connection = await Collaborator.join(realtime_server, world.editor, entry)
+    await connection.synced.wait()
+    if whiteboard:
+        await connection.edit(lambda doc: draw(doc, rectangle("pending")))
+    else:
+        await connection.type("Pending edit")
+    room = manager._rooms[entry_id]
+    assert room.dirty
+
+    client = world.owner.client
+    endpoint = f"/trash/project/{world.general}"
+    assert (await client.post(endpoint, json={"name": "General"})).is_success
+    assert await connection.closed() == page_realtime.CLOSE_FORBIDDEN
+    await eventually(lambda: room.users == 0 and room.deferred and room.dirty)
+    assert await db.scalar(version) == before
+    assert entry_id in manager.open_pages
+
+    monkeypatch.setattr(page_realtime, "SAVE_DEBOUNCE_SECONDS", 0.01)
+    assert (await client.post(f"{endpoint}/restore")).is_success
+    await eventually(lambda: entry_id not in manager.open_pages)
+    assert await db.scalar(version) == before + 1
+    if whiteboard:
+        scene = (await client.get(f"/whiteboards/{entry_id}/scene")).json()
+        assert [element["id"] for element in scene["elements"]] == ["pending"]
+    else:
+        content = (await client.get(f"/pages/{entry_id}/content")).json()
+        assert "Pending edit" in content["text"]
 
 
 async def test_project_disappears_across_read_paths_and_restores_in_place(

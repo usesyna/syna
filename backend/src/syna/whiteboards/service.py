@@ -225,7 +225,14 @@ async def lock_for_content(session: AsyncSession, found: WhiteboardAccess) -> Wh
     No level change, move or trash runs between the check and the write, which
     the realtime room makes from a session of its own.
     """
-    return await _fresh(session, found, share=True)
+    board = found.whiteboard
+    project_id = board.project_id
+    if not await permissions.lock_active_tenancy(session, board.workspace_id, project_id):
+        raise _not_found("Whiteboard not found")
+    fresh = await _fresh(session, found, share=True)
+    if fresh.whiteboard.project_id != project_id:
+        raise _conflict("The whiteboard was moved in the meantime: try again")
+    return fresh
 
 
 # --- The memory mirror ------------------------------------------------------

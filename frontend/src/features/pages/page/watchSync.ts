@@ -3,6 +3,10 @@ import * as Y from 'yjs'
 import { CLOSE_CODES, initialSnapshot, SETTLE_MS, syncStatus } from './syncStatus'
 import type { SyncSnapshot, SyncStatus } from './syncStatus'
 
+// The server sends a Yjs snapshot of the committed state, including deletions.
+export const STORED_SNAPSHOT_MESSAGE = 4
+const REPLAY = Symbol('replay')
+
 export interface SyncWatch {
   /** Try the connection again, for example after signing in in another tab. */
   reconnect: () => void
@@ -49,10 +53,9 @@ export function watchSync(
       if (offlineUpdates?.length) {
         // Sync has supplied the server document. Reapplying local Yjs updates
         // also works when a snapshot outlived the previous editor session.
-        Y.applyUpdate(doc, Y.mergeUpdates(offlineUpdates))
-        offlineUpdates.length = 0
+        Y.applyUpdate(doc, Y.mergeUpdates(offlineUpdates), REPLAY)
       }
-      if (snapshot.unsent) {
+      if (!offlineUpdates && snapshot.unsent) {
         // What was done offline has just been sent: the server stores it shortly.
         snapshot.unsent = false
         snapshot.lastLocalChange = Date.now()
@@ -70,11 +73,13 @@ export function watchSync(
   }
   const onUpdate = (update: Uint8Array, origin: unknown) => {
     // Updates coming from the server are not this person's work.
-    if (origin === provider) return
+    if (origin === provider || origin === REPLAY) return
     snapshot.lastLocalChange = Date.now()
-    if (snapshot.connection !== 'connected' || !snapshot.synced) {
+    if (offlineUpdates) {
+      offlineUpdates.push(update)
       snapshot.unsent = true
-      offlineUpdates?.push(update)
+    } else if (snapshot.connection !== 'connected' || !snapshot.synced) {
+      snapshot.unsent = true
     }
     report()
   }
@@ -83,6 +88,19 @@ export function watchSync(
   provider.on('sync', onSync)
   provider.on('closed', onClosed)
   doc.on('update', onUpdate)
+  const previousHandler = provider.messageHandlers[STORED_SNAPSHOT_MESSAGE]
+  provider.messageHandlers[STORED_SNAPSHOT_MESSAGE] = (_encoder, decoder) => {
+    if (!offlineUpdates?.length) return
+    const stored = Y.decodeSnapshot(decoder.arr.subarray(decoder.pos))
+    let pending = 0
+    for (const update of offlineUpdates) {
+      if (!Y.snapshotContainsUpdate(stored, update)) offlineUpdates[pending++] = update
+    }
+    offlineUpdates.length = pending
+    snapshot.unsent = Boolean(pending)
+    if (!pending) snapshot.lastLocalChange = null
+    report()
+  }
   if (provider.synced) onSync(true)
   else report()
 
@@ -98,6 +116,8 @@ export function watchSync(
       provider.off('sync', onSync)
       provider.off('closed', onClosed)
       doc.off('update', onUpdate)
+      if (previousHandler) provider.messageHandlers[STORED_SNAPSHOT_MESSAGE] = previousHandler
+      else delete provider.messageHandlers[STORED_SNAPSHOT_MESSAGE]
     },
   }
 }

@@ -49,6 +49,7 @@ from syna.messaging.access import (
     get_access,
     message_recipients,
     readable_conversations,
+    readers,
     readers_now,
     recipients,
     to_readers,
@@ -204,14 +205,14 @@ def answer_visible(principal: Principal):
 async def withheld(
     session: AsyncSession, messages: Sequence[Message], reader: Reader
 ) -> set[uuid.UUID]:
-    """The answers of the assistant among ``messages`` that ``reader`` may not read now:
+    """The derived messages that ``reader`` may not read now:
     those written from an item they cannot read, and those whose items were not recorded."""
     answers = [
         message
         for message in messages
         if message.author_kind is AuthorKind.ASSISTANT and message.deleted_at is None
     ]
-    if not answers or reader is CHECKED:
+    if reader is CHECKED:
         return set()
     if isinstance(reader, Principal):
         return set(
@@ -222,21 +223,35 @@ async def withheld(
             )
         )
     rows = (
-        await session.execute(
-            select(AssistantRequest.reply_id, AssistantRequest.outcome, AssistantRequest.item_ids)
-            .where(AssistantRequest.reply_id.in_([message.id for message in answers]))
-            .execution_options(populate_existing=True)
-        )
-    ).all()
+        (
+            await session.execute(
+                select(
+                    AssistantRequest.reply_id, AssistantRequest.outcome, AssistantRequest.item_ids
+                )
+                .where(AssistantRequest.reply_id.in_([message.id for message in answers]))
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+        if answers
+        else []
+    )
     found = {row.reply_id: row for row in rows}
     hidden: set[uuid.UUID] = set()
     inputs: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for message in messages:
+        if message.deleted_at is not None or "input_ids" not in (message.integration or {}):
+            continue
+        ids = message.integration["input_ids"]
+        if ids is None:
+            hidden.add(message.id)
+        else:
+            inputs[message.id] = {uuid.UUID(item_id) for item_id in ids}
     for message in answers:
         row = found.get(message.id)
-        if row is not None and row.outcome != "answered":
+        if row is not None and row.outcome not in (None, "answered"):
             # A fixed reply: its only references are resolved per reader.
             continue
-        if row is None or row.item_ids is None:
+        if row is None or row.outcome is None or row.item_ids is None:
             hidden.add(message.id)
         else:
             inputs[message.id] = set(row.item_ids)
@@ -714,13 +729,48 @@ async def _publish_message(
     """``to``: only these people, while they read the conversation (an answer of the
     assistant goes to the readers it was checked for)."""
     data = {"message": await serialize_one(session, message, reader)}
+    audience = (
+        message_recipients(conversation, message) if to is None else to_readers(conversation, to)
+    )
+    if message.author_kind is AuthorKind.ASSISTANT or "input_ids" in (message.integration or {}):
+        audience = realtime.Recipients(
+            "derived_message",
+            workspace_id=conversation.workspace_id,
+            id=message.id,
+            user_ids=audience.user_ids,
+        )
     await realtime.publish(
         session,
         type,
         data,
-        message_recipients(conversation, message) if to is None else to_readers(conversation, to),
+        audience,
         subject=_subject(message),
     )
+
+
+async def _derived_message_readers(
+    session: AsyncSession, target: realtime.Recipients, user_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Recheck the sources when a stored message event is delivered or replayed."""
+    message = await session.get(Message, target.id, populate_existing=True)
+    if message is None or message.deleted_at is not None:
+        return set()
+    conversation = await session.get_one(
+        Conversation, message.conversation_id, populate_existing=True
+    )
+    if target.user_ids:
+        user_ids = set(user_ids) & set(target.user_ids)
+    found = await readers(session, conversation, user_ids)
+    return {
+        user_id
+        for user_id in found
+        if not await withheld(
+            session, [message], Principal(user_id=user_id, two_step_verified=True)
+        )
+    }
+
+
+realtime.register_recipients("derived_message", _derived_message_readers)
 
 
 async def publish_updated(

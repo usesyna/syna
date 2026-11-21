@@ -23,6 +23,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging.access import readable_conversations
 from syna.messaging.integration_models import Bot, BotDelivery
 from syna.messaging.models import Conversation, MessageAttachment
+from syna.notifications import email as notification_email
 from syna.pages.models import Page, PageKind
 from syna.pages.service import visible_pages
 from syna.storage.backend import get_storage
@@ -523,6 +524,9 @@ async def restore(
         target.was_default_when_trashed = False
     target.trashed_at = None
     await session.flush()
+    await notification_email.resume_verification(
+        session, _workspace_id(target), target.id if isinstance(target, Project) else None
+    )
     await _record(session, target, kind, "restore", server=server)
     if server and isinstance(target, Workspace):
         await _notice(session, target, restored=True)

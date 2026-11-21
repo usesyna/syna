@@ -454,6 +454,45 @@ async def test_page_expiry_email_requires_the_current_verification_and_owner(
         assert smtp.messages == []
 
 
+async def test_pending_verification_email_is_requeued_after_project_restore(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    page = await create(world.owner, world.general, "Shared policy", level_rank=0)
+    client = world.owner.client
+    path = f"/pages/{page['id']}"
+    assert (await client.put(f"{path}/owner", json={"owner_id": str(rita.id)})).is_success
+    assert (await client.post(f"{path}/verification")).is_success
+    await expire(db, page["id"])
+    assert await verification.notify_expired(db) == 1
+    await db.commit()
+
+    endpoint = f"/trash/project/{world.general}"
+    assert (await client.post(endpoint, json={"name": "General"})).is_success
+    assert await send_due(db, rita, page["id"], source_type="page") == 0
+    notice = await db.get_one(
+        Notification,
+        await db.scalar(
+            select(Notification.id).where(Notification.kind == "page_verification_expired")
+        ),
+    )
+    assert notice.emailed_at is None
+    assert smtp.messages == []
+    assert await notification_email.sweep(db) == 0
+    # Remove the consumed job so only a new enqueue can deliver the notice.
+    job = text("SELECT id FROM procrastinate_jobs WHERE task_name = :task")
+    task = {"task": notification_email.EMAIL_TASK}
+    assert await db.scalar(job, task) is not None
+    await db.execute(text("DELETE FROM procrastinate_jobs WHERE task_name = :task"), task)
+    await db.commit()
+
+    assert (await client.post(f"{endpoint}/restore")).is_success
+    assert await db.scalar(job, task) is not None
+    assert await send_due(db, rita, page["id"], source_type="page") == 1
+    assert await send_due(db, rita, page["id"], source_type="page") == 0
+    [message] = smtp.messages
+    assert message["Subject"] == "Page verification expired in Shared policy"
+
+
 async def test_an_unread_mention_is_e_mailed_once_without_its_text(
     db: AsyncSession, world: World, rita: Actor, smtp: Outbox
 ) -> None:

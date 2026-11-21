@@ -377,7 +377,7 @@ async def get_page_content(found: Readable, session: SessionDep) -> PageContent:
     return await _content(session, found.page.id)
 
 
-@router.put("/pages/{page_id}/content")
+@router.put("/pages/{page_id}/content", responses=errors.responses(409))
 async def update_page_content(
     payload: PageContentUpdate, found: Editable, session: SessionDep
 ) -> PageContent:
@@ -554,7 +554,9 @@ async def restore_page_revision_block(
 
 
 @router.post(
-    "/pages/{page_id}/revisions/{revision_id}/restore", status_code=status.HTTP_201_CREATED
+    "/pages/{page_id}/revisions/{revision_id}/restore",
+    status_code=status.HTTP_201_CREATED,
+    responses=errors.responses(409),
 )
 async def restore_page_revision(
     revision_id: uuid.UUID, found: Editable, session: SessionDep
@@ -572,6 +574,7 @@ async def restore_page_revision(
     )
     level_rank = revision.level_rank
     if level_rank > found.page.level_rank:
+        await reading.require_writable(session, found.page.id)
         _, changed = await service.change_level(
             session, found.principal, found, level_rank, confirm_lowering=False, dry_run=False
         )

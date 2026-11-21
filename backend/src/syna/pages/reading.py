@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import derived
+from syna.errors import ApiError
 from syna.pages import document
 from syna.pages.models import Page, PageReference
 
@@ -63,3 +64,8 @@ async def contents(
 
 async def content(session: AsyncSession, page_id: uuid.UUID) -> Content:
     return (await contents(session, [page_id]))[page_id]
+
+
+async def require_writable(session: AsyncSession, page_id: uuid.UUID) -> None:
+    if await session.scalar(derived.hidden_rules(page_id).limit(1)):
+        raise ApiError(409, "page.snapshot_only", "This page is currently read-only")

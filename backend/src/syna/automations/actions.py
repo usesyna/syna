@@ -780,7 +780,9 @@ async def channel_reads(
     return readable.keys() == ids
 
 
-async def _post(ctx: RunContext, channel: Conversation, body: str) -> None:
+async def _post(
+    ctx: RunContext, channel: Conversation, body: str, *, input_ids: list[uuid.UUID] | None = None
+) -> None:
     """Post as the rule: an integration message, which the memory leaves out."""
     try:
         await conversation_hooks.post_integration_message(
@@ -789,6 +791,7 @@ async def _post(ctx: RunContext, channel: Conversation, body: str) -> None:
             name=ctx.rule.name,
             body=body,
             source=f"{RULE_SOURCE_PREFIX}{ctx.rule.id}",
+            input_ids=input_ids,
         )
     except ApiError as refused:
         raise ActionFailed(f"The message could not be posted: {refused.detail}") from None
@@ -1457,11 +1460,11 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     ctx.inputs.update(item.id for item in changed)
     changed = await _caller_reads(ctx, changed)
     ctx.read += len(changed)
+    inputs = await derived.all_inputs(ctx.session, [item.id for item in changed])
     statements = await _digest_statements(ctx, changed, channel=channel)
     # What was read a while ago, as it is now: nothing of it is posted, or shown by a dry
     # run, unless every reader of the channel still reads all of it. Held until the post
     # is committed.
-    inputs = [item.id for item in changed]
     if await current_levels(ctx, inputs, channel=channel, lock=not ctx.dry_run) is None:
         raise SourcesChanged()
     ctx.preview["statements"] = statements
@@ -1477,7 +1480,12 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
             for text, item_ids in statements
         ]
         with rule_writes():
-            await _post(ctx, channel, f"**{literal(action.title)}**\n\n" + "\n".join(lines))
+            await _post(
+                ctx,
+                channel,
+                f"**{literal(action.title)}**\n\n" + "\n".join(lines),
+                input_ids=inputs,
+            )
     ctx.written += 1
 
 

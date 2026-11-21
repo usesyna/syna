@@ -44,6 +44,7 @@ from pycrdt import (
     Decoder,
     Doc,
     Encoder,
+    Snapshot,
     TransactionEvent,
     YMessageType,
     YSyncMessageType,
@@ -58,7 +59,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.websockets import WebSocketState
 
-from syna import derived, events
+from syna import derived, events, permissions
 from syna.auth.models import User
 from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
@@ -66,9 +67,9 @@ from syna.cross_site import origin_allowed
 from syna.db import SessionLocal, after_outer_commit
 from syna.errors import ApiError
 from syna.events import Event
-from syna.pages import document, service
+from syna.pages import document, reading, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision
-from syna.workspaces.models import Role
+from syna.workspaces.models import Project, Role
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +105,7 @@ COLORS = (
 )
 
 _QUERY_AWARENESS = 3
+_STORED_SNAPSHOT = b"\x04"
 _EMPTY_UPDATE = b"\x00\x00"
 
 # Before a document is stored, each guard may put back what the server owns in it (the
@@ -117,6 +119,10 @@ _FRAME_OVERHEAD = 16
 
 class PageGone(LookupError):
     """The page does not exist (any more)."""
+
+
+class InactiveTenancy(PageGone):
+    """The document is still there, and its pending changes can wait for restore."""
 
 
 class UpdateRejected(Exception):
@@ -175,6 +181,7 @@ class Connection:
         self.websocket = websocket
         self.user_id = user_id
         self.can_write = can_write
+        self.wants_ack = False
         self.outbox: asyncio.Queue[bytes] = asyncio.Queue(OUTBOX_LIMIT)
         # Awareness client ids announced through this connection, removed when it closes.
         self.awareness_clients: set[int] = set()
@@ -244,6 +251,8 @@ class Room:
     within the bounds.
     """
 
+    model: type[Any] = Page
+
     def __init__(self, page_id: uuid.UUID, kind: PageKind, state: bytes | None, version: int):
         self.page_id = page_id
         self.kind = kind
@@ -253,6 +262,8 @@ class Room:
         # Connections plus callers working on the document through the manager.
         self.users = 0
         self._dirty = False
+        self.deferred = False
+        self._stored_snapshot = self._acknowledgement(self.doc)
         self._unconfirmed_store: _UnconfirmedStore | None = None
         # What must be stored with the pending changes (see `store`).
         self.unrecorded: list[_Unrecorded] = []
@@ -280,6 +291,8 @@ class Room:
 
     def join(self, connection: Connection) -> None:
         self.connections.add(connection)
+        if connection.wants_ack:
+            connection.send(self._stored_snapshot)
         connection.send(create_sync_message(self.doc))
         self._send_awareness(connection)
 
@@ -458,6 +471,50 @@ class Room:
 
     # --- Persistence --------------------------------------------------------
 
+    def _acknowledgement(self, doc: Doc) -> bytes | None:
+        if self.kind in DOCUMENT_KINDS:
+            return _STORED_SNAPSHOT + Snapshot.from_doc(doc).encode()
+        return None
+
+    def _acknowledge(self, state: bytes) -> None:
+        if self.kind in DOCUMENT_KINDS:
+            self._stored_snapshot = self._acknowledgement(document.load(state))
+            for connection in self.connections:
+                if connection.wants_ack:
+                    connection.send(self._stored_snapshot)
+
+    async def lock_tenancy(self, session: AsyncSession) -> None:
+        """Keep the document's current workspace and project active through the write."""
+        model = self.model
+        statement = select(model.workspace_id, model.project_id).where(model.id == self.page_id)
+        tenancy = (await session.execute(statement)).one_or_none()
+        while tenancy is not None:
+            active = await permissions.lock_active_tenancy(session, *tenancy)
+            current = (await session.execute(statement)).one_or_none()
+            if current == tenancy:
+                self.deferred = not active
+                if active:
+                    return
+                raise InactiveTenancy(self.page_id)
+            tenancy = current
+        self.deferred = False
+        raise PageGone(self.page_id)
+
+    async def lock_sources(self, session: AsyncSession) -> None:
+        inputs = derived.block_inputs
+        await session.execute(
+            select(Project.id)
+            .where(
+                Project.id.in_(select(inputs.c.project_id).where(inputs.c.page_id == self.page_id))
+            )
+            .order_by(Project.id)
+            .with_for_update(read=True)
+        )
+
+    def resume(self) -> None:
+        if self.deferred and self._autosave is None:
+            self._changed()
+
     @property
     def dirty(self) -> bool:
         return self._dirty or self._unconfirmed_store is not None
@@ -494,8 +551,10 @@ class Room:
         try:
             async with self.lock:
                 await self.store()
-        except (PageGone, DocumentTooLarge):
+        except (InactiveTenancy, DocumentTooLarge):
             pass
+        except PageGone:
+            self.dirty = False
         except (SQLAlchemyError, OSError):
             log.exception("Could not store page %s; trying again", self.page_id)
             self._schedule_save()
@@ -519,6 +578,7 @@ class Room:
         async with contextlib.AsyncExitStack() as stack:
             if session is None:
                 session = await stack.enter_async_context(SessionLocal())
+            await self.lock_tenancy(session)
             # The page row lock also waits for an earlier store whose commit is in flight.
             await self.merge_stored(session)
             if previous := self._unconfirmed_store:
@@ -537,6 +597,7 @@ class Room:
             agent_revision, self.agent_revision = self.agent_revision, None
             self._dirty = False
             xid = None
+            stored = self.doc.get_update()
             try:
                 version = await self.persist(
                     session, editors=editors, agent_revision=agent_revision
@@ -565,6 +626,7 @@ class Room:
                 self.disconnect(CLOSE_FORBIDDEN)
                 raise PageGone(self.page_id)
             self.version = version
+            self._acknowledge(stored)
             return version
 
     def _retry_edits(
@@ -616,6 +678,7 @@ class Room:
         self._mark_agent_revision_unknown()
         self.version = version
         self.size = size
+        self._acknowledge(state)
 
     def apply_measured(self, change: Callable[[Doc], bool | None]) -> bool:
         """Make a change from the server, measured on a copy first, so that the document of
@@ -766,7 +829,10 @@ class RoomManager:
         # Under the lock: an autosave in progress has cleared ``dirty`` before it is stored.
         async with room.lock:
             while room.dirty:
-                await room.store()
+                try:
+                    await room.store()
+                except InactiveTenancy:
+                    return
 
     def recheck(self, page_ids: list[uuid.UUID]) -> None:
         """Check the access of the clients of these pages again now, after a change.
@@ -784,6 +850,7 @@ class RoomManager:
     def recheck_all(self) -> None:
         for room in list(self._rooms.values()):
             room.recheck()
+            room.resume()
 
     async def write(
         self,
@@ -836,11 +903,17 @@ class RoomManager:
                 # The row stays locked from the check of the version until the change is
                 # stored: a write of another process waits, then finds the new version.
                 async with SessionLocal() as session:
+                    await room.lock_tenancy(session)
+                    user_document = editor_id is not None and room.kind in DOCUMENT_KINDS
+                    if user_document:
+                        await room.lock_sources(session)
                     await room.merge_stored(session)
                     if base_version is not None and room.version != base_version:
                         raise VersionConflict(room.version)
                     if authorize is not None:
                         await authorize()
+                    if user_document:
+                        await reading.require_writable(session, page_id)
                     if agent_revision is not None and agent_revision.title is not None:
                         # Keep the first title observed under the page lock across store retries.
                         title = await session.scalar(select(Page.title).where(Page.id == page_id))
@@ -885,7 +958,10 @@ class RoomManager:
                 with room.pause_client_updates():
                     while room.dirty:
                         await room.store()
+                    await room.lock_tenancy(session)
+                    await room.lock_sources(session)
                     await room.merge_stored(session)
+                    await reading.require_writable(session, page_id)
                     found = await service.get_page(
                         session, found.principal, page_id, Role.EDITOR, in_trash=False
                     )
@@ -1030,7 +1106,11 @@ ACCESS_EVENTS = frozenset(
         "project_member.remove",
         "project.change_visibility",
         "project.trash",
+        "project.restore",
+        "project.purge",
         "workspace.trash",
+        "workspace.restore",
+        "workspace.purge",
         "user.deactivate",
         "user.reset_password",
         "user.change_password",
@@ -1186,6 +1266,7 @@ async def serve(
     # Unchecked until the watcher checks access again after the join: a change committed
     # before the connection is in its room is not caught by the room's recheck.
     connection = Connection(websocket, user_id, can_write)
+    connection.wants_ack = websocket.query_params.get("ack") == "1"
     connection.identity = await manager.identify(user_id)
     try:
         async with manager.open(page_id) as room:

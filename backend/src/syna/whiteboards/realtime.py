@@ -34,6 +34,8 @@ class SceneTooLarge(Exception):
 
 
 class WhiteboardRoom(Room):
+    model = Whiteboard
+
     def __init__(self, whiteboard_id: uuid.UUID, state: bytes | None, version: int) -> None:
         super().__init__(whiteboard_id, PageKind.WHITEBOARD, state, version)
 
@@ -132,6 +134,7 @@ class WhiteboardRoomManager(realtime.RoomManager):
                 # The row stays locked from the check of the version until the scene is
                 # stored.
                 async with SessionLocal() as session:
+                    await room.lock_tenancy(session)
                     await room.merge_stored(session)
                     if room.version != base_version:
                         raise realtime.VersionConflict(room.version)

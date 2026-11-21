@@ -17,7 +17,7 @@ export interface SyncSnapshot {
   closeReason?: string
   /** When this person last changed the document, in milliseconds. */
   lastLocalChange: number | null
-  /** Changes made while disconnected, not sent to the server yet. */
+  /** Local changes that have yet to reach the server or be acknowledged. */
   unsent: boolean
 }
 

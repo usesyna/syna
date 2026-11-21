@@ -117,6 +117,7 @@ async def post_integration_message(
     icon: str = "",
     title: str | None = None,
     thread_key: str | None = None,
+    input_ids: list[uuid.UUID] | None = None,
 ) -> Message:
     """Post in a channel as a named integration, for other domains (automation rules,
     connections) and for incoming webhooks.
@@ -151,6 +152,8 @@ async def post_integration_message(
     if title:
         text = f"**{title.strip()}**\n\n{text}" if text else f"**{title.strip()}**"
     integration = {"name": name[:80], "icon": icon[:64], "source": source[:120]}
+    if input_ids is not None:
+        integration["input_ids"] = [str(item_id) for item_id in input_ids]
     if thread_key is None:
         return await messages.create_message(
             session,

@@ -3,22 +3,30 @@ answer may use, the answer is a reply with citations each reader resolves for th
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.db import engine
 from syna.memory.models import MemoryItem
 from syna.messaging import assistant, tasks
 from syna.messaging.integration_models import AssistantRequest
 from syna.permissions import Principal
 from syna.realtime.models import RealtimeEvent
 
+from .automation_support import install_model, only_defaults, run_due
 from .bot_support import add_bot, bot_post, bot_token, install_bot
-from .conftest import Actor, Api, World
+from .conftest import BACKEND_DIR, Actor, Api, World
 from .messaging import add_member, create_channel, open_direct, post
 from .search_support import note
+from .test_pages import create, write
 
 ASK = "[[syna]] when is the launch?"
 
@@ -148,6 +156,70 @@ async def test_a_mention_gets_an_answer_in_the_thread_with_citations(
     answering = types.index("assistant.answering")
     assert types[answering:].count("assistant.answered") == 1
     assert types.index("assistant.answered") > answering
+
+
+async def test_upgraded_replies_require_provable_historical_mirror_inputs(
+    world: World, api: Api, responder: FakeResponder, db: AsyncSession, monkeypatch
+) -> None:
+    install_model(monkeypatch)
+    await only_defaults(world.acme)
+    project = await api.create_project(world.owner, world.acme, "Vendors")
+    source = await note(db, world.owner, project["id"], "Contract", "vendor risk", level_rank=0)
+    source_id = source.id
+    page = await create(world.owner, world.general, "Risks", level_rank=0)
+    await write(world.owner, page, "Risk register.")
+    block = await world.owner.client.post(
+        f"/pages/{page['id']}/living-blocks",
+        json={"instruction": "vendor risk", "trigger": {"type": "manual"}},
+    )
+    assert block.is_success, block.text
+    await run_due()
+    await run_due()
+    # A synchronous mirror refresh gives the historical generation a matching timestamp.
+    renamed = await world.owner.client.patch(f"/pages/{page['id']}", json={"title": "Risk log"})
+    assert renamed.is_success, renamed.text
+    mirror_id = await db.scalar(select(MemoryItem.id).where(MemoryItem.external_id == page["id"]))
+    assert mirror_id is not None
+    assert (await world.owner.client.get(f"/memory/items/{mirror_id}")).is_success
+    responder.result = Result("answered", "Historical risk statement.", [Source(1, mirror_id)])
+    channel = await create_channel(world.owner, world.general, "risks", level_rank=0)
+    older = await post(world.owner, channel, ASK)
+    current = await post(world.owner, channel, ASK)
+    requests = await answer_all(db)
+    for request in requests:
+        assert request.item_ids == [mirror_id]
+    await db.execute(
+        update(AssistantRequest)
+        .where(AssistantRequest.message_id == uuid.UUID(older["id"]))
+        .values(created_at=datetime.now(UTC) - timedelta(days=1))
+    )
+    await db.commit()
+
+    script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
+    revision = script.get_revision("b85f571b1a78")
+    assert revision is not None
+    async with engine.begin() as connection:
+
+        def upgrade(conn):
+            with Operations.context(MigrationContext.configure(conn)):
+                revision.module.upgrade()
+
+        await connection.run_sync(upgrade)
+
+    [hidden] = await thread(world.owner.client, older)
+    assert (hidden["withheld"], hidden["body"], hidden["mentions"]) == (True, "", [])
+    [visible] = await thread(world.owner.client, current)
+    assert "Historical risk statement." in visible["body"]
+    endpoint = f"/trash/project/{project['id']}"
+    assert (await world.owner.client.post(endpoint, json={"name": project["name"]})).is_success
+    [now_hidden] = await thread(world.owner.client, current)
+    assert now_hidden["withheld"]
+    frozen = await db.scalar(
+        select(AssistantRequest.item_ids).where(
+            AssistantRequest.message_id == uuid.UUID(current["id"])
+        )
+    )
+    assert set(frozen) == {mirror_id, source_id}
 
 
 async def test_the_answer_uses_only_what_every_current_reader_can_access(

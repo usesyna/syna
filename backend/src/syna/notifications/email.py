@@ -27,13 +27,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import jobs, mail, realtime, weblinks
+from syna import jobs, mail, permissions, realtime, weblinks
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.notifications import preferences, registry, service
 from syna.notifications.models import Notification, NotificationSettings
+from syna.pages.models import Page
 from syna.workspaces.models import Workspace
 
 logger = logging.getLogger("syna.notifications")
@@ -238,6 +239,29 @@ async def schedule(session: AsyncSession, created: list[Notification]) -> None:
 registry.add_delivery(schedule)
 
 
+async def resume_verification(
+    session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID | None
+) -> None:
+    """Requeue pending expiry mail when its page's tenancy is restored."""
+    stmt = (
+        select(Notification.user_id, Notification.source_id)
+        .join(Page, Page.id == Notification.source_id)
+        .where(
+            Notification.workspace_id == workspace_id,
+            Notification.source_type == "page",
+            Notification.kind == "page_verification_expired",
+            Notification.emailed_at.is_(None),
+            Notification.read_at.is_(None),
+            permissions.active_project(Page.project_id),
+        )
+        .distinct()
+    )
+    if project_id is not None:
+        stmt = stmt.where(Page.project_id == project_id)
+    for user_id, page_id in (await session.execute(stmt)).all():
+        await _enqueue(session, user_id, "page", page_id, timedelta(seconds=1))
+
+
 async def sweep(session: AsyncSession) -> int:
     """Enqueue again the e-mails whose job was lost."""
     if not mail.configured():
@@ -251,6 +275,16 @@ async def sweep(session: AsyncSession) -> int:
                 Notification.read_at.is_(None),
                 Notification.created_at < now - STALE_AFTER,
                 Notification.created_at > now - FORGOTTEN_AFTER,
+                ~(
+                    (Notification.source_type == "page")
+                    & (Notification.kind == "page_verification_expired")
+                    & select(Page.id)
+                    .where(
+                        Page.id == Notification.source_id,
+                        ~permissions.active_project(Page.project_id),
+                    )
+                    .exists()
+                ),
             )
             .distinct()
             .limit(500)
@@ -306,18 +340,26 @@ async def send_email(user_id: uuid.UUID, source_type: str, source_id: uuid.UUID)
 async def _send(
     session: AsyncSession, user_id: uuid.UUID, source_type: str, source_id: uuid.UUID
 ) -> int:
+    stmt = select(Notification).where(
+        Notification.user_id == user_id,
+        Notification.source_type == source_type,
+        Notification.source_id == source_id,
+        Notification.emailed_at.is_(None),
+        Notification.read_at.is_(None),
+    )
+    if source_type == "page":
+        tenancy = (
+            await session.execute(
+                select(Page.workspace_id, Page.project_id).where(Page.id == source_id)
+            )
+        ).one_or_none()
+        if tenancy is not None and not await permissions.lock_active_tenancy(session, *tenancy):
+            stmt = stmt.where(Notification.kind != "page_verification_expired")
     pending = list(
         await session.scalars(
-            select(Notification)
-            .where(
-                Notification.user_id == user_id,
-                Notification.source_type == source_type,
-                Notification.source_id == source_id,
-                Notification.emailed_at.is_(None),
-                Notification.read_at.is_(None),
+            stmt.order_by(Notification.created_at, Notification.id).with_for_update(
+                skip_locked=True
             )
-            .order_by(Notification.created_at, Notification.id)
-            .with_for_update(skip_locked=True)
         )
     )
     if not pending:
