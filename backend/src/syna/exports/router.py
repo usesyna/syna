@@ -59,8 +59,8 @@ class ExportOut(BaseModel):
             status=export.status,
             stage=export.stage,
             progress=export.progress,
-            counts=export.counts,
-            size_bytes=export.size_bytes,
+            counts=export.counts if downloadable or export.status is not ExportStatus.READY else {},
+            size_bytes=export.size_bytes if downloadable else None,
             error=ExportError(code=export.error_code, message=export.error_message or "")
             if export.error_code
             else None,

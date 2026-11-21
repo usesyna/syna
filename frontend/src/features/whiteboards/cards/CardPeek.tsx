@@ -191,7 +191,13 @@ function PageBody({
   const uploadFile = useCallback(
     async (file: File) => {
       try {
-        return await uploadAttachment(file, page.project_id, levelRef.current, () => undefined)
+        return await uploadAttachment(
+          file,
+          page.project_id,
+          levelRef.current,
+          () => undefined,
+          page.id,
+        )
       } catch (error) {
         notify({
           tone: 'error',
@@ -201,7 +207,7 @@ function PageBody({
         throw error
       }
     },
-    [page.project_id, notify, t],
+    [page.project_id, page.id, notify, t],
   )
   const trashed = page.trashed_at !== null
   const mayEdit = roleCanEdit(page.role)

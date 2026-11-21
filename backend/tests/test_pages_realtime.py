@@ -1481,3 +1481,18 @@ async def test_edits_here_that_overflow_with_what_another_process_stored_are_not
     state = await db.scalar(select(Page.state).where(Page.id == page_id))
     assert len(state) <= 4000
     assert document.plain_text(document.load(state)) == "x" * 2500
+
+
+async def test_private_page_disconnects_existing_admin(
+    world: World, server: Server, monkeypatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Notes")
+    admin = await Collaborator.join(server, world.admin, page)
+    await admin.synced.wait()
+    response = await world.editor.client.put(
+        f"/pages/{page['id']}/privacy", json={"mode": "author", "confirm": True}
+    )
+    assert response.status_code == 200, response.text
+    assert await admin.closed() == 4403
+    assert await (await Collaborator.join(server, world.owner, page)).closed() == 4403

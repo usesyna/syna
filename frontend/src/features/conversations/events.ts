@@ -394,7 +394,8 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     // Conversations of other workspaces listed here follow the access of their own.
     void queryClient.invalidateQueries({ queryKey: listKey })
     if (data.workspace_id !== workspaceId) return
-    void queryClient.invalidateQueries({ queryKey: conversationKeys.browse(workspaceId) })
+    // The changed access can affect open documents, lists, search results and notifications.
+    void queryClient.invalidateQueries()
   })
 
   useRealtime<{ user_id: string; presence: PresenceEntry['presence'] }>(

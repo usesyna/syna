@@ -1,5 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { Ellipsis, Files, FolderInput, History, ImagePlus, SmilePlus, Trash2 } from 'lucide-react'
+import {
+  Ellipsis,
+  Files,
+  FolderInput,
+  History,
+  ImagePlus,
+  LockKeyhole,
+  SmilePlus,
+  Trash2,
+} from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -29,6 +38,7 @@ import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
 import { PageReviewLine } from '@/features/health/PageReviewLine'
 import { useMembers } from '@/features/people/api'
+import { PagePrivacy, PrivateStrip } from './PagePrivacy'
 import { ShareControl } from '@/features/sharing/ShareControl'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
@@ -97,13 +107,16 @@ export function PageRoute() {
   const page = usePage(pageId, { refetchInterval: signedOut ? undefined : REFRESH_MS })
 
   const projectHref = project ? paths.project(workspace.slug, project.slug) : undefined
+  const visiblePage = page.isError ? undefined : page.data
   usePageTitle(
     ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
-    ...(page.data?.breadcrumbs.map((crumb) => ({
+    ...(visiblePage?.breadcrumbs.map((crumb) => ({
       label: [crumb.icon, crumb.title || t('untitled')].filter(Boolean).join(' '),
       href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
     })) ?? []),
-    page.data ? [page.data.icon, page.data.title || t('untitled')].filter(Boolean).join(' ') : '',
+    visiblePage
+      ? [visiblePage.icon, visiblePage.title || t('untitled')].filter(Boolean).join(' ')
+      : '',
   )
 
   if (projects.isPending || page.isPending) return <PageSkeleton />
@@ -180,6 +193,7 @@ function PageView({
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
   const openGallery = useOpenTemplateGallery()
+  const [privacyOpen, setPrivacyOpen] = useState(false)
   const [moving, setMoving] = useState(false)
   const [iconOpen, setIconOpen] = useState(false)
   // Chosen in the page's menu: the picker opens once the menu has let go of the focus.
@@ -205,7 +219,7 @@ function PageView({
         })
       track(0)
       try {
-        return await uploadAttachment(file, page.project_id, levelRef.current, track)
+        return await uploadAttachment(file, page.project_id, levelRef.current, track, page.id)
       } catch (error) {
         notify({
           tone: 'error',
@@ -217,7 +231,7 @@ function PageView({
         track(null)
       }
     },
-    [page.project_id, notify, t],
+    [page.project_id, page.id, notify, t],
   )
   const uploadProgress =
     uploads.size > 0
@@ -336,7 +350,13 @@ function PageView({
         </TopBarSlot>
       ) : null}
       <TopBarSlot slot="actions">
-        {trashed ? null : <ShareControl workspace={workspace} page={page} />}
+        {trashed ? null : page.private ? (
+          <Button size="sm" variant="secondary" onClick={() => setPrivacyOpen(true)}>
+            {t('privacy.share')}
+          </Button>
+        ) : (
+          <ShareControl workspace={workspace} page={page} />
+        )}
         <CommentsButton />
         {/* On a phone the history is in the menu: the title needs the room. */}
         {phone ? null : (
@@ -371,6 +391,19 @@ function PageView({
                   target={{ kind: 'page', target_id: page.id }}
                   name={page.title || t('untitled')}
                 />
+              ) : null}
+              {page.kind === 'doc' &&
+              canEdit &&
+              !page.private &&
+              (page.created_by_id === me.user.id ||
+                page.role === 'admin' ||
+                page.role === 'owner') ? (
+                <DropdownMenuItem
+                  icon={<LockKeyhole aria-hidden />}
+                  onSelect={() => setPrivacyOpen(true)}
+                >
+                  {t('privacy.make')}
+                </DropdownMenuItem>
               ) : null}
               <ShowInGraphItem type="page" id={page.id} />
               {phone && !canEdit ? (
@@ -455,6 +488,12 @@ function PageView({
               : 'max-w-[calc(var(--measure)+var(--space-16)*2)]',
         )}
       >
+        {privacyOpen ? (
+          <PagePrivacy page={page} userId={me.user.id} close={() => setPrivacyOpen(false)} />
+        ) : null}
+        {page.private ? (
+          <PrivateStrip pageId={page.id} userId={me.user.id} open={() => setPrivacyOpen(true)} />
+        ) : null}
         <PageCover
           page={page}
           canEdit={canEdit && !closed}

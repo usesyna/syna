@@ -109,13 +109,13 @@
   },
   "remove": {
     "title": "Rimuovere {{name}} dallo spazio di lavoro?",
-    "body": "{{name}} perde subito l'accesso, esce da tutti i progetti di questo spazio di lavoro e i suoi token di accesso per questo spazio vengono revocati. Ciò che ha scritto resta. Per rientrare gli servirà un nuovo invito.",
+    "body": "{{name}} perde subito l'accesso, esce da tutti i progetti di questo spazio di lavoro e i suoi token di accesso per questo spazio vengono revocati. Ciò che ha scritto resta. Per rientrare gli servirà un nuovo invito. Le pagine private restano chiuse e finiscono nel cestino dopo 30 giorni.",
     "confirm": "Rimuovi",
     "done": "{{name}} rimosso dallo spazio di lavoro"
   },
   "leave": {
     "title": "Lasciare {{workspace}}?",
-    "body": "Perdi subito l'accesso a {{workspace}}, compresi i suoi progetti, e i tuoi token di accesso per questo spazio vengono revocati. Ciò che hai scritto resta. Per rientrare ti servirà un nuovo invito.",
+    "body": "Perdi subito l'accesso a {{workspace}}, compresi i suoi progetti, e i tuoi token di accesso per questo spazio vengono revocati. Ciò che hai scritto resta. Per rientrare ti servirà un nuovo invito. Le pagine private restano chiuse e finiscono nel cestino dopo 30 giorni.",
     "confirm": "Lascia lo spazio di lavoro",
     "done": "Hai lasciato {{workspace}}"
   },

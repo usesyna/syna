@@ -521,5 +521,30 @@
     "noCitations": "Il rimando a questa pagina non viene inserito nel testo.",
     "leftOut": "Qualcosa è rimasto fuori. La risposta può essere incompleta.",
     "openAsk": "Chiedi in tutta la memoria"
+  },
+  "privacy": {
+    "share": "Condividi",
+    "make": "Rendi privata",
+    "gained": "Chi ottiene l’accesso",
+    "lost": "Chi perde l’accesso",
+    "nobody": "Nessuno",
+    "visibility": "Chi vede questa pagina",
+    "people": "Persone selezionate",
+    "publish": "Rendi pagina del progetto",
+    "author": "Privata per {{name}}",
+    "original": "l’autrice",
+    "self": "Privata per te",
+    "clearance": "Livello di accesso insufficiente",
+    "back": "Indietro",
+    "close": "Chiudi",
+    "confirm": "Conferma",
+    "preview": "Anteprima accesso",
+    "chipOnly": "Solo tu",
+    "chipShared": "Tu e {{names}}",
+    "visible": "Visibile a te e {{names}}",
+    "only": "Solo tu vedi questa pagina",
+    "private": "Privata",
+    "mine": "Le mie private",
+    "new": "Nuova pagina privata"
   }
 }

@@ -37,8 +37,8 @@
   "results": {
     "label": "Risultati",
     "untitled": "Senza titolo",
-    "private": "Conversazione privata",
-    "privateHelp": "Solo chi partecipa a questa conversazione può trovarla.",
+    "private": "Privato",
+    "privateHelp": "Solo chi ha accesso a questo contenuto può trovarlo.",
     "openInSource": "Apri in {{source}}, in una nuova scheda",
     "openInSourceHint": "Apri in {{source}} (o)",
     "loadingMore": "Carico altri risultati",

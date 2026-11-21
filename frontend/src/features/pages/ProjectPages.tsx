@@ -1,5 +1,7 @@
-import { useQueries } from '@tanstack/react-query'
-import { Files, Plus, Table2, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { useQuery, useQueries } from '@tanstack/react-query'
+import { Files, LockKeyhole, Plus, Table2, Trash2 } from 'lucide-react'
+import { api, unwrap } from '@/api/client'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -29,6 +31,18 @@ interface ProjectPagesProps {
 export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
   const { t, i18n } = useTranslation('pages')
   const pages = usePageChildren(project.id, null)
+  const [mine, setMine] = useState(false)
+  const privatePages = useQuery({
+    queryKey: ['pages', 'mine', project.id],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/projects/{project_id}/private-pages', {
+          params: { path: { project_id: project.id } },
+        }),
+      ),
+  })
+  const filtered = mine && Boolean(privatePages.data?.length)
+  const rows = filtered ? (privatePages.data ?? []) : (pages.data?.filter(isPageNode) ?? [])
   const levels = useLevels(workspace.id)
   const actions = usePageActions(workspace, project)
   const { t: tDb } = useTranslation('databases')
@@ -45,6 +59,16 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
         >
           {t('project.pages')}
         </h2>
+        {privatePages.data?.length ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={filtered}
+            onClick={() => setMine(!filtered)}
+          >
+            {t('privacy.mine')}
+          </Button>
+        ) : null}
         {canEdit ? (
           <>
             <Button asChild variant="ghost" size="sm">
@@ -60,6 +84,15 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
             <Button variant="ghost" size="sm" onClick={() => openGallery('page', project)}>
               <Files aria-hidden className={iconSm} />
               {t('templates.newPage')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={actions.creating}
+              onClick={() => actions.createPage(null, true)}
+            >
+              <LockKeyhole aria-hidden className={iconSm} />
+              {t('privacy.new')}
             </Button>
             <Button
               variant="primary"
@@ -81,11 +114,11 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
         </div>
       ) : pages.isError ? (
         <LoadError error={pages.error} onRetry={pages.refetch} className="p-0" />
-      ) : pages.data.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="border-t border-border pt-6">{empty}</div>
       ) : (
         <ul className="border-y border-border">
-          {pages.data.filter(isPageNode).map((page) => {
+          {rows.map((page) => {
             const level = levels.data?.find((item) => item.rank === page.level_rank)
             return (
               <li key={page.id} className="border-b border-border last:border-b-0">
@@ -101,6 +134,19 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
                   >
                     {page.title || t('untitled')}
                   </span>
+                  {page.private ? (
+                    <LockKeyhole aria-label={t('privacy.private')} className={iconSm} />
+                  ) : null}
+                  {filtered ? (
+                    <span className="text-xs text-fg-subtle">
+                      {[
+                        project.name,
+                        ...(
+                          privatePages.data?.find((p) => p.id === page.id)?.breadcrumbs ?? []
+                        ).map((c) => c.title || t('untitled')),
+                      ].join(' / ')}
+                    </span>
+                  ) : null}
                   {showLevels && level ? <LevelTag level={level} /> : null}
                   <span className="hidden text-xs whitespace-nowrap text-fg-subtle sm:inline">
                     {timeAgo(page.updated_at, i18n.language)}

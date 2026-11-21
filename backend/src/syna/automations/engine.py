@@ -672,7 +672,7 @@ async def run_rule(
         elif trigger == "page":
             assert page_id is not None
             page = await session.get(Page, page_id)
-            if page is None or page.trashed_at is not None:
+            if page is None or page.audience_id is not None or page.trashed_at is not None:
                 return
             snapshot = await session.scalar(select(Page.content_json).where(Page.id == page_id))
             dedupe_key = f"page:{page_id}:{human_hash(snapshot)}"

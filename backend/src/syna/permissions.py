@@ -155,7 +155,7 @@ from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
 from fastapi import status
-from sqlalchemy import CTE, ColumnElement, Select, and_, case, false, func, literal, or_, select
+from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences.models import Audience, AudienceMember
@@ -495,7 +495,8 @@ def reaches_conversations(principal: Principal) -> bool:
 def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
     """``SELECT audience_id`` of the audiences whose content the credential reaches.
 
-    A browser session reaches every audience its user is in. A token only when
+    A browser session reaches every audience its user is in. Tokens also reach their user's
+    page audiences. A token reaches conversation audiences only when
     it :func:`reaches_conversations`, and then not the audiences of direct
     conversations when it is limited to some projects or capped at a level:
     what people write to each other belongs to no project and has no level of
@@ -505,7 +506,9 @@ def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
     if principal.token_id is None:
         return reached
     if not reaches_conversations(principal):
-        return reached.where(false())
+        return reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
+            Audience.page_owner_id.is_not(None)
+        )
     if principal.project_ids is not None or principal.max_level_rank is not None:
         reached = reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
             ~Audience.direct
@@ -523,8 +526,6 @@ def audience_visible(
     within :func:`audiences_reached`. It never replaces the project and level
     check: AND it with :func:`content_visible`.
     """
-    if not reaches_conversations(principal):
-        return audience_id.is_(None)
     return or_(audience_id.is_(None), audience_id.in_(audiences_reached(principal)))
 
 

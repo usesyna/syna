@@ -17,6 +17,7 @@ beforeAll(async () => {
 const NOW = '2026-11-20T10:00:00Z'
 
 const page = (over: Partial<PageNode>): PageNode => ({
+  private: false,
   node: 'page',
   id: 'child',
   project_id: 'p1',

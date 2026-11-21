@@ -90,6 +90,11 @@ class Page(ChangeSequence, Base):
             ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
             name="fk_pages_level",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "audience_id"],
+            ["audiences.workspace_id", "audiences.id"],
+            name="fk_pages_audience",
+        ),
         CheckConstraint("parent_id <> id", name="not_own_parent"),
         CheckConstraint(
             "cover_token IS NULL OR cover_attachment_id IS NULL", name="cover_one_kind"
@@ -112,6 +117,7 @@ class Page(ChangeSequence, Base):
 
     workspace_id: Mapped[uuid.UUID] = mapped_column()
     project_id: Mapped[uuid.UUID] = mapped_column()
+    audience_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     parent_id: Mapped[uuid.UUID | None] = mapped_column()
     kind: Mapped[PageKind] = mapped_column(string_enum(PageKind, "kind"))
     title: Mapped[str] = mapped_column(String(255), server_default="")

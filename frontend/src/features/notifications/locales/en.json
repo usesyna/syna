@@ -160,7 +160,9 @@
     "scheduled_message_failed": "A scheduled message could not be sent. Open it to fix or send it now.",
     "scheduled_message_failed_place": "A scheduled message for {{place}} could not be sent. Open it to fix or send it now.",
     "other": "has new activity for you",
-    "other_place": "has new activity for you in {{place}}"
+    "other_place": "has new activity for you in {{place}}",
+    "page_made_private": "made a page you authored private",
+    "page_made_private_place": "made a page you authored private"
   },
   "unsubscribe": {
     "documentTitle": "Email notifications",

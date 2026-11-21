@@ -116,7 +116,11 @@ async def on_page_event(session: AsyncSession, event: events.Event) -> None:
     if not rules:
         return
     page_id = uuid.UUID(event.target_id)
-    project_id = await session.scalar(select(Page.project_id).where(Page.id == page_id))
+    project_id = await session.scalar(
+        select(Page.project_id).where(Page.id == page_id, Page.audience_id.is_(None))
+    )
+    if project_id is None:
+        return
     for rule in rules:
         trigger = RulePageTrigger.model_validate(rule.trigger)
         if trigger.page_id is not None and trigger.page_id != page_id:

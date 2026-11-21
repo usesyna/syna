@@ -1114,7 +1114,12 @@ async def inputs_in_scope(
 
 async def _usable_page(ctx: RunContext, page_id: uuid.UUID) -> Page | None:
     page = await ctx.session.get(Page, page_id, populate_existing=True)
-    if page is None or page.workspace_id != ctx.workspace.id or page.trashed_at is not None:
+    if (
+        page is None
+        or page.audience_id is not None
+        or page.workspace_id != ctx.workspace.id
+        or page.trashed_at is not None
+    ):
         return None
     return page
 

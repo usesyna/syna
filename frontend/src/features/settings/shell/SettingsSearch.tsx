@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
-import { Check, Lock, Search, X } from 'lucide-react'
+import { Check, Eye, Search, X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
@@ -338,7 +338,7 @@ function Result({
           {entry.editable ? (
             <Check aria-hidden className="size-3" />
           ) : (
-            <Lock aria-hidden className="size-3" />
+            <Eye aria-hidden className="size-3" />
           )}
           {perm}
         </span>

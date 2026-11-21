@@ -39,7 +39,7 @@ async def _get(session: AsyncSession, audience_id: uuid.UUID) -> Audience:
 def _audited(audience: Audience) -> bool:
     """Who is in a direct conversation is not for the audit log, which the owners and
     admins of the workspace read: its events reach the subscribers only."""
-    return not audience.direct
+    return not audience.direct and audience.page_owner_id is None
 
 
 async def list_audience_members(session: AsyncSession, audience_id: uuid.UUID) -> set[uuid.UUID]:
@@ -100,13 +100,14 @@ async def create_audience(
     user_ids: Iterable[uuid.UUID] = (),
     *,
     direct: bool = False,
+    page_owner_id: uuid.UUID | None = None,
 ) -> Audience:
     """Create an audience of the workspace with these members. Without members, nobody reads.
 
     ``direct`` marks the audience of a direct conversation: a token limited to
     some projects or capped at a level never reaches its content.
     """
-    audience = Audience(workspace_id=workspace_id, direct=direct)
+    audience = Audience(workspace_id=workspace_id, direct=direct, page_owner_id=page_owner_id)
     session.add(audience)
     await session.flush()
     await events.emit(

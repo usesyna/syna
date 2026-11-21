@@ -36,6 +36,7 @@ import { conversationTitle, othersOf } from '@/features/conversations/names'
 import { usePeopleDirectory } from '@/features/conversations/people'
 import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
 import { unreadOf } from '@/features/conversations/sidebar/groups'
+import { LockKeyhole } from 'lucide-react'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { pagePaths } from '@/features/pages/paths'
 import { pageIdIn } from '@/features/pages/usePageActions'
@@ -200,7 +201,9 @@ function useDrawn(
     const database = item.page_kind === 'database'
     return {
       name,
-      icon: (
+      icon: item.is_private ? (
+        <LockKeyhole aria-label={tPages('privacy.private')} className="size-4 text-fg-subtle" />
+      ) : (
         <PageIcon
           kind={item.page_kind ?? 'doc'}
           icon={item.icon}

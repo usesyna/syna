@@ -543,6 +543,7 @@ async def publication(
     tree = (
         select(Page.id, Page.parent_id)
         .where(
+            Page.audience_id.is_(None),
             Page.id == page_id,
             Page.trashed_at.is_(None),
             Page.project_id == project_id,
@@ -552,7 +553,11 @@ async def publication(
     )
     if include_subpages:
         child = aliased(Page)
-        qualifies = [child.trashed_at.is_(None), child.level_rank <= ceiling]
+        qualifies = [
+            child.audience_id.is_(None),
+            child.trashed_at.is_(None),
+            child.level_rank <= ceiling,
+        ]
         if confirmed_pages is not None:
             qualifies.append(child.id.in_(list(confirmed_pages)))
         tree = tree.union_all(

@@ -1,8 +1,17 @@
 """Audiences and their members."""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import Boolean, ForeignKey, ForeignKeyConstraint, Index, UniqueConstraint, text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base
@@ -15,6 +24,9 @@ class Audience(Base):
     __table_args__ = (UniqueConstraint("workspace_id", "id"),)
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    # Page audiences have an owner even after their workspace membership ends.
+    page_owner_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The people of a direct conversation. What they write belongs to no project and has
     # no level of its own, so a token limited to some projects or capped at a level
     # never reaches it (see syna.permissions.audiences_reached).

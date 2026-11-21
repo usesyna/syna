@@ -48,6 +48,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, undefer
 
 from syna import events, permissions
+from syna.audiences import service as audiences
+from syna.audiences.models import AudienceMember
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
@@ -128,7 +130,9 @@ def visible_pages(principal: Principal, *, project_id: uuid.UUID | None = None) 
         exists().where(
             child.parent_id == Page.id,
             child.trashed_at.is_(None),
-            permissions.content_visible(principal, scope, child.project_id, child.level_rank),
+            permissions.content_visible(
+                principal, scope, child.project_id, child.level_rank, audience_id=child.audience_id
+            ),
         ),
         exists().where(
             Whiteboard.parent_page_id == Page.id,
@@ -140,7 +144,12 @@ def visible_pages(principal: Principal, *, project_id: uuid.UUID | None = None) 
     )
     return select(
         Page, scope.c.role, scope.c.clearance_rank, has_children.label("has_children")
-    ).join(scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank))
+    ).join(
+        scope,
+        permissions.content_visible(
+            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+        ),
+    )
 
 
 async def find_page(
@@ -188,6 +197,7 @@ async def get_page(
 def _node(page: Page, has_children: bool) -> dict[str, Any]:
     return {
         "id": page.id,
+        "private": page.audience_id is not None,
         "project_id": page.project_id,
         "parent_id": page.parent_id,
         "kind": page.kind,
@@ -309,7 +319,10 @@ async def paths_to(
         select(ancestors.c.start, Page.id, Page.title, Page.icon)
         .join_from(ancestors, Page, ancestors.c.id == Page.id)
         .join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .where(Page.trashed_at.is_(None))
         .order_by(ancestors.c.depth.desc())
@@ -502,7 +515,10 @@ async def _ensure_subtree_reachable(
     """
     scope = permissions.access_scope_cte(principal, project_id=page.project_id)
     reachable = select(Page.id).join(
-        scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+        scope,
+        permissions.content_visible(
+            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+        ),
     )
     hidden = await session.scalar(
         select(Page.id)
@@ -646,6 +662,7 @@ async def create_page(
     icon: str | None,
     parent_id: uuid.UUID | None,
     level_rank: int | None,
+    private: bool = False,
     full_width: bool | None = None,
 ) -> Page:
     """Create a page. It takes the level of its parent, or of the project at the root.
@@ -661,6 +678,7 @@ async def create_page(
         parent_id=parent_id,
         level_rank=level_rank,
         full_width=full_width,
+        private=private,
     )
     return page
 
@@ -675,6 +693,7 @@ async def create_pages(
     parent_id: uuid.UUID | None,
     level_rank: int | None,
     defer_mirror: bool = False,
+    private: bool = False,
     full_width: bool | None = None,
 ) -> list[Page]:
     """Create pages ``(title, icon)`` side by side, last under the parent, in one write.
@@ -685,6 +704,7 @@ async def create_pages(
     instead of the mirror being written for each page in this transaction.
     """
     await _lock_tree(session, None, access.project_id)
+    audience_id = None
     if parent_id is None:
         if kind is PageKind.ROW:
             raise _conflict("A row is created in its database")
@@ -700,6 +720,7 @@ async def create_pages(
                 if kind is PageKind.ROW
                 else "Only rows go inside a database"
             )
+        audience_id = parent.audience_id
         floor = default = parent.level_rank
     if level_rank is None:
         level_rank = default
@@ -708,6 +729,22 @@ async def create_pages(
     else:
         await ensure_level_exists(session, access.workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
+    if private or audience_id is not None:
+        if kind != PageKind.DOC:
+            raise ApiError(409, "page.private_doc_only", "Only document pages can be private")
+        if (
+            private
+            and audience_id is not None
+            and await audiences.list_audience_members(session, audience_id) != {access.user_id}
+        ):
+            raise ApiError(
+                409, "page.private_parent", "Subpages inherit this private parent's audience"
+            )
+        if audience_id is None:
+            audience = await audiences.create_audience(
+                session, access.workspace_id, [access.user_id], page_owner_id=access.user_id
+            )
+            audience_id = audience.id
     first = await _next_position(session, access.project_id, parent_id)
     created = [
         Page(
@@ -718,6 +755,7 @@ async def create_pages(
             title=title,
             icon=icon,
             full_width=full_width,
+            audience_id=audience_id,
             level_rank=level_rank,
             position=first + index,
             created_by_id=access.user_id,
@@ -738,6 +776,7 @@ async def create_pages(
                 "project_id": page.project_id,
                 "parent_id": parent_id,
                 "kind": kind,
+                **({"private": True} if audience_id else {}),
                 "level_rank": level_rank,
             },
             payload={"title": page.title, **({"defer_mirror": True} if defer_mirror else {})},
@@ -831,6 +870,8 @@ async def set_cover_image(
     page = found.page
     if page.kind is not PageKind.DOC:
         raise _conflict("Only a doc page has a cover")
+    if page.audience_id is not None:
+        raise ApiError(409, "page.private_files", "Private pages cannot upload project files")
     kind = storage.safe_content_type(content_type)
     if kind not in INLINE_TYPES:
         raise ApiError(
@@ -1050,10 +1091,24 @@ async def move_page(
     parent = None
     if parent_id is not None:
         parent = await _get_in_project(session, principal, parent_id, target_project, "Parent")
+        if parent.audience_id is not None and parent.audience_id != page.audience_id:
+            raise ApiError(
+                409,
+                "page.private_parent",
+                "Only pages with the same audience can move under this private page",
+            )
         if parent.kind is PageKind.DATABASE:
             raise _conflict("Only rows go inside a database")
         if await _is_inside(session, page.id, parent.id):
             raise _conflict("A page cannot be moved inside itself")
+    if parent is not None and parent.level_rank > page.level_rank:
+        await _ensure_subtree_reachable(
+            session,
+            principal,
+            page,
+            Page.level_rank < parent.level_rank,
+            boards=(Whiteboard.level_rank < parent.level_rank,),
+        )
     if before_id is not None:
         if before_id == page.id:
             raise _conflict("The page to place this one before is not under the new parent")
@@ -1063,6 +1118,12 @@ async def move_page(
     if target_project != page.project_id:
         # The members of the target project would reach the whole subtree.
         await _ensure_subtree_reachable(session, principal, page)
+        if await session.scalar(
+            select(Page.id)
+            .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.audience_id.is_not(None))
+            .limit(1)
+        ):
+            raise ApiError(409, "page.private_move", "Private pages stay in their project")
         floor = parent.level_rank if parent is not None else 0
         levels = list(
             await session.scalars(
@@ -1166,12 +1227,16 @@ async def _audience(
 ) -> list[PageAudienceMember]:
     """Members who reach the project of the page with a clearance in ``[low, high)``."""
     overview = permissions.workspace_access_overview(page.workspace_id).subquery()
+    member_ids = select(AudienceMember.user_id).where(
+        AudienceMember.audience_id == page.audience_id
+    )
     rows = await session.execute(
         select(User.id, User.name)
         .join(overview, overview.c.user_id == User.id)
         .where(
             overview.c.project_id == page.project_id,
             overview.c.clearance_rank >= low,
+            *([User.id.in_(member_ids)] if page.audience_id else []),
             overview.c.clearance_rank < high,
         )
         .order_by(User.name, User.id)
@@ -1207,6 +1272,13 @@ async def change_level(
             raise _conflict("A page cannot be less confidential than its parent")
 
     audience = await _audience(session, page, min(old, level_rank), max(old, level_rank))
+    await _ensure_subtree_reachable(
+        session,
+        principal,
+        page,
+        Page.level_rank < level_rank,
+        boards=(Whiteboard.level_rank < level_rank,),
+    )
     below = await session.scalar(
         select(func.count())
         .select_from(Page)
@@ -1770,7 +1842,9 @@ def _revision_visible(
     principal: Principal, scope: CTE, level_rank: ColumnElement[int]
 ) -> ColumnElement[bool]:
     return and_(
-        permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+        permissions.content_visible(
+            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+        ),
         permissions.content_visible(principal, scope, Page.project_id, level_rank),
     )
 
@@ -2017,7 +2091,10 @@ async def _audited_content(
     scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
     readable = union_all(
         select(cast(Page.id, Text).label("id")).join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         ),
         select(cast(PageRevision.id, Text))
         .join(Page, Page.id == PageRevision.page_id)
@@ -2094,6 +2171,23 @@ async def _audited_content(
         .having(func.bool_and(logged.details["audience_id"].astext.is_(None)))
     )
 
+    # Keep past private page ids hidden after their rows have been purged.
+    private_history = (
+        select(logged.target_id)
+        .where(
+            logged.workspace_id == workspace_id,
+            logged.target_type == "page",
+            logged.details["private"].as_boolean(),
+        )
+        .union_all(
+            select(func.jsonb_array_elements_text(logged.details["page_ids"])).where(
+                logged.workspace_id == workspace_id,
+                logged.action == "page.change_privacy",
+                logged.details["private"].as_boolean(),
+            )
+        )
+    )
+
     def unknown(value: ColumnElement[str], *, memory: bool = False) -> ColumnElement[bool]:
         if not reads_everything:
             return value.not_in(select(readable.c.id))
@@ -2102,7 +2196,10 @@ async def _audited_content(
                 value.in_(select(hidden.c.id)),
                 and_(value.not_in(select(readable.c.id)), value.not_in(open_memory)),
             )
-        return value.in_(select(hidden.c.id))
+        return or_(
+            value.in_(select(hidden.c.id)),
+            and_(value.in_(private_history), value.not_in(select(readable.c.id))),
+        )
 
     is_memory = AuditEvent.target_type == "memory_item"
     conditions = [

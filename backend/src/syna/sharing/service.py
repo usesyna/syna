@@ -127,6 +127,8 @@ def publish_role(workspace: Workspace) -> Role | None:
 
 
 def _refusal(found: PageAccess, workspace: Workspace) -> ApiError | None:
+    if found.page.audience_id is not None:
+        return _forbidden("page.private", "Private pages cannot be published")
     if not get_settings().public_links_enabled:
         return _forbidden(
             "public_link.disabled_on_instance", "Public links are not allowed on this instance"
@@ -812,7 +814,10 @@ def manageable_links(principal: Principal, workspace_id: uuid.UUID) -> Select:
         select(PublicLink, Page.title)
         .join(Page, Page.id == PublicLink.page_id)
         .join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .where(
             PublicLink.workspace_id == workspace_id,
@@ -960,6 +965,7 @@ async def _active_links(
 
 _REASONS = {
     "page.change_level": "level_changed",
+    "page.change_privacy": "privacy_changed",
     "page.trash": "trashed",
     "page.move": "moved",
     "page.purge": "purged",
@@ -982,6 +988,11 @@ async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
             for link in links:
                 if link.page_id in moved_ids:
                     await _suspend(session, link, SuspendReason.MOVED)
+    elif event.action == "page.change_privacy" and event.metadata["private"]:
+        affected = set(event.payload["page_ids"])
+        for link in links:
+            if link.page_id in affected:
+                await revoke(session, link)
     elif event.action in ("page.trash", "page.change_level"):
         page_ids = {uuid.UUID(str(page_id)) for page_id in event.payload.get("page_ids") or []}
         levels = dict(
@@ -1073,7 +1084,8 @@ async def _on_settings_change(session: AsyncSession, event: events.Event) -> Non
 
 
 events.subscribe(
-    _on_page_change, actions=["page.change_level", "page.trash", "page.move", "page.purge"]
+    _on_page_change,
+    actions=["page.change_privacy", "page.change_level", "page.trash", "page.move", "page.purge"],
 )
 events.subscribe(_on_content_change, actions=["page.change_content"])
 events.subscribe(

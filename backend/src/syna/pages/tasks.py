@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, permissions
 from syna.db import SessionLocal
-from syna.pages import mirror, service, verification
+from syna.pages import mirror, privacy, service, verification
 from syna.pages.models import Page
 
 # A marked page is given this long to be synced before the sweeper takes over.
@@ -48,6 +48,7 @@ async def sweep_memory_sync(session: AsyncSession) -> int:
 @jobs.periodic("pages.purge_trash", cron="23 3 * * *")
 async def purge_trash() -> None:
     async with SessionLocal() as session:
+        await privacy.trash_closed(session)
         await service.purge_expired_trash(session)
         await session.commit()
 

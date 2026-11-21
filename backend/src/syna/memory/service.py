@@ -1624,6 +1624,7 @@ async def mirror_page(
     updated_at: datetime | None = None,
     source_type: str = PAGE_SOURCE_TYPE,
     item_type: str = "page",
+    audience_id: uuid.UUID | None = None,
 ) -> MemoryItem:
     """Create or refresh the memory item that mirrors a page (kind ``page``).
 
@@ -1642,6 +1643,7 @@ async def mirror_page(
     if mirror is None:
         mirror = MemoryItem(
             kind=MemoryKind.PAGE,
+            audience_id=audience_id,
             workspace_id=project.workspace_id,
             project_id=project.id,
             level_rank=level_rank,
@@ -1665,6 +1667,8 @@ async def mirror_page(
         await _emit(session, "create", mirror, item_type=mirror.item_type)
         return mirror
 
+    if mirror.audience_id != audience_id:
+        await set_audience(session, [mirror.id], audience_id)
     if mirror.workspace_id != project.workspace_id:
         raise RuleViolation("Content cannot be moved across workspaces")
     changed = []

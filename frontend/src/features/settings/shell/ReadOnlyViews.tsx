@@ -1,4 +1,4 @@
-import { Lock } from 'lucide-react'
+import { Eye } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLevels } from '@/api/hooks'
@@ -16,7 +16,7 @@ const UNLIMITED_CLEARANCE = 2147483647
 
 /*
  * What a member who manages nothing reads of a workspace's settings: the rules that apply to
- * them, from `GET /rules`, never the admins' own controls. Each value carries a lock.
+ * them, from `GET /rules`, never the admins' own controls.
  */
 
 function Row({
@@ -38,7 +38,7 @@ function Row({
       </div>
       <div className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-fg-muted sm:justify-end">
         {children}
-        {lock ? <Lock aria-hidden className="size-3.5 shrink-0 text-fg-subtle" /> : null}
+        {lock ? <Eye aria-hidden className="size-3.5 shrink-0 text-fg-subtle" /> : null}
       </div>
     </div>
   )

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
 from syna.audiences.models import AudienceMember
+from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.config import get_settings
@@ -295,6 +296,28 @@ async def still_covered(session: AsyncSession, principal: Principal, export: Exp
         return False
     level = contents["level_rank"]
     if level is not None and any(clearances[project] < level for project in project_ids):
+        return False
+    if "page_ids" in contents:
+        # Recheck the actual rows: pages and facts can gain a private audience after packing.
+        for ids, stmt, column in (
+            (contents["page_ids"], visible_pages(principal), Page.id),
+            (contents["item_ids"], access.readable_items(principal), MemoryItem.id),
+        ):
+            for start in range(0, len(ids), _BATCH):
+                batch = [uuid.UUID(value) for value in ids[start : start + _BATCH]]
+                present = await session.scalars(
+                    stmt.with_only_columns(column).where(column.in_(batch))
+                )
+                if set(batch) != set(present):
+                    return False
+    elif await session.scalar(
+        select(AuditEvent.id)
+        .where(
+            AuditEvent.workspace_id == export.workspace_id,
+            AuditEvent.action == "page.change_privacy",
+        )
+        .limit(1)
+    ):
         return False
     audience_ids = {uuid.UUID(value) for value in contents["audience_ids"]}
     if audience_ids:
@@ -1114,6 +1137,8 @@ def _contents(
         "project_ids": sorted(
             str(project_id) for project_id in content.projects.keys() | content.source_projects
         ),
+        "page_ids": sorted(str(page.id) for page in content.pages),
+        "item_ids": sorted(str(item_id) for item_id in content.items),
         "audience_ids": sorted(str(audience_id) for audience_id in content.audience_ids),
     }
 

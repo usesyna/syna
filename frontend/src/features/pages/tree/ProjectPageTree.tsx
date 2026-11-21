@@ -53,6 +53,7 @@ import {
 } from '../api'
 import type { MoveTarget, PageNode, WhiteboardNode } from '../api'
 import { DuplicateItems } from '../DuplicateItems'
+import { LockKeyhole } from 'lucide-react'
 import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
 import { pageIdIn, usePageActions } from '../usePageActions'
@@ -796,6 +797,9 @@ function PageRow({
           icon={page.icon}
           className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-secondary-text"
         />
+        {page.private ? (
+          <LockKeyhole aria-label={t('privacy.private')} className="size-3 text-fg-subtle" />
+        ) : null}
         {renaming ? (
           <RenameField page={page} onDone={() => setRenaming(false)} />
         ) : (
@@ -827,6 +831,12 @@ function PageRow({
                   />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="min-w-44">
+                  <DropdownMenuItem
+                    icon={<LockKeyhole aria-hidden />}
+                    onSelect={() => actions.createPage(page.id, true)}
+                  >
+                    {t('privacy.new')}
+                  </DropdownMenuItem>
                   <NewInsideItems context={context} page={page} />
                 </DropdownMenuContent>
               </DropdownMenu>

@@ -248,7 +248,18 @@
     "filterRevisionConflict": "Il filtro salvato o la struttura del database sono cambiati. Controlla il filtro attuale e riprova.",
     "factRevisionConflict": "Il fatto è cambiato. Rileggilo prima di approvarlo.",
     "crossSite": "Syna ha rifiutato questa modifica perché la pagina non è stata aperta dall'indirizzo di Syna. Apri Syna dal suo indirizzo abituale e riprova; se continua, avvisa chi la gestisce.",
-    "withDetail": "Il server ha rifiutato la richiesta: {{detail}}"
+    "withDetail": "Il server ha rifiutato la richiesta: {{detail}}",
+    "pagePrivate": "Le pagine private non possono essere pubblicate tramite link.",
+    "pagePrivateFiles": "I file appartengono al progetto. Per una pagina privata usa un documento senza file del progetto.",
+    "pagePrivateOwner": "Solo chi possiede la pagina privata può modificarne la condivisione.",
+    "pagePrivateAuthor": "Solo chi ha scritto la pagina o amministra il progetto può renderla privata.",
+    "pagePrivateParent": "Le sottopagine ereditano il pubblico della pagina privata superiore. Modifica la condivisione sulla pagina superiore o sposta prima la pagina.",
+    "pagePrivateIneligible": "Ogni persona deve avere accesso al progetto e un livello sufficiente per questa pagina.",
+    "pagePrivateTree": "La condivisione richiede un albero di documenti con lo stesso pubblico.",
+    "pagePrivateDocOnly": "Solo le pagine documento possono essere private.",
+    "pagePrivateMove": "Le pagine private restano nel loro progetto.",
+    "pagePrivateCopy": "Le pagine private non possono essere duplicate.",
+    "pagePrivateEvidence": "Un fatto contiene prove provenienti da un altro pubblico privato."
   },
   "load": {
     "title": "Non è stato possibile caricarlo",

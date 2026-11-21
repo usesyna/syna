@@ -173,6 +173,7 @@ class PageTarget:
                 Page.workspace_id,
                 Page.project_id,
                 Page.level_rank,
+                Page.audience_id,
                 Page.created_by_id,
                 Page.version,
                 Page.title,
@@ -181,7 +182,9 @@ class PageTarget:
             )
             .join(
                 scope,
-                permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+                permissions.content_visible(
+                    principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+                ),
             )
             .where(Page.id.in_(ids), Page.trashed_at.is_(None))
         )
@@ -193,6 +196,7 @@ class PageTarget:
                 project_id=row.project_id,
                 level_rank=row.level_rank,
                 role=Role(row.role),
+                audience_id=row.audience_id,
                 owner_id=row.created_by_id,
                 version=row.version,
                 title=row.title,
@@ -216,6 +220,7 @@ class PageTarget:
             project_id=page.project_id,
             level_rank=page.level_rank,
             role=Role.VIEWER,
+            audience_id=page.audience_id,
             owner_id=page.created_by_id,
             version=page.version,
         )

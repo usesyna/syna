@@ -4277,6 +4277,18 @@
             ],
             "description": "Defaults to the project's default level.",
             "title": "Level Rank"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
           }
         },
         "required": [
@@ -12350,7 +12362,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a conversation.",
+            "description": "For a page or conversation.",
             "title": "Is Private"
           },
           "kind": {
@@ -20015,6 +20027,10 @@
             ],
             "title": "Parent Id"
           },
+          "private": {
+            "title": "Private",
+            "type": "boolean"
+          },
           "title": {
             "maxLength": 255,
             "title": "Title",
@@ -20248,6 +20264,11 @@
             ],
             "title": "Parent Id"
           },
+          "private": {
+            "default": false,
+            "title": "Private",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -20331,6 +20352,7 @@
           }
         },
         "required": [
+          "private",
           "node",
           "id",
           "project_id",
@@ -20708,6 +20730,11 @@
             ],
             "title": "Parent Id"
           },
+          "private": {
+            "default": false,
+            "title": "Private",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -20783,6 +20810,7 @@
           }
         },
         "required": [
+          "private",
           "node",
           "id",
           "project_id",
@@ -20864,6 +20892,11 @@
             ],
             "title": "Parent Id"
           },
+          "private": {
+            "default": false,
+            "title": "Private",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -20881,6 +20914,7 @@
           }
         },
         "required": [
+          "private",
           "node",
           "id",
           "project_id",
@@ -20993,6 +21027,11 @@
             ],
             "title": "Parent Id"
           },
+          "private": {
+            "default": false,
+            "title": "Private",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -21068,6 +21107,7 @@
           }
         },
         "required": [
+          "private",
           "node",
           "id",
           "project_id",
@@ -21135,6 +21175,91 @@
           "owner_id"
         ],
         "title": "PageOwnerUpdate",
+        "type": "object"
+      },
+      "PagePrivacy": {
+        "properties": {
+          "owner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PrivatePagePerson"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "owner_id",
+          "people"
+        ],
+        "title": "PagePrivacy",
+        "type": "object"
+      },
+      "PagePrivacyChange": {
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "member_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Member Ids",
+            "type": "array",
+            "uniqueItems": true
+          },
+          "mode": {
+            "enum": [
+              "author",
+              "self",
+              "project",
+              "members"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "PagePrivacyChange",
+        "type": "object"
+      },
+      "PagePrivacyPreview": {
+        "properties": {
+          "gained": {
+            "items": {
+              "$ref": "#/components/schemas/PageAudienceMember"
+            },
+            "title": "Gained",
+            "type": "array"
+          },
+          "lost": {
+            "items": {
+              "$ref": "#/components/schemas/PageAudienceMember"
+            },
+            "title": "Lost",
+            "type": "array"
+          }
+        },
+        "required": [
+          "gained",
+          "lost"
+        ],
+        "title": "PagePrivacyPreview",
         "type": "object"
       },
       "PageQuestion": {
@@ -22371,6 +22496,35 @@
           "date"
         ],
         "title": "PresetViewOut",
+        "type": "object"
+      },
+      "PrivatePagePerson": {
+        "properties": {
+          "eligible": {
+            "title": "Eligible",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reader": {
+            "title": "Reader",
+            "type": "boolean"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "eligible",
+          "reader"
+        ],
+        "title": "PrivatePagePerson",
         "type": "object"
       },
       "ProblemCode": {
@@ -27202,7 +27356,7 @@
             ]
           },
           "private": {
-            "description": "Only the participants of a conversation the caller is part of can read it.",
+            "description": "Only members of its private audience can read it.",
             "title": "Private",
             "type": "boolean"
           },
@@ -59484,6 +59638,156 @@
         ]
       }
     },
+    "/api/v1/pages/{page_id}/privacy": {
+      "get": {
+        "operationId": "page_privacy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagePrivacy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Page Privacy",
+        "tags": [
+          "pages"
+        ]
+      },
+      "put": {
+        "operationId": "change_privacy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PagePrivacyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagePrivacyPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Change Privacy",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
     "/api/v1/pages/{page_id}/public-link": {
       "delete": {
         "description": "End the link for good. Any editor of the page may take it offline.",
@@ -63196,6 +63500,91 @@
         "summary": "Create Page From Template",
         "tags": [
           "page templates"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/private-pages": {
+      "get": {
+        "operationId": "my_private_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PageOut"
+                  },
+                  "title": "Response My Private Pages",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "My Private Pages",
+        "tags": [
+          "pages"
         ]
       }
     },

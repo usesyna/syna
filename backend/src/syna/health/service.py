@@ -60,7 +60,13 @@ def _usage(principal: Principal, workspace_id: uuid.UUID) -> tuple[ColumnElement
         .join(citing, citing.id == PageReference.page_id)
         .join(
             scope,
-            permissions.content_visible(principal, scope, citing.project_id, citing.level_rank),
+            permissions.content_visible(
+                principal,
+                scope,
+                citing.project_id,
+                citing.level_rank,
+                audience_id=citing.audience_id,
+            ),
         )
         .where(
             citing.trashed_at.is_(None),
@@ -110,10 +116,13 @@ def _stale(
             backlinks.label("backlinks"),
             citations.label("citations"),
         )
+        .select_from(Page)
         .join(
             scope,
             and_(
-                permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+                permissions.content_visible(
+                    principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+                ),
                 scope.c.role.in_(access.EDITOR_ROLES),
             ),
         )

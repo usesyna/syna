@@ -625,3 +625,17 @@ async def test_acceptance_waits_for_the_inviter_leaving_and_grants_nothing(
         )
     )
     assert set(members) == stays
+
+
+async def test_conversion_preview_excludes_private_page_count(world: World, guest: Actor) -> None:
+    result = await world.editor.client.post(
+        f"/projects/{world.general}/pages",
+        json={"private": True, "title": "Notes", "level_rank": 0},
+    )
+    assert result.status_code == 201
+    preview = await world.owner.client.get(
+        f"/workspaces/{world.acme}/guests/{guest.id}/conversion",
+        params={"role": "viewer", "clearance_rank": 0},
+    )
+    assert preview.status_code == 200
+    assert preview.json()["pages"] == 0

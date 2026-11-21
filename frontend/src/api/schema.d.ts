@@ -5625,6 +5625,24 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/privacy': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Page Privacy */
+    get: operations['page_privacy']
+    /** Change Privacy */
+    put: operations['change_privacy']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/public-link': {
     parameters: {
       query?: never
@@ -6261,6 +6279,23 @@ export interface paths {
     put?: never
     /** Create Page From Template */
     post: operations['create_page_from_template']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/private-pages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** My Private Pages */
+    get: operations['my_private_pages']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -9947,6 +9982,8 @@ export interface components {
        * @description Defaults to the project's default level.
        */
       level_rank?: number | null
+      /** Page Id */
+      page_id?: string | null
     }
     /** Body_upload_memory_files */
     Body_upload_memory_files: {
@@ -13231,7 +13268,7 @@ export interface components {
       icon: string | null
       /**
        * Is Private
-       * @description For a conversation.
+       * @description For a page or conversation.
        */
       is_private: boolean | null
       /**
@@ -16431,6 +16468,8 @@ export interface components {
       level_rank?: number | null
       /** Parent Id */
       parent_id?: string | null
+      /** Private */
+      private?: boolean
       /** Title */
       title?: string
     }
@@ -16545,6 +16584,11 @@ export interface components {
       node: 'page'
       /** Parent Id */
       parent_id: string | null
+      /**
+       * Private
+       * @default false
+       */
+      private: boolean
       /**
        * Project Id
        * Format: uuid
@@ -16757,6 +16801,11 @@ export interface components {
       /** Parent Id */
       parent_id: string | null
       /**
+       * Private
+       * @default false
+       */
+      private: boolean
+      /**
        * Project Id
        * Format: uuid
        */
@@ -16827,6 +16876,11 @@ export interface components {
       /** Parent Id */
       parent_id: string | null
       /**
+       * Private
+       * @default false
+       */
+      private: boolean
+      /**
        * Project Id
        * Format: uuid
        */
@@ -16892,6 +16946,11 @@ export interface components {
       /** Parent Id */
       parent_id: string | null
       /**
+       * Private
+       * @default false
+       */
+      private: boolean
+      /**
        * Project Id
        * Format: uuid
        */
@@ -16948,6 +17007,32 @@ export interface components {
     PageOwnerUpdate: {
       /** Owner Id */
       owner_id: string | null
+    }
+    /** PagePrivacy */
+    PagePrivacy: {
+      /** Owner Id */
+      owner_id: string | null
+      /** People */
+      people: components['schemas']['PrivatePagePerson'][]
+    }
+    /** PagePrivacyChange */
+    PagePrivacyChange: {
+      /** Confirm */
+      confirm?: boolean
+      /** Member Ids */
+      member_ids?: string[]
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: 'author' | 'self' | 'project' | 'members'
+    }
+    /** PagePrivacyPreview */
+    PagePrivacyPreview: {
+      /** Gained */
+      gained: components['schemas']['PageAudienceMember'][]
+      /** Lost */
+      lost: components['schemas']['PageAudienceMember'][]
     }
     /** PageQuestion */
     PageQuestion: {
@@ -17402,6 +17487,20 @@ export interface components {
       layout: components['schemas']['DatabaseViewLayout']
       /** Name */
       name: string
+    }
+    /** PrivatePagePerson */
+    PrivatePagePerson: {
+      /** Eligible */
+      eligible: boolean
+      /** Name */
+      name: string
+      /** Reader */
+      reader: boolean
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
     }
     /**
      * ProblemCode
@@ -19434,7 +19533,7 @@ export interface components {
       page_verification: components['schemas']['VerificationState'] | null
       /**
        * Private
-       * @description Only the participants of a conversation the caller is part of can read it.
+       * @description Only members of its private audience can read it.
        */
       private: boolean
       /**
@@ -39619,6 +39718,108 @@ export interface operations {
       }
     }
   }
+  page_privacy: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PagePrivacy']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  change_privacy: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PagePrivacyChange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PagePrivacyPreview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_public_link: {
     parameters: {
       query?: never
@@ -42098,6 +42299,64 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  my_private_pages: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut'][]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

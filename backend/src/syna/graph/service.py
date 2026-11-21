@@ -155,7 +155,11 @@ class _Reader:
             .join(
                 self.scope,
                 permissions.content_visible(
-                    self.principal, self.scope, Page.project_id, Page.level_rank
+                    self.principal,
+                    self.scope,
+                    Page.project_id,
+                    Page.level_rank,
+                    audience_id=Page.audience_id,
                 ),
             )
             .where(Page.workspace_id == self.workspace_id, Page.trashed_at.is_(None))

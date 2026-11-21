@@ -938,7 +938,10 @@ async def _page_icons(
     found = await session.execute(
         select(Page.id, Page.project_id, Page.icon)
         .join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .where(
             Page.id.in_({page_id for page_id, _ in named}),

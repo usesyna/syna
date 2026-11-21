@@ -500,6 +500,7 @@ async def conversion_preview(
     project_ids = [row.id for row in projects]
     pages = await session.scalar(
         select(func.count()).where(
+            Page.audience_id.is_(None),
             Page.project_id.in_(project_ids),
             Page.level_rank <= clearance_rank,
             Page.trashed_at.is_(None),

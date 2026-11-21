@@ -73,9 +73,7 @@ class SearchHitOut(BaseModel):
     source_type: str
     item_type: str
     level_rank: int
-    private: bool = Field(
-        description="Only the participants of a conversation the caller is part of can read it."
-    )
+    private: bool = Field(description="Only members of its private audience can read it.")
     author_name: str | None
     occurred_at: datetime
     origin: FactOrigin | None = Field(description="Facts only: auto-extracted or written by hand.")

@@ -61,9 +61,13 @@ async def _paths(
     scope = permissions.access_scope_cte(principal)
     rows = await session.execute(
         select(ancestors.c.start, Page.id, Page.title, Page.icon)
+        .select_from(Page)
         .join(ancestors, ancestors.c.node == Page.id)
         .join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .order_by(ancestors.c.start, ancestors.c.depth.desc())
     )

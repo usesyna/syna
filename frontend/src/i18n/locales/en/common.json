@@ -248,7 +248,18 @@
     "filterRevisionConflict": "The saved filter or database schema has changed. Review the current filter and try again.",
     "factRevisionConflict": "The fact changed. Read it again before approving.",
     "crossSite": "Syna refused this change because the page wasn't opened from Syna's own address. Open Syna from its usual address and try again; if it keeps happening, tell whoever runs it.",
-    "withDetail": "The server refused this: {{detail}}"
+    "withDetail": "The server refused this: {{detail}}",
+    "pagePrivate": "Private pages cannot be published by link.",
+    "pagePrivateFiles": "Files belong to the project. Use a document without project files for a private page.",
+    "pagePrivateOwner": "Only the private page owner can change sharing.",
+    "pagePrivateAuthor": "Only the author or a project administrator can make this page private.",
+    "pagePrivateParent": "Subpages inherit the private parent’s audience. Change sharing on the parent or move the page first.",
+    "pagePrivateIneligible": "Each person needs access to the project and clearance for this page.",
+    "pagePrivateTree": "Sharing requires a tree of documents with the same audience.",
+    "pagePrivateDocOnly": "Only document pages can be private.",
+    "pagePrivateMove": "Private pages stay in their project.",
+    "pagePrivateCopy": "Private pages cannot be duplicated.",
+    "pagePrivateEvidence": "A fact has evidence from another private audience."
   },
   "load": {
     "title": "This couldn't be loaded",

@@ -150,7 +150,12 @@ def source_of(row: ContentRow) -> Source:
             )
         case Page():
             return Source(
-                SourceKind.PAGE, row.id, row.workspace_id, row.project_id, row.level_rank, None
+                SourceKind.PAGE,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                row.audience_id,
             )
         case Whiteboard():
             return Source(

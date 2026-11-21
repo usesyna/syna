@@ -10,7 +10,8 @@ from pydantic import BaseModel, ConfigDict
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
-from syna.errors import responses
+from syna.errors import ApiError, responses
+from syna.pages import service as pages
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service
 from syna.storage.download import INLINE_TYPES, content_response
@@ -60,11 +61,21 @@ async def upload_attachment(
     file: UploadFile,
     access: Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))],
     session: SessionDep,
+    principal: PrincipalDep,
+    page_id: Annotated[uuid.UUID | None, Form()] = None,
     level_rank: Annotated[
         int | None, Form(ge=0, description="Defaults to the project's default level.")
     ] = None,
 ) -> AttachmentOut:
     """Upload a file into a project, at a level within the caller's clearance."""
+    if page_id is not None:
+        found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+        found = await pages.lock_for_content(session, found)
+        if found.page.project_id != access.project_id:
+            raise ApiError(404, "page.not_found", "Page not found")
+        if found.page.audience_id is not None:
+            raise ApiError(409, "page.private_files", "Private pages cannot upload project files")
+        level_rank = max(level_rank or 0, found.page.level_rank)
     attachment = await service.create_attachment(
         session,
         access,

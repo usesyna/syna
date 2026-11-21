@@ -521,5 +521,30 @@
     "noCitations": "A reference to this page stays out of the inserted text.",
     "leftOut": "Some material was left out. The answer may be incomplete.",
     "openAsk": "Ask across all memory"
+  },
+  "privacy": {
+    "share": "Share",
+    "make": "Make private",
+    "gained": "People who gain access",
+    "lost": "People who lose access",
+    "nobody": "Nobody",
+    "visibility": "Who can see this page",
+    "people": "Selected people",
+    "publish": "Make project page",
+    "author": "Private for {{name}}",
+    "original": "the author",
+    "self": "Private for you",
+    "clearance": "Insufficient clearance",
+    "back": "Back",
+    "close": "Close",
+    "confirm": "Confirm",
+    "preview": "Preview access",
+    "chipOnly": "Only you",
+    "chipShared": "You and {{names}}",
+    "visible": "Visible to you and {{names}}",
+    "only": "Only you can see this page",
+    "private": "Private",
+    "mine": "My private pages",
+    "new": "New private page"
   }
 }

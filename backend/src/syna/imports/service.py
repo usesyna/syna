@@ -145,6 +145,8 @@ async def _check_target(
                 "Parent page not found in this project",
             )
         permissions.ensure_role(found.access, Role.EDITOR)
+        if found.page.audience_id is not None:
+            raise _conflict("page.private_files", "Project imports require a project page")
         if found.page.kind is not PageKind.DOC:
             raise _conflict("import.parent_not_doc", "Pages can only be imported under a doc page")
         floor = default = found.page.level_rank
@@ -305,7 +307,10 @@ async def visible_report(
     pages = await session.execute(
         select(Page.id, scope.c.project_id.is_not(None).label("readable"))
         .outerjoin(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .where(or_(Page.id.in_(created), Page.id.in_(select(tree.c.id))))
     )

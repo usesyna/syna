@@ -25,6 +25,7 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 class PageNode(BaseModel):
     """A page as it appears in the tree."""
 
+    private: bool = False
     node: Literal["page"] = Field(
         default="page", description="What the node is: a page, or a whiteboard under a page."
     )
@@ -164,6 +165,7 @@ class PageDisplayOverrides(BaseModel):
 
 
 class PageCreate(BaseModel):
+    private: bool = False
     title: Title = ""
     kind: PageKind = PageKind.DOC
     icon: Icon | None = None
@@ -487,3 +489,24 @@ class ReferenceCandidate(BaseModel):
     item_kind: MemoryKind | None = Field(default=None, description="Memory items only.")
     page_kind: PageKind | None = Field(default=None, description="Pages only.")
     icon: str | None = None
+
+
+class PrivatePagePerson(PageAudienceMember):
+    eligible: bool
+    reader: bool
+
+
+class PagePrivacy(BaseModel):
+    owner_id: uuid.UUID | None
+    people: list[PrivatePagePerson]
+
+
+class PagePrivacyChange(BaseModel):
+    mode: Literal["author", "self", "project", "members"]
+    member_ids: set[uuid.UUID] = Field(default_factory=set)
+    confirm: bool = False
+
+
+class PagePrivacyPreview(BaseModel):
+    gained: list[PageAudienceMember]
+    lost: list[PageAudienceMember]

@@ -37,8 +37,8 @@
   "results": {
     "label": "Results",
     "untitled": "Untitled",
-    "private": "Private conversation",
-    "privateHelp": "Only the people in this conversation can find it.",
+    "private": "Private",
+    "privateHelp": "Only people with access to this content can find it.",
     "openInSource": "Open in {{source}}, in a new tab",
     "openInSourceHint": "Open in {{source}} (o)",
     "loadingMore": "Loading more results",

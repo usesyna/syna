@@ -348,6 +348,8 @@ async def _parent_page(
             "whiteboard.parent_not_found",
             "The page to put the whiteboard under was not found in this project",
         )
+    if found.page.audience_id is not None:
+        raise ApiError(409, "page.private_doc_only", "Only document pages can be private")
     if found.page.kind is PageKind.DATABASE:
         raise ApiError(
             status.HTTP_409_CONFLICT,

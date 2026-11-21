@@ -73,7 +73,7 @@ class FavouriteOut(BaseModel):
     )
     page_kind: Literal["doc", "database", "whiteboard", "row"] | None = None
     conversation_kind: Literal["channel", "direct", "group"] | None = None
-    is_private: bool | None = Field(default=None, description="For a conversation.")
+    is_private: bool | None = Field(default=None, description="For a page or conversation.")
     project: FavouriteProject | None = Field(
         default=None,
         description="Where it lives (a project: itself); None for a direct conversation, "
@@ -168,9 +168,12 @@ async def _resolve(
         scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
         rows = await session.execute(
             select(Page, Project.name, Project.slug)
+            .select_from(Page)
             .join(
                 scope,
-                permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+                permissions.content_visible(
+                    principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+                ),
             )
             .join(Project, Project.id == Page.project_id)
             .where(Page.id.in_(ids["page"]), Page.trashed_at.is_(None))
@@ -182,6 +185,7 @@ async def _resolve(
                 kind="page",
                 target_id=page.id,
                 title=page.title,
+                is_private=page.audience_id is not None,
                 icon=page.icon,
                 page_kind=page.kind.value,
                 project=FavouriteProject(id=page.project_id, name=name, slug=slug),

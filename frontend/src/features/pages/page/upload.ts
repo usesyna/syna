@@ -15,10 +15,12 @@ export function uploadAttachment(
   projectId: string,
   levelRank: number,
   onProgress: (fraction: number) => void,
+  pageId?: string,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const body = new FormData()
     body.append('file', file)
+    if (pageId) body.append('page_id', pageId)
     body.append('level_rank', String(levelRank))
     const request = new XMLHttpRequest()
     request.open('POST', `/api/v1/projects/${projectId}/attachments`)

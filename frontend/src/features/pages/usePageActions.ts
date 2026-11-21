@@ -36,9 +36,9 @@ export function usePageActions(workspace: Workspace, project: Project) {
   const open = (pageId: string, state?: { created: boolean }) =>
     navigate(pagePaths.page(workspace.slug, project.slug, pageId), { state })
 
-  function createPage(parentId: string | null) {
+  function createPage(parentId: string | null, privatePage = false) {
     create.mutate(
-      { parent_id: parentId, title: '', kind: 'doc' },
+      { parent_id: parentId, title: '', kind: 'doc', private: privatePage },
       {
         onSuccess: (page) => void open(page.id, { created: true }),
         onError: (error) =>

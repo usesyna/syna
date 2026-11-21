@@ -56,6 +56,7 @@ const rowPage = (over: Partial<PageOut> = {}) =>
   }) as PageOut
 
 const child = (over: Partial<PageNode> = {}): PageNode => ({
+  private: false,
   node: 'page',
   id: 'sub',
   project_id: 'p1',

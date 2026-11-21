@@ -129,6 +129,12 @@ async def _readers(session: AsyncSession, page: Page, item: MemoryItem) -> int:
             on_item.c.clearance_rank >= item.level_rank,
         )
     )
+    if page.audience_id is not None:
+        stmt = stmt.where(
+            on_page.c.user_id.in_(
+                select(AudienceMember.user_id).where(AudienceMember.audience_id == page.audience_id)
+            )
+        )
     if item.audience_id is not None:
         stmt = stmt.where(
             on_page.c.user_id.in_(
@@ -304,7 +310,7 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     audience = None
     if found.access.role.at_least(Role.EDITOR):
         audience = await access.audience_size(
-            session, page.workspace_id, page.project_id, page.level_rank
+            session, page.workspace_id, page.project_id, page.level_rank, page.audience_id
         )
     return PageReferences(
         citations=await _citations(session, principal, found, items) if items else [],

@@ -9,6 +9,17 @@ import { ApiError } from './client'
  * follows the status code.
  */
 const KNOWN_CODES: Record<string, ErrorKey> = {
+  'page.private': 'pagePrivate',
+  'page.private_files': 'pagePrivateFiles',
+  'page.private_owner': 'pagePrivateOwner',
+  'page.private_author': 'pagePrivateAuthor',
+  'page.private_parent': 'pagePrivateParent',
+  'page.private_ineligible': 'pagePrivateIneligible',
+  'page.private_tree': 'pagePrivateTree',
+  'page.private_doc_only': 'pagePrivateDocOnly',
+  'page.private_move': 'pagePrivateMove',
+  'page.private_copy': 'pagePrivateCopy',
+  'page.private_evidence': 'pagePrivateEvidence',
   'request.invalid': 'invalid',
   'auth.invalid_credentials': 'invalidCredentials',
   'auth.throttled': 'throttled',
@@ -76,6 +87,17 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'pagePrivateEvidence'
+  | 'pagePrivateCopy'
+  | 'pagePrivateMove'
+  | 'pagePrivateDocOnly'
+  | 'pagePrivateTree'
+  | 'pagePrivateIneligible'
+  | 'pagePrivateParent'
+  | 'pagePrivateAuthor'
+  | 'pagePrivateOwner'
+  | 'pagePrivateFiles'
+  | 'pagePrivate'
   | 'network'
   | 'sessionEnded'
   | 'forbidden'

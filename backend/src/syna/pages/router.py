@@ -9,12 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, WebSoc
 from pycrdt import Doc
 
 from syna import errors
+from syna.audiences.models import Audience
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
 from syna.pages import (
     document,
     duplicate,
+    privacy,
     reading,
     realtime,
     references,
@@ -41,6 +43,9 @@ from syna.pages.schemas import (
     PageOut,
     PageOwner,
     PageOwnerUpdate,
+    PagePrivacy,
+    PagePrivacyChange,
+    PagePrivacyPreview,
     PageReferences,
     PageRevisionBlockRestore,
     PageRevisionComparison,
@@ -136,12 +141,41 @@ async def create_page(
         access,
         title=payload.title,
         kind=payload.kind,
+        private=payload.private,
         icon=payload.icon,
         parent_id=payload.parent_id,
         level_rank=payload.level_rank,
     )
     await session.commit()
     return await service.page_out(session, principal, page.id)
+
+
+@router.get("/projects/{project_id}/private-pages")
+async def my_private_pages(
+    access: AsProjectMember, principal: PrincipalDep, session: SessionDep
+) -> list[PageOut]:
+    ids = await session.scalars(
+        service.visible_pages(principal, project_id=access.project_id)
+        .with_only_columns(Page.id)
+        .join(Audience, Audience.id == Page.audience_id)
+        .where(Audience.page_owner_id == principal.user_id, Page.trashed_at.is_(None))
+        .order_by(Page.title, Page.id)
+    )
+    return [await service.page_out(session, principal, page_id) for page_id in ids]
+
+
+@router.get("/pages/{page_id}/privacy")
+async def page_privacy(found: Readable, session: SessionDep) -> PagePrivacy:
+    return await privacy.details(session, found)
+
+
+@router.put("/pages/{page_id}/privacy", responses=errors.responses(409, 422))
+async def change_privacy(
+    found: Editable, payload: PagePrivacyChange, session: SessionDep
+) -> PagePrivacyPreview:
+    preview = await privacy.change(session, found, payload)
+    await session.commit()
+    return preview
 
 
 @router.get("/pages/{page_id}")

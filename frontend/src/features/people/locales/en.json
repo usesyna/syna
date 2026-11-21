@@ -109,13 +109,13 @@
   },
   "remove": {
     "title": "Remove {{name}} from the workspace?",
-    "body": "{{name}} loses access at once, leaves every project of this workspace and their access tokens for it are revoked. What they wrote stays. To come back they'll need a new invitation.",
+    "body": "{{name}} loses access at once, leaves every project of this workspace and their access tokens for it are revoked. What they wrote stays. To come back they'll need a new invitation. Private pages stay closed and go to the trash after 30 days.",
     "confirm": "Remove",
     "done": "{{name}} removed from the workspace"
   },
   "leave": {
     "title": "Leave {{workspace}}?",
-    "body": "You lose access to {{workspace}} at once, including its projects, and your access tokens for it are revoked. What you wrote stays. To come back you'll need a new invitation.",
+    "body": "You lose access to {{workspace}} at once, including its projects, and your access tokens for it are revoked. What you wrote stays. To come back you'll need a new invitation. Private pages stay closed and go to the trash after 30 days.",
     "confirm": "Leave workspace",
     "done": "You left {{workspace}}"
   },

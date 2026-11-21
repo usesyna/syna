@@ -160,7 +160,9 @@
     "scheduled_message_failed": "Un messaggio programmato non è stato inviato. Aprilo per correggerlo o inviarlo subito.",
     "scheduled_message_failed_place": "Un messaggio programmato per {{place}} non è stato inviato. Aprilo per correggerlo o inviarlo subito.",
     "other": "ha novità per te",
-    "other_place": "ha novità per te in {{place}}"
+    "other_place": "ha novità per te in {{place}}",
+    "page_made_private": "ha reso privata una pagina che hai scritto",
+    "page_made_private_place": "ha reso privata una pagina che hai scritto"
   },
   "unsubscribe": {
     "documentTitle": "Notifiche via email",

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Lock, Search, ServerCog, Trash2, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, Search, ServerCog, Trash2, Users } from 'lucide-react'
 import { useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -118,7 +118,7 @@ function Sub({ children, className }: { children: ReactNode; className?: string 
 function ReadOnlyMark() {
   const { t } = useTranslation('settings')
   return (
-    <Lock
+    <Eye
       role="img"
       aria-label={t('shell.readOnly')}
       className={cn(iconSm, 'ml-auto shrink-0 text-fg-subtle')}

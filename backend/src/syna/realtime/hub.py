@@ -767,6 +767,7 @@ _REVOKING = _ACCESS_CHANGED | {
     "conversation.change_level",
     # Pages, databases and their rows, whiteboards.
     "page.change_level",
+    "page.change_privacy",
     "page.move",
     "page.trash",
     "page.purge",

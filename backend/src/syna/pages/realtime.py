@@ -1184,6 +1184,7 @@ async def announce_access_changed(session: AsyncSession | None = None) -> None:
 # The pages and whiteboards services check the room of the content they change themselves.
 ACCESS_EVENTS = frozenset(
     {
+        "page.change_privacy",
         "member.change_clearance",
         "member.change_role",
         "member.change_status",

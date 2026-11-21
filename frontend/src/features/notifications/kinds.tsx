@@ -26,6 +26,7 @@ export const KNOWN = [
   'comment_thread_opened',
   'comment_thread_resolved',
   'claude_code_tasks',
+  'page_made_private',
   'scheduled_message_failed',
   'page_verification_expired',
 ] as const
@@ -48,6 +49,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   comment_thread_opened: MessageSquare,
   comment_thread_resolved: Check,
   claude_code_tasks: Plus,
+  page_made_private: MessageSquare,
   scheduled_message_failed: AlertTriangle,
   page_verification_expired: Clock3,
   other: MessageSquare,
