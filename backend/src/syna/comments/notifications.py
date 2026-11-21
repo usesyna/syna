@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions, weblinks
+from syna import derived, events, permissions, weblinks
 from syna.comments import targets
 from syna.comments.models import Comment, CommentThread
 from syna.memory import access
@@ -58,8 +58,19 @@ class _TargetSource:
         self.name = name
 
     def tenancy(self) -> Select:
-        model = Page if self.name == "page" else MemoryItem
-        return select(model.id, model.workspace_id, model.project_id)
+        if self.name == "page":
+            return select(Page.id, Page.workspace_id, Page.project_id)
+        inputs = derived.item_inputs
+        tenancies = (
+            select(MemoryItem.id, MemoryItem.workspace_id, MemoryItem.project_id)
+            .union(
+                select(inputs.c.item_id, Project.workspace_id, Project.id).join(
+                    Project, Project.id == inputs.c.project_id
+                )
+            )
+            .subquery()
+        )
+        return select(tenancies.c.id, tenancies.c.workspace_id, tenancies.c.project_id)
 
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
         if self.name == "page":

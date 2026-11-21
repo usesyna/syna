@@ -329,18 +329,18 @@ async def _sender(session: AsyncSession, row: ScheduledMessage) -> Principal | N
 async def send_now(
     session: AsyncSession, principal: Principal, row: ScheduledMessage
 ) -> ScheduledMessage:
-    """Post it now at the request of the caller, for whom it is then sent."""
-    if row.state is ScheduledState.SENT:
-        return row
-    row.token_id = principal.token_id
-    row.state = ScheduledState.PENDING
-    return await send(session, row)
+    return await send(session, row, requested_by=principal)
 
 
-async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage:
-    """Post it now as its author, or record why it cannot be posted. The row is locked."""
-    if row.state is not ScheduledState.PENDING:
+async def send(
+    session: AsyncSession, row: ScheduledMessage, *, requested_by: Principal | None = None
+) -> ScheduledMessage:
+    """Post as the author or with the caller's credential. The scheduled row is locked."""
+    if requested_by is None and row.state is not ScheduledState.PENDING:
         return row
+    # Lock the account before the workspace, in the same order as workspace trash.
+    # Membership, conversation and token locks keep the sender's access stable through posting.
+    await lock_person(session, row.author_id, row.workspace_id)
     tenancy = (
         await session.execute(
             select(Conversation.workspace_id, Conversation.project_id).where(
@@ -348,12 +348,15 @@ async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage
             )
         )
     ).one_or_none()
-    if tenancy is not None and not await permissions.lock_active_tenancy(session, *tenancy):
+    if tenancy is None or not await permissions.lock_active_tenancy(session, *tenancy):
+        if requested_by is not None:
+            raise _not_found()
         return row
-    # The author's membership and account, then the conversation, as posting locks it, then
-    # the token: a member removed or suspended, an account deactivated or a token revoked
-    # while the send waited for them is seen below, when sender and access are resolved.
-    await lock_person(session, row.author_id, row.workspace_id)
+    if row.state is ScheduledState.SENT:
+        return row
+    if requested_by is not None:
+        row.token_id = requested_by.token_id
+        row.state = ScheduledState.PENDING
     await session.execute(
         select(Conversation.id)
         .where(Conversation.id == row.conversation_id)

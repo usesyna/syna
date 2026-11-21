@@ -99,7 +99,7 @@ class Source(Protocol):
     name: str
 
     def tenancy(self) -> Select:
-        """Source id, workspace id and project id for internal delivery scheduling."""
+        """Source id and the workspace and project pairs needed for delivery."""
         ...
 
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:

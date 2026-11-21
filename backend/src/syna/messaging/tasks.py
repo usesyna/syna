@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.db import SessionLocal
+from syna.messaging import guests as _guests  # noqa: F401 - registers guest invite checks
 from syna.messaging import mirror, scheduled, unread
 from syna.messaging.models import (
     Conversation,

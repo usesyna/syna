@@ -87,20 +87,21 @@ test('offline edits survive the read-only snapshot and sync after restore', asyn
   const editor = page.locator('.syna-editor [contenteditable=true]').first()
   await expect(editor).toContainText('Procedures for reviewers')
   await expect(page.getByRole('main').getByText('Saved', { exact: true })).toBeVisible()
+  const status = page.getByRole('button', { name: 'Unverified', exact: true })
+  const verification = page.getByRole('dialog', { name: 'Verification' })
+  const verify = verification.getByRole('button', { name: 'Verify page' })
   mode = 'offline'
   for (const socket of connected) await socket.close({ code: 4000 })
   await expect(page.getByText('Offline, reconnecting', { exact: true })).toBeVisible()
   await editor.click()
-  await page.keyboard.type('Keep this offline edit')
+  await page.keyboard.insertText('Keep this offline edit')
   await expect(editor).toContainText('Keep this offline edit')
   mode = 'snapshot'
   await page.clock.fastForward(5_000)
   await expect(page.getByText('Visible instructions', { exact: true })).toBeVisible()
   await expect(editor).toHaveCount(0)
   await expect(page.getByText('Keep this offline edit', { exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Unverified', exact: true }).click()
-  const verification = page.getByRole('dialog', { name: 'Verification' })
-  const verify = verification.getByRole('button', { name: 'Verify page' })
+  await status.click()
   await expect(verification).toBeVisible()
   await expect(verify).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -108,7 +109,7 @@ test('offline edits survive the read-only snapshot and sync after restore', asyn
   mode = 'online'
   await page.clock.fastForward(21_000)
   await expect(editor).toContainText('Keep this offline edit')
-  await page.getByRole('button', { name: 'Unverified', exact: true }).click()
+  await status.click()
   await expect(verify).toBeEnabled()
   await expect
     .poll(async () => {
@@ -116,4 +117,13 @@ test('offline edits survive the read-only snapshot and sync after restore', asyn
       return (await response.json()).text
     })
     .toContain('Keep this offline edit')
+  const [verified] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/pages/${doc.id}/verification`) &&
+        response.request().method() === 'POST',
+    ),
+    verify.click(),
+  ])
+  expect(verified.ok()).toBe(true)
 })

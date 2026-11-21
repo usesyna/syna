@@ -20,7 +20,9 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import cli, crypto, mail
+from syna.automations.engine import page_mirror
 from syna.config import get_settings
+from syna.memory.service import create_fact
 from syna.notifications import email as notification_email
 from syna.notifications.models import Notification
 from syna.notifications.tasks import send_mail
@@ -29,8 +31,12 @@ from syna.pages.models import Page
 from syna.palette_colors import COLOURS
 from syna.realtime.models import RealtimeConnection
 
+from .automation_support import install_model, only_defaults
+from .automation_support import run_due as run_automations
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, mention, post
+from .search_support import note
+from .test_automations_living import add_block
 from .test_comments import mention as comment_mention
 from .test_comments import open_thread
 from .test_page_memory import create
@@ -414,6 +420,39 @@ async def test_a_guest_invitation_says_what_a_guest_sees_and_escapes_names(
     assert message["From"] == f"b Olivia /b & Co via Syna <{parseaddr(mail.sender())[1]}>"
 
 
+@pytest.mark.parametrize("active_grant", [True, False])
+async def test_guest_invitation_mail_needs_one_active_grant(
+    api: Api, db: AsyncSession, world: World, smtp: Outbox, active_grant: bool
+) -> None:
+    owner = world.owner
+    await owner.client.patch(f"/workspaces/{world.acme}/settings", json={"guests": "admins"})
+    project = await api.create_project(owner, world.acme, "Planning")
+    hidden = await create_channel(owner, project["id"], "plans")
+    channels = [hidden["id"]]
+    if active_grant:
+        active = await create_channel(owner, world.general, "welcome")
+        channels.append(active["id"])
+    response = await owner.client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={"emails": ["gina@corp-mail.org"], "conversation_ids": channels},
+    )
+    assert response.status_code == 201, response.text
+    [invite] = response.json()["invites"]
+    args = await db.scalar(
+        text("SELECT args FROM procrastinate_jobs WHERE task_name = 'mail.send'")
+    )
+    endpoint = f"/trash/project/{project['id']}"
+    assert (await owner.client.post(endpoint, json={"name": project["name"]})).is_success
+    await send_mail.func(**args)
+    assert len(smtp.messages) == int(active_grant)
+
+    if not active_grant:
+        assert (await owner.client.post(f"{endpoint}/restore")).is_success
+        await send_mail.func(**args)
+        assert len(smtp.messages) == 1
+    assert invite["link"] in smtp.text()
+
+
 async def test_without_smtp_an_invitation_keeps_its_copyable_link(
     db: AsyncSession, world: World
 ) -> None:
@@ -556,6 +595,54 @@ async def test_mention_mail_waits_for_project_restore(
     ) == {"user_id": str(rita.id), "source_type": source_type, "source_id": source_id}
     assert await send_due(db, rita, source_id, source_type=source_type) == 1
     assert len(smtp.messages) == 1
+
+
+async def test_fact_mention_mail_waits_for_its_recorded_input_project_to_be_restored(
+    api: Api, db: AsyncSession, world: World, rita: Actor, smtp: Outbox, monkeypatch
+) -> None:
+    install_model(monkeypatch)
+    await only_defaults(world.acme)
+    owner = world.owner
+    source = await api.create_project(owner, world.acme, "Vendors")
+    await note(db, owner, source["id"], "Contract", "vendor risk: exclusive supplier")
+    page = await create(owner, world.general, "Risk register")
+    await add_block(owner, page)
+    await run_automations()
+    mirror = await page_mirror(db, uuid.UUID(page["id"]))
+    assert mirror is not None
+    assert "Everything is on track." in mirror.body
+    fact = await create_fact(
+        db,
+        owner.principal,
+        title="Risk finding",
+        body="Approved conclusion",
+        evidence_ids=[mirror.id],
+    )
+    await db.commit()
+    fact_id = str(fact.id)
+    await open_thread(owner, fact_id, [comment_mention(rita)], target_type="memory_item")
+
+    endpoint = f"/trash/project/{source['id']}"
+    assert (await owner.client.post(endpoint, json={"name": source["name"]})).is_success
+    assert (await rita.client.get(f"/memory/items/{fact_id}")).status_code == 404
+    assert await send_due(db, rita, fact_id, source_type="memory_item") == 0
+    notice = await db.scalar(select(Notification).where(Notification.user_id == rita.id))
+    assert notice is not None
+    assert notice.emailed_at is None
+    assert not smtp.messages
+    assert await notification_email.sweep(db) == 0
+
+    task = {"task": notification_email.EMAIL_TASK}
+    await db.execute(text("DELETE FROM procrastinate_jobs WHERE task_name = :task"), task)
+    await db.commit()
+    assert (await owner.client.post(f"{endpoint}/restore")).is_success
+    assert await db.scalar(
+        text("SELECT args FROM procrastinate_jobs WHERE task_name = :task"), task
+    ) == {"user_id": str(rita.id), "source_type": "memory_item", "source_id": fact_id}
+    assert await send_due(db, rita, fact_id, source_type="memory_item") == 1
+    assert await send_due(db, rita, fact_id, source_type="memory_item") == 0
+    [message] = smtp.messages
+    assert message["Subject"] == "Olivia mentioned you in a comment in Risk finding"
 
 
 async def test_an_unread_mention_is_e_mailed_once_without_its_text(

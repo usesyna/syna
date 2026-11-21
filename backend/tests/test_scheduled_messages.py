@@ -22,7 +22,7 @@ from syna.messaging.models import (
 )
 from syna.workspaces.models import WorkspaceMember
 
-from .conftest import Actor, Api, World, wait_until_blocked
+from .conftest import Actor, Api, World, wait_for_waiters, wait_until_blocked
 from .messaging import add_member, create_channel, history, join, mention, open_direct
 
 
@@ -128,6 +128,86 @@ async def test_trash_after_selection_keeps_a_scheduled_send_pending(
     await scheduled.send_due(item_id)
     [message] = (await history(world.editor, channel))["items"]
     assert message["body"] == "Delivery when restored"
+
+
+async def test_workspace_trash_waits_for_the_owners_scheduled_send(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await create_channel(world.owner, world.general, "delivery")
+    item = await schedule(world.owner, channel)
+    item_id = uuid.UUID(item["id"])
+    await _due(db, item["id"])
+
+    locked, proceed = asyncio.Event(), asyncio.Event()
+    lock_tenancy = scheduled.permissions.lock_active_tenancy
+
+    async def pause_with_tenancy_locked(*args, **kwargs):
+        active = await lock_tenancy(*args, **kwargs)
+        locked.set()
+        await proceed.wait()
+        return active
+
+    monkeypatch.setattr(scheduled.permissions, "lock_active_tenancy", pause_with_tenancy_locked)
+    async with asyncio.timeout(15), asyncio.TaskGroup() as tasks:
+        sending = tasks.create_task(scheduled.send_due(item_id))
+        await locked.wait()
+        trashing = tasks.create_task(
+            world.owner.client.post(
+                f"/trash/workspace/{world.acme}",
+                json={"name": "Acme", "confirm_last_company_workspace": True},
+            )
+        )
+        await wait_for_waiters(1)
+        assert not trashing.done()
+        proceed.set()
+        await sending
+        trashed = await trashing
+
+    assert trashed.is_success, trashed.text
+    row = await db.get_one(ScheduledMessage, item_id)
+    assert row.state is ScheduledState.SENT
+    assert row.message_id is not None
+
+
+async def test_send_now_leaves_the_failed_message_unchanged_when_trash_wins(
+    api: Api, db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await create_channel(world.editor, world.general, "delivery")
+    item = await schedule(world.editor, channel)
+    assert (await world.editor.client.post(f"/conversations/{channel['id']}/archive")).is_success
+    await run_due(db, item["id"])
+    task = {"task": scheduled.SEND_TASK}
+    await db.execute(text("DELETE FROM procrastinate_jobs WHERE task_name = :task"), task)
+    await db.commit()
+    token, _ = await api.token(world.editor, include_conversations=True)
+
+    selected, proceed = asyncio.Event(), asyncio.Event()
+    get_mine = scheduled.get_mine
+
+    async def pause_after_selection(*args, **kwargs):
+        row = await get_mine(*args, **kwargs)
+        assert (row.state, row.failure, row.token_id) == (ScheduledState.FAILED, "archived", None)
+        selected.set()
+        await proceed.wait()
+        return row
+
+    monkeypatch.setattr(scheduled, "get_mine", pause_after_selection)
+    url = f"/scheduled-messages/{item['id']}/send"
+    endpoint = f"/trash/project/{world.general}"
+    async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+        sending = tasks.create_task(token.post(url))
+        await selected.wait()
+        assert (await world.owner.client.post(endpoint, json={"name": "General"})).is_success
+        proceed.set()
+        assert (await sending).status_code == 404
+
+    assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
+    row = await db.get_one(ScheduledMessage, uuid.UUID(item["id"]))
+    assert (row.state, row.failure, row.token_id) == (ScheduledState.FAILED, "archived", None)
+    assert (
+        await db.scalar(text("SELECT id FROM procrastinate_jobs WHERE task_name = :task"), task)
+        is None
+    )
 
 
 async def test_edit_reschedule_send_now_and_cancel(world: World) -> None:

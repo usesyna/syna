@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import and_, func, literal, select, union_all, update
+from sqlalchemy import func, literal, select, union_all, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, mail, permissions, realtime, weblinks
@@ -252,29 +252,32 @@ async def resume_pending(
 ) -> None:
     """Requeue pending mail for the sources that became active again."""
     sources = _source_tenancies()
+    tenancies = _notification_tenancies(sources)
+    restored = tenancies.where(sources.c.workspace_id == workspace_id)
+    if project_id is not None:
+        restored = restored.where(sources.c.project_id == project_id)
     stmt = (
-        select(Notification.user_id, Notification.source_id)
-        .add_columns(Notification.source_type)
-        .join(
-            sources,
-            and_(
-                sources.c.source_type == Notification.source_type,
-                sources.c.id == Notification.source_id,
-                sources.c.workspace_id == Notification.workspace_id,
-            ),
-        )
+        select(Notification.user_id, Notification.source_id, Notification.source_type)
         .where(
-            Notification.workspace_id == workspace_id,
             Notification.emailed_at.is_(None),
             Notification.read_at.is_(None),
-            permissions.active_tenancy(sources.c.workspace_id, sources.c.project_id),
+            permissions.active_workspace(Notification.workspace_id),
+            restored.exists(),
+            ~tenancies.where(
+                ~permissions.active_tenancy(sources.c.workspace_id, sources.c.project_id)
+            ).exists(),
         )
         .distinct()
     )
-    if project_id is not None:
-        stmt = stmt.where(sources.c.project_id == project_id)
     for user_id, source_id, source_type in (await session.execute(stmt)).all():
         await _enqueue(session, user_id, source_type, source_id, timedelta(seconds=1))
+
+
+def _notification_tenancies(sources):
+    return select(sources.c.id).where(
+        sources.c.source_type == Notification.source_type,
+        sources.c.id == Notification.source_id,
+    )
 
 
 async def sweep(session: AsyncSession) -> int:
@@ -292,11 +295,8 @@ async def sweep(session: AsyncSession) -> int:
                 Notification.created_at < now - STALE_AFTER,
                 Notification.created_at > now - FORGOTTEN_AFTER,
                 permissions.active_workspace(Notification.workspace_id),
-                ~select(sources.c.id)
+                ~_notification_tenancies(sources)
                 .where(
-                    sources.c.source_type == Notification.source_type,
-                    sources.c.id == Notification.source_id,
-                    sources.c.workspace_id == Notification.workspace_id,
                     ~permissions.active_tenancy(sources.c.workspace_id, sources.c.project_id),
                 )
                 .exists(),
@@ -366,18 +366,24 @@ async def _send(
     source = registry.get_source(source_type)
     if source is not None:
         sources = source.tenancy().subquery()
-        lookup = select(sources.c.workspace_id, sources.c.project_id).where(
-            sources.c.id == source_id
+        lookup = (
+            select(sources.c.workspace_id, sources.c.project_id)
+            .where(sources.c.id == source_id)
+            .order_by(sources.c.workspace_id, sources.c.project_id)
         )
-        tenancy = (await session.execute(lookup)).one_or_none()
-        while tenancy is not None:
-            active = await permissions.lock_active_tenancy(session, *tenancy)
-            current = (await session.execute(lookup)).one_or_none()
-            if current == tenancy:
+        tenancies = (await session.execute(lookup)).all()
+        while tenancies:
+            active = True
+            for tenancy in tenancies:
+                if not await permissions.lock_active_tenancy(session, *tenancy):
+                    active = False
+                    break
+            current = (await session.execute(lookup)).all()
+            if current == tenancies:
                 if not active:
                     return 0
                 break
-            tenancy = current
+            tenancies = current
     pending = list(
         await session.scalars(
             stmt.order_by(Notification.created_at, Notification.id).with_for_update(

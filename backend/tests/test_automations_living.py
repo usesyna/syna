@@ -1086,16 +1086,20 @@ async def test_a_redacted_page_cannot_be_verified_until_its_source_is_restored(
     await run_due()
     assert "Everything is on track." in (await content(world.editor, page))["text"]
 
+    page_url = f"/pages/{page['id']}"
+    assert (await world.editor.client.get(page_url)).json()["verification"]["can_verify"]
     endpoint = f"/trash/project/{source['id']}"
     assert (await world.owner.client.post(endpoint, json={"name": source["name"]})).is_success
     assert (await content(world.editor, page))["snapshot_only"]
-    page_url = f"/pages/{page['id']}"
+    snapshot = await world.editor.client.get(page_url)
+    assert snapshot.json()["verification"]["can_verify"] is False
     refused = await world.editor.client.post(f"{page_url}/verification")
     assert (refused.status_code, refused.json()["code"]) == (409, "page.snapshot_only")
 
     assert (await world.owner.client.post(f"{endpoint}/restore")).is_success
     restored = await world.editor.client.get(page_url)
     assert restored.json()["verification"]["state"] == "unverified"
+    assert restored.json()["verification"]["can_verify"] is True
     verified = await world.editor.client.post(f"{page_url}/verification")
     assert verified.is_success, verified.text
     assert verified.json()["verification"]["state"] == "verified"

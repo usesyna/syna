@@ -77,6 +77,10 @@ async def lock_sources(session: AsyncSession, page_id: uuid.UUID) -> None:
     )
 
 
+async def snapshot_only(session: AsyncSession, page_id: uuid.UUID) -> bool:
+    return bool(await session.scalar(select(derived.hidden_rules(page_id).exists())))
+
+
 async def require_writable(session: AsyncSession, page_id: uuid.UUID) -> None:
-    if await session.scalar(derived.hidden_rules(page_id).limit(1)):
+    if await snapshot_only(session, page_id):
         raise ApiError(409, "page.snapshot_only", "This page is currently read-only")

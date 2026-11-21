@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, mail, permissions
@@ -25,7 +25,6 @@ from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError, raise_on_unique, responses
-from syna.messaging.models import Conversation
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.security import hash_token, new_token
 from syna.workspaces import service
@@ -76,7 +75,7 @@ def invite_link(token: str) -> str:
 async def deliver_email(
     message: mail.Email, envelope: str, token_hash: str, *, invite_id: uuid.UUID | None
 ) -> None:
-    """Deliver a pending invitation once its workspace and named grants are active."""
+    """Deliver a pending invitation when its workspace and grants allow it."""
     async with SessionLocal() as session:
         stmt = select(Invite).where(
             Invite.token_hash == token_hash,
@@ -93,24 +92,19 @@ async def deliver_email(
         invite = await session.scalar(stmt)
         if invite is None:
             return
-        projects = select(Project.id).where(
-            Project.workspace_id == workspace_id,
-            Project.trashed_at.is_not(None),
-            or_(
-                Project.id.in_(
-                    [uuid.UUID(entry["project_id"]) for entry in invite.project_memberships]
-                ),
-                Project.id.in_(
-                    select(Conversation.project_id).where(
-                        Conversation.workspace_id == workspace_id,
-                        Conversation.id.in_(
-                            [uuid.UUID(value) for value in invite.conversation_ids]
-                        ),
-                    )
-                ),
-            ),
-        )
-        if active and not await session.scalar(select(projects.exists())):
+        if active:
+            if invite.role is Role.GUEST:
+                active = await still_grants(session, invite)
+            else:
+                projects = select(Project.id).where(
+                    Project.workspace_id == workspace_id,
+                    Project.trashed_at.is_not(None),
+                    Project.id.in_(
+                        [uuid.UUID(entry["project_id"]) for entry in invite.project_memberships]
+                    ),
+                )
+                active = not await session.scalar(select(projects.exists()))
+        if active:
             await mail.send(message)
         else:
             await jobs.enqueue(

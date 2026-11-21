@@ -72,7 +72,7 @@ async def details(session: AsyncSession, found: PageAccess) -> PageVerification 
         expires_at=page.verification_expires_at,
         interval_days=project.verification_days,
         reset_on_edit=project.verification_reset_on_edit,
-        can_verify=can_verify(found),
+        can_verify=can_verify(found) and not await reading.snapshot_only(session, page.id),
     )
 
 
