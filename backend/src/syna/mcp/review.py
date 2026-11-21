@@ -168,7 +168,8 @@ async def _decide(call: Call, fact_id: Id, decision: ReviewDecision) -> Outcome:
         "Approve a fact that waits for review in a project where you can edit: from then on "
         "search, chat and agents can see it, at its level. It stays unverified: only a person "
         "verifies a fact, in Syna. A fact that was decided already answers "
-        "fact.not_pending."
+        "fact.not_pending. Approving a fact written by this token or by another agent "
+        "acting for the same person answers fact.self_review."
     ),
 )
 async def approve_fact(call: Call, args: DecideFact) -> Outcome:

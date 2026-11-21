@@ -229,7 +229,13 @@ async def queue_project(api: Api, world: World, name: str = "Queue", **fields) -
 
 
 async def waiting_fact(
-    db: AsyncSession, actor: Actor, project: str, text: str, *, level_rank: int | None = None
+    db: AsyncSession,
+    actor: Actor,
+    project: str,
+    text: str,
+    *,
+    level_rank: int | None = None,
+    source_type: str = "mcp",
 ):
     """A fact an agent wrote in a project, resting on a note of its own: it waits for review
     in a project that queues facts."""
@@ -244,7 +250,7 @@ async def waiting_fact(
         evidence_ids=[source.id],
         level_rank=level_rank,
         origin=FactOrigin.AUTO,
-        source_type="mcp",
+        source_type=source_type,
     )
     await db.commit()
     return fact, source
@@ -318,7 +324,7 @@ async def test_a_fact_is_approved_through_mcp_but_never_verified(
 ) -> None:
     queue = await queue_project(api, world)
     fact, _ = await waiting_fact(db, world.editor, queue, "Seals last a year")
-    async with connect(await token(api, world.editor)) as client:
+    async with connect(await token(api, world.owner)) as client:
         assert "Seals last a year" not in await found(client, "seals")
         done = await ok(client, "approve_fact", id=str(fact.id))
         visible = await found(client, "seals")
@@ -366,20 +372,56 @@ async def test_a_fact_an_agent_writes_waits_in_a_queue_project_and_is_saved_in_a
         # Nothing waits in a project that approves what is written: nothing to decide.
         approve = await call(client, "approve_fact", id=saved.data["item"]["id"])
         reject = await call(client, "reject_fact", id=saved.data["item"]["id"])
-        approved = await ok(client, "approve_fact", id=waiting.data["item"]["id"])
-        again = await call(client, "approve_fact", id=waiting.data["item"]["id"])
-        reverse = await call(client, "reject_fact", id=waiting.data["item"]["id"])
+        fact_id = waiting.data["item"]["id"]
+        own = await call(client, "approve_fact", id=fact_id)
         text = await ok(client, "create_note", project_id=world.general, text="A note")
         not_a_fact = await call(client, "approve_fact", id=text.data["item"]["id"])
+    async with connect(await token(api, world.editor)) as client:
+        same_person = await call(client, "approve_fact", id=fact_id)
+    assert own.error["code"] == same_person.error["code"] == "fact.self_review"
+    assert (await stored(world.editor, fact_id))["review_status"] == "pending"
+    assert await api.audit(world.owner, world.acme, action="memory_item.approve") == []
+    assert ("approve_fact", fact_id) not in await mcp_writes(api, world)
+    async with connect(await token(api, world.owner)) as client:
+        approved = await ok(client, "approve_fact", id=fact_id)
+        again = await call(client, "approve_fact", id=fact_id)
+        reverse = await call(client, "reject_fact", id=fact_id)
     assert waiting.data["item"]["review_status"] == "pending"
     assert saved.data["item"]["review_status"] == "approved"
-    assert [i["id"] for i in listed.data["items"]] == [waiting.data["item"]["id"]]
+    assert [i["id"] for i in listed.data["items"]] == [fact_id]
     for refused in (approve, reject, again, reverse):
         assert refused.error["code"] == "fact.not_pending"
     assert approved.data["item"]["verified"] is False
-    assert (await stored(world.editor, waiting.data["item"]["id"]))["review_status"] == "approved"
+    assert (await stored(world.editor, fact_id))["review_status"] == "approved"
     # An item that is not a fact cannot be reviewed.
     assert not_a_fact.error["code"] == "request.invalid"
+
+
+async def test_the_author_can_approve_an_assistant_fact_in_a_browser(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    queue = await queue_project(api, world)
+    fact, _ = await waiting_fact(db, world.editor, queue, "Queued fact", source_type="assistant")
+    http, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        refused = await call(client, "approve_fact", id=str(fact.id))
+    assert refused.error["code"] == "fact.self_review"
+
+    url = f"/memory/items/{fact.id}/review"
+    by_token = await http.post(url, json={"decision": "approve"})
+    assert by_token.status_code == 403
+    assert by_token.json()["code"] == "fact.self_review"
+    batch = await http.post(
+        "/memory/review/decisions",
+        json={"decisions": [{"item_id": str(fact.id), "decision": "approve"}]},
+    )
+    assert batch.status_code == 200, batch.text
+    assert batch.json()["results"][0]["ok"] is False
+    assert (await stored(world.editor, fact.id))["review_status"] == "pending"
+
+    by_browser = await world.editor.client.post(url, json={"decision": "approve"})
+    assert by_browser.status_code == 200, by_browser.text
+    assert by_browser.json()["review_status"] == "approved"
 
 
 async def test_a_fact_decided_by_a_person_is_not_overturned_through_mcp(
@@ -448,7 +490,7 @@ async def test_the_review_tools_stay_within_the_limits_of_the_token(
 ) -> None:
     queue = await queue_project(api, world)
     internal, _ = await waiting_fact(db, world.editor, queue, "Internal fact")
-    open_fact, _ = await waiting_fact(db, world.owner, queue, "Open fact", level_rank=0)
+    open_fact, _ = await waiting_fact(db, world.editor, queue, "Open fact", level_rank=0)
     async with connect(await token(api, world.owner, project_ids=[world.general])) as client:
         listed = await ok(client, "list_review_items")
         outside = await call(client, "list_review_items", project_id=queue)

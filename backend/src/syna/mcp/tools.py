@@ -55,9 +55,6 @@ from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
 
-# What a note or fact records as its source: an agent wrote it through MCP, or the assistant.
-MCP_SOURCE_TYPE = "mcp"
-ASSISTANT_SOURCE_TYPE = "assistant"
 # The client the assistant's calls are recorded with.
 ASSISTANT_CLIENT_NAME = "Ask Syna"
 
@@ -466,7 +463,11 @@ async def _audit_entry(
 
 def source_type(call: Call) -> str:
     """The source a note or fact the call writes records."""
-    return ASSISTANT_SOURCE_TYPE if isinstance(call.actor, AssistantActor) else MCP_SOURCE_TYPE
+    return (
+        memory.ASSISTANT_SOURCE_TYPE
+        if isinstance(call.actor, AssistantActor)
+        else memory.MCP_SOURCE_TYPE
+    )
 
 
 def revision_agent(call: Call) -> PageRevisionAgent:

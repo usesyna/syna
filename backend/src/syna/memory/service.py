@@ -23,6 +23,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from syna import events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.memory.access import (
     CONVERSATION_SOURCE_TYPE,
     audience_size,
@@ -87,6 +88,8 @@ __all__ = [
 INGEST_SOURCE_TYPE = "ingest"
 MANUAL_SOURCE_TYPE = "manual"
 AUTOMATION_SOURCE_TYPE = "automation"
+MCP_SOURCE_TYPE = "mcp"
+ASSISTANT_SOURCE_TYPE = "assistant"
 PAGE_SOURCE_TYPE = "page"
 UPLOAD_SOURCE_TYPE = "upload"
 
@@ -1191,9 +1194,21 @@ async def review_fact(
 
     Only approved facts are readable outside the review inbox. Deciding again
     is allowed: a rejected fact can be approved later and the other way round.
+    A token cannot approve a fact it created or one its owner wrote through an agent.
     """
     fact, _ = await get_manageable(session, principal, fact_id)
     _ensure_fact(fact)
+    if decision is ReviewDecision.APPROVE and principal.token_id is not None:
+        own_agent_fact = fact.created_by_user_id == principal.user_id and fact.source_type in (
+            MCP_SOURCE_TYPE,
+            ASSISTANT_SOURCE_TYPE,
+        )
+        if fact.created_by_token_id == principal.token_id or own_agent_fact:
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "fact.self_review",
+                "You cannot approve this fact with your token.",
+            )
     edits = {key: value for key, value in (("title", title), ("body", body)) if value is not None}
     changed = _apply_edit(fact, edits)
     previous = fact.review_status
