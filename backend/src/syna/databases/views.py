@@ -64,7 +64,13 @@ _DEFAULTS: dict[str, Any] = {
     "chart": None,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
-_QUERY_OPTIONS = {"filter": query.clean_filter, "sorts": query.clean_sorts}
+# Saved conditions awaiting repair after a conversion still count toward the limits.
+_QUERY_OPTIONS: dict[str, Callable[..., Any]] = {
+    "filter": lambda node, schema, **kwargs: query.clean_filter(
+        node, schema, previous=node, **kwargs
+    ),
+    "sorts": query.clean_sorts,
+}
 
 
 def default_config() -> dict[str, Any]:

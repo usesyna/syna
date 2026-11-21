@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 import pytest
+from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import query as query_module
@@ -709,6 +710,22 @@ async def test_delete_and_restore_properties_updates_every_saved_view(
     assert [row["title"] for row in after["rows"]] == [row["title"] for row in before["rows"]]
 
 
+async def patch_view_config(
+    client: AsyncClient, database_id: str, view_id: str, config: dict
+) -> Response:
+    """Patch a view's configuration based on its current filter and schema revisions."""
+    detail = (await client.get(f"/databases/{database_id}")).json()
+    view = next(view for view in detail["views"] if view["id"] == view_id)
+    return await client.patch(
+        f"/database-views/{view_id}",
+        json={
+            "config": config,
+            "filter_revision": view["filter_revision"],
+            "schema_version": detail["schema_version"],
+        },
+    )
+
+
 async def test_saving_active_sorts_and_filters_preserves_detached_branches(world: World) -> None:
     client = world.editor.client
     database = await create_database(world.editor, world.general, level_rank=0)
@@ -716,7 +733,6 @@ async def test_saving_active_sorts_and_filters_preserves_detached_branches(world
         (await add_property(world.editor, database, name, "text"))["id"]
         for name in ("First", "Deleted", "Last")
     ]
-    view_url = f"/database-views/{database['views'][0]['id']}"
     property_url = f"/databases/{database['id']}/properties/{b}"
 
     def rule(prop, value):
@@ -727,14 +743,12 @@ async def test_saving_active_sorts_and_filters_preserves_detached_branches(world
 
     hidden = {"or": [rule(b, "x"), rule(b, "y")]}
     original = {"and": [rule(a, "A"), hidden, {"or": [rule(b, "B"), rule(c, "C")]}]}
-    saved = await client.patch(
-        view_url,
-        json={
-            "config": {
-                "sorts": [sort(a), sort(b), sort(c)],
-                "filter": original,
-            }
-        },
+    view_id = database["views"][0]["id"]
+    saved = await patch_view_config(
+        client,
+        database["id"],
+        view_id,
+        {"sorts": [sort(a), sort(b), sort(c)], "filter": original},
     )
     assert saved.status_code == 200, saved.text
     assert (await client.delete(property_url)).status_code == 200
@@ -742,7 +756,7 @@ async def test_saving_active_sorts_and_filters_preserves_detached_branches(world
         "sorts": [sort(a, "descending"), sort(c)],
         "filter": {"and": [rule(a, "new"), {"or": [rule(c, "edited")]}]},
     }
-    active = await client.patch(view_url, json={"config": edited})
+    active = await patch_view_config(client, database["id"], view_id, edited)
     assert active.status_code == 200, active.text
     assert {k: active.json()["config"][k] for k in edited} == edited
     assert (await client.post(f"{property_url}/restore")).status_code == 200
@@ -762,7 +776,6 @@ async def test_saved_view_counts_detached_rules_at_the_query_limit(
     deleted = (await add_property(world.editor, database, "Deleted", "number"))["id"]
     replacement = (await add_property(world.editor, database, "Replacement", "number"))["id"]
     view_id = database["views"][0]["id"]
-    view_url = f"/database-views/{view_id}"
     database_url = f"/databases/{database['id']}"
     property_url = f"{database_url}/properties/{deleted}"
 
@@ -781,9 +794,10 @@ async def test_saved_view_counts_detached_rules_at_the_query_limit(
         original = {"or": [{"property": deleted, "operator": "equals", "value": 0}, *active[:-1]]}
         edited = {"or": active}
 
-    assert (await client.patch(view_url, json={"config": {option: original}})).status_code == 200
+    saved = await patch_view_config(client, database["id"], view_id, {option: original})
+    assert saved.status_code == 200, saved.text
     assert (await client.delete(property_url)).status_code == 200
-    response = await client.patch(view_url, json={"config": {option: edited}})
+    response = await patch_view_config(client, database["id"], view_id, {option: edited})
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "database_view.detached_query_rules"
 

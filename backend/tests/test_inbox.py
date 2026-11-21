@@ -267,8 +267,10 @@ async def test_mixed_channel_evidence_is_hidden_from_all_projections(api, world,
     project = next(p for p in (await token.get("/me/projects")).json() if p["id"] == world.general)
     assert project["review_count"] == 0
 
+    current = (await world.owner.client.get(f"/memory/items/{fact.id}")).json()
     approved = await world.owner.client.post(
-        f"/memory/items/{fact.id}/review", json={"decision": "approve"}
+        f"/memory/items/{fact.id}/review",
+        json={"decision": "approve", "review_revision": current["review_revision"]},
     )
     assert approved.status_code == 200
     mentioned = await world.owner.client.post(

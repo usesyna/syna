@@ -282,6 +282,7 @@ async def test_workspace_changes_are_recorded_in_the_workspace_log(api: Api, wor
         "invite.revoke",
         "workspace.change_settings",
         "token.create",
+        "token.revoke",
         "member.remove",
     ]
     by_action = {event["action"]: event for event in new}

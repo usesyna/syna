@@ -1069,9 +1069,10 @@ async def test_events_carry_content_to_subscribers_and_never_to_the_audit_log(
         "version": 1,
     }
     assert by_action["page.change_content"].actor_user_id == world.editor.id
-    assert by_action["page.change_level"].payload == {
-        "page_ids": [uuid.UUID(page["id"]), uuid.UUID(child["id"])]
-    }
+    level_change = by_action["page.change_level"].payload
+    assert level_change["page_ids"] == [uuid.UUID(page["id"]), uuid.UUID(child["id"])]
+    # The people whose access changed receive the event too.
+    assert set(level_change) == {"page_ids", "access_user_ids"}
     assert by_action["page.purge"].payload == {"page_ids": [uuid.UUID(page["id"])]}
 
     audit = await api.audit(world.owner, world.acme)

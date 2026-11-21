@@ -15,12 +15,15 @@ import { databaseKeys } from '../api'
 import { RowPeek } from './RowPeek'
 
 const patch = vi.fn()
+const get = vi.fn()
 vi.mock('@/api/client', async (original) => {
   const actual = await original<typeof import('@/api/client')>()
   return {
     ...actual,
     api: {
       ...actual.api,
+      GET: (...args: unknown[]) =>
+        get(...args) ?? (actual.api.GET as (...params: unknown[]) => unknown)(...args),
       PATCH: (...args: unknown[]) => patch(...args),
     },
   }
@@ -137,6 +140,7 @@ function Preview({
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   patch.mockReset()
+  get.mockReset()
 })
 
 afterEach(() => {
@@ -175,6 +179,15 @@ describe('the sub-pages of a row peeked beside its view', () => {
     patch
       .mockResolvedValueOnce({ data: hidden, response: { ok: true } })
       .mockResolvedValueOnce({ data: initial, response: { ok: true } })
+    // The refetch after each change answers with the page as the server stored it.
+    get.mockImplementation((path: string) => {
+      if (path === '/api/v1/pages/{page_id}/children') {
+        return Promise.resolve({ data: [child()], response: { ok: true } })
+      }
+      if (path !== '/api/v1/pages/{page_id}') return undefined
+      const data = patch.mock.calls.length === 1 ? hidden : initial
+      return Promise.resolve({ data, response: { ok: true } })
+    })
     const user = userEvent.setup()
     setup(initial, [child()])
     const actions = await screen.findByRole('button', { name: 'Row actions' })

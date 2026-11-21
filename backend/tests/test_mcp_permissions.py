@@ -302,6 +302,7 @@ INTERNAL_TOOLS = {
     "get_page_revision",
     # Syna's own databases.
     "list_databases",
+    "list_my_tasks",
     "get_database",
     "query_database",
     "get_row",

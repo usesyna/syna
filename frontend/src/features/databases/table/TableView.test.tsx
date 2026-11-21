@@ -66,7 +66,17 @@ function setup(initial: Row[]) {
   const writeCells = vi.fn<DatabaseActions['writeCells']>().mockResolvedValue(emptyResult)
   const refresh = (rows: Row[]) =>
     client.setQueryData<InfiniteData<QueryResult>>(databaseKeys.query('db', spec, undefined, 100), {
-      pages: [{ rows, users: [], total: rows.length, next_cursor: null, groups: null }],
+      pages: [
+        {
+          rows,
+          users: [],
+          total: rows.length,
+          next_cursor: null,
+          groups: null,
+          chart: null,
+          filter_revision: null,
+        },
+      ],
       pageParams: [null],
     })
   refresh(initial)
@@ -76,6 +86,7 @@ function setup(initial: Row[]) {
     database_id: 'db',
     layout: 'table',
     position: 1,
+    filter_revision: 0,
     has_missing_properties: false,
     config: {},
     created_at: date,
