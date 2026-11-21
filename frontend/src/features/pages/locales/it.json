@@ -176,7 +176,7 @@
     "livingExcluded": "I blocchi vivi sono esclusi dal confronto.",
     "restoreBlock": "Ripristina questo blocco",
     "confirmBlock": "Ripristinare questo blocco?",
-    "restoreBlockHelp": "Il blocco torna nella sua posizione originale. Il ripristino diventa una nuova versione.",
+    "restoreBlockHelp": "Il contenuto salvato di questo blocco viene ripristinato in una nuova versione della pagina.",
     "confirmRestore": "Ripristina",
     "cancel": "Annulla",
     "blockRestored": "Blocco ripristinato",

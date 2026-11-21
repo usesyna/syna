@@ -3,7 +3,7 @@
 from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 
@@ -13,6 +13,7 @@ from syna.pages.schemas import RevisionBlockChange, RevisionBlockPreview, Revisi
 
 type Path = tuple[tuple[str, str | int], ...]
 type Checkpoint = tuple[int, bytes, RevisionChangeAuthor]
+type Parent = XmlElement | XmlFragment
 
 MAX_COMPARISON_CHECKPOINTS = 8
 
@@ -34,26 +35,19 @@ class Block:
     def location(self) -> tuple[Path, tuple[str, ...]]:
         return self.path, self.headings
 
-    @property
-    def has_children(self) -> bool:
-        return any(
-            isinstance(child, XmlElement) and child.tag == "blockGroup" and len(child.children)
-            for child in self.container.children
-        )
-
 
 @dataclass
-class BlockParent:
-    node: XmlElement | XmlFragment
-    headings: tuple[str, ...]
+class Layout:
+    blocks: dict[str, Block]
+    parents: dict[Path, Parent]
 
 
-def _layout(doc: Doc) -> tuple[dict[str, Block], dict[Path, BlockParent]]:
+def _layout(doc: Doc) -> Layout:
     blocks: dict[str, Block] = {}
-    parents: dict[Path, BlockParent] = {}
+    parents: dict[Path, Parent] = {}
 
-    def visit(parent: XmlElement | XmlFragment, path: Path, inherited: tuple[str, ...]) -> None:
-        parents[path] = BlockParent(parent, inherited)
+    def visit(parent: Parent, path: Path, inherited: tuple[str, ...]) -> None:
+        parents[path] = parent
         positions: dict[str, int] = defaultdict(int)
         headings: list[tuple[str, int]] = []
         for index, child in enumerate(parent.children):
@@ -86,7 +80,7 @@ def _layout(doc: Doc) -> tuple[dict[str, Block], dict[Path, BlockParent]]:
                     visit(group, (*child_path, ("blockGroup", 0)), nested_section)
 
     visit(doc.get(document.FRAGMENT, type=XmlFragment), (), ())
-    return blocks, parents
+    return Layout(blocks, parents)
 
 
 def _body(block: Block) -> document.Json:
@@ -212,8 +206,9 @@ def compare(
     reverse: bool = False,
     can_restore: bool = False,
 ) -> list[RevisionBlockChange]:
-    old, _ = _layout(document.load(old_state))
-    new, _ = _layout(document.load(new_state))
+    old_layout = _layout(document.load(old_state))
+    new_layout = _layout(document.load(new_state))
+    old, new = old_layout.blocks, new_layout.blocks
     moved = _moved(old, new)
     body_changes: set[str] = set()
     authors: dict[str, RevisionChangeAuthor] = {}
@@ -244,12 +239,13 @@ def compare(
             previous, previous_version = blocks, version
 
         for version, state, author in history:
-            blocks = new if version == new_version else _layout(document.load(state))[0]
+            blocks = new if version == new_version else _layout(document.load(state)).blocks
             attribute(blocks, version, author)
         if previous_version < new_version:
             attribute(new, new_version, final_author)
 
     before, after = (new, old) if reverse else (old, new)
+    placement = RestorePlacement(old_layout, new_layout) if can_restore and not reverse else None
     rows = []
     for block_id in _ordered_ids(before, after):
         left, right = before.get(block_id), after.get(block_id)
@@ -265,11 +261,11 @@ def compare(
         if block_id in changes:
             row.kind = "added" if left is None else "removed" if right is None else "changed"
             row.author = authors.get(block_id, unknown)
-            row.can_restore = (
-                can_restore
-                and left is not None
-                and (right is None or not right.has_children or block_id in body_changes)
-            )
+            if placement is not None and left is not None:
+                row.can_restore = (
+                    placement.plan(left, right, moved=row.moved, changed=block_id in body_changes)
+                    is not None
+                )
         rows.append(row)
     return rows
 
@@ -280,176 +276,108 @@ def _block_body(container: XmlElement) -> XmlElement | None:
     return None
 
 
-def _position_unavailable() -> ApiError:
-    return ApiError(
-        409,
-        "page.revision_block_position",
-        "The original position of this block is no longer available.",
-    )
+def _sibling_key(node: XmlElement | XmlText) -> tuple[str, str] | None:
+    if isinstance(node, XmlElement) and isinstance(key := node.attributes.get("id"), str) and key:
+        return node.tag, key
+    return None
 
 
-def _sibling_heading(node: XmlElement | XmlText) -> tuple[str, int] | None:
-    if not isinstance(node, XmlElement) or (body := _block_body(node)) is None:
-        return None
-    key = node.attributes.get("id")
-    rank = _heading(body)
-    return (key, rank) if isinstance(key, str) and rank is not None else None
-
-
-def _insert_at(
-    source: Block,
-    source_parent: XmlElement | XmlFragment,
-    parent: BlockParent,
-    siblings: list[XmlElement | XmlText],
-) -> int | None:
+def _insertion_points(before: Parent, after: Parent) -> list[int]:
+    """Index after the nearest surviving previous sibling at each old position."""
     positions = {
-        (child.tag, key): index
-        for index, child in enumerate(siblings)
-        if isinstance(child, XmlElement) and isinstance(key := child.attributes.get("id"), str)
+        key: index + 1
+        for index, child in enumerate(after.children)
+        if (key := _sibling_key(child)) is not None
     }
-    level = _heading(source.body)
-    headings: list[tuple[str, int]] = []
-    valid = set()
-    for index in range(len(siblings) + 1):
-        section = tuple(key for key, rank in headings if level is None or rank < level)
-        if (*parent.headings, *section) == source.headings:
-            valid.add(index)
-        if index < len(siblings) and (heading := _sibling_heading(siblings[index])) is not None:
-            _trim_headings(headings, heading[1])
-            headings.append(heading)
-
-    for child in reversed(list(source_parent.children)[: source.index]):
-        if isinstance(child, XmlElement) and isinstance(key := child.attributes.get("id"), str):
-            position = positions.get((child.tag, key))
-            if position is not None and position + 1 in valid:
-                return position + 1
-    for heading_id in reversed(source.headings):
-        position = positions.get(("blockContainer", heading_id))
-        if position is not None and position + 1 in valid:
-            return position + 1
-    if 0 in valid:
-        return 0
-    return None
+    points = []
+    index = 0
+    for child in before.children:
+        points.append(index)
+        if (key := _sibling_key(child)) is not None:
+            index = positions.get(key, index)
+    return points
 
 
-def _restore_place(
-    source: Block,
-    old_parent: BlockParent,
-    target: Block | None,
-    current: dict[str, Block],
-    parents: dict[Path, BlockParent],
-) -> tuple[BlockParent, int]:
-    parent = parents.get(source.path)
-    if parent is not None:
-        siblings = list(parent.node.children)
-        if target is not None and target.path == source.path:
-            del siblings[target.index]
-        index = _insert_at(source, old_parent.node, parent, siblings)
-        if index is not None:
-            return parent, index
-    else:
-        nested = _restore_nested_parent(source, current)
-        if nested is not None:
-            return nested, 0
-
-    for heading_id in reversed(source.headings):
-        heading = current.get(heading_id)
-        if heading is not None and _heading(heading.body) is not None:
-            if target is not None and heading.path[: len(target.path) + 1] == (
-                *target.path,
-                ("blockContainer", target.id),
-            ):
-                continue
-            parent = parents[heading.path]
-            index = heading.index + 1
-            if target is not None and target.path == heading.path and target.index < index:
-                index -= 1
-            return parent, index
-
-    root = parents[()]
-    if group := parents.get((("blockGroup", 0),)):
-        return group, 0
-    if len(root.node.children):
-        return root, 0
-    return BlockParent(root.node.children.append(XmlElement("blockGroup")), ()), 0
+@dataclass
+class RestorePlan:
+    parent: Parent
+    index: int
+    create_group: bool = False
 
 
-def _restore_nested_parent(source: Block, current: dict[str, Block]) -> BlockParent | None:
-    if len(source.path) >= 2 and source.path[-1] == ("blockGroup", 0):
-        owner = current.get(str(source.path[-2][1]))
-        if owner and not owner.living and owner.path == source.path[:-2]:
-            headings = owner.headings
-            if _heading(owner.body) is not None:
-                headings = (*headings, owner.id)
-            if headings == source.headings:
-                group = owner.container.children.append(XmlElement("blockGroup"))
-                return BlockParent(group, headings)
-    return None
+@dataclass
+class RestorePlacement:
+    before: Layout
+    after: Layout
+    insertion_points: dict[Path, list[int]] = field(default_factory=dict)
+
+    def plan(
+        self, source: Block, target: Block | None, *, moved: bool, changed: bool
+    ) -> RestorePlan | None:
+        if moved or not changed:
+            return None
+        if target is not None:
+            index = next(
+                i
+                for i, child in enumerate(target.container.children)
+                if isinstance(child, XmlElement)
+            )
+            return RestorePlan(target.container, index)
+
+        path = source.path
+        if (parent := self.after.parents.get(path)) is not None:
+            if path not in self.insertion_points:
+                self.insertion_points[path] = _insertion_points(self.before.parents[path], parent)
+            return RestorePlan(parent, self.insertion_points[path][source.index])
+
+        # An empty document or a surviving block can lose its optional group.
+        root = self.after.parents[()]
+        if path == (("blockGroup", 0),) and not len(root.children):
+            return RestorePlan(root, 0, create_group=True)
+        if len(path) >= 2 and path[-1] == ("blockGroup", 0) and path[-2][0] == "blockContainer":
+            owner = self.after.blocks.get(str(path[-2][1]))
+            if owner is not None and not owner.living and owner.path == path[:-2]:
+                return RestorePlan(
+                    owner.container, len(owner.container.children), create_group=True
+                )
+        return None
 
 
-def _replace_body(container: document.Json, body: document.Json) -> None:
-    children = container["content"]
-    index = next(i for i, child in enumerate(children) if child["type"] != "text")
-    children[index] = body
+def restore(doc: Doc, state: bytes, block_id: str) -> bool:
+    """Restore one block from a revision."""
+    before = _layout(document.load(state))
+    source = before.blocks.get(block_id)
+    if source is None or source.living:
+        raise ApiError(404, "page.revision_block_not_found", "Block not found in this version.")
 
-
-def _restore_block(
-    doc: Doc,
-    source: Block,
-    old_parent: BlockParent,
-    current: dict[str, Block],
-    parents: dict[Path, BlockParent],
-) -> bool:
-    target = current.get(source.id)
-    body = _body(source)
+    after = _layout(doc)
+    target = after.blocks.get(block_id)
     if target is not None and target.living:
         raise ApiError(409, "page.revision_block_unavailable", "This block cannot be restored.")
+    body = _body(source)
+    changed = target is None or _body(target) != body
+    moved = changed and target is not None and block_id in _moved(before.blocks, after.blocks)
+    plan = RestorePlacement(before, after).plan(source, target, moved=moved, changed=changed)
+    if plan is None:
+        if not changed:
+            return False
+        raise ApiError(
+            409,
+            "page.revision_block_position",
+            "The original position of this block is no longer available.",
+        )
+
     with doc.transaction():
-        if target is not None and target.has_children:
-            # Moving this container would delete and recreate the live blocks inside it.
-            parent, index = parents[target.path], target.index
+        if target is not None:
+            del plan.parent.children[plan.index]
+            value = body
         else:
-            if target is not None and source.path[: len(target.path) + 1] == (
-                *target.path,
-                ("blockContainer", source.id),
-            ):
-                raise _position_unavailable()
-            parent, index = _restore_place(source, old_parent, target, current, parents)
-        if target is None:
             value = {
                 "type": "blockContainer",
                 "attrs": dict(source.container.attributes),
                 "content": [body],
             }
-        else:
-            same_body = _body(target) == body
-            target_parent = parents[target.path]
-            if target_parent is parent and target.index == index:
-                if same_body:
-                    return False
-                body_index = next(
-                    i
-                    for i, child in enumerate(target.container.children)
-                    if isinstance(child, XmlElement)
-                )
-                del target.container.children[body_index]
-                document.insert_node(target.container, body_index, body)
-                return True
-            value = document.node_json(target.container)
-            if not same_body:
-                _replace_body(value, body)
-            del target_parent.node.children[target.index]
-        document.insert_node(parent.node, index, value)
-        return True
-
-
-def restore(doc: Doc, state: bytes, block_id: str) -> bool:
-    """Restore one block from a revision."""
-    historical = document.load(state)
-    old, old_parents = _layout(historical)
-    source = old.get(block_id)
-    if source is None or source.living:
-        raise ApiError(404, "page.revision_block_not_found", "Block not found in this version.")
-
-    current, parents = _layout(doc)
-    return _restore_block(doc, source, old_parents[source.path], current, parents)
+            if plan.create_group:
+                value = {"type": "blockGroup", "content": [value]}
+        document.insert_node(plan.parent, plan.index, value)
+    return True

@@ -1089,11 +1089,11 @@ async def test_block_restore_keeps_live_children_with_anchors_and_offline_edits(
     changed["content"].append(
         {"type": "blockGroup", "content": [revision_block("child", "Keep this child")]}
     )
-    await store_revision_blocks(db, world.owner, page, launch, budget, changed)
+    await store_revision_blocks(db, world.owner, page, launch, changed, budget)
     offline = await Collaborator.join(server, world.editor, page)
     try:
         await eventually(
-            lambda: offline.text == "Launch\nBudget\nConverted paragraph\nKeep this child"
+            lambda: offline.text == "Launch\nConverted paragraph\nKeep this child\nBudget"
         )
         thread_id = await anchored_thread(world.editor, page["id"], "Keep")
         await anchor(world.editor, thread_id, block="child", start=0, end=4)
@@ -1117,7 +1117,7 @@ async def test_block_restore_keeps_live_children_with_anchors_and_offline_edits(
     )
     result = comparison.json()
     target = next(row for row in result["rows"] if row["id"] == "parent")
-    assert target["moved"]
+    assert not target["moved"]
     assert target["can_restore"]
     restored = await owner.post(
         f"{url}/revisions/{saved['id']}/restore-block",
@@ -1128,13 +1128,13 @@ async def test_block_restore_keeps_live_children_with_anchors_and_offline_edits(
     reconnected = await Collaborator.join(server, world.editor, page)
     try:
         await eventually(
-            lambda: reconnected.text == "Launch\nBudget\nSaved heading\nKeep this child"
+            lambda: reconnected.text == "Launch\nSaved heading\nKeep this child\nBudget"
         )
         await reconnected.edit(lambda doc: doc.apply_update(pending_update))
         await rooms.flush(uuid.UUID(page["id"]))
         content = (await owner.get(f"{url}/content")).json()
         assert (
-            content["text"] == "Launch\nBudget\nSaved heading\nKeep this child with offline edits"
+            content["text"] == "Launch\nSaved heading\nKeep this child with offline edits\nBudget"
         )
         [thread] = (await threads(world.editor, page["id"]))["items"]
         assert thread["id"] == thread_id
@@ -1143,7 +1143,7 @@ async def test_block_restore_keeps_live_children_with_anchors_and_offline_edits(
             f"{url}/revision-comparison", params={"from_revision_id": saved["id"]}
         )
         target = next(row for row in comparison.json()["rows"] if row["id"] == "parent")
-        assert target["moved"]
+        assert target["kind"] == "same"
         assert not target["can_restore"]
     finally:
         await reconnected.leave()

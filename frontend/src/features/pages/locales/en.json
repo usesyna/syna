@@ -176,7 +176,7 @@
     "livingExcluded": "Living blocks are excluded from comparisons.",
     "restoreBlock": "Restore this block",
     "confirmBlock": "Restore this block?",
-    "restoreBlockHelp": "The block returns to its original position. The restore is saved as a new version.",
+    "restoreBlockHelp": "This restores the saved content of this block and creates a new version of the page.",
     "confirmRestore": "Restore",
     "cancel": "Cancel",
     "blockRestored": "Block restored",
