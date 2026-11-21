@@ -147,6 +147,8 @@
     "conversation_added_place": "ti ha aggiunto a {{place}}",
     "comment_mention": "ti ha menzionato in un commento",
     "comment_mention_place": "ti ha menzionato in un commento su {{place}}",
+    "database_reminder": "ha inviato un promemoria",
+    "database_reminder_place": "ha inviato un promemoria per {{place}}",
     "comment_reply": "ha risposto a un commento",
     "comment_reply_place": "ha risposto a un commento su {{place}}",
     "comment_thread_opened": "ha aperto una discussione",

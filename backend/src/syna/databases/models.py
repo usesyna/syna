@@ -30,7 +30,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Double, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import DateTime, Double, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -130,24 +130,6 @@ class DatabaseTemplate(UpdatedAtMixin, Base):
     # Plain text, one paragraph per line.
     body: Mapped[str] = mapped_column(Text, server_default="")
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
-    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL")
-    )
-
-
-class DatabaseAutomation(UpdatedAtMixin, Base):
-    """A rule bound to a database and its property IDs."""
-
-    __tablename__ = "database_automations"
-
-    database_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("databases.id", ondelete="CASCADE"), index=True
-    )
-    name: Mapped[str] = mapped_column(Text)
-    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    trigger: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    filters: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
-    action: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

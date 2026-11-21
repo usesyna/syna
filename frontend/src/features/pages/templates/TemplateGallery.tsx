@@ -36,6 +36,7 @@ import { SearchField, Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { databaseKeys, invalidateSubpageValues } from '@/features/databases/api'
 import { Markdown } from '@/features/memories/Markdown'
+import { automationKeys } from '@/features/automations/api'
 import { invalidatePages, pageKeys } from '@/features/pages/api'
 import { pagePaths } from '@/features/pages/paths'
 import { canEditIn } from '@/features/pages/roles'
@@ -176,6 +177,7 @@ export function TemplateGallery({
                 body: { title: '', parent_id },
               }),
             )
+        if (preset) void client.invalidateQueries({ queryKey: automationKeys.all })
         client.setQueryData(databaseKeys.detail(page.id), page)
         if (parent_id) void invalidateSubpageValues(client)
         void client.invalidateQueries({ queryKey: databaseKeys.list(workspace.id) })

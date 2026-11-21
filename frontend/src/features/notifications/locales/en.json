@@ -147,6 +147,8 @@
     "conversation_added_place": "added you to {{place}}",
     "comment_mention": "mentioned you in a comment",
     "comment_mention_place": "mentioned you in a comment on {{place}}",
+    "database_reminder": "sent a database reminder",
+    "database_reminder_place": "sent a reminder about {{place}}",
     "comment_reply": "replied to a comment",
     "comment_reply_place": "replied to a comment on {{place}}",
     "comment_thread_opened": "started a discussion",

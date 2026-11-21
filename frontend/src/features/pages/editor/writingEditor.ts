@@ -11,7 +11,7 @@ export function writingSnapshot(editor: PageEditor) {
   const to = whole ? doc.content.size : selection.to
   const lines: string[] = []
   doc.nodesBetween(from, to, (node, pos) => {
-    if (['livingBlock', 'writingAnswer'].includes(node.firstChild?.type.name ?? '')) return false
+    if (node.firstChild?.type.name === 'livingBlock') return false
     if (!node.isTextblock) return
     const start = Math.max(0, from - pos - 1)
     const end = Math.min(node.content.size, to - pos - 1)
@@ -71,9 +71,15 @@ export function proposalBlocks(action: WritingAction, text: string): PageBlock[]
   return lines.map((line) => ({ type: 'paragraph', content: line }))
 }
 
+export function checkedProposal(editor: PageEditor, snapshot: Record<string, unknown>) {
+  const next = editor.prosemirrorState.doc.type.schema.nodeFromJSON(snapshot)
+  next.check()
+  return next
+}
+
 export function applyProposal(editor: PageEditor, snapshot: Record<string, unknown>) {
+  const next = checkedProposal(editor, snapshot)
   editor.transact((tr) => {
-    const next = tr.doc.type.schema.nodeFromJSON(snapshot)
     tr.replaceWith(0, tr.doc.content.size, next.content)
   })
 }

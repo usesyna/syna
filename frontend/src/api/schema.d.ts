@@ -9483,6 +9483,7 @@ export interface components {
         | components['schemas']['RulePageTrigger']
         | components['schemas']['RuleScheduleTrigger']
         | components['schemas']['RuleManualTrigger']
+        | components['schemas']['RulePropertyTrigger']
     }
     /** AutomationLivingBlockOut */
     AutomationLivingBlockOut: {
@@ -9593,6 +9594,7 @@ export interface components {
         | components['schemas']['RuleNotifyAction']
         | components['schemas']['RuleConnectionAction']
         | components['schemas']['RuleLivingBlockAction']
+        | components['schemas']['RuleDatabaseAction']
       conditions?: components['schemas']['RuleConditions']
       /** Enabled */
       enabled?: boolean
@@ -9609,6 +9611,7 @@ export interface components {
         | components['schemas']['RulePageTrigger']
         | components['schemas']['RuleScheduleTrigger']
         | components['schemas']['RuleManualTrigger']
+        | components['schemas']['RulePropertyTrigger']
     }
     /**
      * AutomationRuleDraft
@@ -9624,6 +9627,7 @@ export interface components {
         | components['schemas']['RuleNotifyAction']
         | components['schemas']['RuleConnectionAction']
         | components['schemas']['RuleLivingBlockAction']
+        | components['schemas']['RuleDatabaseAction']
       conditions?: components['schemas']['RuleConditions']
       /**
        * Project Id
@@ -9636,6 +9640,7 @@ export interface components {
         | components['schemas']['RulePageTrigger']
         | components['schemas']['RuleScheduleTrigger']
         | components['schemas']['RuleManualTrigger']
+        | components['schemas']['RulePropertyTrigger']
     }
     /** AutomationRuleDryRunRequest */
     AutomationRuleDryRunRequest: {
@@ -9648,6 +9653,7 @@ export interface components {
         | components['schemas']['RuleNotifyAction']
         | components['schemas']['RuleConnectionAction']
         | components['schemas']['RuleLivingBlockAction']
+        | components['schemas']['RuleDatabaseAction']
       conditions?: components['schemas']['RuleConditions']
       /**
        * Item Id
@@ -9665,6 +9671,7 @@ export interface components {
         | components['schemas']['RulePageTrigger']
         | components['schemas']['RuleScheduleTrigger']
         | components['schemas']['RuleManualTrigger']
+        | components['schemas']['RulePropertyTrigger']
     }
     /** AutomationRuleOut */
     AutomationRuleOut: {
@@ -9677,6 +9684,7 @@ export interface components {
         | components['schemas']['RuleNotifyActionOut']
         | components['schemas']['RuleConnectionActionOut']
         | components['schemas']['RuleLivingBlockActionOut']
+        | components['schemas']['RuleDatabaseActionOut']
       /**
        * Can Edit
        * @description Whether the caller may change this rule.
@@ -9736,6 +9744,7 @@ export interface components {
         | components['schemas']['RulePageTriggerOut']
         | components['schemas']['RuleScheduleTriggerOut']
         | components['schemas']['RuleManualTriggerOut']
+        | components['schemas']['RulePropertyTriggerOut']
       /**
        * Updated At
        * Format: date-time
@@ -9762,6 +9771,7 @@ export interface components {
             | components['schemas']['RuleNotifyAction']
             | components['schemas']['RuleConnectionAction']
             | components['schemas']['RuleLivingBlockAction']
+            | components['schemas']['RuleDatabaseAction']
           )
         | null
       conditions?: components['schemas']['RuleConditions'] | null
@@ -9776,6 +9786,7 @@ export interface components {
             | components['schemas']['RulePageTrigger']
             | components['schemas']['RuleScheduleTrigger']
             | components['schemas']['RuleManualTrigger']
+            | components['schemas']['RulePropertyTrigger']
           )
         | null
     }
@@ -18582,6 +18593,18 @@ export interface components {
      * @enum {string}
      */
     Role: 'owner' | 'admin' | 'editor' | 'viewer' | 'guest'
+    /** RowFilter */
+    RowFilter: {
+      /**
+       * Operator
+       * @enum {string}
+       */
+      operator: 'equals' | 'is_any_of'
+      /** Property */
+      property: string
+      /** Value */
+      value: string | string[]
+    }
     /**
      * RuleClassifyAction
      * @description Assign labels from a closed set; the model may answer that none applies.
@@ -18722,6 +18745,61 @@ export interface components {
        */
       type: 'connection_action'
     }
+    /** RuleDatabaseAction */
+    RuleDatabaseAction: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Date Property */
+      date_property?: string | null
+      /** Filters */
+      filters?: components['schemas']['RowFilter'][]
+      /** Offset Days */
+      offset_days?: number
+      /**
+       * Operation
+       * @enum {string}
+       */
+      operation: 'notify' | 'create_tasks_from_actions' | 'create_onboarding_project'
+      /** Recipient Property */
+      recipient_property?: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'database_action'
+    }
+    /** RuleDatabaseActionOut */
+    RuleDatabaseActionOut: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Date Property */
+      date_property: string | null
+      /** Filters */
+      filters: components['schemas']['RowFilter'][]
+      /**
+       * Offset Days
+       * @default 0
+       */
+      offset_days: number
+      /**
+       * Operation
+       * @enum {string}
+       */
+      operation: 'notify' | 'create_tasks_from_actions' | 'create_onboarding_project'
+      /** Recipient Property */
+      recipient_property: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'database_action'
+    }
     /**
      * RuleDigestAction
      * @description Write what changed in the scope since the last run, with citations, into a page
@@ -18747,6 +18825,7 @@ export interface components {
       page_id?: string | null
       /** Per Project */
       per_project?: boolean
+      rows?: components['schemas']['RuleRowScopeInput'] | null
       /**
        * Target
        * @enum {string}
@@ -18782,6 +18861,7 @@ export interface components {
        * @default false
        */
       per_project: boolean
+      rows: components['schemas']['RuleRowScope'] | null
       /**
        * Target
        * @default page
@@ -19022,6 +19102,50 @@ export interface components {
        * @enum {string}
        */
       type: 'page'
+    }
+    /** RulePropertyTrigger */
+    RulePropertyTrigger: {
+      /** Property */
+      property: string
+      /** To */
+      to: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'property_changed'
+    }
+    /** RulePropertyTriggerOut */
+    RulePropertyTriggerOut: {
+      /** Property */
+      property: string
+      /** To */
+      to: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'property_changed'
+    }
+    /** RuleRowScope */
+    RuleRowScope: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Filters */
+      filters: components['schemas']['RowFilter'][]
+    }
+    /** RuleRowScope */
+    RuleRowScopeInput: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Filters */
+      filters?: components['schemas']['RowFilter'][]
     }
     /**
      * RuleScheduleTrigger

@@ -380,11 +380,7 @@ def _lines(node: _Node) -> list[str]:
     if isinstance(node, XmlText):
         return [_text(node)]
     children = list(node.children)
-    if (
-        isinstance(node, XmlElement)
-        and node.tag == "blockContainer"
-        and any(isinstance(child, XmlElement) and child.tag == WRITING_ANSWER for child in children)
-    ):
+    if isinstance(node, XmlElement) and node.tag == WRITING_ANSWER:
         return []
     if any(isinstance(child, XmlText) for child in children):
         # A block of inline content: its text and inline nodes read as one line.
@@ -507,7 +503,7 @@ def writing_answer_id(node: Json) -> uuid.UUID | None:
 
 
 def project_writing_answers(snapshot: Json, answers: Mapping[uuid.UUID, list[Json]]) -> Json:
-    """Replace readable markers with their real paragraph and omit the other blocks."""
+    """Project only the protected body. Promote ordinary children of omitted answers."""
 
     def project(node: Json) -> list[Json]:
         children = node.get("content", [])
@@ -515,11 +511,15 @@ def project_writing_answers(snapshot: Json, answers: Mapping[uuid.UUID, list[Jso
             child.get("type") == WRITING_ANSWER for child in children
         ):
             content = answers.get(writing_answer_id(node))
-            return (
-                [{**node, "content": [{"type": "paragraph", "content": content}]}]
-                if content
-                else []
-            )
+            groups = [
+                part
+                for child in children
+                if child.get("type") == "blockGroup"
+                for part in project(child)
+            ]
+            if content is None:
+                return [block for group in groups for block in group.get("content", [])]
+            return [{**node, "content": [{"type": "paragraph", "content": content}, *groups]}]
         if not children:
             return [node]
         projected = [part for child in children for part in project(child)]

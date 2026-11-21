@@ -1,7 +1,13 @@
 import { BlockNoteEditor } from '@blocknote/core'
 import { describe, expect, it } from 'vitest'
 import { pageSchema } from './schema'
-import { applyProposal, insertAnswer, proposalBlocks, writingSnapshot } from './writingEditor'
+import {
+  applyProposal,
+  checkedProposal,
+  insertAnswer,
+  proposalBlocks,
+  writingSnapshot,
+} from './writingEditor'
 
 describe('writing proposals', () => {
   it('creates native lists, checklists and tables', () => {
@@ -43,6 +49,22 @@ describe('writing proposals', () => {
     expect(editor.document.map((block) => block.id)).toEqual(['text', 'image', 'living'])
     expect(writingSnapshot(editor).text).toBe('Rewritten')
     expect(editor.getBlock('living')?.children).toHaveLength(1)
+  })
+
+  it('rejects a preview with an empty column and accepts a retained paragraph', () => {
+    const editor = BlockNoteEditor.create({ schema: pageSchema })
+    const snapshot = editor.prosemirrorState.doc.toJSON()
+    const block = snapshot.content[0].content[0]
+    const column = { type: 'column', content: [block] }
+    snapshot.content[0].content = [{ type: 'columnList', content: [column, { type: 'column' }] }]
+    expect(() => checkedProposal(editor, snapshot)).toThrow()
+    snapshot.content[0].content[0].content[1] = {
+      type: 'column',
+      content: [
+        { type: 'blockContainer', attrs: { id: 'retained' }, content: [{ type: 'paragraph' }] },
+      ],
+    }
+    expect(() => checkedProposal(editor, snapshot)).not.toThrow()
   })
 
   it('inserts an opaque answer block next to the cursor and keeps the original paragraph', () => {

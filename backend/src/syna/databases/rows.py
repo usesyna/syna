@@ -1069,6 +1069,7 @@ async def bulk_update(
         session, Reader(principal), schema, [row.values for row in locked]
     )
     changed = []
+    changed_properties: dict[str, list[str]] = {}
     for row in locked:
         # A two-way relation inside the database may have changed it meanwhile.
         await session.refresh(row)
@@ -1076,6 +1077,9 @@ async def bulk_update(
         after = merge(schema, before, cleaned, readable)
         if after == before:
             continue
+        changed_properties[str(row.id)] = [
+            key for key in cleaned if before.get(key) != after.get(key)
+        ]
         row.values = after
         row.version += 1
         await session.flush()
@@ -1090,7 +1094,12 @@ async def bulk_update(
         target_type="database",
         target_id=database.id,
         metadata={"count": len(changed), "row_ids": changed, "property_ids": sorted(cleaned)},
-        payload={"database_id": database.id, "row_ids": changed, "values": cleaned},
+        payload={
+            "database_id": database.id,
+            "row_ids": changed,
+            "values": cleaned,
+            "changed_properties": changed_properties,
+        },
     )
     await _announce(session, "database_row.updated", changed)
     return changed

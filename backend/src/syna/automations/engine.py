@@ -27,7 +27,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, func, literal, or_, select, tuple_
+from sqlalchemy import String, and_, delete, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -256,6 +256,22 @@ async def recent_matches(
         stmt = stmt.where(MemoryItem.kind == MemoryKind.PAGE)
         if trigger.page_id is not None:
             stmt = stmt.where(MemoryItem.external_id == str(trigger.page_id))
+    if definition.action.type == "database_action" or (
+        definition.action.type == "digest" and definition.action.rows
+    ):
+        from syna.automations.database_rules import matching_rows
+
+        bound = (
+            definition.action
+            if definition.action.type == "database_action"
+            else definition.action.rows
+        )
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.PAGE)
+        for principal in (caller, owner):
+            rows = matching_rows(principal, rule.project_id, bound, trigger=trigger)
+            stmt = stmt.where(
+                MemoryItem.external_id.in_(rows.with_only_columns(Page.id.cast(String)))
+            )
     found = await session.scalars(
         stmt.order_by(MemoryItem.updated_at.desc(), MemoryItem.id.desc()).limit(MATCH_SCAN)
     )
@@ -367,6 +383,8 @@ def job_key(
     if trigger == "memory_item":
         per_item = rule.action["type"] in ITEM_ACTIONS
         return f"automation:{rule.id}:" + (f"item:{item_id}" if per_item else "refresh")
+    if trigger == "property_changed":
+        return f"automation:{rule.id}:row:{page_id}:{key}"
     if trigger == "page":
         return f"automation:{rule.id}:page:{page_id}"
     if trigger == "schedule":
@@ -501,9 +519,16 @@ async def _context(
     )
 
 
-async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> None:
+async def _act(
+    ctx: RunContext, items: list[MemoryItem] | None, batch: bool, *, row_id: uuid.UUID | None = None
+) -> None:
     """The action on each item (item rules) or on the rule's pages (page rules)."""
     action = ctx.definition.action.type
+    if action == "database_action":
+        from syna.automations.database_rules import execute
+
+        await execute(ctx, row_id)
+        return
     if action not in ITEM_ACTIONS:
         await actions.PAGE_ACTIONS[action](ctx)
         return
@@ -631,6 +656,11 @@ async def run_rule(
                 return
             dedupe_key = f"item:{item.id}:{item.content_hash}"
             target_type, target_id = "memory_item", item.id
+        elif trigger == "property_changed":
+            if page_id is None or definition.trigger.type != trigger:
+                return
+            dedupe_key = f"row:{page_id}:{key}"
+            target_type, target_id = "page", page_id
         elif trigger == "page":
             assert page_id is not None
             page = await session.get(Page, page_id)
@@ -701,7 +731,7 @@ async def run_rule(
                 items = [item] if item is not None else await _batch(ctx)
             else:
                 items = None
-            await _act(ctx, items, batch)
+            await _act(ctx, items, batch, row_id=page_id)
         except BudgetExhausted:
             ctx.skip("budget")
             exhausted = True
@@ -861,6 +891,8 @@ async def recover_abandoned(session: AsyncSession) -> int:
         run.status = RunStatus.FAILED
         run.error = ABANDONED
         run.finished_at = datetime.now(UTC)
+        if run.trigger == "property_changed":
+            key = run.dedupe_key.rsplit(":", 1)[1]
         if run.trigger in ("schedule", "manual"):
             key = run.dedupe_key.split(":", 1)[1]
         await jobs.enqueue(

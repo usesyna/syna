@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.automations.models import AutomationRule
+from syna.automations.schemas import RuleDefinition
 from syna.databases import rows, service, views
 from syna.databases.access import DatabaseAccess
-from syna.databases.models import DatabaseAutomation, DatabaseViewLayout
+from syna.databases.models import DatabaseViewLayout
 from syna.databases.preset_catalog import PRESETS, DatabasePreset, Filter, Preset, Suggestion
 from syna.databases.properties import TITLE_ID, Property
 from syna.databases.properties import PropertyType as T
@@ -126,9 +128,8 @@ def _automation(
     suggestion: Suggestion,
     lang: int,
     properties: dict[str, Property],
-    database_id: uuid.UUID,
-    created_by_id: uuid.UUID,
-) -> DatabaseAutomation:
+    found: DatabaseAccess,
+) -> AutomationRule:
     trigger = suggestion.trigger.copy()
     if "property" in trigger:
         prop = properties[trigger["property"]]
@@ -138,14 +139,32 @@ def _automation(
     action = suggestion.action.copy()
     if "recipient_property" in action:
         action["recipient_property"] = properties[action["recipient_property"]].id
-    return DatabaseAutomation(
-        database_id=database_id,
+    action.update(
+        type="database_action",
+        database_id=str(found.id),
+        operation=suggestion.action["type"],
+        filters=[_filter(spec, properties) for spec in suggestion.filters],
+    )
+    if trigger["type"] == "date_reached":
+        action.update(date_property=trigger["property"], offset_days=trigger["offset_days"])
+        trigger = {"type": "schedule", "every": "daily"}
+    if trigger["type"] == "schedule":
+        trigger["time"] = "08:00"
+    if action["operation"] == "digest":
+        action = {
+            "type": "digest",
+            "rows": {"database_id": str(found.id), "filters": action["filters"]},
+            "title": suggestion.name[lang],
+        }
+    definition = RuleDefinition.model_validate({"trigger": trigger, "action": action})
+    return AutomationRule(
+        workspace_id=found.page.workspace_id,
+        project_id=found.page.project_id,
         name=suggestion.name[lang],
         enabled=False,
-        trigger=trigger,
-        filters=[_filter(spec, properties) for spec in suggestion.filters],
-        action=action,
-        created_by_id=created_by_id,
+        trigger=definition.trigger.model_dump(mode="json"),
+        action=definition.action.model_dump(mode="json"),
+        owner_id=found.access.user_id,
     )
 
 
@@ -239,10 +258,18 @@ async def create_from_database_preset(
                 title=example.title,
                 values={properties[key].id: value for key, value in example.values.items()},
             )
-    session.add_all(
-        _automation(suggestion, lang, properties, found.id, access.user_id)
-        for suggestion in preset.suggestions
-    )
+    for suggestion in preset.suggestions:
+        rule = _automation(suggestion, lang, properties, found)
+        session.add(rule)
+        await session.flush()
+        await events.emit(
+            session,
+            "automation_rule.create",
+            workspace_id=access.workspace_id,
+            target_type="automation_rule",
+            target_id=rule.id,
+            metadata={"project_id": access.project_id},
+        )
     await events.emit(
         session,
         "database.create_from_preset",

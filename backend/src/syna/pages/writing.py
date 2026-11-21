@@ -342,6 +342,7 @@ async def rewrite(
         "Return only the result, without a preamble, links, images, HTML or code fences.",
         {"passage": passage},
     )
+    await check_context(session, found, context, editing=True)
     replace, insert = writing_edits.edits(
         snapshot,
         parts,
@@ -425,10 +426,10 @@ def authorize_edit(
 
 async def _memory(
     session: AsyncSession, found: PageAccess, query: str
-) -> tuple[list[search.RetrievedChunk], bool]:
+) -> tuple[list[search.RetrievedChunk], uuid.UUID | None]:
     page = found.page
     if service.public_link_lookup and await service.public_link_lookup(session, page.id):
-        return [], False
+        return [], None
     args = {
         "workspace_ids": [page.workspace_id],
         "project_ids": [page.project_id],
@@ -459,7 +460,7 @@ async def _memory(
         within_ceiling=False,
         **args,
     )
-    return passages, bool(higher)
+    return passages, higher[0].item_id if higher else None
 
 
 async def ask(session: AsyncSession, found: PageAccess, payload: PageQuestion) -> PageAnswer:
@@ -481,10 +482,10 @@ async def ask(session: AsyncSession, found: PageAccess, payload: PageQuestion) -
     if len(page_text) > _MAX_TEXT:
         raise ApiError(422, "page.writing_too_long", "The page is too long for the writing tools.")
 
-    passages, left_out = [], False
+    passages, omitted = [], None
     if payload.include_memory:
         query = " ".join(filter(None, (payload.question, payload.previous_question)))
-        passages, left_out = await _memory(session, found, query)
+        passages, omitted = await _memory(session, found, query)
     context.item_ids = list(dict.fromkeys(p.item_id for p in passages))
     await check_context(session, found, context)
 
@@ -524,6 +525,17 @@ async def ask(session: AsyncSession, found: PageAccess, payload: PageQuestion) -
             "sources": material,
         },
     )
+    left_out = bool(
+        omitted
+        and await search.readable_now(
+            session,
+            found.principal,
+            [omitted],
+            workspace_ids=[page.workspace_id],
+            project_ids=[page.project_id],
+        )
+    )
+    await check_context(session, found, context)
     cleaned = clean_answer(answer, len(sources))
     cited = [source for source in sources if source.number in cleaned.cited]
     block_id = uuid.uuid4()

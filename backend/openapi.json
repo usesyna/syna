@@ -2885,6 +2885,7 @@
                 "manual": "#/components/schemas/RuleManualTrigger",
                 "memory_item": "#/components/schemas/RuleMemoryTrigger",
                 "page": "#/components/schemas/RulePageTrigger",
+                "property_changed": "#/components/schemas/RulePropertyTrigger",
                 "schedule": "#/components/schemas/RuleScheduleTrigger"
               },
               "propertyName": "type"
@@ -2901,6 +2902,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleManualTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RulePropertyTrigger"
               }
             ],
             "title": "Trigger"
@@ -3187,6 +3191,7 @@
               "mapping": {
                 "classify": "#/components/schemas/RuleClassifyAction",
                 "connection_action": "#/components/schemas/RuleConnectionAction",
+                "database_action": "#/components/schemas/RuleDatabaseAction",
                 "digest": "#/components/schemas/RuleDigestAction",
                 "extract_facts": "#/components/schemas/RuleExtractFactsAction",
                 "living_block": "#/components/schemas/RuleLivingBlockAction",
@@ -3216,6 +3221,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleLivingBlockAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDatabaseAction"
               }
             ],
             "title": "Action"
@@ -3252,6 +3260,7 @@
                 "manual": "#/components/schemas/RuleManualTrigger",
                 "memory_item": "#/components/schemas/RuleMemoryTrigger",
                 "page": "#/components/schemas/RulePageTrigger",
+                "property_changed": "#/components/schemas/RulePropertyTrigger",
                 "schedule": "#/components/schemas/RuleScheduleTrigger"
               },
               "propertyName": "type"
@@ -3268,6 +3277,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleManualTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RulePropertyTrigger"
               }
             ],
             "title": "Trigger"
@@ -3289,6 +3301,7 @@
               "mapping": {
                 "classify": "#/components/schemas/RuleClassifyAction",
                 "connection_action": "#/components/schemas/RuleConnectionAction",
+                "database_action": "#/components/schemas/RuleDatabaseAction",
                 "digest": "#/components/schemas/RuleDigestAction",
                 "extract_facts": "#/components/schemas/RuleExtractFactsAction",
                 "living_block": "#/components/schemas/RuleLivingBlockAction",
@@ -3318,6 +3331,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleLivingBlockAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDatabaseAction"
               }
             ],
             "title": "Action"
@@ -3344,6 +3360,7 @@
                 "manual": "#/components/schemas/RuleManualTrigger",
                 "memory_item": "#/components/schemas/RuleMemoryTrigger",
                 "page": "#/components/schemas/RulePageTrigger",
+                "property_changed": "#/components/schemas/RulePropertyTrigger",
                 "schedule": "#/components/schemas/RuleScheduleTrigger"
               },
               "propertyName": "type"
@@ -3360,6 +3377,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleManualTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RulePropertyTrigger"
               }
             ],
             "title": "Trigger"
@@ -3379,6 +3399,7 @@
               "mapping": {
                 "classify": "#/components/schemas/RuleClassifyAction",
                 "connection_action": "#/components/schemas/RuleConnectionAction",
+                "database_action": "#/components/schemas/RuleDatabaseAction",
                 "digest": "#/components/schemas/RuleDigestAction",
                 "extract_facts": "#/components/schemas/RuleExtractFactsAction",
                 "living_block": "#/components/schemas/RuleLivingBlockAction",
@@ -3408,6 +3429,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleLivingBlockAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDatabaseAction"
               }
             ],
             "title": "Action"
@@ -3447,6 +3471,7 @@
                 "manual": "#/components/schemas/RuleManualTrigger",
                 "memory_item": "#/components/schemas/RuleMemoryTrigger",
                 "page": "#/components/schemas/RulePageTrigger",
+                "property_changed": "#/components/schemas/RulePropertyTrigger",
                 "schedule": "#/components/schemas/RuleScheduleTrigger"
               },
               "propertyName": "type"
@@ -3463,6 +3488,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleManualTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RulePropertyTrigger"
               }
             ],
             "title": "Trigger"
@@ -3482,6 +3510,7 @@
               "mapping": {
                 "classify": "#/components/schemas/RuleClassifyActionOut",
                 "connection_action": "#/components/schemas/RuleConnectionActionOut",
+                "database_action": "#/components/schemas/RuleDatabaseActionOut",
                 "digest": "#/components/schemas/RuleDigestActionOut",
                 "extract_facts": "#/components/schemas/RuleExtractFactsActionOut",
                 "living_block": "#/components/schemas/RuleLivingBlockActionOut",
@@ -3511,6 +3540,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleLivingBlockActionOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDatabaseActionOut"
               }
             ],
             "title": "Action"
@@ -3650,6 +3682,7 @@
                 "manual": "#/components/schemas/RuleManualTriggerOut",
                 "memory_item": "#/components/schemas/RuleMemoryTriggerOut",
                 "page": "#/components/schemas/RulePageTriggerOut",
+                "property_changed": "#/components/schemas/RulePropertyTriggerOut",
                 "schedule": "#/components/schemas/RuleScheduleTriggerOut"
               },
               "propertyName": "type"
@@ -3666,6 +3699,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleManualTriggerOut"
+              },
+              {
+                "$ref": "#/components/schemas/RulePropertyTriggerOut"
               }
             ],
             "title": "Trigger"
@@ -3716,6 +3752,7 @@
                   "mapping": {
                     "classify": "#/components/schemas/RuleClassifyAction",
                     "connection_action": "#/components/schemas/RuleConnectionAction",
+                    "database_action": "#/components/schemas/RuleDatabaseAction",
                     "digest": "#/components/schemas/RuleDigestAction",
                     "extract_facts": "#/components/schemas/RuleExtractFactsAction",
                     "living_block": "#/components/schemas/RuleLivingBlockAction",
@@ -3745,6 +3782,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/RuleLivingBlockAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleDatabaseAction"
                   }
                 ]
               },
@@ -3796,6 +3836,7 @@
                     "manual": "#/components/schemas/RuleManualTrigger",
                     "memory_item": "#/components/schemas/RuleMemoryTrigger",
                     "page": "#/components/schemas/RulePageTrigger",
+                    "property_changed": "#/components/schemas/RulePropertyTrigger",
                     "schedule": "#/components/schemas/RuleScheduleTrigger"
                   },
                   "propertyName": "type"
@@ -3812,6 +3853,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/RuleManualTrigger"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RulePropertyTrigger"
                   }
                 ]
               },
@@ -25169,6 +25213,44 @@
         "title": "Role",
         "type": "string"
       },
+      "RowFilter": {
+        "additionalProperties": false,
+        "properties": {
+          "operator": {
+            "enum": [
+              "equals",
+              "is_any_of"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "property",
+          "operator",
+          "value"
+        ],
+        "title": "RowFilter",
+        "type": "object"
+      },
       "RuleClassifyAction": {
         "additionalProperties": false,
         "description": "Assign labels from a closed set; the model may answer that none applies.",
@@ -25540,6 +25622,139 @@
         "title": "RuleConnectionActionOut",
         "type": "object"
       },
+      "RuleDatabaseAction": {
+        "additionalProperties": false,
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "date_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Property"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/RowFilter"
+            },
+            "title": "Filters",
+            "type": "array"
+          },
+          "offset_days": {
+            "title": "Offset Days",
+            "type": "integer"
+          },
+          "operation": {
+            "enum": [
+              "notify",
+              "create_tasks_from_actions",
+              "create_onboarding_project"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "recipient_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Property"
+          },
+          "type": {
+            "const": "database_action",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "database_id",
+          "operation"
+        ],
+        "title": "RuleDatabaseAction",
+        "type": "object"
+      },
+      "RuleDatabaseActionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "date_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Property"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/RowFilter"
+            },
+            "title": "Filters",
+            "type": "array"
+          },
+          "offset_days": {
+            "default": 0,
+            "title": "Offset Days",
+            "type": "integer"
+          },
+          "operation": {
+            "enum": [
+              "notify",
+              "create_tasks_from_actions",
+              "create_onboarding_project"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "recipient_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Property"
+          },
+          "type": {
+            "const": "database_action",
+            "default": "database_action",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "database_id",
+          "filters",
+          "type",
+          "operation",
+          "recipient_property",
+          "date_property",
+          "offset_days"
+        ],
+        "title": "RuleDatabaseActionOut",
+        "type": "object"
+      },
       "RuleDigestAction": {
         "additionalProperties": false,
         "description": "Write what changed in the scope since the last run, with citations, into a page\n(``target`` ``page``) or post it in a channel (``target`` ``channel``).\n\nWith ``per_project`` a workspace-wide rule keeps one page per project. In a\nchannel the digest is a message of the rule (``author_kind`` ``integration``)\nbuilt only from what every reader of the channel can read; nothing is posted\nwhen nothing changed.",
@@ -25579,6 +25794,16 @@
           "per_project": {
             "title": "Per Project",
             "type": "boolean"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleRowScopeInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "target": {
             "enum": [
@@ -25644,6 +25869,16 @@
             "title": "Per Project",
             "type": "boolean"
           },
+          "rows": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleRowScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "target": {
             "default": "page",
             "enum": [
@@ -25669,6 +25904,7 @@
         },
         "required": [
           "type",
+          "rows",
           "target",
           "page_id",
           "conversation_id",
@@ -26134,6 +26370,101 @@
           "debounce_seconds"
         ],
         "title": "RulePageTriggerOut",
+        "type": "object"
+      },
+      "RulePropertyTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          },
+          "type": {
+            "const": "property_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property",
+          "to"
+        ],
+        "title": "RulePropertyTrigger",
+        "type": "object"
+      },
+      "RulePropertyTriggerOut": {
+        "additionalProperties": false,
+        "properties": {
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          },
+          "type": {
+            "const": "property_changed",
+            "default": "property_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "property",
+          "to"
+        ],
+        "title": "RulePropertyTriggerOut",
+        "type": "object"
+      },
+      "RuleRowScope": {
+        "additionalProperties": false,
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/RowFilter"
+            },
+            "title": "Filters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "database_id",
+          "filters"
+        ],
+        "title": "RuleRowScope",
+        "type": "object"
+      },
+      "RuleRowScopeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/RowFilter"
+            },
+            "title": "Filters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "database_id"
+        ],
+        "title": "RuleRowScope",
         "type": "object"
       },
       "RuleScheduleTrigger": {

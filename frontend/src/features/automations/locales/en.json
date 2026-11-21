@@ -563,7 +563,8 @@
     "digest": "Digest",
     "notify": "Notify people",
     "connection_action": "Act in a connected tool",
-    "living_block": "Living block"
+    "living_block": "Living block",
+    "database_action": "Database action"
   },
   "living": {
     "instruction": "What it answers",
@@ -710,5 +711,11 @@
     "more_one": "and {{count}} more",
     "more_other": "and {{count}} more",
     "note": "Only items you and the rule's owner can read are listed."
+  },
+  "database": {
+    "propertyChanged": "a row changes to the selected value",
+    "notify": "notify the people in the recipient property",
+    "create_tasks_from_actions": "create tasks for assigned actions",
+    "create_onboarding_project": "create a private onboarding project"
   }
 }

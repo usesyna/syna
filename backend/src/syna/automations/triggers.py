@@ -134,6 +134,35 @@ async def on_page_event(session: AsyncSession, event: events.Event) -> None:
         )
 
 
+async def on_row_update(session: AsyncSession, event: events.Event) -> None:
+    if written_by_rule() or not event.workspace_id or not event.target_id:
+        return
+    values = event.payload["values"]
+    rules = await _rules(session, event.workspace_id, "property_changed")
+    for rule in rules:
+        if rule.action.get("database_id") != str(event.payload["database_id"]):
+            continue
+        if values.get(rule.trigger["property"]) != rule.trigger["to"]:
+            continue
+        for row_id in event.payload.get("row_ids", [event.target_id]):
+            if (
+                event.action == "database_row.bulk_update"
+                and rule.trigger["property"] not in event.payload["changed_properties"][str(row_id)]
+            ):
+                continue
+            row_id = uuid.UUID(str(row_id))
+            key = str(event.payload.get("version", event.occurred_at.timestamp()))
+            await jobs.enqueue(
+                session,
+                RUN_TASK,
+                idempotency_key=job_key(rule, "property_changed", page_id=row_id, key=key),
+                rule_id=rule.id,
+                trigger="property_changed",
+                page_id=row_id,
+                key=key,
+            )
+
+
 async def on_workspace_create(session: AsyncSession, event: events.Event) -> None:
     if event.workspace_id is not None:
         await ensure_defaults(session, event.workspace_id, owner_id=event.actor_user_id)
@@ -141,6 +170,7 @@ async def on_workspace_create(session: AsyncSession, event: events.Event) -> Non
 
 events.subscribe(on_memory_event, actions=MEMORY_ACTIONS)
 events.subscribe(on_page_event, actions=["page.change_content"])
+events.subscribe(on_row_update, actions=["database_row.update", "database_row.bulk_update"])
 events.subscribe(on_workspace_create, actions=["workspace.create"])
 
 

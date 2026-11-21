@@ -76,6 +76,12 @@ class RuleScheduleTrigger(_Shape):
         return self
 
 
+class RulePropertyTrigger(_Shape):
+    type: Literal["property_changed"] = "property_changed"
+    property: str
+    to: str
+
+
 class RuleManualTrigger(_Shape):
     """Only when someone asks: run now."""
 
@@ -83,7 +89,11 @@ class RuleManualTrigger(_Shape):
 
 
 RuleTrigger = Annotated[
-    RuleMemoryTrigger | RulePageTrigger | RuleScheduleTrigger | RuleManualTrigger,
+    RuleMemoryTrigger
+    | RulePageTrigger
+    | RuleScheduleTrigger
+    | RuleManualTrigger
+    | RulePropertyTrigger,
     Field(discriminator="type"),
 ]
 
@@ -146,6 +156,17 @@ class RuleClassifyAction(_Shape):
         return self
 
 
+class RowFilter(_Shape):
+    property: str
+    operator: Literal["equals", "is_any_of"]
+    value: str | list[str]
+
+
+class RuleRowScope(_Shape):
+    database_id: uuid.UUID
+    filters: list[RowFilter] = Field(default_factory=list)
+
+
 class RuleDigestAction(_Shape):
     """Write what changed in the scope since the last run, with citations, into a page
     (``target`` ``page``) or post it in a channel (``target`` ``channel``).
@@ -157,6 +178,7 @@ class RuleDigestAction(_Shape):
     """
 
     type: Literal["digest"] = "digest"
+    rows: RuleRowScope | None = None
     target: Literal["page", "channel"] = "page"
     page_id: uuid.UUID | None = Field(
         default=None, description="Null: the rule creates its page on the first run."
@@ -266,6 +288,14 @@ class RuleLivingBlockAction(_Shape):
     max_statements: int = Field(default=8, ge=1, le=30)
 
 
+class RuleDatabaseAction(RuleRowScope):
+    type: Literal["database_action"] = "database_action"
+    operation: Literal["notify", "create_tasks_from_actions", "create_onboarding_project"]
+    recipient_property: str | None = None
+    date_property: str | None = None
+    offset_days: int = 0
+
+
 RuleAction = Annotated[
     RuleSummariseAction
     | RuleExtractFactsAction
@@ -273,7 +303,8 @@ RuleAction = Annotated[
     | RuleDigestAction
     | RuleNotifyAction
     | RuleConnectionAction
-    | RuleLivingBlockAction,
+    | RuleLivingBlockAction
+    | RuleDatabaseAction,
     Field(discriminator="type"),
 ]
 
@@ -298,6 +329,13 @@ class RuleDefinition(_Shape):
             "page",
         ):
             raise ValueError("Notifications and connection actions react to a memory or page event")
+        if self.trigger.type == "property_changed" and self.action.type != "database_action":
+            raise ValueError("A property change requires a database action")
+        if self.action.type == "database_action" and self.trigger.type not in (
+            "property_changed",
+            "schedule",
+        ):
+            raise ValueError("A database action requires a property change or a schedule")
         low, high = self.conditions.min_level_rank, self.conditions.max_level_rank
         if low is not None and high is not None and low > high:
             raise ValueError("min_level_rank is above max_level_rank")
@@ -362,8 +400,20 @@ class RuleLivingBlockActionOut(RuleLivingBlockAction, _Complete):
     pass
 
 
+class RulePropertyTriggerOut(RulePropertyTrigger, _Complete):
+    pass
+
+
+class RuleDatabaseActionOut(RuleDatabaseAction, _Complete):
+    pass
+
+
 RuleTriggerOut = Annotated[
-    RuleMemoryTriggerOut | RulePageTriggerOut | RuleScheduleTriggerOut | RuleManualTriggerOut,
+    RuleMemoryTriggerOut
+    | RulePageTriggerOut
+    | RuleScheduleTriggerOut
+    | RuleManualTriggerOut
+    | RulePropertyTriggerOut,
     Field(discriminator="type"),
 ]
 RuleActionOut = Annotated[
@@ -373,7 +423,8 @@ RuleActionOut = Annotated[
     | RuleDigestActionOut
     | RuleNotifyActionOut
     | RuleConnectionActionOut
-    | RuleLivingBlockActionOut,
+    | RuleLivingBlockActionOut
+    | RuleDatabaseActionOut,
     Field(discriminator="type"),
 ]
 

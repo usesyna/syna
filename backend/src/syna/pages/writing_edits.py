@@ -99,7 +99,7 @@ def passage(snapshot: Json, selection: tuple[int, int] | None) -> list[Part]:
         children = list(_positioned(node, offset))
         if node["type"] == "blockContainer" and children:
             body, position = children[0]
-            if body["type"] in {document.LIVING_BLOCK, document.WRITING_ANSWER}:
+            if body["type"] == document.LIVING_BLOCK:
                 return
             if body["type"] in _TEXT_BLOCKS:
                 size = _size(body) - 2
@@ -190,6 +190,10 @@ def edits(
 
     def apply(node: Json, replace: bool) -> list[Json]:
         children = [piece for child in node.get("content", []) for piece in apply(child, replace)]
+        if node["type"] == "column" and not children:
+            children = [_block(_text_block("paragraph", ""))]
+        if node["type"] == "blockGroup" and not children:
+            return []
         current = {**node, "content": children} if "content" in node else node
         id = (node.get("attrs") or {}).get("id")
         if node["type"] != "blockContainer" or id not in targets:
@@ -205,20 +209,38 @@ def edits(
         elif part.start or part.end < _size(body) - 2:
             # A partial table selection supplies text without deleting unselected cells.
             return [current, *blocks] if id == first else [current]
+        selected = [body] if body["type"] == "table" else _slice_inline(body, part.start, part.end)
+        references = [
+            reference
+            for piece in selected
+            for reference in document.nodes(piece)
+            if reference["type"] in {"memoryCitation", "pageMention", "userMention"}
+        ]
         if inline and body["type"] not in {"table", "codeBlock"}:
             return [
                 {
                     **current,
                     "content": [
-                        {**body, "content": before + blocks[0]["content"][0]["content"] + after},
+                        {
+                            **body,
+                            "content": before
+                            + blocks[0]["content"][0]["content"]
+                            + references
+                            + after,
+                        },
                         *nested,
                     ],
                 }
             ]
         leading = [{**current, "content": [{**body, "content": before}, *nested]}] if before else []
         trailing = []
+        after = references + after
         if after or (nested and not before):
-            tail = {**body, "content": after} if after else _text_block("paragraph", "")
+            tail = (
+                {**(body if body["type"] != "table" else {"type": "paragraph"}), "content": after}
+                if after
+                else _text_block("paragraph", "")
+            )
             trailing = [{**current, "content": [tail, *([] if before else nested)]}]
             if before:
                 trailing[0] = _block(tail)

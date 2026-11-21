@@ -563,7 +563,8 @@
     "digest": "Riepilogo",
     "notify": "Avvisa persone",
     "connection_action": "Agisci in uno strumento collegato",
-    "living_block": "Blocco vivo"
+    "living_block": "Blocco vivo",
+    "database_action": "Azione del database"
   },
   "living": {
     "instruction": "A cosa risponde",
@@ -710,5 +711,11 @@
     "more_one": "e altri {{count}}",
     "more_other": "e altri {{count}}",
     "note": "Sono elencati solo gli elementi che tu e chi possiede la regola potete leggere."
+  },
+  "database": {
+    "propertyChanged": "una riga passa al valore scelto",
+    "notify": "avvisa le persone indicate nella proprietà destinatario",
+    "create_tasks_from_actions": "crea attività per le azioni assegnate",
+    "create_onboarding_project": "crea un progetto privato di onboarding"
   }
 }

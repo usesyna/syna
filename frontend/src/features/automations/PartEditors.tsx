@@ -159,7 +159,13 @@ export function TriggerEditor({
   const living = draft.action.type === 'living_block'
   const eventOnly = EVENT_ONLY_ACTIONS.includes(draft.action.type)
   const setTrigger = (next: Trigger) => onChange({ ...draft, trigger: next })
-  const types: { value: TriggerType; icon: ReactNode; disabled?: boolean }[] = [
+  if (draft.action.type === 'database_action' && trigger.type === 'property_changed')
+    return <p>{t('database.propertyChanged')}</p>
+  const types: {
+    value: Exclude<TriggerType, 'property_changed'>
+    icon: ReactNode
+    disabled?: boolean
+  }[] = [
     { value: 'memory_item', icon: <Zap aria-hidden /> },
     { value: 'page', icon: <FileText aria-hidden />, disabled: living },
     { value: 'schedule', icon: <CalendarClock aria-hidden />, disabled: eventOnly },
@@ -170,7 +176,9 @@ export function TriggerEditor({
       <OptionList
         label={t('editor.trigger.label')}
         value={trigger.type}
-        onChange={(type) => setTrigger(defaultTrigger(type))}
+        onChange={(type) => {
+          if (type !== 'property_changed') setTrigger(defaultTrigger(type))
+        }}
         options={types.map((type) => ({
           ...type,
           label: t(`editor.trigger.types.${type.value}`),
@@ -777,7 +785,7 @@ export function LabelInput({
 
 // --- Action ---------------------------------------------------------------------
 
-const ACTION_ICONS: Record<ActionType, ReactNode> = {
+const ACTION_ICONS: Record<Exclude<ActionType, 'database_action'>, ReactNode> = {
   summarise: <TextQuote aria-hidden />,
   extract_facts: <Lightbulb aria-hidden />,
   classify: <Tags aria-hidden />,
@@ -803,7 +811,8 @@ export function ActionEditor({ draft, onChange, workspace }: PartEditorProps) {
   const action = draft.action
   const scheduled = draft.trigger.type === 'schedule' || draft.trigger.type === 'manual'
   const set = (next: Action) => onChange({ ...draft, action: next })
-  const types: ActionType[] =
+  if (action.type === 'database_action') return <p>{t(`database.${action.operation}`)}</p>
+  const types: Exclude<ActionType, 'database_action'>[] =
     action.type === 'living_block' ? ['living_block'] : [...EDITABLE_ACTIONS]
   return (
     <div className="grid gap-4">

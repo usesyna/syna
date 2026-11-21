@@ -183,7 +183,11 @@ class _TargetSource:
                     or current_expiries.get(target.id) != notification.target_id
                 ):
                     continue
-            elif notification.thread_id is not None and notification.thread_id not in threads:
+            elif (
+                notification.target_type != "row_reminder"
+                and notification.thread_id is not None
+                and notification.thread_id not in threads
+            ):
                 continue
             excerpt = None
             if notification.target_type == "comment":

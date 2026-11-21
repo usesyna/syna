@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import String, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +48,6 @@ from syna.automations.schemas import (
     RuleDigestAction,
     RuleExtractFactsAction,
     RuleLivingBlockAction,
-    RuleNotifyAction,
     RuleSummariseAction,
 )
 from syna.connections import service as connections
@@ -645,13 +644,16 @@ async def classify(ctx: RunContext, item: MemoryItem) -> None:
     ctx.written += 1
 
 
-async def notify(ctx: RunContext, item: MemoryItem) -> None:
+async def notify(
+    ctx: RunContext, item: MemoryItem, *, row_recipients: list[uuid.UUID] | None = None
+) -> None:
     """A notification event with ids only, for the chosen people who can read the item, and
     a message with the item's id in the chosen channel when all its readers can read it."""
-    action: RuleNotifyAction = ctx.action
+    user_ids = ctx.action.user_ids if row_recipients is None else row_recipients
+    conversation_id = ctx.action.conversation_id if row_recipients is None else None
     ctx.read += 1
     recipients = []
-    for user_id in action.user_ids:
+    for user_id in user_ids:
         reader = Principal(user_id=user_id, workspace_id=ctx.workspace.id)
         try:
             await get_readable(ctx.session, reader, item.id)
@@ -661,8 +663,8 @@ async def notify(ctx: RunContext, item: MemoryItem) -> None:
         recipients.append(user_id)
     ctx.preview["recipient_ids"] = recipients
     channel = None
-    if action.conversation_id is not None:
-        channel = await _channel(ctx, action.conversation_id)
+    if conversation_id is not None:
+        channel = await _channel(ctx, conversation_id)
         # The item as it is now, not as the run loaded it, and until the post is committed.
         if channel is not None and (
             await current_levels(ctx, [item.id], channel=channel, lock=not ctx.dry_run) is None
@@ -1391,7 +1393,13 @@ async def _digest_page(
             kind=PageKind.DOC,
             icon=None,
             parent_id=None,
-            level_rank=None,
+            level_rank=(
+                await pages.get_page(
+                    ctx.session, ctx.principal, action.rows.database_id, in_trash=False
+                )
+            ).page.level_rank
+            if action.rows
+            else None,
         )
         page_id = page.id
     elif await _editable_page(ctx, page_id) is None:
@@ -1532,6 +1540,12 @@ async def _digest_statements(
 
 async def digest(ctx: RunContext) -> None:
     action: RuleDigestAction = ctx.action
+    if action.rows:
+        from syna.automations.database_rules import validate
+
+        await validate(
+            ctx.session, ctx.principal, ctx.workspace.id, ctx.rule.project_id, ctx.definition
+        )
     since = await _since(ctx)
     if action.target == "channel":
         await _digest_channel(ctx, since)
@@ -1574,14 +1588,23 @@ async def digest(ctx: RunContext) -> None:
                 ctx.session, page.workspace_id, page.project_id, page.level_rank, page.id
             )
         projects = scope.project_ids & {project_id} if project_id else scope.project_ids
+        query = readable_items(ctx.principal, workspace_id=ctx.workspace.id)
+        if action.rows:
+            from syna.automations.database_rules import matching_rows
+
+            rows = matching_rows(ctx.principal, ctx.rule.project_id, action.rows)
+            query = query.where(
+                MemoryItem.kind == MemoryKind.PAGE,
+                MemoryItem.external_id.in_(rows.with_only_columns(Page.id.cast(String))),
+            )
+        else:
+            query = query.where(MemoryItem.updated_at >= since)
         changed = list(
             await ctx.session.scalars(
-                readable_items(ctx.principal, workspace_id=ctx.workspace.id)
-                .where(
+                query.where(
                     MemoryItem.project_id.in_(projects),
                     MemoryItem.level_rank <= scope.level_rank,
                     MemoryItem.audience_id.is_(None),
-                    MemoryItem.updated_at >= since,
                     or_(
                         MemoryItem.kind != MemoryKind.PAGE,
                         MemoryItem.external_id != str(scope.page_id),

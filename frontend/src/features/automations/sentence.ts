@@ -42,7 +42,12 @@ export interface SentenceContext {
 export type Mode = 'event' | 'batch' | 'scheduled'
 
 export function modeOf(rule: Pick<RuleShape, 'trigger' | 'action'>): Mode {
-  if (rule.trigger.type === 'memory_item' || rule.trigger.type === 'page') return 'event'
+  if (
+    rule.trigger.type === 'memory_item' ||
+    rule.trigger.type === 'page' ||
+    rule.trigger.type === 'property_changed'
+  )
+    return 'event'
   return isItemAction(rule.action.type) ? 'batch' : 'scheduled'
 }
 
@@ -114,6 +119,8 @@ export function triggerText(rule: RuleShape, ctx: SentenceContext): string {
   const { t } = ctx
   const trigger = rule.trigger
   switch (trigger.type) {
+    case 'property_changed':
+      return t('database.propertyChanged')
     case 'memory_item': {
       const events = trigger.events ?? ['created', 'updated']
       const key =
@@ -238,6 +245,8 @@ export function actionText(rule: RuleShape, ctx: SentenceContext): string {
   const form = mode === 'batch' ? 'batch' : 'event'
   const context = isFemale(rule) ? 'female' : undefined
   switch (action.type) {
+    case 'database_action':
+      return t(`database.${action.operation}`)
     case 'summarise': {
       const chars = formatCount(action.min_chars ?? 1500, ctx.language)
       return (action.min_chars ?? 1500) > 0

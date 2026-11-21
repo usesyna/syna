@@ -41,7 +41,7 @@ import {
   writingPageContent,
 } from './writingApi'
 import type { WritingError } from './writingApi'
-import { applyProposal, proposalBlocks, writingSnapshot } from './writingEditor'
+import { applyProposal, checkedProposal, proposalBlocks, writingSnapshot } from './writingEditor'
 import type { WritingAction, WritingSnapshot } from './writingEditor'
 
 const WritingControls = createContext<{
@@ -200,6 +200,8 @@ export function WritingTools({
         selection: snapshot.whole ? null : [snapshot.selection.from, snapshot.selection.to],
       })
       if (request !== revision.current) return
+      checkedProposal(editor, result.replace)
+      checkedProposal(editor, result.insert)
       setPanel({ snapshot, action, result })
     } catch (cause) {
       if (request === revision.current) setPanel({ snapshot, action, error: writingError(cause) })

@@ -394,21 +394,22 @@ class Room:
     async def apply_writing(self, connection: Connection, token: str, update: bytes) -> None:
         from syna.pages import writing
 
-        async with self.lock:
-            while self.dirty:
-                await self.store()
-            await connection.checked.wait()
-            if not connection.can_write:
+        async with SessionLocal() as session:
+            cookie = connection.websocket.cookies.get(SESSION_COOKIE)
+            principal = await principal_from_session_token(session, cookie) if cookie else None
+            if principal is None or principal.user_id != connection.user_id:
                 raise writing.changed()
-            async with SessionLocal() as session:
-                cookie = connection.websocket.cookies.get(SESSION_COOKIE)
-                principal = await principal_from_session_token(session, cookie) if cookie else None
-                if principal is None or principal.user_id != connection.user_id:
+            found = await service.get_page(
+                session, principal, self.page_id, Role.EDITOR, in_trash=False
+            )
+            proposal = await writing.lock_proposal(session, found, token)
+            async with self.lock:
+                while self.dirty:
+                    await self.store()
+                await connection.checked.wait()
+                if not connection.can_write or proposal.expires_at < time.time():
                     raise writing.changed()
-                found = await service.get_page(
-                    session, principal, self.page_id, Role.EDITOR, in_trash=False
-                )
-                proposal = await writing.lock_proposal(session, found, token)
+                await writing.check_context(session, found, proposal.context, editing=True)
                 await self.lock_tenancy(session)
                 await reading.lock_sources(session, self.page_id)
                 await self.merge_stored(session)
@@ -446,9 +447,9 @@ class Room:
                     session, self.page_id, version, connection.user_id
                 )
                 await session.commit()
-            self._apply_stored_edit(connection, update, state, version)
-            if server_update != _EMPTY_UPDATE:
-                connection.send(create_update_message(server_update))
+                self._apply_stored_edit(connection, update, state, version)
+                if server_update != _EMPTY_UPDATE:
+                    connection.send(create_update_message(server_update))
         await announce_stored(self.page_id)
 
     def _apply_stored_edit(

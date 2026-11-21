@@ -19,6 +19,7 @@ from typing import Any
 from mcp.types import CallToolResult, TextContent
 
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.pages import document
 from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown, safe_link
 
@@ -156,6 +157,11 @@ def to_markdown(
         }
 
     def link(node: Json) -> Json | None:
+        if node.get("type") == "paragraph":
+            # A toggle directive groups an answer reference with its editable child blocks.
+            inline = node.get("content", [])
+            if len(inline) == 1 and (_link_href(inline[0]) or "").startswith("syna://answer/"):
+                return {**node, "type": "toggleListItem"}
         if node.get("type") == document.WHITEBOARD_BLOCK:
             target = _uuid_attr(node, document.WHITEBOARD_ATTRIBUTE)
             return line(boards.get(target), whiteboard_uri(target)) if target else None
@@ -182,14 +188,45 @@ def to_markdown(
     return page_content_to_markdown(_map_inline(content, link), directives=True)
 
 
-def from_markdown(markdown: str) -> Json:
-    """Page content of Markdown, with ``syna://`` links turned into citations and mentions."""
+def answer_reference(id: uuid.UUID) -> list[Json]:
+    return [{"type": "text", "text": "Answer", "marks": [_link_mark(f"syna://answer/{id}")]}]
+
+
+def from_markdown(markdown: str, *, answers: set[uuid.UUID] | None = None) -> Json:
+    """Restore references only to answers readable on this page."""
     content = markdown_to_page_content(markdown, link=_keep_addresses)
+    available = set(answers or ())
+    for node in document.nodes(content):
+        if node.get("type") != "blockContainer" or not node.get("content"):
+            continue
+        body = node["content"][0]
+        inline = body.get("content", [])
+        if body["type"] not in {"paragraph", "toggleListItem"} or len(inline) != 1:
+            continue
+        href = _link_href(inline[0]) or ""
+        if href.startswith("syna://answer/"):
+            try:
+                id = uuid.UUID(href.removeprefix("syna://answer/"))
+                available.remove(id)
+            except (ValueError, KeyError):
+                raise ApiError(
+                    409, "page.answer_changed", "The answer reference is unavailable."
+                ) from None
+            node["attrs"] = {"id": str(id)}
+            node["content"][0] = {"type": document.WRITING_ANSWER}
+    if any(
+        (_link_href(node) or "").startswith("syna://answer/") for node in document.nodes(content)
+    ):
+        raise ApiError(409, "page.answer_changed", "An answer reference needs its own block.")
     return _with_references(content)
 
 
 def _keep_addresses(target: str, wiki: bool = False) -> str | None:
-    if not wiki and (parse_uri(target) is not None or _block_of_address(target) is not None):
+    if not wiki and (
+        target.startswith("syna://answer/")
+        or parse_uri(target) is not None
+        or _block_of_address(target) is not None
+    ):
         return target.strip()
     return safe_link(target, wiki)
 

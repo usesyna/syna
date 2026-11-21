@@ -1,19 +1,26 @@
 """Page templates and database presets through REST and MCP."""
 
+import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.databases.models import DatabaseAutomation
+from syna import events
+from syna.automations import engine
+from syna.automations.models import AutomationRule
+from syna.notifications.models import Notification
 from syna.pages.markdown import markdown_blocks
 from syna.templates.models import PageTemplate
 
-from .conftest import Actor, Api, World
-from .database_support import run_query
+from .conftest import BACKEND_DIR, Actor, Api, World
+from .database_support import create_row, run_query, update_row
 from .mcp_support import connect, ok
-from .search_support import note
+from .search_support import note, run_jobs
 from .test_pages import create, write
 from .test_sharing import cite, paragraph, person, store, t
 
@@ -231,18 +238,33 @@ async def test_presets_create_the_previewed_schema_views_and_disabled_automation
     ]
     rules = list(
         await db.scalars(
-            select(DatabaseAutomation).where(
-                DatabaseAutomation.database_id == uuid.UUID(created["id"])
-            )
+            select(AutomationRule).where(AutomationRule.project_id == uuid.UUID(project))
         )
     )
     assert sorted(rule.name for rule in rules) == sorted(preview["suggestions"])
-    assert all(not rule.enabled and rule.created_by_id == world.editor.id for rule in rules)
+    assert all(not rule.enabled and rule.owner_id == world.editor.id for rule in rules)
     result = await run_query(world.editor, created)
     assert {row["title"] for row in result["rows"]} == (
         {row["title"] for row in preview["examples"]} if examples else set()
     )
     if preset == "meeting-notes":
+        [rule] = rules
+        yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+        meeting = await create_row(
+            world.editor, created, values={rule.action["date_property"]: yesterday}
+        )
+        task = paragraph(t("Prepare slides "), person(world.editor))
+        task["content"][0]["type"] = "checkListItem"
+        await store(meeting["id"], task)
+        enabled = await world.editor.client.patch(
+            f"/automation-rules/{rule.id}", json={"enabled": True}
+        )
+        assert enabled.status_code == 200
+        assert enabled.json()["next_run_at"]
+        await engine.run_rule(rule_id=rule.id, trigger="schedule", key="due")
+        await engine.run_rule(rule_id=rule.id, trigger="schedule", key="due")
+        children = await world.editor.client.get(f"/pages/{meeting['id']}/children")
+        assert [child["title"] for child in children.json()] == ["Prepare slides"]
         assert created["templates"][0]["name"] == "Meeting notes"
     if preset == "issue-tracker":
         assert (
@@ -251,7 +273,7 @@ async def test_presets_create_the_previewed_schema_views_and_disabled_automation
             ]
             == "GENERAL"
         )
-        [notification] = [rule for rule in rules if rule.action["type"] == "notify"]
+        [notification] = [rule for rule in rules if rule.action.get("operation") == "notify"]
         status = next(col for col in created["properties"] if col["name"] == "Stato")
         done = next(option for option in status["config"]["options"] if option["name"] == "Fatto")
         reporter = next(col for col in created["properties"] if col["name"] == "Segnalata da")
@@ -260,7 +282,46 @@ async def test_presets_create_the_previewed_schema_views_and_disabled_automation
             "property": status["id"],
             "to": done["id"],
         }
-        assert notification.action == {"type": "notify", "recipient_property": reporter["id"]}
+        assert notification.action["recipient_property"] == reporter["id"]
+        listed = await world.editor.client.get(
+            f"/workspaces/{world.acme}/automation-rules", params={"project_id": project}
+        )
+        assert listed.status_code == 200, listed.text
+        assert {r["id"] for r in listed.json() if r["state"] == "disabled"} >= {
+            str(r.id) for r in rules
+        }
+        enabled = await world.editor.client.patch(
+            f"/automation-rules/{notification.id}", json={"enabled": True}
+        )
+        assert enabled.status_code == 200, enabled.text
+        received = []
+
+        async def observe(session, event):
+            received.append(event.payload)
+
+        events.subscribe(observe, actions=["automation.notify"])
+        try:
+            row = await create_row(
+                world.editor,
+                created,
+                values={reporter["id"]: [str(world.editor.id), str(world.viewer.id)]},
+            )
+            await update_row(world.editor, row, {status["id"]: done["id"]})
+            await run_jobs()
+        finally:
+            events.unsubscribe(observe)
+        assert len(received) == 1
+        assert received[0]["recipient_ids"] == [world.editor.id]
+        notice = (
+            await db.scalars(select(Notification).where(Notification.kind == "database_reminder"))
+        ).one()
+        assert notice.user_id == world.editor.id
+        assert str(notice.source_id) == row["id"]
+        [digest] = [rule for rule in rules if rule.action["type"] == "digest"]
+        preview = await world.editor.client.post(f"/automation-rules/{digest.id}/dry-run", json={})
+        assert preview.status_code == 200, preview.text
+        assert "Fattura" in preview.text or "fattura" in preview.text
+        assert "SSO" not in preview.text
 
 
 async def test_mcp_creates_pages_and_databases_from_catalog(api: Api, world: World) -> None:
@@ -280,3 +341,46 @@ async def test_mcp_creates_pages_and_databases_from_catalog(api: Api, world: Wor
             parent_id=page.data["page"]["id"],
         )
         assert any(view["layout"] == "calendar" for view in database.data["views"])
+
+
+async def test_existing_preset_rules_survive_migration(world: World, db: AsyncSession):
+    response = await world.editor.client.post(
+        f"/projects/{world.general}/databases/from-preset", json={"preset": "issue-tracker"}
+    )
+    assert response.status_code == 201
+    database_id = uuid.UUID(response.json()["id"])
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, "a66bb5fed2b0")
+    try:
+        legacy = (
+            await db.execute(
+                text(
+                    "SELECT id, trigger, action, filters FROM database_automations "
+                    "WHERE database_id = :id"
+                ),
+                {"id": database_id},
+            )
+        ).all()
+        assert len(legacy) == 2
+        await db.commit()
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+    records = {
+        rule.id: rule
+        for rule in await db.scalars(
+            select(AutomationRule).where(AutomationRule.project_id == uuid.UUID(world.general))
+        )
+    }
+    for id, trigger, action, filters in legacy:
+        rule = records[id]
+        assert not rule.enabled
+        assert rule.owner_id == world.editor.id
+        if action["type"] == "notify":
+            assert rule.action["recipient_property"] == action["recipient_property"]
+            assert rule.trigger == trigger
+        else:
+            assert rule.action["rows"] == {"database_id": str(database_id), "filters": filters}
+            assert rule.trigger["weekday"] == trigger["weekday"]
+        updated = await world.editor.client.patch(f"/automation-rules/{id}", json={"enabled": True})
+        assert updated.status_code == 200, updated.text

@@ -31,7 +31,7 @@ export const EMPTY_CONDITIONS: Conditions = {
   text_contains: null,
 }
 
-export function defaultTrigger(type: TriggerType): Trigger {
+export function defaultTrigger(type: Exclude<TriggerType, 'property_changed'>): Trigger {
   switch (type) {
     case 'memory_item':
       return { type, events: ['created', 'updated'], debounce_seconds: 30 }
@@ -54,7 +54,10 @@ export const EDITABLE_ACTIONS = [
   'connection_action',
 ] as const satisfies readonly ActionType[]
 
-export function defaultAction(type: ActionType, pageId?: string): Action {
+export function defaultAction(
+  type: Exclude<ActionType, 'database_action'>,
+  pageId?: string,
+): Action {
   switch (type) {
     case 'summarise':
       return { type, min_chars: 1500, max_words: 60 }
@@ -65,6 +68,7 @@ export function defaultAction(type: ActionType, pageId?: string): Action {
     case 'digest':
       return {
         type,
+        rows: null,
         target: 'page',
         page_id: null,
         conversation_id: null,

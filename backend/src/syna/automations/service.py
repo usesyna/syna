@@ -117,6 +117,13 @@ class _Reach:
             await conversation_access.get_access(session, principal, channel_id) is None
         ):
             return False
+        database_id = rule.action.get("database_id") or (rule.action.get("rows") or {}).get(
+            "database_id"
+        )
+        if database_id:
+            found = await pages.find_page(session, principal, uuid.UUID(database_id))
+            if not found or found.page.trashed_at or found.page.project_id != rule.project_id:
+                return False
         page_id = _page_of(rule)
         return page_id is None or await pages.find_page(session, principal, page_id) is not None
 
@@ -278,6 +285,10 @@ async def _check_references(
         if access is None or access.workspace_id != workspace_id:
             raise _invalid("unknown_project", "A project in the conditions is not reachable")
     action = definition.action
+    if action.type == "database_action" or (action.type == "digest" and action.rows):
+        from syna.automations.database_rules import validate
+
+        await validate(session, principal, workspace_id, project_id, definition)
     if action.type == "living_block":
         raise _invalid(
             "living_block_endpoint",
