@@ -28,6 +28,7 @@ const workspace: Workspace = {
   call_room_host: null,
   index_direct_messages: null,
   guests: null,
+  page_display: { full_width: false, show_subpages: true, show_backlinks: true },
 }
 
 const source = { type: 'claude_code_task_report', id: 'report' }

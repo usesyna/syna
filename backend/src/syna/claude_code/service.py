@@ -295,9 +295,8 @@ async def _save_note(session, principal, access, level_rank, report):
             text=content_text,
             snapshot=snapshot,
             editor_id=access.user_id,
+            agent_revision=pages.AgentRevision(PageRevisionAgent.MCP, "Claude Code session note"),
         )
-        found = await pages.get_page(session, principal, page.id, Role.EDITOR)
-        await pages.save_version(session, found, "Claude Code session note", PageRevisionAgent.MCP)
         receipt.page_id = page.id
         await _audit(session, principal, access.workspace_id, "save", "page", page.id)
         return page.id
