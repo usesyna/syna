@@ -1,7 +1,7 @@
 """restore indexed children of writing answers
 
 Revision ID: c3439d323acf
-Revises: dd473e739dcf
+Revises: dd473e739dcf, 0973cd0667c4, b85f571b1a78
 Create Date: 2026-11-21 13:43:55.693981
 
 """
@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from syna.pages import document
 
 revision: str = "c3439d323acf"
-down_revision: str | Sequence[str] | None = "dd473e739dcf"
+down_revision: str | Sequence[str] | None = ("dd473e739dcf", "0973cd0667c4", "b85f571b1a78")
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
