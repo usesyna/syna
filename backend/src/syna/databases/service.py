@@ -312,6 +312,10 @@ async def _complete_config(
     previous: Property | None,
 ) -> dict[str, Any]:
     """The configuration of ``prop``, checked against the schema and the related databases."""
+    if prop.type is T.SUB_PAGES and any(
+        other.type is T.SUB_PAGES and other.id != prop.id for other in schema.active
+    ):
+        raise invalid("A database can have only one Sub-pages property")
     cleaned = clean_config(prop.type, config, previous)
     if prop.type is T.FORMULA:
         _check_formula(schema, cleaned["expression"], prop.name)
@@ -607,6 +611,8 @@ async def restore_property(
     prop = schema.get(property_id, deleted=True)
     if prop is None or prop.deleted_at is None:
         raise not_found("Deleted property")
+    if prop.type is T.SUB_PAGES and schema.has_sub_pages():
+        raise invalid("A database can have only one Sub-pages property")
     prop.deleted_at = None
     prop.name = _unique_name(schema, prop.name, exclude=prop.id)
     await _save(session, database, schema, restored=prop.id)

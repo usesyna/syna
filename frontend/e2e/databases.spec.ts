@@ -134,6 +134,65 @@ test.afterAll(async () => {
   await adaContext?.close()
 })
 
+test('Sub-pages shows readable chips and creates a child at the row level', async ({ browser }) => {
+  const database = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    { title: 'Sub-pages test' },
+  )
+  const row = await json<{ id: string; level_rank: number }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${database.id}/rows`,
+    { title: 'Parent task' },
+  )
+  const url = `${projectPath}/pages/${database.id}`
+  await page.goto(url)
+  await addProperty('Sub-pages', 'Sub-pages')
+  const subpages = cell(page, 'Parent task', 1)
+  await subpages.click()
+  await expect(subpages).toHaveAttribute('aria-readonly', 'true')
+  await subpages.getByRole('button', { name: 'New sub-page' }).click()
+  await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeFocused()
+  const created = await json<{
+    id: string
+    parent_id: string
+    project_id: string
+    level_rank: number
+  }>(adaContext.request, 'get', `/api/v1/pages/${page.url().split('/').pop()}`)
+  expect(created).toMatchObject({
+    parent_id: row.id,
+    project_id: projectId,
+    level_rank: row.level_rank,
+  })
+  await json(adaContext.request, 'patch', `/api/v1/pages/${created.id}`, { title: 'Visible notes' })
+  for (const title of ['Hidden notes', 'Hidden plans']) {
+    await json(adaContext.request, 'post', `/api/v1/projects/${projectId}/pages`, {
+      parent_id: row.id,
+      title,
+      level_rank: CONFIDENTIAL,
+    })
+  }
+  await page.goto(url)
+  await expect(subpages.getByText('+1', { exact: true })).toBeVisible()
+
+  const context = await signedIn(browser, alan)
+  try {
+    const reader = await context.newPage()
+    await reader.goto(url)
+    const readable = cell(reader, 'Parent task', 1)
+    const chip = readable.getByRole('link', { name: 'Visible notes' })
+    await expect(chip).toBeVisible()
+    await expect(readable).not.toContainText(/Hidden|\+1/)
+    await expect(readable.getByRole('button')).toHaveCount(0)
+    await chip.click()
+    await expect(reader).toHaveURL(`${projectPath}/pages/${created.id}`)
+  } finally {
+    await context.close()
+  }
+})
+
 test('create a database and give it properties of several types', async () => {
   await page.goto(projectPath)
   await page.getByRole('button', { name: 'New database' }).click()

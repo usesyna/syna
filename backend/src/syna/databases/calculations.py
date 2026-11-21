@@ -79,6 +79,7 @@ _ID_TYPES = frozenset(
         T.PERSON,
         T.FILES,
         T.RELATION,
+        T.SUB_PAGES,
         T.CREATED_BY,
         T.LAST_EDITED_BY,
     }
@@ -149,7 +150,7 @@ async def _value(computer: Computer, schema: Schema, row: RowData, prop: Propert
             return None
     if prop.type in _ID_TYPES:
         cell = await computer.cell(row, schema, prop)
-        if prop.type in (T.FILES, T.RELATION):
+        if prop.type in (T.FILES, T.RELATION, T.SUB_PAGES):
             return [item["id"] for item in cell]
         return cell
     return await computer.value(row, schema, prop)

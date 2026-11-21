@@ -80,6 +80,7 @@ export const OPERATORS: Record<PropertyType, string[]> = {
   last_edited_by: ['equals', 'does_not_equal'],
   formula: COMPUTED_OPS,
   rollup: COMPUTED_OPS,
+  sub_pages: ['is_not_empty', 'is_empty'],
 }
 
 export const RELATIVE_DATES = [
@@ -337,6 +338,8 @@ export function quickFilter(prop: Property, value: unknown, exclude = false): Fi
   }
   const first = Array.isArray(value) ? value[0] : value
   switch (prop.type) {
+    case 'sub_pages':
+      return { property: prop.id, operator: exclude ? 'is_empty' : 'is_not_empty' }
     case 'title':
     case 'text':
     case 'url':

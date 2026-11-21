@@ -32,6 +32,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { flattenRows, useCalculations, useRows } from '../api'
 import { CellDisplay } from '../components/CellDisplay'
+import { SubpagesCell } from '../components/SubpagesCell'
 import { CellEditor } from '../components/CellEditor'
 import type { Direction } from '../components/CellEditor'
 import { writeValueOf } from '../components/editors'
@@ -84,6 +85,7 @@ const DEFAULT_WIDTHS: Partial<Record<PropertyType, number>> = {
   phone: 150,
   files: 200,
   relation: 220,
+  sub_pages: 280,
   rollup: 150,
   formula: 170,
   created_time: 180,
@@ -765,11 +767,16 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       cols: columnsRef.current.length,
     })
     const parsed: { row: Row; prop: Property; value: unknown; newOptions?: string[] }[] = []
+    let readOnly = 0
     for (const target of targets) {
       const row = rowsRef.current[target.row]
       const prop = columnsRef.current[target.col]?.prop
-      if (!row || !prop || !isEditable(prop) || prop.type === 'relation' || prop.type === 'files')
+      if (!row || !prop) continue
+      if (!isEditable(prop)) {
+        readOnly += 1
         continue
+      }
+      if (prop.type === 'relation' || prop.type === 'files') continue
       const result = parseCellText(prop, target.text, cells)
       if (result) parsed.push({ row, prop, ...result })
     }
@@ -804,7 +811,8 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         display: resolve(item),
       })),
     )
-    announce(t('announce.pasted', { count: parsed.length }))
+    const pasted = t('announce.pasted', { count: parsed.length })
+    announce(readOnly ? `${pasted}. ${t('announce.pasteReadOnly', { count: readOnly })}` : pasted)
   }
 
   // --- Column resize and reorder -------------------------------------------
@@ -1547,15 +1555,19 @@ const TableRow = memo(function TableRow({
                 {row.icon}
               </span>
             ) : null}
-            <CellDisplay
-              prop={prop}
-              value={value}
-              ctx={cells}
-              wrap={column.wraps && column.lineLimit === undefined}
-              lineLimit={column.lineLimit}
-              onOpenRelation={(target) => openRow(target, 'page')}
-              className={pinned && !row.title ? 'text-fg-subtle' : undefined}
-            />
+            {prop.type === 'sub_pages' ? (
+              <SubpagesCell row={row} value={value} />
+            ) : (
+              <CellDisplay
+                prop={prop}
+                value={value}
+                ctx={cells}
+                wrap={column.wraps && column.lineLimit === undefined}
+                lineLimit={column.lineLimit}
+                onOpenRelation={(target) => openRow(target, 'page')}
+                className={pinned && !row.title ? 'text-fg-subtle' : undefined}
+              />
+            )}
             {pinned && !row.title && !isEditing ? (
               <span className="truncate text-fg-subtle">{t('untitled')}</span>
             ) : null}

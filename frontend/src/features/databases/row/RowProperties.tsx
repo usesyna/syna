@@ -56,6 +56,7 @@ export function RowProperties({ row, editable }: { row: Row; editable: boolean }
           value={cellValue(row, prop)}
           editable={editable}
           rowLevel={row.level_rank}
+          row={row}
           onChange={(display) => change(prop, display)}
           onOpenRelation={(target) => openRow(target, 'page')}
         />

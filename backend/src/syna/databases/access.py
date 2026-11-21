@@ -85,6 +85,10 @@ class Reader:
         return visible
 
 
+def readable_subpage(reader: Reader, page: type[Page] = Page) -> ColumnElement[bool]:
+    return and_(page.trashed_at.is_(None), reader.can_read(page.project_id, page.level_rank))
+
+
 @dataclass(frozen=True, slots=True)
 class DatabaseAccess:
     page: Page

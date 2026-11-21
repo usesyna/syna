@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CellDisplay } from '../components/CellDisplay'
 import { ListSkeleton, Sections } from '../components/Sections'
+import { SubpagesCell } from '../components/SubpagesCell'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
 import { cellValue, isEmptyValue } from '../model/values'
@@ -47,7 +48,7 @@ export function ListView() {
 
 const ListItem = memo(function ListItem({ row, properties }: { row: Row; properties: Property[] }) {
   const { t } = useTranslation('databases')
-  const { cells, openRow } = useDatabaseContext()
+  const { canEdit, cells, openRow } = useDatabaseContext()
   return (
     <li className="border-b border-border [contain-intrinsic-size:auto_40px] [content-visibility:auto]">
       <div
@@ -63,7 +64,7 @@ const ListItem = memo(function ListItem({ row, properties }: { row: Row; propert
             openRow(row)
           }
         }}
-        className="flex min-h-10 cursor-pointer items-center gap-3 px-4 py-1.5 text-sm outline-offset-[-2px] transition-colors duration-(--duration-fast) hover:bg-subtle sm:px-2"
+        className="group/list flex min-h-10 cursor-pointer items-center gap-3 px-4 py-1.5 text-sm outline-offset-[-2px] transition-colors duration-(--duration-fast) hover:bg-subtle sm:px-2"
       >
         {row.icon ? (
           <span aria-hidden className="w-4 shrink-0 text-center">
@@ -81,15 +82,22 @@ const ListItem = memo(function ListItem({ row, properties }: { row: Row; propert
         >
           {row.title || t('untitled')}
         </span>
-        <span className="hidden min-w-0 shrink items-center justify-end gap-3 overflow-hidden sm:flex">
+        <span className="flex min-w-0 shrink items-center justify-end gap-3 overflow-hidden">
           {properties.map((prop) => {
             const value = cellValue(row, prop)
+            if (prop.type === 'sub_pages') {
+              return canEdit || !isEmptyValue(value) ? (
+                <span key={prop.id} className="flex max-w-64 min-w-0 items-center">
+                  <SubpagesCell row={row} value={value} />
+                </span>
+              ) : null
+            }
             if (isEmptyValue(value) || value === false) return null
             return (
               <span
                 key={prop.id}
                 title={prop.name}
-                className="flex max-w-56 min-w-0 items-center text-xs"
+                className="hidden max-w-56 min-w-0 items-center text-xs sm:flex"
               >
                 <CellDisplay
                   prop={prop}

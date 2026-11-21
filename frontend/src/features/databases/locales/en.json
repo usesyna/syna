@@ -266,6 +266,7 @@
     "person": "Person",
     "files": "Files",
     "relation": "Relation",
+    "sub_pages": "Sub-pages",
     "rollup": "Rollup",
     "formula": "Formula",
     "created_time": "Created time",
@@ -273,6 +274,15 @@
     "last_edited_time": "Last edited time",
     "last_edited_by": "Last edited by",
     "unique_id": "ID"
+  },
+  "subpages": {
+    "description": "The pages inside each row. Use + to create one.",
+    "new": "New",
+    "create": "New sub-page",
+    "createFailed": "Could not create the sub-page.",
+    "hasPages": "has sub-pages",
+    "more_one": "{{count}} more sub-page",
+    "more_other": "{{count}} more sub-pages"
   },
   "status": {
     "to_do": "To do",
@@ -529,6 +539,8 @@
     "copied_other": "{{count}} cells copied",
     "pasted_one": "{{count}} cell pasted",
     "pasted_other": "{{count}} cells pasted",
+    "pasteReadOnly_one": "{{count}} read-only cell skipped",
+    "pasteReadOnly_other": "{{count}} read-only cells skipped",
     "undone": "Change undone",
     "redone": "Change redone",
     "redoSkipped_one": "{{count}} cell left as it is: it changed since",

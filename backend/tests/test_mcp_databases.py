@@ -433,6 +433,49 @@ async def test_get_row_reads_every_value_and_the_version(
     same_refusal(database, missing)
 
 
+async def test_subpages_are_scoped_to_the_mcp_token(api: Api, world: World) -> None:
+    owner = world.owner
+    database = await create_database(owner, world.general, level_rank=0)
+    prop = await add_property(owner, database, "Sub-pages", "sub_pages")
+    row = await create_row(owner, database, "Parent")
+    other = await create_row(owner, database, "Only hidden")
+    hidden = []
+    for parent, title, level, icon in (
+        (row, "Visible plan", 0, "📄"),
+        (row, "Hidden plan", 20, "🔐"),
+        (other, "Hidden notes", 20, None),
+    ):
+        response = await owner.client.post(
+            f"/projects/{world.general}/pages",
+            json={"parent_id": parent["id"], "title": title, "icon": icon, "level_rank": level},
+        )
+        assert response.status_code == 201, response.text
+        if level == 0:
+            visible = response.json()
+        else:
+            hidden.append(response.json())
+
+    async with connect(await token(api, owner, max_level_rank=0, read_only=True)) as client:
+        listed = await ok(
+            client,
+            "query_database",
+            database_id=database["id"],
+            filter={"property": "Sub-pages", "operator": "is_not_empty"},
+            sorts=[{"property": "Sub-pages", "direction": "descending"}],
+        )
+        detail = await ok(client, "get_row", row_id=row["id"])
+        empty = await ok(client, "get_row", row_id=other["id"])
+    assert listed.data["total"] == 1
+    expected = [{"id": visible["id"], "title": "Visible plan", "icon": "📄"}]
+    for result in (listed.data["rows"][0], detail.data["row"]):
+        assert result["values"][prop["id"]]["value"] == expected
+    assert empty.data["row"]["values"][prop["id"]]["value"] == []
+    output = listed.dump() + detail.dump() + empty.dump()
+    for page in hidden:
+        assert page["id"] not in output
+        assert page["title"] not in output
+
+
 async def test_calculate_database_counts_only_readable_rows(
     api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

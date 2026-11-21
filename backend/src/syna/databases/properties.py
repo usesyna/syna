@@ -17,7 +17,7 @@ relation           a list of row ids of the related database
 
 An empty value is stored as an absent key. ``title`` lives in the page title,
 ``created_*``, ``last_edited_*`` and ``unique_id`` come from the row and its
-page, ``formula`` and ``rollup`` are computed for the reader.
+page, ``formula``, ``rollup`` and ``sub_pages`` are computed for the reader.
 
 Everything here is pure: checks that need the database (that a user is a
 member, that a row or a file is readable) belong to the service.
@@ -53,6 +53,7 @@ class PropertyType(enum.StrEnum):
     PERSON = "person"
     FILES = "files"
     RELATION = "relation"
+    SUB_PAGES = "sub_pages"
     ROLLUP = "rollup"
     FORMULA = "formula"
     CREATED_TIME = "created_time"
@@ -196,6 +197,9 @@ class Schema:
 
     def by_name(self, name: str) -> Property | None:
         return next((prop for prop in self.active if prop.name == name), None)
+
+    def has_sub_pages(self) -> bool:
+        return any(prop.type is T.SUB_PAGES for prop in self.active)
 
     def by_name_folded(self, name: str) -> Property | None:
         folded = name.strip().casefold()
@@ -422,7 +426,7 @@ def clean_value(prop: Property, value: Any) -> Any:
     Raises 422 with the name of the property when the value does not fit.
     """
     kind = prop.type
-    if kind in COMPUTED or kind in AUTOMATIC:
+    if kind in COMPUTED or kind in AUTOMATIC or kind is T.SUB_PAGES:
         raise invalid(f"{prop.name} is computed and cannot be written")
     if value is None:
         return [] if kind in LIST_TYPES else None
@@ -741,7 +745,7 @@ def convert(
         return ([] if new.type in LIST_TYPES else None), False
     if old.type in REFERENCE_TYPES or new.type in REFERENCE_TYPES:
         return ([] if new.type in LIST_TYPES else None), True
-    if new.type in COMPUTED or new.type in AUTOMATIC:
+    if new.type in COMPUTED or new.type in AUTOMATIC or new.type is T.SUB_PAGES:
         return None, True
     if old.type in OPTION_TYPES and new.type in OPTION_TYPES:
         source = value if isinstance(value, list) else [value]

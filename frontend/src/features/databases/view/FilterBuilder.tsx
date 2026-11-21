@@ -263,7 +263,9 @@ function Condition({
           ) : null}
           {OPERATORS[prop.type].map((operator) => (
             <option key={operator} value={operator}>
-              {t(`operators.${operator}` as 'operators.equals')}
+              {prop.type === 'sub_pages' && operator === 'is_not_empty'
+                ? t('subpages.hasPages')
+                : t(`operators.${operator}` as 'operators.equals')}
             </option>
           ))}
         </Select>

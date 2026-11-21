@@ -34,13 +34,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import Select, func, literal, select
+from sqlalchemy import Select, func, literal, select, tuple_
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import User
 from syna.databases import formula
-from syna.databases.access import Reader
+from syna.databases.access import Reader, readable_subpage
 from syna.databases.formula import Failed, FormulaError
 from syna.databases.models import Database, DatabaseRow
 from syna.databases.properties import (
@@ -254,6 +254,7 @@ class Used:
         rolled up, those filtered on, and the files it named; not what it only preloaded."""
         for row in computer.consumed.values():
             self.rows[row.id] = (row.project_id, row.level_rank)
+        self.rows.update(computer.consumed_subpages)
         self.files.update(computer.consumed_files)
 
     async def count(self, session: AsyncSession, matching: Select) -> None:
@@ -278,11 +279,13 @@ class Computer:
         self.schemas: dict[uuid.UUID, Schema] = {}
         self.users: dict[uuid.UUID, str] = {}
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
+        self.subpages: dict[uuid.UUID, list[Any]] = {}
         # Where each readable file is: workspace, project and level.
         self.file_places: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         # What a result was made from, apart from what was only preloaded for it: the rows
         # whose cells or values were given, related or rolled up, and the files named.
         self.consumed: dict[uuid.UUID, RowData] = {}
+        self.consumed_subpages: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
         self.consumed_files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
@@ -367,6 +370,39 @@ class Computer:
         for file_id in missing:
             self.files.setdefault(file_id, None)
 
+    async def load_subpages(self, rows: Iterable[RowData]) -> None:
+        missing = {(row.project_id, row.id) for row in rows if row.id not in self.subpages}
+        if not missing:
+            return
+        for _, row_id in missing:
+            self.subpages[row_id] = []
+        children = await self.session.execute(
+            select(
+                Page.id,
+                Page.parent_id,
+                Page.project_id,
+                Page.level_rank,
+                Page.title,
+                Page.icon,
+                Page.kind,
+            )
+            .where(
+                tuple_(Page.project_id, Page.parent_id).in_(missing),
+                readable_subpage(self.reader),
+            )
+            .order_by(Page.position, Page.id)
+        )
+        for child in children:
+            self.subpages[child.parent_id].append(child)
+
+    async def readable_subpages(self, row: RowData) -> list[Any]:
+        await self.load_subpages([row])
+        children = self.subpages[row.id]
+        self.consumed_subpages.update(
+            (child.id, (child.project_id, child.level_rank)) for child in children
+        )
+        return children
+
     async def prepare(
         self,
         rows: Sequence[RowData],
@@ -393,6 +429,8 @@ class Computer:
         await self.load_users(users)
         await self.load_files(files)
         await self.load_rows(related)
+        if any(prop.type is T.SUB_PAGES for prop in props):
+            await self.load_subpages(rows)
 
     def consume(self, row: RowData) -> None:
         """Note a row a result is made from (see :class:`Used`)."""
@@ -468,6 +506,11 @@ class Computer:
                 {"id": str(item.id), "title": item.title, "icon": item.icon}
                 for item in await self.related(row, prop)
             ]
+        if kind is T.SUB_PAGES:
+            return [
+                {"id": str(child.id), "title": child.title, "icon": child.icon, "kind": child.kind}
+                for child in await self.readable_subpages(row)
+            ]
         if kind is T.CREATED_TIME:
             return iso(row.created_at)
         if kind is T.LAST_EDITED_TIME:
@@ -494,6 +537,8 @@ class Computer:
         stored = fitting_value(row, prop)
         if kind is T.TITLE:
             return row.title
+        if kind is T.SUB_PAGES:
+            return ", ".join(child.title for child in await self.readable_subpages(row))
         if kind in COMPUTED:
             try:
                 return formula.format_value(await self.value(row, schema, prop))
@@ -668,6 +713,12 @@ class Computer:
             return [file["file_name"] for file in await self.readable_files(stored)]
         if kind is T.RELATION:
             return [item.title for item in await self.related(row, prop)]
+        if kind is T.SUB_PAGES:
+            children = await self.readable_subpages(row)
+            self._spend(len(children))
+            titles = [child.title for child in children]
+            self._produce(titles)
+            return titles
         if kind is T.CREATED_TIME:
             return row.created_at
         if kind is T.LAST_EDITED_TIME:

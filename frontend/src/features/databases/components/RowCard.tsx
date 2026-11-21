@@ -7,6 +7,7 @@ import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
 import { cellValue, isEmptyValue } from '../model/values'
 import { CellDisplay } from './CellDisplay'
+import { SubpagesCell } from './SubpagesCell'
 
 // A bare number says nothing on a card: these values come with the name of their property.
 const NAMED = new Set<Property['type']>(['number', 'rollup', 'formula'])
@@ -28,12 +29,12 @@ export const RowCard = memo(
     ref,
   ) {
     const { t } = useTranslation('databases')
-    const { cells, openRow } = useDatabaseContext()
+    const { canEdit, cells, openRow } = useDatabaseContext()
     const shown = properties.filter(
       (prop) =>
         prop.type !== 'title' &&
-        !isEmptyValue(cellValue(row, prop)) &&
-        cellValue(row, prop) !== false,
+        ((prop.type === 'sub_pages' && canEdit) ||
+          (!isEmptyValue(cellValue(row, prop)) && cellValue(row, prop) !== false)),
     )
     return (
       <div
@@ -68,14 +69,18 @@ export const RowCard = memo(
               {NAMED.has(prop.type) ? (
                 <span className="mr-1.5 shrink-0 text-xs text-fg-subtle">{prop.name}</span>
               ) : null}
-              <CellDisplay
-                prop={prop}
-                value={cellValue(row, prop)}
-                ctx={cells}
-                wrap
-                onOpenRelation={(target) => openRow(target, 'page')}
-                className="text-xs [&]:ml-0"
-              />
+              {prop.type === 'sub_pages' ? (
+                <SubpagesCell row={row} value={cellValue(row, prop)} />
+              ) : (
+                <CellDisplay
+                  prop={prop}
+                  value={cellValue(row, prop)}
+                  ctx={cells}
+                  wrap
+                  onOpenRelation={(target) => openRow(target, 'page')}
+                  className="text-xs [&]:ml-0"
+                />
+              )}
             </div>
           ))}
         </div>

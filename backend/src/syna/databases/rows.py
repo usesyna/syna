@@ -1195,7 +1195,7 @@ async def read_row(
 def reads_other_content(schema: Schema, prop: Property, seen: frozenset[str] = frozenset()) -> bool:
     """Whether a cell shows content of other rows or files: relations, files, rollups,
     and formulas that read one of them, directly or through other formulas."""
-    if prop.type in (T.RELATION, T.FILES, T.ROLLUP):
+    if prop.type in (T.RELATION, T.FILES, T.ROLLUP, T.SUB_PAGES):
         return True
     if prop.type is not T.FORMULA or prop.id in seen:
         return False

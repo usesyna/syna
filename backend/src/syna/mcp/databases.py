@@ -21,12 +21,18 @@ from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints
-from sqlalchemy import Text, cast, func, literal_column, select
+from sqlalchemy import Text, cast, func, literal_column, select, tuple_
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from syna import permissions
 from syna.databases import calculations, csvio, rows, service, views
-from syna.databases.access import DatabaseAccess, Reader, get_database, load_database
+from syna.databases.access import (
+    DatabaseAccess,
+    Reader,
+    get_database,
+    load_database,
+    readable_subpage,
+)
 from syna.databases.access import get_row as get_row_access
 from syna.databases.compute import Used
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
@@ -253,6 +259,8 @@ def _cell(prop: Property, cell: Any, users: Mapping[str, str]) -> Any:
         return {"id": cell, "name": users.get(cell)} if cell else None
     if kind is T.RELATION:
         return [{"id": item["id"], "title": item["title"]} for item in cell or []]
+    if kind is T.SUB_PAGES:
+        return [{key: child[key] for key in ("id", "title", "icon")} for child in cell or []]
     return cell
 
 
@@ -389,6 +397,7 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
     the answer was actually made from is noted apart (``tools.depend_on``)."""
     reader = Reader(call.principal)
     seen: set[uuid.UUID] = set()
+    with_subpages: set[uuid.UUID] = set()
     pending = [database_id]
     while pending:
         current = pending.pop()
@@ -398,12 +407,20 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
         properties = await call.session.scalar(
             select(Database.properties).where(Database.id == current)
         )
-        for prop in Schema(properties or []).active:
+        schema = Schema(properties or [])
+        if schema.has_sub_pages():
+            with_subpages.add(current)
+        for prop in schema.active:
             target = prop.config.get("database_id") if prop.type is T.RELATION else None
             if target:
                 with contextlib.suppress(ValueError):
                     pending.append(uuid.UUID(str(target)))
     for current in sorted(seen):
+        visible_rows = (
+            Page.parent_id == current,
+            Page.kind == PageKind.ROW,
+            readable_subpage(reader),
+        )
         await call.authorization.fingerprint(
             call.session,
             select(
@@ -413,13 +430,17 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
                         cast(Page.id, Text), aggregate_order_by(literal_column("','"), Page.id)
                     )
                 ),
-            ).where(
-                Page.parent_id == current,
-                Page.kind == PageKind.ROW,
-                Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank),
-            ),
+            ).where(*visible_rows),
         )
+        if current in with_subpages:
+            parents = select(Page.project_id, Page.id).where(*visible_rows)
+            await call.authorization.fingerprint(
+                call.session,
+                select(Page.id, Page.parent_id, Page.level_rank).where(
+                    tuple_(Page.project_id, Page.parent_id).in_(parents),
+                    readable_subpage(reader),
+                ),
+            )
 
 
 def _recheck_files(

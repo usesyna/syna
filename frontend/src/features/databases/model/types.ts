@@ -88,6 +88,10 @@ export interface RelationValue {
   icon: string | null
 }
 
+export interface SubpageValue extends RelationValue {
+  kind: Schemas['PageKind']
+}
+
 export type ComputedValue =
   | {
       type: 'empty' | 'boolean' | 'number' | 'text' | 'date' | 'list'
@@ -252,6 +256,7 @@ export const PICKABLE_TYPES: PropertyType[] = [
   'phone',
   'files',
   'relation',
+  'sub_pages',
   'rollup',
   'formula',
   'created_time',

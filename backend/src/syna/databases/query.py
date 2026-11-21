@@ -53,13 +53,15 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    tuple_,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna.auth.models import User
 from syna.databases import charts, formula
-from syna.databases.access import DatabaseAccess, Reader, not_found
+from syna.databases.access import DatabaseAccess, Reader, not_found, readable_subpage
 from syna.databases.compute import Computer, RowData, Used, _uuids, row_from, rows_select
 from syna.databases.formula import FormulaError
 from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
@@ -156,6 +158,7 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.LAST_EDITED_BY: ("equals", "does_not_equal"),
     T.FORMULA: _COMPUTED_OPS,
     T.ROLLUP: _COMPUTED_OPS,
+    T.SUB_PAGES: ("is_not_empty", "is_empty"),
 }
 NOT_SORTABLE = frozenset({T.RELATION, T.FILES})
 GROUPABLE = frozenset({T.SELECT, T.STATUS, T.MULTI_SELECT, T.PERSON})
@@ -438,6 +441,20 @@ def _date_leaf(prop: Property, operator: str, value: Any, ctx: _Context) -> Colu
     )
 
 
+def _subpages(reader: Reader, column: Any) -> Select:
+    child = aliased(Page)
+    return (
+        select(column)
+        .select_from(child)
+        .where(
+            child.project_id == Page.project_id,
+            child.parent_id == Page.id,
+            readable_subpage(reader, child),
+        )
+        .correlate(Page)
+    )
+
+
 def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
     prop = ctx.schema.require(leaf["property"])
     operator, value = leaf["operator"], leaf.get("value")
@@ -446,6 +463,9 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
     if kind in COMPUTED:
         ids = ctx.computed.get(_leaf_key(leaf), set())
         return Page.id.in_(ids) if ids else false()
+    if kind is T.SUB_PAGES:
+        has_children = _subpages(ctx.reader, 1).exists()
+        return not_(has_children) if operator == "is_empty" else has_children
     if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
         column = Page.title if kind is T.TITLE else stored.astext
         empty = or_(column.is_(None), column == "")
@@ -692,11 +712,11 @@ class _Key:
 
 
 def _sort_keys(
-    sorts: Sequence[Mapping[str, str]], schema: Schema, orders: Mapping[str, list[uuid.UUID]]
+    sorts: Sequence[Mapping[str, str]], ctx: _Context, orders: Mapping[str, list[uuid.UUID]]
 ) -> list[_Key]:
     keys: list[_Key] = []
     for sort in sorts:
-        prop = schema.get(sort["property"])
+        prop = ctx.schema.get(sort["property"])
         if prop is None or prop.type in NOT_SORTABLE:
             continue
         descending = sort["direction"] == "descending"
@@ -715,6 +735,8 @@ def _sort_keys(
             expression, type_ = _number(prop), Double()
         elif kind is T.UNIQUE_ID:
             expression, type_ = DatabaseRow.number, Integer()
+        elif kind is T.SUB_PAGES:
+            expression, type_ = _subpages(ctx.reader, func.count()).scalar_subquery(), Integer()
         elif kind in (T.SELECT, T.STATUS, T.MULTI_SELECT):
             ids = [option["id"] for option in prop.options]
             item = (
@@ -1061,8 +1083,22 @@ async def plan_for_reader(
     )
     if track:
         await _reference_targets(session, computer, base, schema, leaves)
+        if any(
+            (prop := schema.get(item["property"])) is not None and prop.type is T.SUB_PAGES
+            for item in (*leaves, *sorts)
+        ):
+            parents = base.with_only_columns(Page.project_id, Page.id)
+            children = await session.execute(
+                select(Page.id, Page.project_id, Page.level_rank).where(
+                    tuple_(Page.project_id, Page.parent_id).in_(parents),
+                    readable_subpage(reader),
+                )
+            )
+            computer.consumed_subpages.update(
+                (child.id, (child.project_id, child.level_rank)) for child in children
+            )
     matching = base.where(false() if suspended else compile_filter(tree, ctx))
-    keys = _expanded(_sort_keys(sorts, schema, orders))
+    keys = _expanded(_sort_keys(sorts, ctx, orders))
     return Plan(schema, config, computer, matching, keys, group_prop, layout, filter_revision)
 
 

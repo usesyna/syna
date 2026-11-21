@@ -4,9 +4,10 @@ import { cn } from '@/lib/cn'
 import { CellDisplay } from '../components/CellDisplay'
 import { CellEditor } from '../components/CellEditor'
 import { TypeIcon } from '../components/look'
+import { SubpagesCell } from '../components/SubpagesCell'
 import { useDatabaseContext } from '../context'
 import { isEditable } from '../model/types'
-import type { Property, RelationValue } from '../model/types'
+import type { Property, RelationValue, Row } from '../model/types'
 import { isEmptyValue } from '../model/values'
 
 interface PropertyFieldProps {
@@ -14,6 +15,7 @@ interface PropertyFieldProps {
   value: unknown
   editable: boolean
   rowLevel: number
+  row?: Pick<Row, 'id' | 'project_id'>
   onChange: (display: unknown) => void
   onOpenRelation?: (row: RelationValue) => void
 }
@@ -24,6 +26,7 @@ export function PropertyField({
   value,
   editable,
   rowLevel,
+  row,
   onChange,
   onOpenRelation,
 }: PropertyFieldProps) {
@@ -66,7 +69,9 @@ export function PropertyField({
             'cursor-pointer transition-colors duration-(--duration-fast) hover:bg-subtle',
         )}
       >
-        {isEmptyValue(value) && prop.type !== 'checkbox' ? (
+        {prop.type === 'sub_pages' && row ? (
+          <SubpagesCell row={row} value={value} editable={editable} />
+        ) : isEmptyValue(value) && prop.type !== 'checkbox' ? (
           <span id={`${labelId}-empty`} className="text-fg-disabled">
             {canChange ? t('cell.empty') : '—'}
           </span>

@@ -22,6 +22,13 @@ const due: Property = { id: 'd', name: 'Due', type: 'date', config: {}, deleted_
 const owner: Property = { id: 'o', name: 'Owner', type: 'person', config: {}, deleted_at: null }
 const done: Property = { id: 'c', name: 'Done', type: 'checkbox', config: {}, deleted_at: null }
 const name: Property = { id: 'title', name: 'Name', type: 'title', config: {}, deleted_at: null }
+const subpages: Property = {
+  id: 'p',
+  name: 'Sub-pages',
+  type: 'sub_pages',
+  config: {},
+  deleted_at: null,
+}
 
 describe('the filter model', () => {
   it('starts a condition with a sensible operator and value', () => {
@@ -36,6 +43,14 @@ describe('the filter model', () => {
     expect(valueKind('date', 'between')).toBe('dateRange')
     expect(valueKind('text', 'is_empty')).toBe('none')
     expect(valueKind('created_by', 'equals')).toBe('person')
+  })
+
+  it('filters sub-pages by whether there are any readable children', () => {
+    const hasPages = { property: 'p', operator: 'is_not_empty' }
+    expect(defaultLeaf(subpages)).toEqual(hasPages)
+    expect(valueKind('sub_pages', hasPages.operator)).toBe('none')
+    expect(quickFilter(subpages, [{ id: 'a' }])).toEqual(hasPages)
+    expect(quickFilter(subpages, [])).toEqual({ property: 'p', operator: 'is_empty' })
   })
 
   it('keeps the value when the operator changes to a compatible one', () => {

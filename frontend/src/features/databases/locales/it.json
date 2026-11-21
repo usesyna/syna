@@ -266,6 +266,7 @@
     "person": "Persona",
     "files": "File",
     "relation": "Relazione",
+    "sub_pages": "Sottopagine",
     "rollup": "Aggregazione",
     "formula": "Formula",
     "created_time": "Data di creazione",
@@ -273,6 +274,15 @@
     "last_edited_time": "Ultima modifica",
     "last_edited_by": "Modificato da",
     "unique_id": "ID"
+  },
+  "subpages": {
+    "description": "Le pagine dentro ogni riga, con + per crearne una.",
+    "new": "Nuova",
+    "create": "Nuova sottopagina",
+    "createFailed": "Impossibile creare la sottopagina.",
+    "hasPages": "ha sottopagine",
+    "more_one": "{{count}} altra sottopagina",
+    "more_other": "{{count}} altre sottopagine"
   },
   "status": {
     "to_do": "Da fare",
@@ -529,6 +539,8 @@
     "copied_other": "{{count}} celle copiate",
     "pasted_one": "{{count}} cella incollata",
     "pasted_other": "{{count}} celle incollate",
+    "pasteReadOnly_one": "{{count}} cella di sola lettura saltata",
+    "pasteReadOnly_other": "{{count}} celle di sola lettura saltate",
     "undone": "Modifica annullata",
     "redone": "Modifica ripristinata",
     "redoSkipped_one": "{{count}} cella lasciata com'è: è cambiata nel frattempo",

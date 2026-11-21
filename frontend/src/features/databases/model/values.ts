@@ -292,6 +292,7 @@ export function cellText(prop: Property, value: unknown, ctx: CellContext): stri
         ? (value as FileValue[]).map((file) => file.file_name).join(', ')
         : ''
     case 'relation':
+    case 'sub_pages':
       return Array.isArray(value)
         ? (value as RelationValue[])
             .map((item) => item.title)
@@ -388,6 +389,7 @@ export function parseCellText(
 
 /** A value of the cell that sorts the same way the server does, for local ordering of a few rows. */
 export function sortKey(prop: Property, value: unknown): string | number | null {
+  if (prop.type === 'sub_pages') return Array.isArray(value) ? value.length : 0
   if (isEmptyValue(value)) return null
   switch (prop.type) {
     case 'number':

@@ -93,16 +93,26 @@ export function AddProperty({
       </div>
       <p className="px-3 pt-2 pb-1 text-xs font-semibold text-fg-subtle">{t('property.type')}</p>
       <Command.List className="max-h-72 overflow-y-auto px-1 pb-1">
-        {PICKABLE_TYPES.map((type) => (
+        {PICKABLE_TYPES.filter(
+          (type) => type !== 'sub_pages' || !database.properties.some((prop) => prop.type === type),
+        ).map((type) => (
           <Command.Item
             key={type}
             value={type}
+            aria-label={t(`types.${type}`)}
             keywords={[t(`types.${type}`)]}
             onSelect={() => void choose(type)}
-            className="flex h-(--row-height) cursor-pointer items-center gap-2 rounded-md px-2 text-sm font-medium select-none data-[selected=true]:bg-glass-accent [&>svg]:text-fg-subtle"
+            className="flex min-h-(--row-height) cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm font-medium select-none data-[selected=true]:bg-glass-accent [&>svg]:shrink-0 [&>svg]:text-fg-subtle"
           >
             <TypeIcon type={type} />
-            {t(`types.${type}`)}
+            <span>
+              {t(`types.${type}`)}
+              {type === 'sub_pages' ? (
+                <span className="block text-xs font-normal text-fg-subtle">
+                  {t('subpages.description')}
+                </span>
+              ) : null}
+            </span>
           </Command.Item>
         ))}
       </Command.List>
