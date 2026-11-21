@@ -86,6 +86,7 @@ export interface SidebarArrangementValue {
   step: (kind: OrderKind, list: OrderedList, key: string, step: Step, name: string) => void
   hide: (kind: HideableKind, key: string, name: string) => void
   show: (kind: HideableKind, key: string, name: string) => void
+  orderProjects: (ids: string[]) => void
   reset: () => void
 }
 
@@ -109,6 +110,7 @@ export function WithoutArrangement({ children }: { children: ReactNode }) {
  */
 export function SidebarArrangementProvider({
   workspace,
+  mixedProjects,
   sections,
   tools,
   toolsSettled,
@@ -117,6 +119,7 @@ export function SidebarArrangementProvider({
   children,
 }: {
   workspace: Workspace
+  mixedProjects?: { items: Project[]; complete: boolean }
   /** The sections this workspace has, in their default order. */
   sections: SectionKey[]
   /** The tool entries this person sees, in their default order. */
@@ -137,9 +140,14 @@ export function SidebarArrangementProvider({
     retrying,
     change,
     reset: resetLayout,
-  } = useSidebarLayout(customisable ? workspace.id : undefined)
+  } = useSidebarLayout(customisable ? (mixedProjects ? 'all' : workspace.id) : undefined)
   const projectsQuery = useProjects(workspace.id)
-  const hasConversations = sections.includes('conversations')
+  const availableProjects = mixedProjects
+    ? mixedProjects.items
+    : projectsQuery.isSuccess
+      ? projectsQuery.data
+      : undefined
+  const hasConversations = !mixedProjects && sections.includes('conversations')
   const conversationsQuery = useConversations(hasConversations ? workspace.id : undefined)
   const [message, setMessage] = useState('')
 
@@ -161,7 +169,7 @@ export function SidebarArrangementProvider({
         sections,
         tools: toolKeys ? toolKeys.split(' ') : [],
         toolsSettled,
-        projects: projectsQuery.data?.map((project) => project.id),
+        projects: availableProjects?.map((project) => project.id),
         conversationGroups:
           !hasConversations || conversationsQuery.data
             ? groups.map((group) => ({
@@ -181,7 +189,7 @@ export function SidebarArrangementProvider({
     sections,
     toolKeys,
     toolsSettled,
-    projectsQuery.data,
+    availableProjects,
     hasConversations,
     workspace.kind,
     conversationsQuery.data,
@@ -198,8 +206,6 @@ export function SidebarArrangementProvider({
     [notify, t],
   )
 
-  // Changes start from the layout without what no longer exists: dropped on the next save.
-  const base = arrangement.layout
   const commit = useCallback(
     (next: SidebarLayout | ((current: SidebarLayout) => SidebarLayout)) => {
       // Nothing is saved before the person's layout is known: it would replace it.
@@ -210,6 +216,15 @@ export function SidebarArrangementProvider({
   )
 
   const value = useMemo<SidebarArrangementValue>(() => {
+    // Changes start from the layout without what no longer exists: dropped on the next save.
+    const base =
+      mixedProjects && !mixedProjects.complete && saved
+        ? {
+            ...arrangement.layout,
+            projects: saved.layout.projects,
+            hidden_projects: saved.layout.hidden_projects,
+          }
+        : arrangement.layout
     const byId = <T extends { id: string }>(items: T[] | undefined) =>
       new Map((items ?? []).map((item) => [item.id, item]))
     return {
@@ -221,7 +236,7 @@ export function SidebarArrangementProvider({
       customised: Boolean(saved?.updated_at),
       canDrag: canDrag && customisable && ready,
       tools: byId(tools),
-      projects: byId(projectsQuery.data),
+      projects: byId(availableProjects),
       conversations: byId(conversationsQuery.data),
       groups,
       place: (kind, list, key, placement, name) => {
@@ -258,6 +273,7 @@ export function SidebarArrangementProvider({
         commit(show(base, kind, key))
         announce(t('announce.shown', { name }))
       },
+      orderProjects: (ids) => commit({ ...base, projects: ids }),
       reset: () =>
         resetLayout((error) =>
           notify({
@@ -273,15 +289,15 @@ export function SidebarArrangementProvider({
     status,
     retry,
     retrying,
-    saved?.updated_at,
+    saved,
+    mixedProjects,
     canDrag,
     ready,
     tools,
-    projectsQuery.data,
+    availableProjects,
     conversationsQuery.data,
     groups,
     commit,
-    base,
     announce,
     t,
     notify,

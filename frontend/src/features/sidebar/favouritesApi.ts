@@ -15,7 +15,7 @@ export const favouriteKeys = {
 // Moves made in a quick succession are saved together, like the sidebar layout.
 const SAVE_DELAY = 600
 
-function fetchFavourites(workspaceId: string): Promise<Favourite[]> {
+export function fetchFavourites(workspaceId: string): Promise<Favourite[]> {
   return unwrap(
     api.GET('/api/v1/workspaces/{workspace_id}/favourites', {
       params: { path: { workspace_id: workspaceId } },

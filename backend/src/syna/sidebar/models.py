@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import ForeignKeyConstraint, UniqueConstraint
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,4 +27,15 @@ class SidebarLayout(UpdatedAtMixin, Base):
 
     workspace_id: Mapped[uuid.UUID] = mapped_column()
     user_id: Mapped[uuid.UUID] = mapped_column()
+    layout: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class UnifiedSidebarLayout(UpdatedAtMixin, Base):
+    """The person's arrangement when viewing all workspaces."""
+
+    __tablename__ = "unified_sidebar_layouts"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True
+    )
     layout: Mapped[dict[str, Any]] = mapped_column(JSONB)

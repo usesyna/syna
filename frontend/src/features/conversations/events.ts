@@ -208,11 +208,9 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   useRealtime<{ message: Message }>('message.created', ({ message }) => {
     applyMessage(queryClient, message)
     setTyping(typingKey(message.conversation_id, message.thread_root_id), message.author_id!, false)
-    if (!known(message.conversation_id)) {
+    if (!findListed(queryClient, message.conversation_id)) {
       // A direct conversation someone just started with the person.
-      if (!findListed(queryClient, message.conversation_id)) {
-        void queryClient.invalidateQueries({ queryKey: listKey })
-      }
+      void queryClient.invalidateQueries({ queryKey: ['messaging', 'list'] })
       return
     }
     const mine = message.author_id === me
@@ -350,6 +348,10 @@ export function useMessagingEvents(workspaceId: string, me: string) {
 
   useRealtime<{ conversation: Conversation }>('conversation.created', ({ conversation }) => {
     const here = conversation.workspace_id === workspaceId
+    if (!here)
+      void queryClient.invalidateQueries({
+        queryKey: conversationKeys.list(conversation.workspace_id),
+      })
     if (!here && !shownEverywhere(conversation)) return
     void queryClient.invalidateQueries({ queryKey: listKey })
     if (here) void queryClient.invalidateQueries({ queryKey: conversationKeys.browse(workspaceId) })
@@ -370,7 +372,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   })
 
   useRealtime<{ conversation_id: string; user_id: string }>('membership.added', (data) => {
-    if (data.user_id === me) void queryClient.invalidateQueries({ queryKey: listKey })
+    if (data.user_id === me) void queryClient.invalidateQueries({ queryKey: ['messaging', 'list'] })
     void queryClient.invalidateQueries({ queryKey: conversationKeys.members(data.conversation_id) })
   })
   useRealtime<{ conversation_id: string; user_id: string }>('membership.updated', (data) => {
@@ -382,7 +384,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   })
   useRealtime<{ conversation_id: string; user_id: string }>('membership.removed', (data) => {
     if (data.user_id === me) {
-      removeConversation(queryClient, workspaceId, data.conversation_id)
+      removeConversation(queryClient, data.conversation_id)
       void queryClient.invalidateQueries({ queryKey: conversationKeys.one(data.conversation_id) })
     }
     void queryClient.invalidateQueries({ queryKey: conversationKeys.members(data.conversation_id) })

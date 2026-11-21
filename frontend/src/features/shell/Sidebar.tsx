@@ -1,4 +1,8 @@
 import {
+  ArrowDownWideNarrow,
+  Layers,
+  ListFilter,
+  SquarePen,
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
@@ -11,7 +15,7 @@ import {
   Search,
   Table2,
 } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -40,11 +44,12 @@ import {
   yieldsToActions,
 } from '@/features/sidebar/ArrangeMenu'
 import { useSidebarArrangement, WithoutArrangement } from '@/features/sidebar/context'
-import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
+import { useFavouriteActions } from '@/features/sidebar/favouritesApi'
+import { FavouriteMenuItem, FavouritesProvider } from '@/features/sidebar/FavouriteControls'
 import { useSectionCollapsed } from '@/features/sidebar/collapsed'
 import { SECTION_KEYS } from '@/features/sidebar/layout'
 import type { SectionKey } from '@/features/sidebar/layout'
-import { ArrangeSlot } from '@/features/sidebar/slot'
+import { ArrangeSlot, useArrangeSlot } from '@/features/sidebar/slot'
 import { SectionToggle } from '@/features/sidebar/SectionToggle'
 import { useSortable } from '@/features/sidebar/sortable'
 import { cn } from '@/lib/cn'
@@ -77,6 +82,9 @@ export interface SidebarProjectItem {
 }
 
 export interface SidebarProject {
+  workspaceId?: string
+  workspaceName?: string
+  recent?: number
   id: string
   name: string
   icon?: string | null
@@ -91,6 +99,7 @@ export interface SidebarProject {
 }
 
 export interface SidebarWorkspace {
+  waiting?: boolean
   id: string
   name: string
   icon?: string | null
@@ -104,6 +113,11 @@ export interface SidebarUser {
 }
 
 interface SidebarProps {
+  unified?: boolean
+  onCreate?: () => void
+  projectError?: () => void
+  projectCount?: number
+  projectOrderReady?: boolean
   workspace: SidebarWorkspace
   workspaces?: SidebarWorkspace[]
   onWorkspaceSelect?: (id: string) => void
@@ -156,6 +170,11 @@ export function Sidebar({
   workspaces,
   onWorkspaceSelect,
   onCreateWorkspace,
+  unified = false,
+  onCreate,
+  projectError,
+  projectCount,
+  projectOrderReady = true,
   nav,
   conversations,
   favourites,
@@ -195,6 +214,56 @@ export function Sidebar({
   // The quiet groups of the default order; once the person orders entries their way, none.
   const dividers = !arranging || arranging.arrangement.layout.tools.length === 0
 
+  const [filter, setFilter] = useState('')
+  const filterRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!unified) return
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        document.querySelector('[role="dialog"],[role="menu"]') ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest('input,textarea,select,[contenteditable="true"]'))
+      )
+        return
+      const digit = /^Digit([0-9])$/.exec(e.code)?.[1]
+      if (e.altKey && digit) {
+        const id = digit === '0' ? 'all' : workspaces?.[Number(digit) - 1]?.id
+        if (id) {
+          e.preventDefault()
+          onWorkspaceSelect?.(id)
+        }
+      } else if (!e.altKey && e.key === '/' && filterRef.current?.getClientRects().length) {
+        e.preventDefault()
+        filterRef.current.focus()
+      } else if (!e.altKey && e.key === 'c' && onCreate) {
+        e.preventDefault()
+        onCreate()
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [unified, workspaces, onWorkspaceSelect, onCreate])
+  const needle = filter.trim().toLocaleLowerCase()
+  const filtered = shownProjects.filter(
+    (p) =>
+      !needle || [p.name, p.workspaceName].some((v) => v?.toLocaleLowerCase().includes(needle)),
+  )
+  const sortProjects = (by: 'name' | 'workspace' | 'recent') => {
+    const ordered = [...projects].sort(
+      (a, b) =>
+        (by === 'workspace'
+          ? (a.workspaceName ?? '').localeCompare(b.workspaceName ?? '')
+          : by === 'recent'
+            ? (b.recent ?? 0) - (a.recent ?? 0)
+            : 0) || a.name.localeCompare(b.name),
+    )
+    arranging?.orderProjects(ordered.map((p) => p.id))
+  }
+
   // Dragging near the top or bottom edge scrolls the list.
   function scrollNearEdges(event: DragEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect()
@@ -209,12 +278,22 @@ export function Sidebar({
         <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">
             <WorkspaceSwitcher
+              unified={unified}
+              projectCount={projectCount}
               workspace={workspace}
               workspaces={workspaces ?? [workspace]}
               onSelect={onWorkspaceSelect}
               onCreate={onCreateWorkspace}
             />
           </div>
+          {onCreate && (
+            <IconButton
+              label={tSidebar('create.title')}
+              shortcut="C"
+              icon={<SquarePen aria-hidden />}
+              onClick={onCreate}
+            />
+          )}
           {canCollapseSidebar ? (
             // Floating in while collapsed, the same control keeps the sidebar open instead.
             <IconButton
@@ -241,6 +320,15 @@ export function Sidebar({
           <span className="flex-1">{t('shell.search')}</span>
           <Kbd>{modKeyLabel()}K</Kbd>
         </button>
+        {unified && workspace.id !== 'all' && (
+          <button
+            className="flex items-center justify-between rounded-sm bg-glass-selected px-2 py-1 text-xs text-secondary-text"
+            onClick={() => onWorkspaceSelect?.('all')}
+          >
+            <span>{tSidebar('solo', { name: workspace.name })}</span>
+            {tSidebar('allSpaces')} <Kbd>⌥0</Kbd>
+          </button>
+        )}
       </div>
 
       {/* Vertical only: a row never widens the list, its label truncates instead. */}
@@ -271,6 +359,33 @@ export function Sidebar({
                 <ReviewWaiting count={allProjects.count} />
               ) : null
             }
+            tools={
+              key === 'projects' &&
+              unified &&
+              arranging && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <IconButton
+                      size="xs"
+                      disabled={!projectOrderReady}
+                      label={tSidebar('sort.title')}
+                      icon={<ArrowDownWideNarrow aria-hidden />}
+                    />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuLabel>{tSidebar('sort.title')}</DropdownMenuLabel>
+                    {(['name', 'workspace', 'recent'] as const).map((k) => (
+                      <DropdownMenuItem key={k} onSelect={() => sortProjects(k)}>
+                        {tSidebar(`sort.${k}`)}
+                      </DropdownMenuItem>
+                    ))}
+                    <p className="max-w-52 px-2 py-1 text-xs text-fg-muted">
+                      {tSidebar('sort.note', { scope: workspace.name })}
+                    </p>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )
+            }
             title={t('shell.projects')}
             actionLabel={t('shell.newProject')}
             onAction={key === 'projects' ? onCreateProject : undefined}
@@ -296,7 +411,32 @@ export function Sidebar({
               )
             ) : key === 'projects' ? (
               <div className="grid gap-px">
-                {allProjects ? <AllProjectsRow {...allProjects} /> : null}
+                {allProjects ? (
+                  <AllProjectsRow {...allProjects} projectCount={projectCount} />
+                ) : null}
+                {unified && (
+                  <label className="mx-1 my-1 flex items-center gap-1 rounded-sm bg-glass-control px-2 py-1 text-xs text-fg-muted">
+                    <ListFilter aria-hidden className={iconSm} />
+                    <input
+                      type="search"
+                      className="min-w-0 flex-1"
+                      ref={filterRef}
+                      aria-label={tSidebar('filter')}
+                      placeholder={tSidebar('filter')}
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    />
+                    <Kbd>/</Kbd>
+                  </label>
+                )}
+                {projectError && (
+                  <button className="text-xs text-fg-muted" onClick={projectError}>
+                    {tSidebar('projectRetry')}
+                  </button>
+                )}
+                {needle && !filtered.length && !projectsLoading && !projectError && (
+                  <p className="px-2 text-xs text-fg-subtle">{tSidebar('noMatches', { filter })}</p>
+                )}
                 {arranging?.arrangement.projects.allHidden ? (
                   <p className="px-2 py-1 text-xs text-fg-subtle">{tSidebar('allHidden')}</p>
                 ) : null}
@@ -307,7 +447,14 @@ export function Sidebar({
                     <Skeleton className="w-1/2" />
                   </div>
                 ) : (
-                  shownProjects.map((project) => <ProjectSlot key={project.id} project={project} />)
+                  filtered.map((project) => (
+                    <ProjectSlot
+                      key={project.id}
+                      project={project}
+                      ready={projectOrderReady}
+                      onSolo={onWorkspaceSelect}
+                    />
+                  ))
                 )}
               </div>
             ) : null}
@@ -322,17 +469,22 @@ export function Sidebar({
 }
 
 function WorkspaceSwitcher({
+  projectCount,
+  unified,
   workspace,
   workspaces,
   onSelect,
   onCreate,
 }: {
+  projectCount?: number
+  unified: boolean
   workspace: SidebarWorkspace
   workspaces: SidebarWorkspace[]
   onSelect?: (id: string) => void
   onCreate?: () => void
 }) {
   const { t } = useTranslation()
+  const { t: ts } = useTranslation('sidebar')
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -341,7 +493,9 @@ function WorkspaceSwitcher({
           aria-label={t('shell.switchWorkspace', { name: workspace.name })}
           className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover active:bg-glass-active data-[state=open]:bg-glass-hover"
         >
-          {workspace.icon ? (
+          {workspace.id === 'all' ? (
+            <Layers aria-hidden className="text-secondary-text" />
+          ) : workspace.icon ? (
             <Avatar
               name={workspace.name}
               icon={workspace.icon}
@@ -352,8 +506,16 @@ function WorkspaceSwitcher({
           ) : (
             <MarkTile />
           )}
-          <span className="min-w-0 flex-1 truncate font-display text-[0.9375rem] font-semibold tracking-heading">
-            {workspace.name}
+          <span className="grid min-w-0 flex-1">
+            <span className="truncate font-display text-sm font-semibold tracking-heading">
+              {workspace.name}
+            </span>
+            {workspace.id === 'all' && projectCount != null && (
+              <span className="truncate text-xs text-fg-muted">
+                {ts('workspaceCount', { count: workspaces.length })} ·{' '}
+                {ts('projectCount', { count: projectCount })}
+              </span>
+            )}
           </span>
           <ChevronsUpDown aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
         </button>
@@ -361,7 +523,12 @@ function WorkspaceSwitcher({
       <DropdownMenuContent align="start">
         <DropdownMenuLabel>{t('shell.workspaces')}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={workspace.id} onValueChange={(id) => onSelect?.(id)}>
-          {workspaces.map((item) => (
+          {unified && (
+            <DropdownMenuRadioItem value="all" icon={<Layers aria-hidden />}>
+              {ts('allSpaces')} <Kbd>⌥0</Kbd>
+            </DropdownMenuRadioItem>
+          )}
+          {workspaces.map((item, index) => (
             <DropdownMenuRadioItem
               key={item.id}
               value={item.id}
@@ -376,7 +543,15 @@ function WorkspaceSwitcher({
                 />
               }
             >
-              {item.name}
+              {unified ? ts('solo', { name: item.name }) : item.name}
+              {item.waiting && (
+                <span
+                  role="img"
+                  aria-label={ts('waiting')}
+                  className="size-1.5 rounded-full bg-accent"
+                />
+              )}
+              {unified && index < 9 && <Kbd>⌥{index + 1}</Kbd>}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -401,6 +576,7 @@ function WorkspaceSwitcher({
 function SectionBlock({
   id,
   first,
+  tools,
   headless = false,
   custom = false,
   title,
@@ -412,6 +588,7 @@ function SectionBlock({
 }: {
   id: SectionKey
   first: boolean
+  tools?: ReactNode
   headless?: boolean
   custom?: boolean
   title: string
@@ -481,6 +658,7 @@ function SectionBlock({
                 </SectionToggle>
               </h2>
               {collapsed ? badge : null}
+              {tools}
               {arrangeMenu}
               {onAction ? (
                 <IconButton
@@ -580,12 +758,14 @@ function NavRow({ item }: { item: SidebarNavItem }) {
  * projects, and the section's header is what moves or hides it.
  */
 function AllProjectsRow({
+  projectCount,
   href,
   current,
   count,
 }: {
   href: string
   current: boolean
+  projectCount?: number
   count?: number
 }) {
   const { t } = useTranslation('sidebar')
@@ -594,7 +774,9 @@ function AllProjectsRow({
     <Link to={href} aria-current={current ? 'page' : undefined} className={rowClasses}>
       <FolderTree aria-hidden />
       <span className="min-w-0 flex-1 truncate">{t('allProjects')}</span>
-      {count ? (
+      {projectCount != null ? (
+        <Count value={projectCount} />
+      ) : count ? (
         <>
           <Count aria-hidden value={count} />
           <span className="sr-only">{tProjects('tabs.reviewWaiting', { count })}</span>
@@ -605,16 +787,25 @@ function AllProjectsRow({
 }
 
 /** A project: dragged by its row among the other projects, with its "…" in the row. */
-function ProjectSlot({ project }: { project: SidebarProject }) {
+function ProjectSlot({
+  project,
+  ready,
+  onSolo,
+}: {
+  project: SidebarProject
+  ready: boolean
+  onSolo?: (id: string) => void
+}) {
+  const { t } = useTranslation('sidebar')
   const arranging = useSidebarArrangement()
   const menu = useRowMenu()
-  const list = arranging?.arrangement.projects
+  const list = ready ? arranging?.arrangement.projects : undefined
   const sortable = useSortable({
     kind: 'project',
     scope: 'projects',
     id: project.id,
     label: project.name,
-    enabled: Boolean(arranging?.canDrag),
+    enabled: ready && Boolean(arranging?.canDrag),
     onMove: (key, placement, label) => arranging?.place('project', list!, key, placement, label),
   })
   const body = project.node ?? <ProjectTree project={project} />
@@ -634,12 +825,21 @@ function ProjectSlot({ project }: { project: SidebarProject }) {
               id={project.id}
               name={project.name}
               hideAs="project"
-              placement="inline"
+              placement={project.workspaceId ? 'overlay' : 'inline'}
             >
-              <FavouriteMenuItem
-                target={{ kind: 'project', target_id: project.id }}
-                name={project.name}
-              />
+              {project.workspaceId && onSolo && (
+                <DropdownMenuItem onSelect={() => onSolo(project.workspaceId!)}>
+                  {t('solo', { name: project.workspaceName })}
+                </DropdownMenuItem>
+              )}
+              {project.workspaceId ? (
+                <WorkspaceFavourite project={project} workspaceId={project.workspaceId} />
+              ) : (
+                <FavouriteMenuItem
+                  target={{ kind: 'project', target_id: project.id }}
+                  name={project.name}
+                />
+              )}
             </ArrangeMenu>
           ),
         }}
@@ -650,28 +850,49 @@ function ProjectSlot({ project }: { project: SidebarProject }) {
   )
 }
 
+function WorkspaceFavourite({
+  project,
+  workspaceId,
+}: {
+  project: SidebarProject
+  workspaceId: string
+}) {
+  const actions = useFavouriteActions(workspaceId)
+  return (
+    <FavouritesProvider value={actions}>
+      <FavouriteMenuItem target={{ kind: 'project', target_id: project.id }} name={project.name} />
+    </FavouritesProvider>
+  )
+}
+
 function ProjectTree({ project }: { project: SidebarProject }) {
+  const slot = useArrangeSlot()
   const hasCurrent = project.items.some((item) => item.current)
   const [expanded, setExpanded] = useState(project.defaultExpanded ?? hasCurrent)
   const Chevron = expanded ? ChevronDown : ChevronRight
   const branchId = `project-${project.id}-items`
   if (project.href && project.items.length === 0) {
     return (
-      <Link
-        to={project.href}
-        aria-current={project.current ? 'page' : undefined}
-        className={cn(rowClasses, 'text-fg')}
-      >
-        <Avatar
-          name={project.name}
-          icon={project.icon}
-          identity={project.identity}
-          size="xs"
-          shape="square"
-          decorative
-        />
-        <span className="min-w-0 flex-1 truncate">{project.name}</span>
-      </Link>
+      <div className="group/row relative flex items-center" {...slot?.rowProps}>
+        <Link
+          {...slot?.handle}
+          title={project.workspaceName}
+          to={project.href}
+          aria-current={project.current ? 'page' : undefined}
+          className={cn(rowClasses, 'min-w-0 flex-1 text-fg')}
+        >
+          <Avatar
+            name={project.workspaceName ?? project.name}
+            icon={project.icon}
+            identity={project.identity}
+            size="xs"
+            shape="square"
+            decorative
+          />
+          <span className="min-w-0 flex-1 truncate">{project.name}</span>
+        </Link>
+        {slot?.menu}
+      </div>
     )
   }
   return (

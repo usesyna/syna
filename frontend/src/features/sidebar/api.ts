@@ -20,10 +20,29 @@ const SAVE_DELAY = 600
 const DEFAULT: SavedLayout = { layout: EMPTY_LAYOUT, updated_at: null }
 
 function fetchLayout(workspaceId: string): Promise<SavedLayout> {
+  if (workspaceId === 'all') return unwrap(api.GET('/api/v1/me/sidebar'))
   return unwrap(
     api.GET('/api/v1/workspaces/{workspace_id}/sidebar', {
       params: { path: { workspace_id: workspaceId } },
     }),
+  )
+}
+
+async function storeLayout(scope: string, layout: SidebarLayout | null): Promise<SavedLayout> {
+  const params = { path: { workspace_id: scope } }
+  if (!layout) {
+    await unwrap(
+      scope === 'all'
+        ? api.DELETE('/api/v1/me/sidebar')
+        : api.DELETE('/api/v1/workspaces/{workspace_id}/sidebar', { params }),
+    )
+    return DEFAULT
+  }
+  const body = { layout }
+  return unwrap(
+    scope === 'all'
+      ? api.PUT('/api/v1/me/sidebar', { body })
+      : api.PUT('/api/v1/workspaces/{workspace_id}/sidebar', { params, body }),
   )
 }
 
@@ -40,71 +59,60 @@ export function useSidebarLayout(workspaceId: string | undefined) {
     enabled: Boolean(workspaceId),
     staleTime: 60_000,
   })
-  // What the server had before the changes waiting to be saved.
-  const before = useRef<SavedLayout | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const change = useCallback(
+  // A switch of mode can happen while a save is pending. Each scope has its own
+  // timer and serial writes, even when the person switches back during a request.
+  const writes = useRef(
+    new Map<
+      string,
+      {
+        confirmed: SavedLayout
+        sequence: number
+        tail: Promise<void>
+        timer?: ReturnType<typeof setTimeout>
+      }
+    >(),
+  )
+  const save = useCallback(
     (
-      update: SidebarLayout | ((current: SidebarLayout) => SidebarLayout),
+      update: SidebarLayout | ((current: SidebarLayout) => SidebarLayout) | null,
       onFailed: (error: unknown) => void,
     ) => {
       if (!workspaceId) return
       const key = sidebarKeys.layout(workspaceId)
       const current = queryClient.getQueryData<SavedLayout>(key) ?? DEFAULT
       const next = typeof update === 'function' ? update(current.layout) : update
-      before.current ??= current
+      const lane = writes.current.get(workspaceId) ?? {
+        confirmed: current,
+        sequence: 0,
+        tail: Promise.resolve(),
+        timer: undefined,
+      }
+      writes.current.set(workspaceId, lane)
+      const sequence = ++lane.sequence
+      clearTimeout(lane.timer)
       void queryClient.cancelQueries({ queryKey: key })
-      queryClient.setQueryData<SavedLayout>(key, {
-        layout: next,
-        updated_at: current.updated_at ?? new Date().toISOString(),
-      })
-      if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(() => {
-        timer.current = null
-        const restore = before.current ?? DEFAULT
-        before.current = null
-        const body = queryClient.getQueryData<SavedLayout>(key)?.layout ?? next
-        unwrap(
-          api.PUT('/api/v1/workspaces/{workspace_id}/sidebar', {
-            params: { path: { workspace_id: workspaceId } },
-            body: { layout: body },
-          }),
-        ).then(
-          (saved) => {
-            // Newer changes are waiting: they win over this answer.
-            if (!timer.current) queryClient.setQueryData<SavedLayout>(key, saved)
-          },
-          (error: unknown) => {
-            if (timer.current) clearTimeout(timer.current)
-            timer.current = null
-            before.current = null
-            queryClient.setQueryData<SavedLayout>(key, restore)
-            onFailed(error)
-          },
-        )
-      }, SAVE_DELAY)
-    },
-    [queryClient, workspaceId],
-  )
-
-  const reset = useCallback(
-    (onFailed: (error: unknown) => void) => {
-      if (!workspaceId) return
-      const key = sidebarKeys.layout(workspaceId)
-      if (timer.current) clearTimeout(timer.current)
-      timer.current = null
-      const restore = before.current ?? queryClient.getQueryData<SavedLayout>(key) ?? DEFAULT
-      before.current = null
-      queryClient.setQueryData<SavedLayout>(key, DEFAULT)
-      unwrap(
-        api.DELETE('/api/v1/workspaces/{workspace_id}/sidebar', {
-          params: { path: { workspace_id: workspaceId } },
-        }),
-      ).catch((error: unknown) => {
-        queryClient.setQueryData<SavedLayout>(key, restore)
-        onFailed(error)
-      })
+      queryClient.setQueryData<SavedLayout>(
+        key,
+        next
+          ? { layout: next, updated_at: current.updated_at ?? new Date().toISOString() }
+          : DEFAULT,
+      )
+      const persist = () => {
+        lane.tail = lane.tail.then(async () => {
+          if (sequence !== lane.sequence) return
+          try {
+            lane.confirmed = await storeLayout(workspaceId, next)
+          } catch (error) {
+            if (sequence === lane.sequence) onFailed(error)
+          }
+          if (sequence === lane.sequence) {
+            queryClient.setQueryData(key, lane.confirmed)
+            writes.current.delete(workspaceId)
+          }
+        })
+      }
+      if (next) lane.timer = setTimeout(persist, SAVE_DELAY)
+      else persist()
     },
     [queryClient, workspaceId],
   )
@@ -124,7 +132,7 @@ export function useSidebarLayout(workspaceId: string | undefined) {
         : ('pending' as const),
     retrying: query.isFetching,
     retry: () => void query.refetch(),
-    change,
-    reset,
+    change: save,
+    reset: (onFailed: (error: unknown) => void) => save(null, onFailed),
   }
 }

@@ -75,6 +75,7 @@ export function useToolEntries(
       href: paths.workspace(ws),
       exact: true,
     },
+    provided.capture && { ...provided.capture, group: 'daily' },
     {
       id: 'ask',
       group: 'daily',
@@ -83,7 +84,6 @@ export function useToolEntries(
       href: paths.ask(ws),
       hint: <Kbd aria-hidden>{modKeyLabel()}J</Kbd>,
     },
-    provided.capture && { ...provided.capture, group: 'daily' },
   ]
   return entries.filter((entry): entry is ToolEntry => Boolean(entry))
 }

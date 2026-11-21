@@ -80,11 +80,21 @@ export function useMemberSomewhere(): boolean {
 /** The name every workspace's first project is created with. */
 const DEFAULT_PROJECT_NAME = 'General'
 
-export function useProjects(workspaceId: string | undefined) {
+export function projectQuery(workspaceId: string) {
+  return {
+    queryKey: queryKeys.projects(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/projects', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+  }
+}
+
+export function useProjectNames() {
   const { t } = useTranslation('projects')
-  // The first project keeps the name it was created with until someone renames it;
-  // until then it reads in the person's language.
-  const select = useCallback(
+  return useCallback(
     (projects: Project[]) =>
       projects.map((project) =>
         project.is_default && project.name === DEFAULT_PROJECT_NAME
@@ -93,15 +103,12 @@ export function useProjects(workspaceId: string | undefined) {
       ),
     [t],
   )
+}
+
+export function useProjects(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: queryKeys.projects(workspaceId ?? ''),
-    queryFn: () =>
-      unwrap(
-        api.GET('/api/v1/workspaces/{workspace_id}/projects', {
-          params: { path: { workspace_id: workspaceId! } },
-        }),
-      ),
-    select,
+    ...projectQuery(workspaceId ?? ''),
+    select: useProjectNames(),
     enabled: useReadsWorkspace(workspaceId),
   })
 }

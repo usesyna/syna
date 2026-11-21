@@ -35,6 +35,7 @@ interface CreateProjectDialogProps {
   workspaceLabel: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCreated?: (projectId: string) => void
 }
 
 export function CreateProjectDialog({
@@ -42,6 +43,7 @@ export function CreateProjectDialog({
   workspaceLabel,
   open,
   onOpenChange,
+  onCreated,
 }: CreateProjectDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -50,7 +52,10 @@ export function CreateProjectDialog({
           <CreateProjectForm
             workspace={workspace}
             workspaceLabel={workspaceLabel}
-            onDone={() => onOpenChange(false)}
+            onDone={(projectId) => {
+              onCreated?.(projectId)
+              onOpenChange(false)
+            }}
           />
         ) : null}
       </DialogContent>
@@ -65,7 +70,7 @@ function CreateProjectForm({
 }: {
   workspace: Workspace
   workspaceLabel: string
-  onDone: () => void
+  onDone: (projectId: string) => void
 }) {
   const { t } = useTranslation('projects')
   const { t: tCommon } = useTranslation()
@@ -99,7 +104,7 @@ function CreateProjectForm({
     onSuccess: async (project) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspace.id) })
       notify({ title: t('create.created', { name: project.name }) })
-      onDone()
+      onDone(project.id)
       void navigate(paths.project(workspace.slug, project.slug))
     },
   })

@@ -17,7 +17,12 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { iconXs } from '@/components/ui/icon'
 import { canEditIn } from '@/features/pages/roles'
 import { reviewKeys } from '@/features/review/api'
-import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import {
+  TopBarSlot,
+  useCurrentWorkspace,
+  useDestinationPicker,
+  usePageTitle,
+} from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { paths } from '@/lib/paths'
 import { CreateProjectDialog } from './CreateProjectDialog'
@@ -29,6 +34,8 @@ export function AllProjectsPage() {
   const label = useWorkspaceLabel()(workspace)
   const projects = useProjects(workspace.id)
   const [creating, setCreating] = useState(false)
+  const pick = useDestinationPicker()
+  const startProject = () => (pick ? pick('project') : setCreating(true))
   // Projects are created by the workspace's owners and admins.
   const canCreate = isAdminRole(workspace.role)
   const reviewed = (projects.data ?? []).filter(canEditIn)
@@ -53,7 +60,7 @@ export function AllProjectsPage() {
     <div className="px-4 pt-6 pb-16 sm:px-8">
       {canCreate ? (
         <TopBarSlot slot="actions">
-          <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+          <Button variant="primary" size="sm" onClick={startProject}>
             <FolderPlus aria-hidden />
             {t('all.create')}
           </Button>
@@ -73,7 +80,7 @@ export function AllProjectsPage() {
             description={canCreate ? t('all.emptyBody') : t('all.emptyBodyMember')}
             actions={
               canCreate ? (
-                <Button variant="primary" onClick={() => setCreating(true)}>
+                <Button variant="primary" onClick={startProject}>
                   <FolderPlus aria-hidden />
                   {t('all.create')}
                 </Button>

@@ -78,5 +78,44 @@
     "movedDown": "{{name}} spostato giù",
     "movedTop": "{{name}} spostato in cima",
     "shown": "{{name}} di nuovo visibile"
-  }
+  },
+  "allSpaces": "Tutti gli spazi",
+  "solo": "Solo {{name}}",
+  "waiting": "Qualcosa ti aspetta",
+  "inbox": "Inbox",
+  "messages": "Messaggi",
+  "allMessages": "Tutti i messaggi",
+  "inCommon": "Spazi in comune: {{names}}",
+  "filter": "Filtra i progetti",
+  "projectRetry": "Impossibile caricare alcuni progetti. Riprova",
+  "noMatches": "Nessun progetto per «{{filter}}».",
+  "sort": {
+    "title": "Ordina i progetti",
+    "name": "Dalla A alla Z",
+    "workspace": "Per spazio",
+    "recent": "Usati di recente",
+    "note": "Questo ordine vale per {{scope}}. Trascina un progetto per riordinarlo."
+  },
+  "create": {
+    "title": "Crea qualcosa",
+    "kind": "Cosa vuoi creare",
+    "workspace": "Spazio",
+    "project": "Progetto",
+    "page": "Pagina",
+    "channel": "Canale",
+    "next": "Continua",
+    "cancel": "Annulla",
+    "pageAction": "Crea pagina",
+    "channelAction": "Crea canale",
+    "level": "Livello iniziale",
+    "filter": "Filtra le destinazioni",
+    "filterProject": "Quale progetto? Filtra per progetto o spazio",
+    "filterWorkspace": "Quale spazio? Scrivi per filtrare",
+    "last": "Ultimo usato",
+    "noDestinations": "Nessuna destinazione corrispondente."
+  },
+  "workspaceCount_one": "{{count}} spazio",
+  "workspaceCount_other": "{{count}} spazi",
+  "projectCount_one": "{{count}} progetto",
+  "projectCount_other": "{{count}} progetti"
 }

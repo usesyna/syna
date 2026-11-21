@@ -30,9 +30,9 @@ export function isHistoryShortcut(event: KeyboardEvent): boolean {
   )
 }
 
-export function useAskShortcut(workspaceSlug: string | undefined) {
+export function useAskShortcut(workspaceSlug: string | undefined, allWorkspaces = false) {
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   useEffect(() => {
     if (!workspaceSlug) return
     const home = paths.ask(workspaceSlug)
@@ -40,11 +40,13 @@ export function useAskShortcut(workspaceSlug: string | undefined) {
     function onKeyDown(event: KeyboardEvent) {
       if (!isAskShortcut(event)) return
       event.preventDefault()
-      if (matchPath(home, pathname)) document.getElementById('ask-question')?.focus()
+      const destination = allWorkspaces ? home + '?scope=all' : home
+      if (matchPath(home, pathname) && pathname + search === destination)
+        document.getElementById('ask-question')?.focus()
       else if (matchPath(conversation, pathname)) document.getElementById(NEW_QUESTION_ID)?.click()
-      else void navigate(home)
+      else void navigate(destination)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [workspaceSlug, pathname, navigate])
+  }, [workspaceSlug, pathname, search, navigate, allWorkspaces])
 }

@@ -31,10 +31,12 @@ export function CreateChannelDialog({
   workspace,
   projectId,
   onClose,
+  onCreated,
 }: {
   workspace: Workspace
   projectId?: string
   onClose: () => void
+  onCreated?: (projectId: string) => void
 }) {
   const { t } = useTranslation('conversations')
   const { t: tCommon } = useTranslation()
@@ -80,6 +82,7 @@ export function CreateChannelDialog({
       {
         onSuccess: (channel) => {
           notify({ title: t('create.created', { name: channel.name }) })
+          onCreated?.(chosen.id)
           onClose()
           void navigate(paths.conversation(workspace.slug, channel.id))
         },

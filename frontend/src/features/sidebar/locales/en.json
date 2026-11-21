@@ -78,5 +78,44 @@
     "movedDown": "{{name}} moved down",
     "movedTop": "{{name}} moved to the top",
     "shown": "{{name}} shown again"
-  }
+  },
+  "allSpaces": "All workspaces",
+  "solo": "Only {{name}}",
+  "waiting": "Something is waiting for you",
+  "inbox": "Inbox",
+  "messages": "Messages",
+  "allMessages": "All messages",
+  "inCommon": "Shared workspaces: {{names}}",
+  "filter": "Filter projects",
+  "projectRetry": "Some projects could not load. Retry",
+  "noMatches": "No projects match “{{filter}}”.",
+  "sort": {
+    "title": "Sort projects",
+    "name": "A to Z",
+    "workspace": "By workspace",
+    "recent": "Recently opened",
+    "note": "This order is saved for {{scope}}. Drag a project to set your own order."
+  },
+  "create": {
+    "title": "Create something",
+    "kind": "What to create",
+    "workspace": "Workspace",
+    "project": "Project",
+    "page": "Page",
+    "channel": "Channel",
+    "next": "Continue",
+    "cancel": "Cancel",
+    "pageAction": "Create page",
+    "channelAction": "Create channel",
+    "level": "Starting level",
+    "filter": "Filter destinations",
+    "filterProject": "Which project? Filter by project or workspace",
+    "filterWorkspace": "Which workspace? Type to filter",
+    "last": "Last used",
+    "noDestinations": "No matching destinations."
+  },
+  "workspaceCount_one": "{{count}} workspace",
+  "workspaceCount_other": "{{count}} workspaces",
+  "projectCount_one": "{{count}} project",
+  "projectCount_other": "{{count}} projects"
 }

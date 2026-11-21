@@ -1,3 +1,5 @@
+import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import {
   ArrowDown,
   ArrowUp,
@@ -58,7 +60,13 @@ import { useSortable } from './sortable'
  * The person's favourites: flat shortcuts, each drawn like the row it copies,
  * reordered by dragging or from its "…". The original stays where it is.
  */
-export function FavouritesSection({ workspace }: { workspace: Workspace }) {
+export function FavouritesSection({
+  workspace,
+  visible,
+}: {
+  workspace: Workspace
+  visible?: Favourite[]
+}) {
   const { t } = useTranslation('sidebar')
   const { t: tConversations } = useTranslation('conversations')
   const favourites = useFavouriteControls()
@@ -72,7 +80,7 @@ export function FavouritesSection({ workspace }: { workspace: Workspace }) {
   const [collapsed, toggleCollapsed] = useSectionCollapsed(workspace.id, 'favourites')
   const conversations = useConversations(workspace.id).data
   if (!favourites) return null
-  const list = favourites.list ?? []
+  const list = visible ?? favourites.list ?? []
   // Folded, the header still counts what waits in the favourite conversations.
   const heard = list.flatMap((item) => {
     if (item.kind !== 'conversation') return []
@@ -407,5 +415,51 @@ function FavouriteRow({
         </DropdownMenu>
       </span>
     </div>
+  )
+}
+
+export function MixedFavourites({ items }: { items: { item: Favourite; workspace: Workspace }[] }) {
+  const { t } = useTranslation('sidebar')
+  const [collapsed, toggle] = useSectionCollapsed('all', 'favourites')
+  const slot = useArrangeSlot()
+  return (
+    <>
+      <div
+        {...slot?.rowProps}
+        {...slot?.handle}
+        className="group/row flex items-center gap-1 px-2 text-xs font-semibold text-fg-subtle"
+      >
+        <h2 className="flex-1">
+          <SectionToggle collapsed={collapsed} onToggle={toggle} controls="mixed-favourites">
+            {t('favourites.title')}
+          </SectionToggle>
+        </h2>
+        {slot?.menu}
+      </div>
+      <nav hidden={collapsed} id="mixed-favourites" aria-label={t('favourites.title')}>
+        {items.map(({ item, workspace }) => (
+          <WorkspaceScope key={favouriteKey(item)} workspace={workspace}>
+            <MixedFavourite item={item} workspace={workspace} />
+          </WorkspaceScope>
+        ))}
+      </nav>
+    </>
+  )
+}
+
+function MixedFavourite({ item, workspace }: { item: Favourite; workspace: Workspace }) {
+  const drawn = useDrawn(item, workspace)
+  const label = useWorkspaceLabel()(workspace)
+  return (
+    <Link
+      to={drawn.href}
+      title={label}
+      aria-current={drawn.current ? 'page' : undefined}
+      className={rowClasses}
+    >
+      {drawn.icon}
+      <span className="flex-1 truncate">{drawn.name}</span>
+      <Avatar name={label} icon={workspace.icon} shape="square" size="xs" decorative />
+    </Link>
   )
 }

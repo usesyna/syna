@@ -237,3 +237,16 @@ async def test_a_guest_arranges_their_own_conversations(api: Api, world: World) 
     assert (await get(guest, world.acme))["layout"] == saved["layout"]
     other = await guest.client.get(url(world.other))
     assert other.status_code == 404
+
+
+async def test_unified_order_is_personal_and_separate_from_every_workspace(world: World) -> None:
+    mixed = {"projects": [world.secret, world.general]}
+    single = {"projects": [world.general, world.secret]}
+    await put(world.editor, world.acme, single)
+    result = await world.editor.client.put("/me/sidebar", json={"layout": mixed})
+    assert result.status_code == 200
+    assert (await world.editor.client.get("/me/sidebar")).json()["layout"] == {**EMPTY, **mixed}
+    assert (await world.viewer.client.get("/me/sidebar")).json()["layout"] == EMPTY
+    assert (await world.editor.client.delete("/me/sidebar")).status_code == 204
+    assert (await world.editor.client.get("/me/sidebar")).json()["updated_at"] is None
+    assert (await get(world.editor, world.acme))["layout"] == {**EMPTY, **single}

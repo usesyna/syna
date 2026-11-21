@@ -82,6 +82,7 @@ export function waitingCounts(value: SidebarArrangementValue) {
  */
 export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
   const { t } = useTranslation('sidebar')
+  const workspaces = useWorkspaces()
   const value = useSidebarArrangement()
   const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -173,7 +174,8 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
             <Group title={t('more.projects')}>
               {arrangement.projects.hidden.map((key) => {
                 const project = projects.get(key)
-                if (!project) return null
+                const home = workspaces.find((w) => w.id === project?.workspace_id)
+                if (!project || !home) return null
                 return (
                   <HiddenRow
                     key={key}
@@ -187,7 +189,7 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
                       />
                     }
                     name={project.name}
-                    href={paths.project(workspaceSlug, project.slug)}
+                    href={paths.project(home.slug, project.slug)}
                     onShow={() => showAgain('project', key, project.name)}
                   />
                 )

@@ -1,5 +1,8 @@
 import {
   FolderClosed,
+  Inbox,
+  FilePlus,
+  Hash,
   KeyRound,
   LogOut,
   MessageCircle,
@@ -25,9 +28,10 @@ import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
 import { withConversations } from '@/features/conversations/PaletteConversations'
-import { useConversations } from '@/features/conversations/api'
-import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
-import { showsConversations } from '@/features/conversations/sidebar/groups'
+import { useSidebarContents } from '@/features/sidebar/navigation'
+import { SidebarMessages } from '@/features/sidebar/SidebarMessages'
+import { CreateDestination, createWorkspaces } from '@/features/sidebar/CreateDestination'
+import type { CreateKind } from '@/features/sidebar/CreateDestination'
 import { useConversationCommands } from '@/features/conversations/useConversationCommands'
 import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
@@ -50,7 +54,7 @@ import {
 } from '@/features/sidebar/FavouriteControls'
 import { favouriteOnScreen } from '@/features/sidebar/favourites'
 import { useFavouriteActions, useFavouritesFreshness } from '@/features/sidebar/favouritesApi'
-import { FavouritesSection } from '@/features/sidebar/FavouritesSection'
+import { FavouritesSection, MixedFavourites } from '@/features/sidebar/FavouritesSection'
 import { MoreGroup } from '@/features/sidebar/MoreGroup'
 import { isAllProjectsCurrent, placePaths } from '@/features/sidebar/places'
 import { isCurrentTool, usePlaceEntries, useToolEntries } from '@/features/sidebar/registry'
@@ -76,6 +80,7 @@ import { Sidebar } from './Sidebar'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
 import { GuestGate } from '@/features/guests/GuestGate'
 import { isGuest } from '@/features/guests/access'
+import { useNotificationCounts } from '@/features/notifications/api'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { workspaceTabs } from '@/features/projects/tabs'
 import { useReviewCount } from '@/features/review/api'
@@ -106,6 +111,7 @@ const GUEST_COMMANDS = /^(conversations-|toggle-sidebar$|account$|sign-out$)/
 /** The signed-in app: sidebar, top bar and the page of the current route. */
 export function ShellLayout() {
   const { t } = useTranslation()
+  const { t: ts } = useTranslation('sidebar')
   const { t: tShell } = useTranslation('shell')
   const { t: tWhiteboards } = useTranslation('whiteboards')
   const { t: tFiles } = useTranslation('files')
@@ -129,6 +135,61 @@ export function ShellLayout() {
   const { workspaces } = me
   const fromUrl = slug ? workspaces.find((item) => item.slug === slug) : undefined
   const workspace: Workspace | undefined = fromUrl ?? landingWorkspace(workspaces)
+  const modeKey = 'syna.sidebar.mode.' + me.user.id
+  const [solo, setSolo] = useState(() => {
+    try {
+      return localStorage.getItem(modeKey) === 'solo'
+    } catch {
+      return false
+    }
+  })
+  function selectMode(id: string, stay = false) {
+    const target = workspaces.find((w) => w.id === id)
+    if (id !== 'all' && !target) return
+    setSolo(Boolean(target))
+    try {
+      localStorage.setItem(modeKey, target ? 'solo' : 'all')
+    } catch {
+      /* Storage is optional. */
+    }
+    if (target && !stay) void navigate(paths.workspace(target.slug))
+  }
+  const contents = useSidebarContents(workspaces, me.user.id, solo ? workspace?.id : undefined)
+  const navigationWorkspace = solo
+    ? workspace
+    : (workspaces.find((w) => w.role !== 'guest' && w.kind === 'company') ??
+      workspaces.find((w) => w.role !== 'guest') ??
+      workspace)
+  const scope = solo ? workspace?.id : 'all'
+  const [destination, setDestination] = useState<CreateKind | null>(null)
+  const allowedKinds = (['page', 'project', 'channel'] as const).filter(
+    (kind) =>
+      createWorkspaces(kind, solo && workspace ? [workspace] : workspaces, contents.projects)
+        .length,
+  )
+  const recentKey = 'syna.sidebar.recent.' + me.user.id
+  const [recents, setRecents] = useState<string[]>(() => {
+    try {
+      const value: unknown = JSON.parse(localStorage.getItem(recentKey) ?? '[]')
+      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
+    } catch {
+      return []
+    }
+  })
+  const projectSlug = /^\/w\/[^/]+\/p\/([^/]+)/.exec(pathname)?.[1]
+  const openProject = contents.projects.find(
+    (p) => p.workspace_id === workspace?.id && p.slug === projectSlug,
+  )?.id
+  if (openProject && recents[0] !== openProject) {
+    setRecents([openProject, ...recents.filter((id) => id !== openProject)].slice(0, 100))
+  }
+  useEffect(() => {
+    try {
+      localStorage.setItem(recentKey, JSON.stringify(recents))
+    } catch {
+      /* Storage is optional. */
+    }
+  }, [recentKey, recents])
   const unknownWorkspace = Boolean(slug) && !fromUrl
 
   useEffect(() => {
@@ -158,8 +219,11 @@ export function ShellLayout() {
     [backSlot, levelSlot, presenceSlot, actionsSlot],
   )
   const pageValue = useMemo<ShellPageValue | null>(
-    () => (workspace ? { workspace, setTitle, topBarSlots } : null),
-    [workspace, setTitle, topBarSlots],
+    () =>
+      workspace
+        ? { workspace, setTitle, topBarSlots, allWorkspaces: !solo, requestCreate: setDestination }
+        : null,
+    [workspace, setTitle, topBarSlots, solo, setDestination],
   )
 
   const projects = useProjects(workspace?.id)
@@ -173,9 +237,10 @@ export function ShellLayout() {
   const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
   const whiteboards = useWhiteboardCreator(workspace)
   const importCommands = useImportCommands(workspace, pathname)
-  useAskShortcut(workspace?.slug)
+  useAskShortcut(navigationWorkspace?.slug, !solo)
   const automationShell = useAutomationShell(workspace, pathname)
   const captureShell = useCaptureShell()
+  const notifications = useNotificationCounts()
   // A personal preference: the column the sidebar takes can be given back to the page.
   const phone = useMediaQuery(PHONE)
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed(me.user.id)
@@ -185,11 +250,15 @@ export function ShellLayout() {
   )
   useSidebarShortcut(!phone, toggleSidebar)
   const conversationCommands = useConversationCommands(workspace)
-  // A personal workspace lists only the conversations of other workspaces shown everywhere.
-  const listedInPersonal = useConversations(
-    workspace?.kind === 'personal' ? workspace.id : undefined,
-  ).data
-  const toolEntries = useToolEntries(workspace, { capture: captureShell.navItem })
+  const toolEntries = useToolEntries(navigationWorkspace, {
+    capture: {
+      ...captureShell.navItem,
+      id: 'inbox',
+      label: ts('inbox'),
+      icon: <Inbox aria-hidden />,
+      count: solo && workspace?.kind !== 'personal' ? undefined : captureShell.navItem.count,
+    },
+  })
   const placeEntries = usePlaceEntries(workspace, { automations: automationShell.navItem })
   const withFavourites = workspace && !isGuest(workspace) ? workspace : undefined
   const favouriteActions = useFavouriteActions(withFavourites?.id)
@@ -213,19 +282,51 @@ export function ShellLayout() {
   const ws = workspace.slug
   const isPersonal = workspace.kind === 'personal'
   const guest = isGuest(workspace)
-  const withConversations = showsConversations(workspace, listedInPersonal)
+  const withConversations = solo
+    ? workspace.kind !== 'personal' || contents.threads.length > 0
+    : workspaces.some((w) => w.kind === 'company')
+  const guestSidebar = isGuest(navigationWorkspace)
+  const navWs = navigationWorkspace?.slug ?? ws
+  const createCommands: PaletteCommand[] = !solo
+    ? allowedKinds
+        .filter((kind) => kind !== 'project')
+        .map((kind) => ({
+          id: kind === 'page' ? 'page-new' : 'conversations-new-channel',
+          label: ts(kind === 'page' ? 'create.pageAction' : 'create.channelAction'),
+          group: tShell('palette.create'),
+          icon: kind === 'page' ? <FilePlus /> : <Hash />,
+          onSelect: () => setDestination(kind),
+        }))
+    : []
 
   const nav: SidebarNavItem[] = toolEntries.map((entry) => ({
     ...entry,
+    href: !solo && entry.id === 'ask' ? entry.href + '?scope=all' : entry.href,
     current: isCurrentTool(entry, pathname),
   }))
 
-  const sidebarProjects: SidebarProject[] = (guest ? [] : (projects.data ?? [])).map((project) => {
-    const href = paths.project(ws, project.slug)
+  const sidebarProjects: SidebarProject[] = contents.projects.map((project) => {
+    const home = workspaces.find((w) => w.id === project.workspace_id)!
+    const href = paths.project(home.slug, project.slug)
+    const recent = recents.includes(project.id) ? recents.length - recents.indexOf(project.id) : 0
+    if (!solo)
+      return {
+        id: project.id,
+        name: project.name,
+        workspaceName: label(home),
+        workspaceId: home.id,
+        icon: home.icon,
+        items: [],
+        href,
+        current: pathname === href || pathname.startsWith(href + '/'),
+        recent,
+      }
+
     return {
       id: project.id,
       name: project.name,
       icon: project.icon,
+      recent,
       items: [],
       href,
       current: pathname === href,
@@ -268,8 +369,12 @@ export function ShellLayout() {
       group: tShell('palette.askGroup'),
       icon: <MessageCircle aria-hidden />,
       hint: <Kbd>{modKeyLabel()}J</Kbd>,
-      onSelect: (search) =>
-        void navigate(search ? `${paths.ask(ws)}?q=${encodeURIComponent(search)}` : paths.ask(ws)),
+      onSelect: (search) => {
+        const query = new URLSearchParams()
+        if (!solo) query.set('scope', 'all')
+        if (search) query.set('q', search)
+        void navigate(paths.ask(navWs) + (query.size ? '?' + query.toString() : ''))
+      },
     },
     ...(phone
       ? []
@@ -284,8 +389,9 @@ export function ShellLayout() {
             onSelect: toggleSidebar,
           },
         ]),
-    ...conversationCommands,
-    ...pageCommands,
+    ...createCommands,
+    ...conversationCommands.filter((c) => solo || c.id !== 'conversations-new-channel'),
+    ...pageCommands.filter((c) => solo || c.id !== 'page-new'),
     ...whiteboardCommands,
     ...importCommands,
     ...captureShell.commands,
@@ -339,7 +445,7 @@ export function ShellLayout() {
         label: tShell('palette.switchTo', { name: label(item) }),
         group: tShell('palette.workspaces'),
         icon: <Avatar name={label(item)} icon={item.icon} size="xs" shape="square" decorative />,
-        onSelect: () => void navigate(paths.workspace(item.slug)),
+        onSelect: () => selectMode(item.id),
       })),
     {
       id: 'account',
@@ -377,7 +483,11 @@ export function ShellLayout() {
     user: {
       name: me.user.name,
       userId: me.user.id,
-      role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
+      role: !solo
+        ? ts('workspaceCount', { count: workspaces.length })
+        : isPersonal
+          ? me.user.email
+          : t(`roles.${workspace.role}`),
     },
     onOpenSettings: openSettings,
     onSignOut: doSignOut,
@@ -387,12 +497,15 @@ export function ShellLayout() {
     <ShellPageContext.Provider value={pageValue}>
       <FavouritesProvider value={favourites}>
         <SidebarArrangementProvider
+          mixedProjects={
+            solo ? undefined : { items: contents.projects, complete: contents.complete }
+          }
           workspace={workspace}
           sections={withConversations ? SECTIONS : PERSONAL_SECTIONS}
           tools={toolEntries}
           toolsSettled={instance.isSuccess && projects.isSuccess}
           canDrag={!phone}
-          customisable={!guest}
+          customisable={!guestSidebar}
         >
           <AppShell
             commands={guest ? commands.filter((item) => GUEST_COMMANDS.test(item.id)) : commands}
@@ -404,37 +517,73 @@ export function ShellLayout() {
                 <SettingsSidebar appWorkspace={workspace} />
               ) : (
                 <Sidebar
-                  workspace={{ id: workspace.id, name: workspaceName, icon: workspace.icon }}
+                  key={scope}
+                  unified
+                  workspace={
+                    solo
+                      ? { id: workspace.id, name: workspaceName, icon: workspace.icon }
+                      : { id: 'all', name: ts('allSpaces') }
+                  }
+                  onCreate={allowedKinds[0] ? () => setDestination(allowedKinds[0]!) : undefined}
                   workspaces={workspaces.map((item) => ({
                     id: item.id,
                     name: label(item),
                     icon: item.icon,
+                    waiting:
+                      contents.waiting.has(item.id) ||
+                      Boolean(
+                        notifications.isSuccess &&
+                        notifications.data.workspaces.some(
+                          (w) => w.workspace_id === item.id && w.unread > 0,
+                        ),
+                      ) ||
+                      (item.kind === 'personal' && Boolean(captureShell.navItem.count)),
                   }))}
-                  onWorkspaceSelect={(id) => {
-                    const target = workspaces.find((item) => item.id === id)
-                    if (target) void navigate(paths.workspace(target.slug))
-                  }}
+                  onWorkspaceSelect={selectMode}
                   onCreateWorkspace={() => setCreatingWorkspace(true)}
                   nav={nav}
                   conversations={
-                    withConversations ? <ConversationsSection workspace={workspace} /> : undefined
+                    withConversations ? (
+                      <SidebarMessages
+                        contents={contents}
+                        workspace={navigationWorkspace ?? workspace}
+                        scope={scope ?? workspace.id}
+                        me={me.user.id}
+                      />
+                    ) : undefined
                   }
                   favourites={
-                    favourites?.list?.length || favourites?.failed ? (
-                      <FavouritesSection workspace={workspace} />
+                    !solo ? (
+                      contents.favourites.length ? (
+                        <MixedFavourites items={contents.favourites} />
+                      ) : undefined
+                    ) : contents.favourites.length || favourites?.failed ? (
+                      <FavouritesSection
+                        workspace={workspace}
+                        visible={contents.favourites.map((f) => f.item)}
+                      />
                     ) : undefined
                   }
                   allProjects={{
-                    href: placePaths.allProjects(ws),
-                    current: isAllProjectsCurrent(pathname, ws),
-                    count: reviews ? reviewCount : undefined,
+                    href: placePaths.allProjects(navWs),
+                    current: isAllProjectsCurrent(pathname, navWs),
+                    count: solo && reviews ? reviewCount : undefined,
                   }}
                   projects={sidebarProjects}
                   onCreateProject={
-                    isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
+                    solo
+                      ? isAdminRole(workspace.role)
+                        ? () => setCreatingProject(true)
+                        : undefined
+                      : allowedKinds.includes('project')
+                        ? () => setDestination('project')
+                        : undefined
                   }
-                  projectsLoading={projects.isPending}
-                  conversationsOnly={guest}
+                  projectsLoading={contents.pending && !contents.projects.length}
+                  projectError={contents.failed ? contents.retry : undefined}
+                  projectOrderReady={contents.complete}
+                  projectCount={contents.complete ? contents.projects.length : undefined}
+                  conversationsOnly={guestSidebar}
                   {...account}
                   more={<MoreGroup workspaceSlug={ws} />}
                 />
@@ -442,6 +591,25 @@ export function ShellLayout() {
             }
             topBar={
               <TopBar
+                workspaceControl={
+                  fromUrl && (
+                    <button
+                      title={ts('solo', { name: workspaceName })}
+                      aria-label={ts('solo', { name: workspaceName })}
+                      onClick={() => selectMode(workspace.id, true)}
+                      className="flex shrink-0 items-center gap-1 rounded-sm px-1 text-xs text-fg-muted hover:bg-glass-hover"
+                    >
+                      <Avatar
+                        name={workspaceName}
+                        icon={workspace.icon}
+                        size="xs"
+                        shape="square"
+                        decorative
+                      />
+                      <span className="hidden sm:inline">{workspaceName}</span>
+                    </button>
+                  )
+                }
                 breadcrumb={crumbs.length ? crumbs : [{ label: workspaceName }]}
                 back={<span ref={setBackSlot} className="contents" />}
                 levelControl={<span ref={setLevelSlot} className="contents" />}
@@ -468,6 +636,16 @@ export function ShellLayout() {
           </AppShell>
         </SidebarArrangementProvider>
       </FavouritesProvider>
+      {destination && (
+        <CreateDestination
+          initial={destination}
+          workspaces={solo ? [workspace] : workspaces}
+          projects={contents.projects}
+          userId={me.user.id}
+          current={workspace}
+          onClose={() => setDestination(null)}
+        />
+      )}
       <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
       <CreateProjectDialog
         workspace={workspace}

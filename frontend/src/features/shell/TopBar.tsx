@@ -17,6 +17,7 @@ export interface Crumb {
 }
 
 interface TopBarProps {
+  workspaceControl?: ReactNode
   /** Ancestors first; the last crumb is the current page. */
   breadcrumb: Crumb[]
   back?: ReactNode
@@ -39,6 +40,7 @@ interface TopBarProps {
  * appears only then (the sheet carries data-scrolled).
  */
 export function TopBar({
+  workspaceControl,
   breadcrumb,
   back,
   level,
@@ -105,6 +107,12 @@ export function TopBar({
         aria-label={t('shell.breadcrumb')}
         className="-ml-1.5 flex min-w-0 items-center gap-0.5 whitespace-nowrap text-fg-muted"
       >
+        {workspaceControl}
+        {workspaceControl && (
+          <span aria-hidden className="text-fg-disabled">
+            /
+          </span>
+        )}
         {ancestors.map((crumb, index) => (
           <Fragment key={`${crumb.label}-${index}`}>
             <span className="hidden md:contents">

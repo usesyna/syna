@@ -10,7 +10,11 @@ import { isGuest } from '@/features/guests/access'
 import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import {
+  useCurrentWorkspace,
+  useDestinationPicker,
+  usePageTitle,
+} from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useToast } from '@/lib/toast'
@@ -26,6 +30,7 @@ import { ConversationRows } from './ConversationRows'
  */
 export function HomePage() {
   const { t } = useTranslation('conversations')
+  const pick = useDestinationPicker()
   const workspace = useCurrentWorkspace()
   const people = usePeopleDirectory()
   const navigate = useNavigate()
@@ -79,7 +84,12 @@ export function HomePage() {
 
   const last = lastConversation(workspace.id)
   // Back to a conversation of this workspace: one of another would leave it.
-  if (wide && last && live.some((item) => item.id === last && item.workspace_id === workspace.id)) {
+  if (
+    !search.has('list') &&
+    wide &&
+    last &&
+    live.some((item) => item.id === last && item.workspace_id === workspace.id)
+  ) {
     return <Navigate to={paths.conversation(workspace.slug, last)} replace />
   }
 
@@ -88,7 +98,7 @@ export function HomePage() {
   const actions = (
     <>
       {canCreate ? (
-        <Button variant="primary" onClick={() => openDialog('channel')}>
+        <Button variant="primary" onClick={() => (pick ? pick('channel') : openDialog('channel'))}>
           <Hash aria-hidden className="size-4" />
           {t('sidebar.newChannel')}
         </Button>

@@ -1,3 +1,4 @@
+import type { CreateKind } from '@/features/sidebar/CreateDestination'
 import { createContext, useContext, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -17,6 +18,8 @@ export interface TopBarSlots {
 }
 
 export interface ShellPageValue {
+  allWorkspaces?: boolean
+  requestCreate?: (kind: CreateKind) => void
   /** The workspace shown in the shell: the one in the URL, or the one used last. */
   workspace: Workspace
   /** Sets the breadcrumb and the document title. Ancestors first. */
@@ -25,6 +28,12 @@ export interface ShellPageValue {
 }
 
 export const ShellPageContext = createContext<ShellPageValue | null>(null)
+
+/** In mixed navigation, workspace-wide creation starts with a destination. */
+export function useDestinationPicker() {
+  const context = useContext(ShellPageContext)
+  return context?.allWorkspaces ? context.requestCreate : undefined
+}
 
 /** The current workspace. Only inside the app shell. */
 export function useCurrentWorkspace(): Workspace {

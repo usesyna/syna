@@ -210,12 +210,8 @@ export function patchConversation(
   }
 }
 
-export function removeConversation(
-  queryClient: QueryClient,
-  workspaceId: string,
-  conversationId: string,
-) {
-  queryClient.setQueryData<Conversation[]>(conversationKeys.list(workspaceId), (list) =>
+export function removeConversation(queryClient: QueryClient, conversationId: string) {
+  queryClient.setQueriesData<Conversation[]>({ queryKey: ['messaging', 'list'] }, (list) =>
     list?.filter((item) => item.id !== conversationId),
   )
 }
@@ -313,7 +309,7 @@ export function useLeaveConversation(conversation: Conversation) {
         }),
       ),
     onSuccess: () => {
-      removeConversation(queryClient, conversation.workspace_id, conversation.id)
+      removeConversation(queryClient, conversation.id)
       void queryClient.invalidateQueries({ queryKey: conversationKeys.one(conversation.id) })
       void queryClient.invalidateQueries({
         queryKey: conversationKeys.browse(conversation.workspace_id),
