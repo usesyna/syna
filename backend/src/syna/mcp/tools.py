@@ -1898,7 +1898,12 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             editor_id=found.access.user_id,
             base_version=args.base_version,
             metadata=lambda: {"mode": args.mode},
-            agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
+            agent_revision=pages.AgentRevision(
+                revision_agent(call),
+                _agent_label(call),
+                title=args.title,
+                renamed_by_id=found.access.user_id if args.title is not None else None,
+            ),
         )
     except VersionConflict as conflict:
         raise ToolError(
@@ -1911,9 +1916,9 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         raise ToolError("page.too_large", f"The page would be too large: {too_large}") from None
     except PageGone:
         raise ToolError("page.not_found", "Page not found") from None
-    if args.title is not None:
-        await pages.update_page(call.session, found, {"title": args.title})
     page = found.page
+    if args.title is not None:
+        await call.session.refresh(page, ["title", "updated_at"])
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     verb = "Appended to" if args.mode == "append" else "Replaced the content of"
     return Outcome(

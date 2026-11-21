@@ -17,6 +17,7 @@ from syna.db import SessionLocal
 from syna.mcp import tools as pages_tools
 from syna.messaging import messages
 from syna.messaging.models import Message
+from syna.pages import document
 from syna.pages import service as pages_service
 from syna.pages.models import Page
 from syna.pages.realtime import rooms
@@ -81,10 +82,7 @@ async def test_two_writes_of_one_token_to_one_page_both_finish(
 async def test_two_writes_of_one_token_that_also_rename_one_page_both_finish(
     api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first write stored its change and is about to rename the page in its own
-    transaction, which still holds the token; the second holds the room, with the page's
-    row, and reads the token again. Two calls with one token only share that lock: the
-    second goes on, the room lets go of the row and the first renames the page."""
+    """Each concurrent write keeps its own title and body in the same checkpoint."""
     _, owner = await api.token(world.owner)
     async with connect(owner["token"]) as client:
         page = (
@@ -99,13 +97,21 @@ async def test_two_writes_of_one_token_that_also_rename_one_page_both_finish(
         ).data["page"]
     page_id = uuid.UUID(page["id"])
     _, created = await api.token(world.editor)
-    update_page = pages_service.update_page
+    store_content = pages_service.store_content
+    room_write = pages_tools._room_write
+    second_reached_room = asyncio.Event()
     second: list[asyncio.Task] = []
 
     async with connect(created["token"]) as client:
         await client.list_tools()
 
+        async def enter_room(*args, **kwargs):
+            if second:
+                second_reached_room.set()
+            return await room_write(*args, **kwargs)
+
         async def another_write_meanwhile(*args, **kwargs):
+            version = await store_content(*args, **kwargs)
             if not second:
                 second.append(
                     asyncio.create_task(
@@ -119,10 +125,11 @@ async def test_two_writes_of_one_token_that_also_rename_one_page_both_finish(
                         )
                     )
                 )
-                await wait_until_blocked(second[0])
-            return await update_page(*args, **kwargs)
+                await second_reached_room.wait()
+            return version
 
-        monkeypatch.setattr(pages_service, "update_page", another_write_meanwhile)
+        monkeypatch.setattr(pages_tools, "_room_write", enter_room)
+        monkeypatch.setattr(pages_service, "store_content", another_write_meanwhile)
         async with asyncio.timeout(20):
             first = await call(
                 client, "update_page", id=page["id"], markdown="One", mode="append", title="First"
@@ -136,7 +143,76 @@ async def test_two_writes_of_one_token_that_also_rename_one_page_both_finish(
         await db.execute(select(Page.content_text, Page.title).where(Page.id == page_id))
     ).one()
     assert text.split("\n") == ["Start.", "One", "Two"]
-    assert title in ("First", "Second")
+    assert title == "Second"
+    revisions_url = f"/pages/{page_id}/revisions"
+    listed = await world.editor.client.get(revisions_url)
+    assert listed.status_code == 200, listed.text
+    assert [revision["title"] for revision in listed.json()] == ["Second", "First", "Plan"]
+    for revision, expected in zip(
+        listed.json(), ["Start.\nOne\nTwo", "Start.\nOne", "Start."], strict=True
+    ):
+        detail = await world.editor.client.get(f"{revisions_url}/{revision['id']}")
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["title"] == revision["title"]
+        assert detail.json()["text"] == expected
+
+
+async def test_retry_keeps_the_rename_with_the_checkpoint_after_a_browser_edit(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        page = (
+            await ok(
+                client, "create_page", project_id=world.general, title="Plan", markdown="Start."
+            )
+        ).data["page"]
+        page_id = uuid.UUID(page["id"])
+        revisions_url = f"/pages/{page_id}/revisions"
+        editor = world.editor.client
+        [original] = (await editor.get(revisions_url)).json()
+        store_content = pages_service.store_content
+        failed = False
+
+        async def fail_once(*args, **kwargs):
+            nonlocal failed
+            version = await store_content(*args, **kwargs)
+            if not failed:
+                failed = True
+                raise OSError("The room transaction could not commit")
+            return version
+
+        monkeypatch.setattr(pages_service, "store_content", fail_once)
+        async with rooms.open(page_id) as room:
+            result = await call(
+                client,
+                "update_page",
+                id=page["id"],
+                markdown="Agent edit",
+                mode="append",
+                title="New plan",
+            )
+            assert result.is_error
+            assert (await editor.get(revisions_url)).json() == [original]
+            assert (await editor.get(f"/pages/{page_id}")).json()["title"] == "Plan"
+
+            document.append_content(room.doc, document.from_text("Browser edit"))
+            room.note_editor(world.editor.id)
+            await rooms.flush(page_id)
+
+    saved, _ = (await editor.get(revisions_url)).json()
+    detail = (await editor.get(f"{revisions_url}/{saved['id']}")).json()
+    assert detail["title"] == "New plan"
+    assert detail["text"] == "Start.\nAgent edit\nBrowser edit"
+    assert (await editor.get(f"/pages/{page_id}")).json()["title"] == "New plan"
+    comparison = await editor.get(
+        f"/pages/{page_id}/revision-comparison",
+        params={"from_revision_id": original["id"], "to_revision_id": saved["id"]},
+    )
+    assert comparison.status_code == 200, comparison.text
+    added = [row for row in comparison.json()["rows"] if row["kind"] == "added"]
+    assert {row["after"]["text"] for row in added} == {"Agent edit", "Browser edit"}
+    assert all(row["author"]["name"] is None and row["author"]["agent"] is None for row in added)
 
 
 async def _posts(world: World, *channels: dict) -> int:

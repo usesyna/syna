@@ -18,7 +18,7 @@ step, and deletes the ones a purge detached.
 """
 
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -886,14 +886,26 @@ async def update_page(session: AsyncSession, found: PageAccess, changes: dict[st
             },
         )
     if renamed:
-        await events.emit(
-            session,
-            "page.rename",
-            workspace_id=page.workspace_id,
-            target_type="page",
-            target_id=page.id,
-            payload={"title": title},
-        )
+        await _record_rename(session, page.workspace_id, page.id, title)
+
+
+async def _record_rename(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    page_id: uuid.UUID,
+    title: str,
+    *,
+    actor_user_id: uuid.UUID | None = None,
+) -> None:
+    await events.emit(
+        session,
+        "page.rename",
+        workspace_id=workspace_id,
+        target_type="page",
+        target_id=page_id,
+        actor_user_id=actor_user_id,
+        payload={"title": title},
+    )
 
 
 async def _is_inside(session: AsyncSession, root_id: uuid.UUID, page_id: uuid.UUID) -> bool:
@@ -1435,8 +1447,10 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
 
 @dataclass(frozen=True)
 class AgentRevision:
-    agent: PageRevisionAgent
+    agent: PageRevisionAgent | None
     label: str | None
+    title: str | None = None
+    renamed_by_id: uuid.UUID | None = None
 
 
 async def _add_revision(
@@ -1552,10 +1566,17 @@ async def store_content(
 
     version = page.version + 1
     content_author_id = editor_id if content_author_known else None
+    title = (
+        page.title
+        if agent_revision is None or agent_revision.title is None
+        else agent_revision.title
+    )
+    renamed_by_id = agent_revision.renamed_by_id if agent_revision is not None else None
     await session.execute(
         update(Page)
         .where(Page.id == page_id)
         .values(
+            title=title,
             state=state,
             content_text=text,
             content_json=snapshot,
@@ -1572,15 +1593,19 @@ async def store_content(
             workspace_id=page.workspace_id,
             page_id=page_id,
             kind=PageRevisionKind.RESTORE if restored_from_id else PageRevisionKind.MANUAL,
-            title=page.title,
+            title=title,
             state=state,
             page_version=version,
             level_rank=page.level_rank,
-            user_id=editor_id,
+            user_id=renamed_by_id or editor_id,
             content_author_id=content_author_id,
             label=agent_revision.label if agent_revision else None,
             agent=agent_revision.agent if agent_revision else None,
             restored_from_id=restored_from_id,
+        )
+    if title != page.title:
+        await _record_rename(
+            session, page.workspace_id, page_id, title, actor_user_id=renamed_by_id
         )
     await events.emit(
         session,
@@ -1775,9 +1800,11 @@ async def revision_checkpoints(
     found: PageAccess,
     after_version: int,
     through_version: int,
-) -> AsyncIterator[tuple[int, bytes, RevisionChangeAuthor]]:
-    """One readable checkpoint per version, preferring recorded authorship over other saves."""
-    rows = await session.stream(
+    *,
+    limit: int,
+) -> list[tuple[int, bytes, RevisionChangeAuthor]]:
+    """Read up to one checkpoint per version, with provenance when it is recorded."""
+    rows = await session.execute(
         _revisions(found.principal, found.page.id)
         .where(
             PageRevision.page_version > after_version, PageRevision.page_version <= through_version
@@ -1792,18 +1819,23 @@ async def revision_checkpoints(
             PageRevision.created_at,
             PageRevision.id,
         )
-        .execution_options(yield_per=10)
+        .limit(limit)
     )
-    try:
-        async for revision, _, _, author_name in rows:
-            agent = revision.agent if revision.content_author_id == revision.created_by_id else None
-            yield (
+    checkpoints = []
+    for revision, _, _, author_name in rows:
+        agent = (
+            revision.agent
+            if author_name and revision.content_author_id == revision.created_by_id
+            else None
+        )
+        checkpoints.append(
+            (
                 revision.page_version,
                 revision.state,
                 RevisionChangeAuthor(name=author_name, agent=agent, at=revision.created_at),
             )
-    finally:
-        await rows.close()
+        )
+    return checkpoints
 
 
 # --- The audit log ----------------------------------------------------------

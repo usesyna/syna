@@ -163,7 +163,7 @@
     "changedCount_one": "{{count}} changed",
     "changedCount_other": "{{count}} changed",
     "noChanges": "No block changes between these versions.",
-    "checkpoint": "Version checkpoint · {{when}}",
+    "unknownAuthor": "Unknown author",
     "changedBy": "{{by}} · {{when}}",
     "checked": "Checked",
     "unchecked": "Unchecked",

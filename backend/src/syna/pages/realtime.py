@@ -34,7 +34,7 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NoReturn
 
 import psycopg
@@ -399,11 +399,19 @@ class Room:
             self._changed()
 
     def note_editor(self, editor_id: uuid.UUID | None) -> None:
-        self.agent_revision = None
+        self._discard_agent_provenance(self.agent_revision)
         if editor_id is not None:
             self.last_editor_id = editor_id
         if self.kind in DOCUMENT_KINDS:
             self.content_editors.add(editor_id)
+
+    def _discard_agent_provenance(self, revision: service.AgentRevision | None) -> None:
+        self.agent_revision = None
+        if revision is not None and revision.title is not None:
+            # A retried rename still belongs in the checkpoint. Additional edits make
+            # the checkpoint's content attribution ambiguous, even for one account.
+            self.agent_revision = replace(revision, agent=None, label=None)
+            self.content_editors.add(None)
 
     def _on_awareness(self, topic: str, event: tuple[dict[str, list[int]], object]) -> None:
         if topic != "update":
@@ -566,7 +574,7 @@ class Room:
             self.doc.apply_update(state)
         finally:
             self._applying_stored = False
-        self.agent_revision = None
+        self._discard_agent_provenance(self.agent_revision)
         self.version = version
         self.size = size
 
@@ -650,6 +658,8 @@ class Room:
                 self.content_editors.update(editors)
                 if not self.dirty:
                     self.agent_revision = agent_revision
+                else:
+                    self._discard_agent_provenance(agent_revision)
                 raise
         return version
 

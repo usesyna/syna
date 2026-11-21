@@ -2,7 +2,7 @@
 
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from pycrdt import Doc, XmlElement, XmlFragment, XmlText
@@ -12,6 +12,9 @@ from syna.pages import document
 from syna.pages.schemas import RevisionBlockChange, RevisionBlockPreview, RevisionChangeAuthor
 
 type Path = tuple[tuple[str, str | int], ...]
+type Checkpoint = tuple[int, bytes, RevisionChangeAuthor]
+
+MAX_COMPARISON_CHECKPOINTS = 8
 
 
 @dataclass
@@ -125,7 +128,7 @@ def _heading(body: XmlElement) -> int | None:
     if body.tag != "heading":
         return None
     try:
-        return int(body.attributes.get("level", 1))
+        return int(body.attributes.get("level") or 1)
     except (TypeError, ValueError):
         return 1
 
@@ -191,13 +194,13 @@ def _ordered_ids(before: dict[str, Block], after: dict[str, Block]) -> Iterator[
     yield from pending
 
 
-async def compare(
+def compare(
     old_state: bytes | None,
     new_state: bytes | None,
     *,
     old_version: int,
     new_version: int,
-    history: AsyncIterator[tuple[int, bytes, RevisionChangeAuthor]],
+    history: Sequence[Checkpoint],
     final_author: RevisionChangeAuthor,
     reverse: bool = False,
     can_restore: bool = False,
@@ -205,7 +208,7 @@ async def compare(
     old, _ = _layout(document.load(old_state))
     new, _ = _layout(document.load(new_state))
     moved = _moved(old, new)
-    changes: set[str] = set()
+    body_changes: set[str] = set()
     section_changes: set[str] = set()
     authors: dict[str, RevisionChangeAuthor] = {}
     for block_id in old.keys() | new.keys():
@@ -213,32 +216,34 @@ async def compare(
         if (left and left.living) or (right and right.living):
             continue
         if _value(left) != _value(right):
-            changes.add(block_id)
+            body_changes.add(block_id)
             if left is not None and (right is None or left.location == right.location):
                 section_changes.add(block_id)
-    changes.update(moved)
+    changes = body_changes | moved
 
-    # Attribute each visible change to the last visible checkpoint where its value changed.
-    # Unstored edits are represented by the next checkpoint, or by the current page.
-    if changes:
+    unknown = RevisionChangeAuthor(name=None, agent=None, at=final_author.at)
+    # A skipped transition could supersede any earlier attribution.
+    if changes and len(history) <= MAX_COMPARISON_CHECKPOINTS:
         previous, previous_version = old, old_version
 
         def attribute(blocks: dict[str, Block], version: int, author: RevisionChangeAuthor) -> None:
             nonlocal previous, previous_version
-            if version > previous_version + 1:
-                # Any change in the gap may come from an edit the viewer cannot compare.
+            if version != previous_version + 1:
+                # A missing version may contain edits the viewer cannot compare.
                 author = RevisionChangeAuthor(name=None, agent=None, at=author.at)
-            for key in changes & _moved(previous, blocks):
-                authors[key] = author
-            for key in changes:
+            if moved:
+                for key in moved & _moved(previous, blocks):
+                    authors[key] = author
+            for key in body_changes:
                 if _value(previous.get(key)) != _value(blocks.get(key)):
                     authors[key] = author
             previous, previous_version = blocks, version
 
-        async for version, state, author in history:
-            blocks, _ = _layout(document.load(state))
+        for version, state, author in history:
+            blocks = new if version == new_version else _layout(document.load(state))[0]
             attribute(blocks, version, author)
-        attribute(new, new_version, final_author)
+        if previous_version < new_version:
+            attribute(new, new_version, final_author)
 
     before, after = (new, old) if reverse else (old, new)
     restorable = changes & before.keys() if can_restore else set()
@@ -263,7 +268,7 @@ async def compare(
         )
         if block_id in changes:
             row.kind = "added" if left is None else "removed" if right is None else "changed"
-            row.author = authors.get(block_id, final_author)
+            row.author = authors.get(block_id, unknown)
             row.can_restore = block_id in restorable
         rows.append(row)
     return rows
@@ -280,6 +285,7 @@ def _section(blocks: dict[str, Block], heading: Block) -> Iterator[Block]:
 def _insert_at(
     source: Block,
     source_parent: XmlElement | XmlFragment,
+    parent: BlockParent,
     siblings: list[XmlElement | XmlText],
     old: dict[str, Block],
     updated: dict[str, Block],
@@ -292,8 +298,9 @@ def _insert_at(
     }
     original = list(source_parent.children)
     is_heading = _heading(source.body) is not None
+    valid_positions = _valid_positions(parent, siblings, source, updated)
 
-    def anchor(candidates: list[XmlElement | XmlText]) -> int | None:
+    def anchor(candidates: list[XmlElement | XmlText], offset: int) -> int | None:
         for child in candidates:
             if (
                 isinstance(child, XmlElement)
@@ -303,42 +310,54 @@ def _insert_at(
                 and key not in moved
                 and old[key].location == updated[key].location
                 and (is_heading or old[key].location == source.location)
+                and (position := current[key] + offset) in valid_positions
             ):
-                return current[key]
+                return position
         return None
 
-    previous = anchor(original[: source.index][::-1])
+    previous = anchor(original[: source.index][::-1], 1)
     if previous is not None:
-        return previous + 1
-    following = anchor(original[source.index + 1 :])
+        return previous
+    following = anchor(original[source.index + 1 :], 0)
     if following is not None:
         return following
-    if is_heading:
-        return min(source.index, len(siblings))
-    # With no surviving sibling in the section, start at its heading (or the
-    # beginning of its parent if the heading is outside this block group).
-    for heading in reversed(source.headings):
-        if heading in current:
-            return current[heading] + 1
-    return 0
+    original_index = min(source.index, len(siblings))
+    if is_heading and original_index in valid_positions:
+        return original_index
+    # The section starts at its heading, or at the start of this block group.
+    boundary = next(
+        (current[heading] + 1 for heading in reversed(source.headings) if heading in current), 0
+    )
+    if boundary in valid_positions:
+        return boundary
+    raise _position_unavailable()
 
 
-def _destination_headings(
+def _valid_positions(
     parent: BlockParent,
-    preceding: list[XmlElement | XmlText],
+    siblings: list[XmlElement | XmlText],
     source: Block,
     blocks: dict[str, Block],
-) -> tuple[str, ...]:
+) -> set[int]:
+    level = _heading(source.body)
     headings: list[tuple[str, int]] = []
-    for child in preceding:
+    valid = set()
+
+    def matches() -> bool:
+        section = tuple(key for key, rank in headings if level is None or rank < level)
+        return (*parent.headings, *section) == source.headings
+
+    for index, child in enumerate(siblings):
+        if matches():
+            valid.add(index)
         if isinstance(child, XmlElement) and child.tag == "blockContainer":
             block = blocks.get(child.attributes.get("id"))
-            if block is not None and (level := _heading(block.body)) is not None:
-                _trim_headings(headings, level)
-                headings.append((block.id, level))
-    if (level := _heading(source.body)) is not None:
-        _trim_headings(headings, level)
-    return (*parent.headings, *(key for key, _ in headings))
+            if block is not None and (rank := _heading(block.body)) is not None:
+                _trim_headings(headings, rank)
+                headings.append((block.id, rank))
+    if matches():
+        valid.add(len(siblings))
+    return valid
 
 
 def _position_unavailable() -> ApiError:
@@ -421,13 +440,8 @@ def restore(doc: Doc, state: bytes, block_id: str, *, section: bool) -> bool:
                     assert target is not None
                     del siblings[target.index]
                 index = _insert_at(
-                    block, old_parents[block.path].node, siblings, old, current, moved
+                    block, old_parents[block.path].node, parent, siblings, old, current, moved
                 )
-                if (
-                    _destination_headings(parent, siblings[:index], block, current)
-                    != block.headings
-                ):
-                    raise _position_unavailable()
                 if (
                     target is not None
                     and target.location == block.location

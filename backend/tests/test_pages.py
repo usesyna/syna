@@ -5,6 +5,7 @@ import json
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from threading import get_ident
 
 import pytest
 from httpx import AsyncClient
@@ -24,6 +25,7 @@ from syna.pages.models import Page, PageRevision, PageRevisionAgent
 from syna.pages.schemas import RevisionChangeAuthor
 
 from .conftest import Actor, Api, World, wait_until_blocked
+from .migration_support import run_migration
 
 
 async def create(actor: Actor, project_id: str, title: str = "Page", **fields) -> dict:
@@ -1227,11 +1229,11 @@ async def test_background_work_cannot_move_content_into_a_wider_project(
     assert (await world.editor.client.get(f"/pages/{root['id']}")).status_code == 404
 
 
-def revision_block(block_id: str, text: str, *, kind: str = "paragraph") -> dict:
+def revision_block(block_id: str, text: str, *, kind: str = "paragraph", level: int = 2) -> dict:
     block = document.from_text(text)["content"][0]["content"][0]
     block["attrs"]["id"] = block_id
     if kind == "heading":
-        block["content"][0].update(type="heading", attrs={"level": 2})
+        block["content"][0].update(type="heading", attrs={"level": level})
     return block
 
 
@@ -1407,6 +1409,62 @@ async def test_restore_revision_block_and_section_keep_newer_content(
     assert all("Pilot first" not in str(entry["metadata"]) for entry in audit)
 
 
+async def test_restore_outer_section_includes_edits_under_subheadings(
+    world: World, db: AsyncSession
+) -> None:
+    editor = world.editor.client
+    page = await create(world.editor, world.general, "Release")
+    url = f"/pages/{page['id']}"
+    launch = revision_block("launch", "Launch", kind="heading", level=1)
+    details = revision_block("details", "Details", kind="heading", level=2)
+    await store_revision_blocks(
+        db, world.editor, page, launch, details, revision_block("note", "Old note")
+    )
+    saved = (await editor.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(
+        db, world.editor, page, launch, details, revision_block("note", "New note")
+    )
+
+    comparison = await editor.get(
+        f"{url}/revision-comparison", params={"from_revision_id": saved["id"]}
+    )
+    assert comparison.status_code == 200, comparison.text
+    assert {row["id"] for row in comparison.json()["rows"] if row["can_restore_section"]} == {
+        "launch",
+        "details",
+    }
+    restored = await editor.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "launch", "base_version": 2, "section": True},
+    )
+    assert restored.status_code == 204, restored.text
+    assert (await editor.get(f"{url}/content")).json()["text"] == "Launch\nDetails\nOld note"
+
+
+async def test_restore_block_uses_section_boundary_when_its_anchor_is_in_another_section(
+    world: World, db: AsyncSession
+) -> None:
+    editor = world.editor.client
+    page = await create(world.editor, world.general, "Release")
+    url = f"/pages/{page['id']}"
+    launch = revision_block("launch", "Launch", kind="heading")
+    item = revision_block("item", "Item")
+    await store_revision_blocks(
+        db, world.editor, page, revision_block("intro", "Intro"), launch, item
+    )
+    saved = (await editor.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(
+        db, world.editor, page, revision_block("new", "New heading", kind="heading"), launch, item
+    )
+
+    restored = await editor.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "intro", "base_version": 2},
+    )
+    assert restored.status_code == 204, restored.text
+    assert (await editor.get(f"{url}/content")).json()["text"] == "Intro\nNew heading\nLaunch\nItem"
+
+
 async def test_comparison_and_restore_follow_block_placement(
     world: World, db: AsyncSession
 ) -> None:
@@ -1526,17 +1584,13 @@ async def test_comparison_handles_a_large_adjacent_pair_reorder() -> None:
     before = revision_document(*blocks).get_update()
     after = revision_document(*reordered).get_update()
 
-    async def no_checkpoints():
-        for checkpoint in ():
-            yield checkpoint
-
     start = time.perf_counter()
-    rows = await revisions.compare(
+    rows = revisions.compare(
         before,
         after,
         old_version=1,
         new_version=2,
-        history=no_checkpoints(),
+        history=[],
         final_author=RevisionChangeAuthor(name=None, agent=None, at=datetime.now(UTC)),
     )
     elapsed = time.perf_counter() - start
@@ -1544,6 +1598,111 @@ async def test_comparison_handles_a_large_adjacent_pair_reorder() -> None:
     assert len(rows) == 10_000
     assert {row.id for row in rows if row.moved} == {str(i) for i in range(1, 10_000, 2)}
     assert elapsed < 8, f"Comparison took {elapsed:.2f} seconds"
+
+
+async def test_comparison_leaves_moves_without_a_checkpoint_transition_unattributed(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    url = f"/pages/{page['id']}"
+    revisions_url = f"{url}/revisions"
+    a, b, c, d, e = (revision_block(letter, letter.upper()) for letter in "abcde")
+    await store_revision_blocks(db, world.editor, page, a, b, c, d)
+    original = (await world.editor.client.post(revisions_url, json={})).json()
+    await store_revision_blocks(db, world.owner, page, a, b, d, c)
+    assert (await world.owner.client.post(revisions_url, json={})).status_code == 201
+    await store_revision_blocks(db, world.admin, page, a, d, c, b)
+    assert (await world.admin.client.post(revisions_url, json={})).status_code == 201
+    await store_revision_blocks(db, world.editor, page, a, d, c, b, e)
+
+    comparison = await world.editor.client.get(
+        f"{url}/revision-comparison", params={"from_revision_id": original["id"]}
+    )
+    assert comparison.status_code == 200, comparison.text
+    rows = {row["id"]: row for row in comparison.json()["rows"]}
+    assert rows["c"]["moved"]
+    assert rows["c"]["author"]["name"] is None
+    assert rows["c"]["author"]["agent"] is None
+    assert rows["d"]["moved"]
+    assert rows["d"]["author"]["name"] == "Olivia Owner"
+    assert rows["e"]["author"]["name"] == "Editor"
+
+
+async def test_comparison_bounds_checkpoint_processing_and_runs_it_off_the_event_loop(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = world.editor.client
+    page = await create(world.editor, world.general, "Plan")
+    url = f"/pages/{page['id']}"
+    saved = []
+    for index in range(revisions.MAX_COMPARISON_CHECKPOINTS + 3):
+        await store_revision_blocks(db, world.editor, page, revision_block("plan", str(index)))
+        response = await editor.post(f"{url}/revisions", json={})
+        assert response.status_code == 201, response.text
+        saved.append(response.json()["id"])
+
+    layout_threads = []
+    layout = revisions._layout
+
+    def record_layout(doc: Doc):
+        layout_threads.append(get_ident())
+        return layout(doc)
+
+    monkeypatch.setattr(revisions, "_layout", record_layout)
+    for distance in (revisions.MAX_COMPARISON_CHECKPOINTS, len(saved) - 1):
+        layout_threads.clear()
+        response = await editor.get(
+            f"{url}/revision-comparison",
+            params={"from_revision_id": saved[0], "to_revision_id": saved[distance]},
+        )
+        assert response.status_code == 200, response.text
+        [row] = response.json()["rows"]
+        assert (row["before"]["text"], row["after"]["text"]) == ("0", str(distance))
+        assert get_ident() not in layout_threads
+        if distance == revisions.MAX_COMPARISON_CHECKPOINTS:
+            assert row["author"]["name"] == "Editor"
+            assert len(layout_threads) == distance + 1
+        else:
+            assert row["author"]["name"] is None
+            assert row["author"]["agent"] is None
+            assert len(layout_threads) == 2
+
+
+async def test_migration_clears_legacy_agent_credit_from_a_same_account_browser_edit(
+    world: World, db: AsyncSession
+) -> None:
+    editor = world.editor.client
+    page = await create(world.editor, world.general, "Plan")
+    url = f"/pages/{page['id']}"
+    draft = revision_block("draft", "Draft")
+    await store_revision_blocks(db, world.editor, page, draft)
+    original = (await editor.post(f"{url}/revisions", json={})).json()
+    # Before provenance was tracked, the delayed agent checkpoint could include both edits.
+    await store_revision_blocks(
+        db,
+        world.editor,
+        page,
+        draft,
+        revision_block("agent", "Agent edit"),
+        revision_block("browser", "Browser edit"),
+    )
+    legacy = (await editor.post(f"{url}/revisions", json={})).json()
+    await db.execute(
+        update(PageRevision)
+        .where(PageRevision.id == uuid.UUID(legacy["id"]))
+        .values(agent=PageRevisionAgent.MCP, content_author_id=world.editor.id)
+    )
+    await db.commit()
+    await run_migration("3d64fe820fc0")
+
+    comparison = await editor.get(
+        f"{url}/revision-comparison",
+        params={"from_revision_id": original["id"], "to_revision_id": legacy["id"]},
+    )
+    assert comparison.status_code == 200, comparison.text
+    changes = [row for row in comparison.json()["rows"] if row["kind"] == "added"]
+    assert {row["after"]["text"] for row in changes} == {"Agent edit", "Browser edit"}
+    assert all(row["author"]["name"] is None and row["author"]["agent"] is None for row in changes)
 
 
 async def test_comparison_credits_the_content_editor_and_keeps_the_checkpoint_saver(

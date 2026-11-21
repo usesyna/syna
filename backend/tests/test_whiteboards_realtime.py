@@ -409,6 +409,37 @@ async def test_what_another_process_stored_is_never_overwritten(world: World) ->
     assert kept["version"] > read["version"]
 
 
+async def test_a_flush_saves_edits_arriving_during_its_read_only_once(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    board = await create(world.editor, world.general, "Shared")
+    board_id = uuid.UUID(board["id"])
+    initial = await scene(world.editor, board)
+    started = asyncio.Event()
+    resume = asyncio.Event()
+
+    async with rooms.open(board_id) as room:
+        stored = room._stored
+
+        async def pause_read(session: AsyncSession):
+            started.set()
+            await resume.wait()
+            return await stored(session)
+
+        monkeypatch.setattr(room, "_stored", pause_read)
+        draw(room.doc, rectangle("first"))
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            tasks.create_task(rooms.flush(board_id))
+            await started.wait()
+            draw(room.doc, rectangle("second"), start=1)
+            resume.set()
+
+        await rooms.flush(board_id)
+        saved = await scene(world.editor, board)
+        assert [element["id"] for element in saved["elements"]] == ["first", "second"]
+        assert saved["version"] == initial["version"] + 1
+
+
 async def test_people_connected_here_receive_what_another_process_stored(
     world: World, server: Server
 ) -> None:

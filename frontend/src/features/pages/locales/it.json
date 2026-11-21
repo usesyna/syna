@@ -163,7 +163,7 @@
     "changedCount_one": "{{count}} modificato",
     "changedCount_other": "{{count}} modificati",
     "noChanges": "Nessun blocco è cambiato tra queste versioni.",
-    "checkpoint": "Versione salvata · {{when}}",
+    "unknownAuthor": "Autore sconosciuto",
     "changedBy": "{{by}} · {{when}}",
     "checked": "Completato",
     "unchecked": "Da completare",

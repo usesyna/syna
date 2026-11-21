@@ -105,7 +105,7 @@ it('highlights and attributes changes inline and confirms a versioned restore', 
   expect(within(list).getByText(/by Giulia via an agent/)).toBeVisible()
   const moved = within(list).getByText('Order supplies').closest('li')!
   expect(within(moved).getByText('Block moved')).toBeVisible()
-  expect(within(moved).getByText(/Version checkpoint/)).toBeVisible()
+  expect(within(moved).getByText('Unknown author')).toBeVisible()
   expect(within(moved).queryByText(/formatting or settings/)).toBeNull()
   expect(screen.queryByRole('radio', { name: 'Side by side' })).toBeNull()
 

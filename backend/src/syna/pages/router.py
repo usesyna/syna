@@ -1,5 +1,6 @@
 """Pages: tree, content, levels, trash, revisions and the realtime endpoint."""
 
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated
@@ -459,12 +460,17 @@ async def compare_page_revisions(
             source, target = target, source
         state, version = target.state, target.page_version
         author = RevisionChangeAuthor(name=None, agent=None, at=target.created_at)
-    rows = await revisions.compare(
+    # The extra checkpoint detects when the attribution budget would be exceeded.
+    history = await service.revision_checkpoints(
+        session, found, source.page_version, version, limit=revisions.MAX_COMPARISON_CHECKPOINTS + 1
+    )
+    rows = await asyncio.to_thread(
+        revisions.compare,
         source.state,
         state,
         old_version=source.page_version,
         new_version=version,
-        history=service.revision_checkpoints(session, found, source.page_version, version),
+        history=history,
         final_author=author,
         reverse=reverse,
         can_restore=can_restore,

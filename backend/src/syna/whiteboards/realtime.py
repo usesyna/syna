@@ -60,6 +60,7 @@ class WhiteboardRoom(Room):
             state = self.doc.get_update()
             self.within_limit(state)
             text, snapshot = document.derive(self.doc)
+            self.dirty = False
             version = await service.store_content(
                 session,
                 self.page_id,

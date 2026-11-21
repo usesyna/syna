@@ -256,7 +256,7 @@ function ComparisonRow({
             <span>
               {by
                 ? t('versions.changedBy', { by, when: fullDate(row.author.at, i18n.language) })
-                : t('versions.checkpoint', { when: fullDate(row.author.at, i18n.language) })}
+                : t('versions.unknownAuthor')}
             </span>
           )}
           {restore && (row.can_restore || row.can_restore_section) && (
