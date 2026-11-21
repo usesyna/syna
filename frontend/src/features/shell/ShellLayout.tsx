@@ -395,12 +395,12 @@ export function ShellLayout() {
           home.id === workspace?.id && sourceShell.attention.has(project.id) ? (
             <SourceAttention workspace={home.slug} project={project} />
           ) : null,
-        // Opens like in a single workspace: its pages and boards unfold under it, and the
-        // workspace's icon tells apart projects of the same name.
+        // Opens like in a single workspace: its pages and boards unfold under it, with the
+        // project's own icon.
         node: (
           <ProjectNode
             workspace={home}
-            project={{ ...project, icon: home.icon ?? project.icon }}
+            project={project}
             pathname={pathname}
             marker={
               home.id === workspace?.id && sourceShell.attention.has(project.id) ? (
