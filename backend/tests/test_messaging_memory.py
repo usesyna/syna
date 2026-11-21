@@ -82,6 +82,44 @@ async def test_a_conversation_is_found_by_exactly_the_people_who_read_it(
     assert await found(world.outsider.client) == []
 
 
+async def test_rebuilding_a_transcript_strips_page_references_from_memory_and_search(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .test_pages import create
+
+    install_embeddings(monkeypatch)
+    author, reader = world.editor, world.owner
+    draft = await create(author, world.general, "Draft", private=True)
+    channel = await create_channel(author, world.general, "Launch")
+    await post(
+        author,
+        channel,
+        f"the falcon waits [Nightjar](/pages/{draft['id']}) [[page:{draft['id']}]]",
+    )
+    with monkeypatch.context() as legacy:
+        legacy.setattr(mirror, "without_pages", lambda body: body)
+        await mirror_now(channel)
+    await run_jobs()
+    assert await found(reader.client, "nightjar") == ["#Launch"]
+    old = (await items(db, channel))["day"]
+
+    await run_migration("4da178fc5270")
+
+    assert not await db.scalar(select(IndexedItem.id).where(IndexedItem.item_id == old.id))
+    assert await found(reader.client, "nightjar") == []
+    assert await db.scalar(
+        text("SELECT id FROM procrastinate_jobs WHERE queueing_lock = :lock AND status = 'todo'"),
+        {"lock": f"messaging-memory-now:{channel['id']}"},
+    )
+    await run_jobs()
+    rebuilt = (await items(db, channel))["day"]
+    assert "the falcon waits" in rebuilt.body
+    assert "Nightjar" not in rebuilt.body
+    assert draft["id"] not in rebuilt.body
+    assert await found(reader.client, "nightjar") == []
+    assert await found(reader.client, "falcon") == ["#Launch"]
+
+
 async def test_someone_removed_stops_finding_it_at_once(
     world: World, peer: Actor, spaces: dict[str, dict]
 ) -> None:

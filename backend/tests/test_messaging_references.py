@@ -21,6 +21,22 @@ async def test_the_pages_a_message_links_to_resolve_for_the_reader(world: World)
     assert (mention["state"], mention["title"]) == ("available", "Roadmap")
 
 
+async def test_private_page_link_redacts_a_composer_label_with_escaped_brackets(world):
+    from .test_pages import create
+
+    author, reader = world.editor, world.owner
+    draft = await create(author, world.general, "Roadmap", private=True)
+    channel = await create_channel(author, world.general, "launch")
+    body = rf"Keep **this** [Roadmap \[internal\]](/pages/{draft['id']}) and [the site](https://example.org)."
+    message = await post(author, channel, body)
+    assert message["body"] == body
+
+    response = await reader.client.get(f"/messages/{message['id']}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["body"] == "Keep **this**  and [the site](https://example.org)."
+
+
 # --- Many messages at once --------------------------------------------------
 
 

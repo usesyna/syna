@@ -129,7 +129,11 @@ async def get_export(
     "/exports/{export_id}/download",
     responses={
         **responses(404, 409),
-        200: {"content": {"application/zip": {}}, "description": "The zip of the export."},
+        200: {
+            "content": {"application/zip": {}},
+            "description": "The zip of the export.",
+            "headers": {"Content-Length": {"schema": {"type": "integer"}}},
+        },
     },
     response_class=StreamingResponse,
 )
@@ -141,9 +145,12 @@ async def download_export(
     export = await service.get_own(session, principal, export_id)
     stream = await service.open_download(session, principal, export)
     name = await service.file_name(session, export)
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    if export.size_bytes is not None:
+        headers["Content-Length"] = str(export.size_bytes)
     await session.commit()
     return StreamingResponse(
         service.checked_chunks(principal, export_id, stream),
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        headers=headers,
     )

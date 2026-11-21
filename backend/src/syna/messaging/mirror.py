@@ -82,7 +82,7 @@ from syna.messaging.models import (
     ConversationKind,
     Message,
 )
-from syna.messaging.references import mentioned_users, with_names
+from syna.messaging.references import mentioned_users, with_names, without_pages
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
@@ -307,7 +307,7 @@ def _author(line: _Line, names: dict[uuid.UUID, str]) -> str:
 
 async def _transcript(session: AsyncSession, conversation: Conversation, lines: list[_Line]) -> str:
     """The messages as Markdown, with the names of their authors and of the people
-    mentioned. Other references stay as written: a title is never copied here."""
+    mentioned. Page links and mentions are omitted from the shared text."""
     authors = {line.author_id for line in lines if line.author_id is not None}
     names = dict(
         (await session.execute(select(User.id, User.name).where(User.id.in_(authors)))).all()
@@ -320,7 +320,9 @@ async def _transcript(session: AsyncSession, conversation: Conversation, lines: 
         # Only the people the message mentioned in its workspace are named: any other
         # reference to a person reads the same, whether that person exists or not.
         kept = mentioned_users(line.mentions)
-        return with_names(line.body, {k: v for k, v in mentioned.items() if k in kept})
+        return with_names(
+            without_pages(line.body), {k: v for k, v in mentioned.items() if k in kept}
+        )
 
     return "\n\n".join(
         f"**{_author(line, names)}** "

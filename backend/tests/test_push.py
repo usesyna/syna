@@ -217,6 +217,45 @@ async def test_a_mention_is_pushed_without_its_text_and_decrypts(
     assert "May 4" not in json.dumps(data)
 
 
+async def test_push_skips_a_notification_withdrawn_after_the_access_check(
+    db: AsyncSession, world: World, service: PushService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.notifications import service as notifications
+    from syna.pages import dependencies
+
+    from .test_pages import create
+    from .test_private_pages import change
+
+    author, reader = world.owner, world.admin
+    channel = await create_channel(author, world.general, "launch")
+    await join(reader, channel)
+    subscription, _ = device()
+    await subscribe(reader, subscription)
+    await reader.client.patch("/notifications/settings", json={"message_text": "full"})
+    source = await create(author, world.general, "Release plan")
+    message = await post(author, channel, f"{mention(reader)} The launch is in May")
+    await dependencies.record(
+        db, uuid.UUID(world.acme), "message", uuid.UUID(message["id"]), [uuid.UUID(source["id"])]
+    )
+    await db.commit()
+    original = notifications.recheck_delivery
+    checked = False
+
+    async def withdraw_after_check(*args):
+        nonlocal checked
+        shown = await original(*args)
+        assert any("The launch is in May" in item.excerpt for item in shown.values())
+        checked = True
+        await change(author, source, "author")
+        return shown
+
+    monkeypatch.setattr(notifications, "recheck_delivery", withdraw_after_check)
+    assert await run_push(db, reader) == 0
+    assert checked
+    assert not await db.scalar(select(Notification.id).where(Notification.user_id == reader.id))
+    assert service.requests == []
+
+
 async def test_a_push_comes_in_the_language_of_the_person(
     db: AsyncSession, world: World, service: PushService
 ) -> None:

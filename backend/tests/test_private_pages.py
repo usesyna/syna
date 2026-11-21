@@ -881,6 +881,7 @@ async def test_export_stops_reading_and_closes_stream_after_private_share_is_rev
     await change(author, page, "members", members=[reader])
     archive = await exports.build(await exports.request(reader, world.acme))
     assert "Shared draft" in str((await exports.download(reader, archive)).namelist())
+    ready = await exports.status_of(reader, archive)
 
     reads = []
     closed = False
@@ -901,6 +902,7 @@ async def test_export_stops_reading_and_closes_stream_after_private_share_is_rev
     principal = await principal_from_session_token(db, reader.client.cookies[SESSION_COOKIE])
     monkeypatch.setattr(service, "get_storage", Storage)
     response = await router.download_export(uuid.UUID(archive["id"]), principal, db)
+    assert int(response.headers["content-length"]) == ready["size_bytes"] > len(b"first")
     assert await anext(response.body_iterator) == b"first"
     await change(author, page, "members")
     assert [chunk async for chunk in response.body_iterator] == []
@@ -990,6 +992,127 @@ async def test_legacy_subtree_copy_recovers_child_paths_at_duplicate_time(
         reader, await exports.build(await exports.request(reader, world.acme))
     )
     assert all("Moved child" not in name for name in archive.namelist())
+
+
+async def test_legacy_subtree_copy_tracks_all_same_path_sources(world, db):
+    from sqlalchemy import delete
+
+    from syna.pages.models import ContentDependency
+
+    from .migration_support import run_migration
+
+    author, reader = world.owner, world.editor
+    root = await create(author, world.general, "Source")
+    sources = [
+        await create(author, world.general, "Same title", parent_id=root["id"]) for _ in range(2)
+    ]
+    branch = await create(author, world.general, "Other branch", parent_id=root["id"])
+    vanished = await create(author, world.general, "Missing source", parent_id=branch["id"])
+    response = await author.client.post(
+        f"/pages/{root['id']}/duplicate", json={"include_subpages": True}
+    )
+    assert response.status_code == 201, response.text
+    copy = response.json()
+    children = (await author.client.get(f"/pages/{copy['id']}/children")).json()
+    ambiguous = {uuid.UUID(p["id"]) for p in children if p["title"] == "Same title"}
+    [branch_copy] = [p for p in children if p["title"] == branch["title"]]
+    [unmatched] = (await author.client.get(f"/pages/{branch_copy['id']}/children")).json()
+    assert len(ambiguous) == 2
+    await db.execute(
+        delete(ContentDependency).where(
+            ContentDependency.target_id.in_(
+                [uuid.UUID(p["id"]) for p in [copy, *children, unmatched]]
+            )
+        )
+    )
+    await db.commit()
+    assert (await author.client.delete(f"/pages/{vanished['id']}")).status_code == 204
+    assert (await author.client.post(f"/pages/{vanished['id']}/purge")).status_code == 204
+    await _dependencies_migration()._recover_writes(await db.connection())
+    await db.commit()
+
+    await run_migration("4da178fc5270")
+
+    for copy_id in ambiguous:
+        recovered = await db.scalars(
+            select(ContentDependency.source_ids).where(ContentDependency.target_id == copy_id)
+        )
+        assert {uuid.UUID(p["id"]) for p in sources} <= set().union(*recovered)
+        assert (await reader.client.get(f"/pages/{copy_id}")).status_code == 200
+    assert (await reader.client.get(f"/pages/{unmatched['id']}")).status_code == 404
+    await change(author, sources[0], "author")
+    for copy_id in ambiguous:
+        assert (await reader.client.get(f"/pages/{copy_id}")).status_code == 404
+    assert (await reader.client.get(f"/pages/{copy['id']}")).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "recorded_inputs"), [(True, False), (False, False), (False, True)]
+)
+async def test_legacy_detach_uses_run_history_to_recover_or_withdraw_generated_text(
+    world, db, monkeypatch, snapshot, recorded_inputs
+):
+    from sqlalchemy import delete
+
+    from syna import events
+    from syna.audit.models import AuditEvent
+    from syna.automations.models import AutomationRun
+    from syna.pages.models import ContentDependency
+
+    from .automation_support import install_model
+    from .migration_support import run_migration
+    from .test_automations_living import INSTRUCTION, add_block, content
+
+    install_model(monkeypatch)
+    await only_defaults(world.acme)
+    original = events.emit
+
+    async def legacy_audit(session, action, **fields):
+        if action == "automation_rule.detach_block":
+            del fields["metadata"]["page_ids"]
+        if action == "automation_rule.run" and not recorded_inputs:
+            del fields["metadata"]["input_ids"]
+        return await original(session, action, **fields)
+
+    monkeypatch.setattr(events, "emit", legacy_audit)
+    author, reader = world.owner, world.editor
+    source = await create(author, world.general, "Input")
+    await settle(source["id"], [f"{INSTRUCTION}: renewals"])
+    page = await create(author, world.general, "Status")
+    await write(author, page, "Independent status")
+    rule = await add_block(author, page)
+    await run_due()
+    generated = "Everything is on track."
+    assert generated in (await content(reader, page))["text"]
+    if snapshot:
+        revision = await author.client.post(f"/pages/{page['id']}/revisions", json={})
+        assert revision.status_code == 201, revision.text
+    detached = await author.client.post(f"/pages/{page['id']}/living-blocks/{rule['id']}/detach")
+    assert detached.status_code == 204, detached.text
+    assert not await db.scalar(
+        select(AutomationRun.id).where(AutomationRun.rule_id == uuid.UUID(rule["id"]))
+    )
+    await db.execute(
+        delete(ContentDependency).where(ContentDependency.target_id == uuid.UUID(page["id"]))
+    )
+    await db.commit()
+    assert generated in (await content(reader, page))["text"]
+
+    await run_migration("4da178fc5270")
+
+    recovered = await content(reader, page)
+    assert (generated in recovered["text"]) == recorded_inputs
+    assert ("Independent status" in recovered["text"]) == (snapshot or recorded_inputs)
+    withdrawal = await db.scalar(
+        select(AuditEvent.id).where(
+            AuditEvent.action == "page.withdraw_detached_block", AuditEvent.target_id == page["id"]
+        )
+    )
+    assert (withdrawal is None) == recorded_inputs
+    await change(author, source, "author")
+    response = await reader.client.get(f"/pages/{page['id']}/content")
+    assert response.status_code == (404 if recorded_inputs else 200), response.text
+    assert generated not in response.text
 
 
 @pytest.mark.usefixtures("tree_sharing_clearance")

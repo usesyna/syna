@@ -15,9 +15,12 @@ their broadcasts (:func:`without_broadcasts`).
 
 import re
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import Any
 
+from markdown_it import MarkdownIt
+from markdown_it.rules_inline import StateInline, autolink, image, link
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.permissions import Principal
@@ -36,12 +39,9 @@ _PAGE_LINK = re.compile(
 )
 
 
-def _page_id(match: re.Match[str]) -> uuid.UUID | None:
+def _linked_page(url: str) -> uuid.UUID | None:
     from syna.messaging.previews import internal_reference
 
-    if target := match["id"]:
-        return uuid.UUID(target)
-    url = match["url"].rstrip(".,;:!?*_~")
     if url.lower().startswith("syna:page/"):
         target = url[len("syna:page/") :]
         return uuid.UUID(target) if re.fullmatch(_UUID, target) else None
@@ -52,15 +52,56 @@ def _page_id(match: re.Match[str]) -> uuid.UUID | None:
     return uuid.UUID(linked["id"]) if linked and linked["type"] == "page" else None
 
 
+def _link_range(rule: Callable, attr: str, state: StateInline, silent: bool) -> bool:
+    start, before = state.pos, len(state.tokens)
+    if not rule(state, silent):
+        return False
+    if not silent and state.src is state.env["body"]:
+        url = next((t.attrGet(attr) for t in state.tokens[before:] if t.attrGet(attr)), None)
+        if isinstance(url, str) and (target := _linked_page(url)):
+            state.env["page_links"].append((start, state.pos, target))
+    return True
+
+
+_markdown = MarkdownIt("commonmark").enable("strikethrough")
+for _rule, _attr in ((link, "href"), (image, "src"), (autolink, "href")):
+    _markdown.inline.ruler.at(_rule.__name__, partial(_link_range, _rule, _attr))
+
+
+def _page_ranges(body: str) -> list[tuple[int, int, uuid.UUID]]:
+    ranges: list[tuple[int, int, uuid.UUID]] = []
+    # Keep the original Markdown, so redacting a link leaves surrounding formatting intact.
+    if "](" in body or "<" in body:
+        _markdown.inline.parse(body, _markdown, {"body": body, "page_links": ranges}, [])
+    for match in _PAGE_LINK.finditer(body):
+        target = (
+            uuid.UUID(match["id"])
+            if match["id"]
+            else _linked_page(match["url"].rstrip(".,;:!?*_~"))
+        )
+        if target:
+            ranges.append((*match.span(), target))
+    return ranges
+
+
 def page_ids(body: str) -> set[uuid.UUID]:
     """All page references, including those beyond the mention limit."""
-    return {target for match in _PAGE_LINK.finditer(body) if (target := _page_id(match))}
+    return {target for _, _, target in _page_ranges(body)}
 
 
-def without_pages(body: str, hidden: set[uuid.UUID]) -> str:
-    if not hidden:
+def without_pages(body: str, hidden: set[uuid.UUID] | None = None) -> str:
+    """Remove references to the hidden pages, or all page references for a shared transcript."""
+    if hidden is not None and not hidden:
         return body
-    return _PAGE_LINK.sub(lambda match: "" if _page_id(match) in hidden else match[0], body)
+    kept = []
+    offset = 0
+    for start, end, target in sorted(_page_ranges(body)):
+        if hidden is not None and target not in hidden:
+            continue
+        if start >= offset:
+            kept.append(body[offset:start])
+        offset = max(offset, end)
+    return "".join([*kept, body[offset:]])
 
 
 async def unreadable_pages(

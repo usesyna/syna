@@ -332,20 +332,28 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
         or (await realtime.presence_of(session, [user_id], by_hand=False))[user_id] == "online"
     ):
         return 0
-    rows = list(
-        await session.scalars(
-            select(Notification)
-            .where(
-                Notification.id.in_([uuid.UUID(str(value)) for value in notification_ids]),
-                Notification.user_id == user_id,
-                Notification.read_at.is_(None),
-            )
-            .order_by(Notification.created_at, Notification.id)
+    query = (
+        select(Notification)
+        .where(
+            Notification.id.in_([uuid.UUID(str(value)) for value in notification_ids]),
+            Notification.user_id == user_id,
+            Notification.read_at.is_(None),
         )
+        .order_by(Notification.created_at, Notification.id)
     )
+    rows = list(await session.scalars(query))
     shown = await service.render(session, await principal_of_user(session, user_id), rows)
     shown = await service.recheck_delivery(session, user_id, rows, shown)
-    rows = [row for row in rows if row.id in shown]
+    if not shown:
+        return 0
+    # A withdrawal may have removed a notification after its access check.
+    rows = list(
+        await session.scalars(
+            query.where(Notification.id.in_(shown))
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+    )
     if not rows:
         return 0
     # The devices of sessions that expired are forgotten, as if the session had ended.

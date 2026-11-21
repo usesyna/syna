@@ -11,6 +11,7 @@ export interface RealtimeSession {
 
 interface Entry {
   session: RealtimeSession
+  listeners: Set<() => void>
   users: number
   timer: ReturnType<typeof setTimeout> | null
 }
@@ -24,18 +25,21 @@ function lengthBytes(length: number) {
   return [...bytes, length]
 }
 
-class PageSocket extends WebSocket {
-  constructor(url: string | URL, protocols?: string | string[]) {
-    super(url, protocols)
-    this.addEventListener('message', (event: MessageEvent) => {
-      if (!(event.data instanceof ArrayBuffer)) return
-      const data = new Uint8Array(event.data)
-      if (data[0] !== 5 && data[0] !== 7) return
-      event.stopImmediatePropagation()
-      this.dispatchEvent(
-        new CustomEvent(data[0] === 7 ? 'answer-result' : 'writing-result', { detail: data }),
-      )
-    })
+// Built when a session starts, from the WebSocket of that moment.
+function pageSocket(): typeof WebSocket {
+  return class PageSocket extends WebSocket {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols)
+      this.addEventListener('message', (event: MessageEvent) => {
+        if (!(event.data instanceof ArrayBuffer)) return
+        const data = new Uint8Array(event.data)
+        if (data[0] !== 5 && data[0] !== 7) return
+        event.stopImmediatePropagation()
+        this.dispatchEvent(
+          new CustomEvent(data[0] === 7 ? 'answer-result' : 'writing-result', { detail: data }),
+        )
+      })
+    }
   }
 }
 
@@ -125,44 +129,68 @@ export function realtimeSessions(endpoint: string) {
     return `${protocol}//${window.location.host}/api/v1/realtime/${endpoint}`
   }
 
+  function createSession(id: string, replace: () => void): RealtimeSession {
+    const doc = new Y.Doc()
+    // The server is the only peer: other tabs go through it too, so that what
+    // "Saved" means is the same everywhere.
+    const provider = new WebsocketProvider(realtimeUrl(), id, doc, {
+      connect: false,
+      disableBc: true,
+      params:
+        endpoint === 'pages' ? { ack: '1', capability: '1', identity: '1' } : { identity: '1' },
+      ...(endpoint === 'pages' ? { WebSocketPolyfill: pageSocket() } : {}),
+    })
+    let writable = false
+    const listeners = new Set<() => void>()
+    const setWritable = (value: boolean) => {
+      if (writable === value) return
+      writable = value
+      for (const listener of listeners) listener()
+    }
+    // Capability frames precede the first sync of each page connection.
+    provider.messageHandlers[8] = () => setWritable(false)
+    provider.messageHandlers[9] = () => setWritable(true)
+    let identity: string | undefined
+    provider.messageHandlers[10] = (_encoder, decoder) => {
+      const next = new TextDecoder().decode(decoder.arr.subarray(decoder.pos))
+      // A replacement connects with an empty document and can accept its first identity.
+      // Close this socket before its first sync frame could merge two documents.
+      if (identity !== undefined && identity !== next) replace()
+      else identity = next
+    }
+    provider.on('status', ({ status }: { status: string }) => {
+      if (status !== 'connected') setWritable(false)
+    })
+    return {
+      doc,
+      provider,
+      writable: () => writable,
+      subscribeWrite(listener) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    }
+  }
+
   function entryFor(id: string): Entry {
     let entry = entries.get(id)
     if (!entry) {
-      const doc = new Y.Doc()
-      // The server is the only peer: other tabs go through it too, so that what
-      // "Saved" means is the same everywhere.
-      const provider = new WebsocketProvider(realtimeUrl(), id, doc, {
-        connect: false,
-        disableBc: true,
-        params: endpoint === 'pages' ? { ack: '1', capability: '1' } : {},
-        ...(endpoint === 'pages' ? { WebSocketPolyfill: PageSocket } : {}),
-      })
-      let writable = false
-      const listeners = new Set<() => void>()
-      const setWritable = (value: boolean) => {
-        if (writable === value) return
-        writable = value
-        for (const listener of listeners) listener()
-      }
-      // Capability frames precede the first sync of each page connection.
-      provider.messageHandlers[8] = () => setWritable(false)
-      provider.messageHandlers[9] = () => setWritable(true)
-      provider.on('status', ({ status }: { status: string }) => {
-        if (status !== 'connected') setWritable(false)
-      })
-      entry = {
-        session: {
-          doc,
-          provider,
-          writable: () => writable,
-          subscribeWrite(listener) {
-            listeners.add(listener)
-            return () => listeners.delete(listener)
-          },
-        },
+      const create = () =>
+        createSession(id, () => {
+          const previous = created.session
+          created.session = create()
+          previous.provider.destroy()
+          previous.doc.destroy()
+          if (created.users > 0) created.session.provider.connect()
+          for (const listener of created.listeners) listener()
+        })
+      const created: Entry = {
+        session: create(),
+        listeners: new Set(),
         users: 0,
         timer: null,
       }
+      entry = created
       entries.set(id, entry)
       releaseLater(id, entry)
     }
@@ -180,18 +208,20 @@ export function realtimeSessions(endpoint: string) {
   }
 
   return {
-    /** The session of a document, created on first use. Stable for as long as it is in use. */
+    /** The current session of a document, created on first use. */
     getSession(id: string): RealtimeSession {
       return entryFor(id).session
     },
-    /** Keeps the session of a document connected until the returned function is called. */
-    holdSession(id: string): () => void {
+    /** Subscribes to replacements and keeps the document connected until released. */
+    holdSession(id: string, listener: () => void): () => void {
       const entry = entryFor(id)
       if (entry.timer) clearTimeout(entry.timer)
       entry.timer = null
+      entry.listeners.add(listener)
       entry.users += 1
       if (entry.users === 1) entry.session.provider.connect()
       return () => {
+        entry.listeners.delete(listener)
         entry.users -= 1
         if (entry.users === 0) releaseLater(id, entry)
       }
@@ -201,8 +231,8 @@ export function realtimeSessions(endpoint: string) {
 
 const pageSessions = realtimeSessions('pages')
 
-/** The session of a page, created on first use. Stable for as long as it is in use. */
+/** The current session of a page, created on first use. */
 export const getSession = pageSessions.getSession
 
-/** Keeps the session of a page connected until the returned function is called. */
+/** Subscribes to replacements and keeps the page connected until released. */
 export const holdSession = pageSessions.holdSession

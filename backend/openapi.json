@@ -49331,7 +49331,14 @@
             "content": {
               "application/zip": {}
             },
-            "description": "The zip of the export."
+            "description": "The zip of the export.",
+            "headers": {
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "401": {
             "content": {

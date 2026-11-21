@@ -108,9 +108,14 @@ export default function WhiteboardCanvas(props: WhiteboardCanvasProps) {
 
 function LiveCanvas(props: WhiteboardCanvasProps) {
   const { whiteboardId } = props
-  const subscribe = useCallback(() => sessions.holdSession(whiteboardId), [whiteboardId])
+  const subscribe = useCallback(
+    (listener: () => void) => sessions.holdSession(whiteboardId, listener),
+    [whiteboardId],
+  )
   const session = useSyncExternalStore(subscribe, () => sessions.getSession(whiteboardId))
-  return <BoundCanvas key={whiteboardId} session={session} {...props} />
+  return (
+    <BoundCanvas key={`${whiteboardId}:${session.doc.clientID}`} session={session} {...props} />
+  )
 }
 
 /** Brings what is drawn into view, never closer than its real size. */

@@ -115,6 +115,7 @@ _MAX_WRITING_PROPOSAL = 128 * 1024
 # After the codes the writing protocol uses in either direction.
 _READ_ONLY = bytes([8])
 _WRITABLE = bytes([9])
+_DOCUMENT_IDENTITY = bytes([10])
 _EMPTY_UPDATE = b"\x00\x00"
 
 # Before a document is stored, each guard may put back what the server owns in it (the
@@ -194,6 +195,8 @@ class Connection:
         self.room: Room | None = None
         self.report_capability = False
         self.reported_write: bool | None = None
+        self.report_document_identity = False
+        self.reported_document_identity = False
         self.projection: Doc | None = None
         self.projected_content = None
         self.sent_content = False
@@ -1456,6 +1459,18 @@ async def _send(connection: Connection, room: Room, token: str | None) -> None:
                     return
                 async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
                     if (
+                        connection.report_document_identity
+                        and not connection.reported_document_identity
+                        and message[0] == YMessageType.SYNC
+                    ):
+                        identity = (
+                            uuid.uuid4().hex if connection.projection is not None else "shared"
+                        )
+                        await connection.websocket.send_bytes(
+                            _DOCUMENT_IDENTITY + identity.encode()
+                        )
+                        connection.reported_document_identity = True
+                    if (
                         connection.report_capability
                         and message[0] == YMessageType.SYNC
                         and connection.reported_write != connection.can_write
@@ -1536,6 +1551,7 @@ async def serve(
     connection = Connection(websocket, user_id, can_write)
     connection.wants_ack = websocket.query_params.get("ack") == "1"
     connection.report_capability = websocket.query_params.get("capability") == "1"
+    connection.report_document_identity = websocket.query_params.get("identity") == "1"
     connection.identity = await manager.identify(user_id)
     try:
         async with manager.open(page_id) as room:

@@ -120,6 +120,7 @@ class Collaborator:
         self.doc: Doc = Doc()
         self.synced = asyncio.Event()
         self.writable = None
+        self.document_identity = None
         # Awareness states as last relayed by the server, this client's own included.
         self.awareness: dict[int, Any] = {}
         self._clock = 0
@@ -151,6 +152,9 @@ class Collaborator:
                         self.synced.set()
                 elif message in (realtime._READ_ONLY, realtime._WRITABLE):
                     self.writable = message == realtime._WRITABLE
+                elif message.startswith(realtime._DOCUMENT_IDENTITY):
+                    assert not self.synced.is_set()
+                    self.document_identity = message[1:].decode()
                 elif message[0] == YMessageType.AWARENESS:
                     decoder = Decoder(read_message(message[1:]))
                     for _ in range(decoder.read_var_uint()):
@@ -802,8 +806,9 @@ async def test_the_recheck_after_a_change_waits_for_its_outer_commit_not_a_savep
 ) -> None:
     rechecks: list[None] = []
     monkeypatch.setattr(realtime, "recheck_all_rooms", lambda: rechecks.append(None))
+    removed = {"workspace_id": uuid.uuid4(), "target_id": uuid.uuid4(), "target_type": "user"}
 
-    await events.emit(db, "member.remove", audit=False)
+    await events.emit(db, "member.remove", audit=False, **removed)
     # Another subscriber of the same change works in a savepoint, as indexing does.
     async with db.begin_nested():
         await db.execute(select(1))
@@ -812,10 +817,10 @@ async def test_the_recheck_after_a_change_waits_for_its_outer_commit_not_a_savep
     assert len(rechecks) == 1
 
     # A change that is rolled back checks nothing, and the next change gets its own check.
-    await events.emit(db, "member.remove", audit=False)
+    await events.emit(db, "member.remove", audit=False, **removed)
     await db.rollback()
     assert len(rechecks) == 1
-    await events.emit(db, "member.remove", audit=False)
+    await events.emit(db, "member.remove", audit=False, **removed)
     await db.commit()
     assert len(rechecks) == 2
 
@@ -1524,10 +1529,11 @@ async def test_sync_omits_a_private_page_mention(world, server):
     target = await create(world.editor, world.general, "Draft", private=True)
     host = await create(world.editor, world.general, "Handbook")
     await settle(host["id"], ["Shared text", ("mention", target["id"])])
-    endpoint = host["id"] + "?capability=1"
+    endpoint = host["id"] + "?capability=1&identity=1"
     author = await Collaborator.join(server, world.editor, endpoint)
     await author.delivered()
     assert author.writable is True
+    assert author.document_identity == "shared"
     await author.leave()
     peer = await Collaborator.join(server, world.admin, endpoint)
     await peer.delivered()
@@ -1535,3 +1541,11 @@ async def test_sync_omits_a_private_page_mention(world, server):
     assert "Shared text" in peer.text
     assert target["id"].encode() not in peer.doc.get_update()
     await peer.leave()
+    reconnected = await Collaborator.join(server, world.admin, endpoint)
+    await reconnected.delivered()
+    assert peer.document_identity
+    assert peer.document_identity != "shared"
+    assert reconnected.document_identity
+    assert reconnected.document_identity != peer.document_identity
+    assert reconnected.text == peer.text
+    await reconnected.leave()

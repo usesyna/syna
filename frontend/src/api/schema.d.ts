@@ -33245,6 +33245,7 @@ export interface operations {
       /** @description The zip of the export. */
       200: {
         headers: {
+          'Content-Length'?: number
           [name: string]: unknown
         }
         content: {

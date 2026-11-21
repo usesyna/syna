@@ -110,9 +110,9 @@ function typeInto(view: View | undefined, text: string) {
 /** The page editor, bound to the shared document of the page through the realtime endpoint. */
 export default function CollaborativeEditor(props: CollaborativeEditorProps) {
   const { pageId } = props
-  const subscribe = useCallback(() => holdSession(pageId), [pageId])
+  const subscribe = useCallback((listener: () => void) => holdSession(pageId, listener), [pageId])
   const session = useSyncExternalStore(subscribe, () => getSession(pageId))
-  return <BoundEditor key={pageId} session={session} {...props} />
+  return <BoundEditor key={`${pageId}:${session.doc.clientID}`} session={session} {...props} />
 }
 
 function BoundEditor({
