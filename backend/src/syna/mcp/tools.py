@@ -1597,6 +1597,15 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
         )
     entries.sort(key=lambda entry: (_change_time(entry), entry.id), reverse=True)
     more = len(entries) > args.limit
+    # The next row also contributes to the response through `more`.
+    candidates = entries[: args.limit + 1]
+    for model, stmt in sources:
+        ids = [entry.id for entry in candidates if isinstance(entry, model)]
+        if ids:
+            call.authorization.recheck(
+                stmt.with_only_columns(model.id).where(model.id.in_(ids)),
+                [(entry_id,) for entry_id in ids],
+            )
     entries = entries[: args.limit]
     names = await Names.load(
         call.session, {e.workspace_id for e in entries}, {e.project_id for e in entries}

@@ -2,6 +2,10 @@
 
 Revision ID: a5b1cf20e6d9
 Revises: 1a8e679fd821
+
+Downgrade refuses while facts require evidence confirmation or retain review
+decisions recorded since the repair. Without a cutoff, existing decisions and
+approvals or verifications are protected because their age is unknown.
 """
 
 from collections.abc import Sequence
@@ -219,10 +223,50 @@ def upgrade() -> None:
         FROM repaired
         """
     )
+    op.execute(
+        """
+        UPDATE memory_items SET evidence_changed = true, updated_at = statement_timestamp()
+        WHERE kind = 'fact' AND evidence_needs_confirmation AND NOT evidence_changed
+        """
+    )
 
 
 def downgrade() -> None:
-    # Keep the repair cutoff and outstanding evidence confirmations with the repaired facts.
+    op.execute("LOCK TABLE memory_items, pages, whiteboards IN ACCESS EXCLUSIVE MODE")
+    op.execute(
+        """
+        DO $$
+        DECLARE
+            repair_cutoff timestamptz;
+        BEGIN
+            IF to_regclass('fact_review_repair') IS NOT NULL THEN
+                SELECT cutoff INTO repair_cutoff FROM fact_review_repair;
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM memory_items WHERE kind = 'fact' AND (
+                    evidence_needs_confirmation OR (
+                        repair_cutoff IS NULL
+                        AND (review_status IN ('approved', 'rejected') OR verified)
+                    )
+                )
+            ) OR EXISTS (
+                SELECT 1 FROM memory_items fact JOIN audit_events audit
+                  ON audit.workspace_id = fact.workspace_id AND audit.target_id = fact.id::text
+                WHERE fact.kind = 'fact' AND audit.target_type = 'memory_item'
+                  AND audit.outcome = 'success'
+                  AND audit.created_at >= coalesce(repair_cutoff, '-infinity'::timestamptz)
+                  AND audit.action IN (
+                      'memory_item.approve', 'memory_item.reject',
+                      'memory_item.verify', 'memory_item.unverify'
+                  )
+            ) THEN
+                RAISE EXCEPTION 'Cannot downgrade a5b1cf20e6d9 while protected fact reviews exist';
+            END IF;
+        END
+        $$
+        """
+    )
+    # Retain the cutoff so an allowed downgrade does not cause a second repair.
     op.execute("SET CONSTRAINTS stamp_recent_change, stamp_recent_change_update IMMEDIATE")
     for table in reversed(TABLES):
         op.execute(f"DROP TRIGGER stamp_recent_change_update ON {table}")

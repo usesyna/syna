@@ -4,6 +4,8 @@ Revision ID: 1a8e679fd821
 Revises: 30310051e284
 Create Date: 2026-11-21 11:35:31.633804
 
+Downgrade refuses while a fact has recorded text authorship because the
+previous schema cannot retain the provenance required for independent review.
 """
 
 from collections.abc import Sequence
@@ -31,4 +33,18 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("LOCK TABLE memory_items IN ACCESS EXCLUSIVE MODE")
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM memory_items WHERE kind = 'fact' AND fact_text_authors <> '{}'::jsonb
+            ) THEN
+                RAISE EXCEPTION 'Cannot downgrade 1a8e679fd821 while fact text authorship exists';
+            END IF;
+        END
+        $$
+        """
+    )
     op.drop_column("memory_items", "fact_text_authors")

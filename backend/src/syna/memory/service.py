@@ -1303,6 +1303,7 @@ async def _require_safe_approval(
     if (
         fact.review_status is ReviewStatus.PENDING
         and not fact.evidence_changed
+        and not fact.evidence_needs_confirmation
         and not fact.evidence_lost
     ):
         evidence = (await evidence_of(session, principal, [fact.id]))[fact.id]

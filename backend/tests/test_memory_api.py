@@ -1380,6 +1380,35 @@ async def test_safe_batch_rechecks_pending_status_evidence_and_reviewed_text(
     assert await titles(world.viewer, kind="fact") == {"Safe"}
 
 
+async def test_safe_batch_rejects_evidence_awaiting_confirmation(
+    db: AsyncSession, world: World
+) -> None:
+    await queue_reviews(world, world.general)
+    original = await note(world.editor, world.general, "Source", level_rank=0)
+    source = await db.get_one(MemoryItem, uuid.UUID(original["id"]))
+    pending = await extracted(db, "Unconfirmed fact", source)
+    pending.evidence_needs_confirmation = True
+    await db.commit()
+
+    [review] = await inbox(world.admin)
+    assert not review["item"]["evidence_changed"]
+    [evidence] = review["evidence"]
+    assert (evidence["state"], evidence["changed"]) == ("available", False)
+    decision = {
+        "item_id": str(pending.id),
+        "decision": "approve",
+        "review_revision": review["item"]["review_revision"],
+    }
+    response = await world.admin.client.post(
+        "/memory/review/decisions", json={"safe_only": True, "decisions": [decision]}
+    )
+    assert response.status_code == 200, response.text
+    [result] = response.json()["results"]
+    assert not result["ok"]
+    assert result["error"] == "This fact is no longer eligible for safe approval."
+    assert (await get(world.admin, pending.id))["review_status"] == "pending"
+
+
 async def test_safe_batch_rejects_a_fact_that_lost_evidence(
     api: Api, db: AsyncSession, world: World
 ) -> None:

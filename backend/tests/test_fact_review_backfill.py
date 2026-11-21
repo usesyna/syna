@@ -4,8 +4,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
+from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
@@ -20,9 +22,10 @@ from .test_memory_api import extracted, get, note, queue_reviews, status_of
 LEGACY_REVISION = "be6e6f13dae8"
 BASE = "1a8e679fd821"
 REPAIR_CUTOFF = text("SELECT cutoff FROM fact_review_repair")
+PROTECTED_REVIEWS = "Cannot downgrade a5b1cf20e6d9 while protected fact reviews exist"
 
 
-async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
+async def test_repair_reconstructs_legacy_fact_reviews(
     api: Api, world: World, db: AsyncSession
 ) -> None:
     await queue_reviews(world, world.general)
@@ -137,38 +140,6 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
         f"/memory/items/{fact_ids[1]}/verified", json={"verified": True}
     )
     assert verified_response.status_code == 200, verified_response.text
-    config = alembic_config()
-    try:
-        await asyncio.to_thread(command.downgrade, config, BASE)
-        restored = (
-            await db.execute(
-                select(
-                    MemoryItem.origin,
-                    MemoryItem.created_by_token_id,
-                    MemoryItem.review_status,
-                    MemoryItem.verified,
-                    MemoryItem.verified_by_id,
-                ).where(MemoryItem.id == fact_ids[0])
-            )
-        ).one()
-        assert restored.origin is FactOrigin.AUTO
-        assert restored.created_by_token_id == token_id
-        assert restored.review_status is ReviewStatus.PENDING
-        assert not restored.verified
-        assert restored.verified_by_id is None
-        changed = (
-            await db.execute(
-                select(MemoryItem.review_status, MemoryItem.fact_text_authors).where(
-                    MemoryItem.id == fact_ids[1]
-                )
-            )
-        ).one()
-        assert changed.review_status is ReviewStatus.APPROVED
-        assert changed.fact_text_authors == authors
-    finally:
-        await db.rollback()
-        await asyncio.to_thread(command.upgrade, config, "head")
-
     repaired = await get(world.admin, fact_ids[0])
     assert repaired["review_status"] == "pending"
     assert repaired["evidence_changed"]
@@ -184,8 +155,9 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
     )
 
 
-async def test_reupgrade_keeps_fact_approved_and_verified_after_repair(
-    api: Api, world: World, db: AsyncSession
+@pytest.mark.parametrize("has_cutoff", [False, True], ids=["without-cutoff", "with-cutoff"])
+async def test_downgrade_refuses_to_discard_a_fact_review(
+    api: Api, world: World, db: AsyncSession, has_cutoff: bool
 ) -> None:
     cutoff = await db.scalar(REPAIR_CUTOFF)
     await db.rollback()
@@ -213,11 +185,21 @@ async def test_reupgrade_keeps_fact_approved_and_verified_after_repair(
     await db.rollback()
 
     config = alembic_config()
+    if not has_cutoff:
+        # The earlier build at this same head did not create a repair marker.
+        async with engine.begin() as conn:
+            await conn.execute(text("ALTER TABLE fact_review_repair RENAME TO saved_repair"))
     try:
-        await asyncio.to_thread(command.downgrade, config, BASE)
-        assert await db.scalar(REPAIR_CUTOFF) == cutoff
+        with pytest.raises(DBAPIError, match=PROTECTED_REVIEWS):
+            await asyncio.to_thread(command.downgrade, config, BASE)
+        async with engine.connect() as conn:
+            assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == (
+                ScriptDirectory.from_config(config).get_current_head()
+            )
     finally:
-        await db.rollback()
+        if not has_cutoff:
+            async with engine.begin() as conn:
+                await conn.execute(text("ALTER TABLE saved_repair RENAME TO fact_review_repair"))
         await asyncio.to_thread(command.upgrade, config, "head")
 
     assert await db.scalar(REPAIR_CUTOFF) == cutoff
@@ -226,6 +208,45 @@ async def test_reupgrade_keeps_fact_approved_and_verified_after_repair(
     assert {field: current[field] for field in fields} == {
         field: verified.json()[field] for field in fields
     }
+
+
+async def test_downgrade_refuses_to_discard_fact_text_authorship(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await queue_reviews(world, world.general)
+    token, credential = await api.token(world.editor)
+    pending = await extracted(
+        db, "Original fact", project_id=uuid.UUID(world.general), level_rank=0
+    )
+    fact_id = pending.id
+    url = f"/memory/items/{fact_id}"
+    edited = await token.patch(url, json={"body": "Token edit"})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["review_status"] == "pending"
+
+    config = alembic_config()
+    try:
+        with pytest.raises(
+            DBAPIError, match="Cannot downgrade 1a8e679fd821 while fact text authorship"
+        ):
+            await asyncio.to_thread(command.downgrade, config, "30310051e284")
+        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == (
+            ScriptDirectory.from_config(config).get_current_head()
+        )
+        await db.refresh(pending)
+        assert pending.fact_text_authors == {
+            "body": {"user_id": str(world.editor.id), "token_id": credential["id"]}
+        }
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    denied = await token.post(
+        f"{url}/review",
+        json={"decision": "approve", "review_revision": edited.json()["review_revision"]},
+    )
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["code"] == "fact.self_review"
 
 
 def token_event(
@@ -246,10 +267,18 @@ def token_event(
     )
 
 
+async def downgrade_legacy_fixture(config: Config) -> None:
+    # These fixtures stage legacy reviews on the current schema. Treat their audit
+    # events as predating the repair before moving to the legacy schema.
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE fact_review_repair SET cutoff = 'infinity'"))
+    await asyncio.to_thread(command.downgrade, config, BASE)
+
+
 async def run_consolidated_repair() -> None:
     config = alembic_config()
     try:
-        await asyncio.to_thread(command.downgrade, config, BASE)
+        await downgrade_legacy_fixture(config)
         async with engine.begin() as conn:
             # The test data represents a database that has never run the repair.
             await conn.execute(text("DROP TABLE fact_review_repair"))
@@ -353,7 +382,7 @@ async def test_upgrade_reconciles_both_layouts_of_the_previous_revision(
     assert await status_of(world.viewer, fact_id) == 200
 
     config = alembic_config()
-    await asyncio.to_thread(command.downgrade, config, BASE)
+    await downgrade_legacy_fixture(config)
     try:
         await asyncio.to_thread(command.upgrade, config, LEGACY_REVISION)
         await install_legacy_schema(db, published=published)
@@ -561,7 +590,7 @@ async def test_reopening_a_token_verified_fact_preserves_its_stale_evidence_pin(
     assert not confirmed.json()["evidence_changed"]
 
 
-async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_edit(
+async def test_downgrade_refuses_when_a_repaired_fact_needs_evidence_confirmation(
     api: Api, world: World, db: AsyncSession
 ) -> None:
     _, credential = await api.token(world.editor)
@@ -586,7 +615,8 @@ async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_ed
 
     config = alembic_config()
     try:
-        await asyncio.to_thread(command.downgrade, config, BASE)
+        with pytest.raises(DBAPIError, match=PROTECTED_REVIEWS):
+            await asyncio.to_thread(command.downgrade, config, BASE)
         result = await db.execute(
             text(
                 """
@@ -610,6 +640,38 @@ async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_ed
     )
     assert writer_xid is not None
     await db.rollback()
+
+
+async def test_upgrade_restores_evidence_changed_when_confirmation_is_pending(
+    world: World, db: AsyncSession
+) -> None:
+    await queue_reviews(world, world.general)
+    data = await note(world.editor, world.general, "Source", level_rank=0)
+    source = await db.get_one(MemoryItem, uuid.UUID(data["id"]))
+    fact = await extracted(db, "Fact from evidence", source)
+    fact_id = fact.id
+    cutoff = await db.scalar(REPAIR_CUTOFF)
+    await db.rollback()
+
+    config = alembic_config()
+    try:
+        await asyncio.to_thread(command.downgrade, config, BASE)
+        # Simulate a database left by an earlier rollback. The old backend cleared
+        # evidence_changed once the source matched the original evidence pin.
+        await db.execute(
+            text("UPDATE memory_items SET evidence_needs_confirmation = true WHERE id = :id"),
+            {"id": fact_id},
+        )
+        await db.commit()
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    assert await db.scalar(REPAIR_CUTOFF) == cutoff
+    review = await get(world.admin, fact_id)
+    assert (review["review_status"], review["evidence_changed"]) == ("pending", True)
+    [evidence] = review["evidence"]
+    assert evidence["changed"] is False
 
 
 @pytest.mark.parametrize(

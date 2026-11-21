@@ -109,6 +109,63 @@ async def test_recent_changes_rechecks_access_after_reading_the_snapshot(
     assert title not in result.dump()
 
 
+@pytest.mark.parametrize("lookahead", [False, True], ids=["returned-row", "more"])
+async def test_recent_changes_rechecks_access_gained_for_the_snapshot(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, lookahead: bool
+) -> None:
+    since = datetime.now(UTC).isoformat()
+    title = "Private synthetic page"
+    db.add(
+        Page(
+            title=title,
+            workspace_id=uuid.UUID(world.acme),
+            project_id=uuid.UUID(world.secret),
+            kind=PageKind.DOC,
+            level_rank=0,
+        )
+    )
+    await db.commit()
+    if lookahead:
+        db.add(
+            Page(
+                title="Public synthetic page",
+                workspace_id=uuid.UUID(world.acme),
+                project_id=uuid.UUID(world.general),
+                kind=PageKind.DOC,
+                level_rank=0,
+            )
+        )
+        await db.commit()
+
+    _, credential = await api.token(world.editor)
+    members_url = f"/projects/{world.secret}/members"
+    start = tools.start
+    read = tools._read_recent_changes
+
+    async def grant_after_start(call: Call) -> None:
+        await start(call)
+        granted = await world.owner.client.post(members_url, json={"user_id": str(world.editor.id)})
+        assert granted.status_code == 201, granted.text
+
+    async def revoke_after_read(call: Call, args: RecentChanges) -> Outcome:
+        outcome = await read(call, args)
+        [change] = outcome.data["changes"]
+        assert change["title"] == ("Public synthetic page" if lookahead else title)
+        assert outcome.data["more"] is lookahead
+        revoked = await world.owner.client.delete(f"{members_url}/{world.editor.id}")
+        assert revoked.status_code == 204, revoked.text
+        return outcome
+
+    monkeypatch.setattr(tools, "start", grant_after_start)
+    monkeypatch.setattr(tools, "_read_recent_changes", revoke_after_read)
+    async with connect(credential["token"]) as client:
+        result = await call(client, "recent_changes", since=since, kinds=["doc"], limit=1)
+
+    assert result.error["code"] == "project.not_found"
+    assert title not in result.dump()
+    assert "more" not in result.data
+
+
 def _compact_text(result: Result) -> dict:
     _, payload = result.text.split("\n```json\n", 1)
     return json.loads(payload.removesuffix("\n```"))
