@@ -229,6 +229,12 @@ export function toApiFilter(
   return makeGroup(join, children)
 }
 
+/** A saved filter stays suspended while any condition awaits repair. */
+export function filterNeedsRepair(node: FilterNode | null): boolean {
+  if (!node) return false
+  return isGroup(node) ? groupChildren(node).some(filterNeedsRepair) : node.needs_repair === true
+}
+
 /** The number of conditions in a filter tree, written or not. */
 export function countLeaves(node: FilterNode | null): number {
   if (!node) return 0

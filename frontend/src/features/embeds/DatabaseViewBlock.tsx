@@ -20,7 +20,7 @@ import { databaseKeys } from '@/features/databases/api'
 import { Announcer } from '@/features/databases/components/Announcer'
 import { DatabaseContext } from '@/features/databases/context'
 import type { DatabaseContextValue } from '@/features/databases/context'
-import { defaultLeaf, toApiFilter } from '@/features/databases/model/filters'
+import { defaultLeaf, filterNeedsRepair } from '@/features/databases/model/filters'
 import { viewConfig } from '@/features/databases/model/types'
 import type {
   Database,
@@ -35,8 +35,8 @@ import type { PasteContext } from '@/features/databases/model/values'
 import {
   decodeAdhoc,
   effectiveConfig,
-  encodeAdhoc,
-  isAdhocEmpty,
+  updateAdhoc,
+  adhocPatch,
   normalizeAdhoc,
   querySpec,
   visibleProperties,
@@ -294,14 +294,16 @@ export function EmbeddedView({
   const view = views.find((item) => item.id === wanted) ?? views[0]!
   const saved = useMemo(() => viewConfig(view), [view])
   const adhoc = useMemo(
-    () => normalizeAdhoc(saved, decodeAdhoc(ui.adhoc || null)),
-    [saved, ui.adhoc],
+    () => normalizeAdhoc(saved, decodeAdhoc(ui.adhoc || null), view.updated_at),
+    [saved, ui.adhoc, view.updated_at],
   )
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
   const search = ui.search
+  const suspended = filterNeedsRepair(saved.filter)
   const spec = useMemo(
-    () => querySpec(config, database.properties, search),
-    [config, database.properties, search],
+    () =>
+      querySpec(config, database.properties, search, suspended ? view.id : undefined, suspended),
+    [config, database.properties, search, suspended, view.id],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),
@@ -314,9 +316,7 @@ export function EmbeddedView({
 
   const controls = useMemo<ViewControls>(() => {
     const setAdhoc = (patch: Adhoc) => {
-      const current = normalizeAdhoc(saved, decodeAdhoc(latest.current || null))
-      const merged = normalizeAdhoc(saved, { ...current, ...patch })
-      latest.current = encodeAdhoc(merged) ?? ''
+      latest.current = updateAdhoc(saved, latest.current || null, patch, view.updated_at) ?? ''
       setUi({ adhoc: latest.current })
     }
     return {
@@ -351,15 +351,9 @@ export function EmbeddedView({
       filterOpen,
       setFilterOpen,
       saveAdhoc: () => {
-        const current = normalizeAdhoc(saved, decodeAdhoc(latest.current || null))
-        if (isAdhocEmpty(current)) return
-        void actions.updateView(view.id, {
-          config: {
-            ...(current.filter !== undefined ? { filter: toApiFilter(current.filter) } : {}),
-            ...(current.sorts !== undefined ? { sorts: current.sorts } : {}),
-            ...(current.group_by !== undefined ? { group_by: current.group_by } : {}),
-          },
-        })
+        const patch = adhocPatch(saved, latest.current || null, view.updated_at)
+        if (!patch) return
+        void actions.updateView(view.id, { config: patch })
         setAdhoc({ filter: undefined, sorts: undefined, group_by: undefined })
       },
     }

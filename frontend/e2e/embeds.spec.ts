@@ -285,6 +285,91 @@ test('the page lists what it shows, and sharing it says what is left out', async
   expect(problems).toEqual([])
 })
 
+test('an embedded view keeps a suspended condition when another filter is saved', async () => {
+  const host = await createPage('Filter repair')
+  await page.goto(`${projectPath}/pages/${host}`)
+  await expect(editor(page)).toBeVisible()
+  await slash(page, 'database', /Database – inline/)
+  const block = editor(page).locator('[data-content-type=databaseView]')
+  await expect(block.getByRole('tab', { name: 'Table' })).toBeVisible()
+  const databaseId = (await block.getAttribute('data-database-id'))!
+  const base = `/api/v1/databases/${databaseId}`
+  const request = adaContext.request
+
+  async function selectProperty(name: string, options: string[]) {
+    const response = await request.post(`${base}/properties`, {
+      data: { name, type: 'select', config: { options: options.map((name) => ({ name })) } },
+    })
+    expect(response.ok()).toBe(true)
+    return (await response.json()) as { id: string; config: { options: { id: string }[] } }
+  }
+  const stage = await selectProperty('Stage', ['Open', 'Closed'])
+  const priority = await selectProperty('Priority', ['High', 'Urgent'])
+  for (const row of [
+    { title: 'High work', values: { [stage.id]: 'Open', [priority.id]: 'High' } },
+    { title: 'Urgent work', values: { [stage.id]: 'Closed', [priority.id]: 'Urgent' } },
+  ]) {
+    expect((await request.post(`${base}/rows`, { data: row })).ok()).toBe(true)
+  }
+
+  const views = await request.get(`${base}/views`)
+  expect(views.ok()).toBe(true)
+  const listedViews = (await views.json()) as { id: string }[]
+  expect(listedViews).toHaveLength(1)
+  const viewId = listedViews[0]!.id
+  const viewUrl = `/api/v1/database-views/${viewId}`
+  const open = { property: stage.id, operator: 'equals', value: stage.config.options[0]!.id }
+  const high = { property: priority.id, operator: 'equals', value: priority.config.options[0]!.id }
+  expect(
+    (await request.patch(viewUrl, { data: { config: { filter: { or: [open, high] } } } })).ok(),
+  ).toBe(true)
+  const me = await request.get('/api/v1/auth/me')
+  expect(me.ok()).toBe(true)
+  const { user } = (await me.json()) as { user: { id: string } }
+  const converted = await request.post(`${base}/properties/${stage.id}/convert`, {
+    data: { type: 'person', mapping: { Open: [user.id], Closed: [user.id] } },
+  })
+  expect(converted.ok(), await converted.text()).toBe(true)
+
+  await page.reload()
+  const banner = block
+    .getByRole('alert')
+    .filter({ hasText: 'The filter uses a property that changed' })
+  const grid = block.locator('[data-database-grid]')
+  await expect(grid).toBeVisible()
+  await expect(banner).toBeVisible()
+  await expect(grid.locator('[role=row][data-row-id]')).toHaveCount(0)
+  await banner.getByRole('button', { name: 'Repair filter' }).click()
+  const filter = page.getByRole('group', { name: 'Filter', exact: true })
+  await filter
+    .getByRole('combobox', { name: 'Value', exact: true })
+    .selectOption({ label: 'Urgent' })
+  await page.keyboard.press('Escape')
+
+  async function saveFilter() {
+    const saved = page.waitForResponse(
+      (response) => response.url().endsWith(viewUrl) && response.request().method() === 'PATCH',
+    )
+    await block.getByRole('button', { name: 'Save for everyone' }).click()
+    const response = await saved
+    expect(response.ok(), await response.text()).toBe(true)
+    return (await response.json()).config.filter
+  }
+  const urgent = { ...high, value: priority.config.options[1]!.id }
+  expect(await saveFilter()).toEqual({ or: [{ ...open, needs_repair: true }, urgent] })
+  await page.reload()
+  await expect(banner).toBeVisible()
+  await expect(grid.locator('[role=row][data-row-id]')).toHaveCount(0)
+
+  await banner.getByRole('button', { name: 'Repair filter' }).click()
+  await filter.getByRole('button', { name: 'Remove this condition' }).first().click()
+  await page.keyboard.press('Escape')
+  expect(await saveFilter()).toEqual({ or: [urgent] })
+  await expect(banner).toBeHidden()
+  await expect(grid.getByText('Urgent work')).toBeVisible()
+  await expect(grid.getByText('High work')).toHaveCount(0)
+})
+
 test('builds a chart in an embedded database and opens only readable rows', async ({ browser }) => {
   const dashboard = await createPage('Chart dashboard')
   await page.goto(`${projectPath}/pages/${dashboard}`)

@@ -43,17 +43,17 @@ import { useDatabase } from './api'
 import { Announcer } from './components/Announcer'
 import { DatabaseContext, useDatabaseContext } from './context'
 import type { DatabaseContextValue } from './context'
-import { defaultLeaf } from './model/filters'
+import { defaultLeaf, filterNeedsRepair } from './model/filters'
 import { viewConfig } from './model/types'
 import type { Database, FilterNode, Property, Row, Sort, View, ViewConfig } from './model/types'
 import type { PasteContext } from './model/values'
 import {
   decodeAdhoc,
   effectiveConfig,
-  encodeAdhoc,
+  updateAdhoc,
   normalizeAdhoc,
   querySpec,
-  unsavedPatch,
+  adhocPatch,
   visibleProperties,
 } from './model/viewState'
 import type { Adhoc } from './model/viewState'
@@ -156,15 +156,19 @@ function DatabaseView({
   const views = database.views
   const view: View = views.find((item) => item.id === params.get('v')) ?? views[0]!
   const saved = useMemo(() => viewConfig(view), [view])
-  const adhoc = useMemo(() => normalizeAdhoc(saved, decodeAdhoc(params.get('a'))), [saved, params])
+  const adhoc = useMemo(
+    () => normalizeAdhoc(saved, decodeAdhoc(params.get('a')), view.updated_at),
+    [saved, params, view.updated_at],
+  )
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
   const search = params.get('q') ?? ''
   // Rows are read for the view, so that a filter being tried gives what saving it would. Ungrouping
   // a grouped view is the one thing the view cannot be told, so then the rows are read without it.
-  const viewScope = adhoc.group_by === null && saved.group_by ? undefined : view.id
+  const suspended = filterNeedsRepair(saved.filter)
+  const viewScope = !suspended && adhoc.group_by === null && saved.group_by ? undefined : view.id
   const spec = useMemo(
-    () => querySpec(config, database.properties, search, viewScope),
-    [config, database.properties, search, viewScope],
+    () => querySpec(config, database.properties, search, viewScope, suspended),
+    [config, database.properties, search, viewScope, suspended],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),
@@ -188,9 +192,7 @@ function DatabaseView({
     // Merged with the link as it is now, so that quick changes in a row never undo each other.
     const setAdhoc = (patch: Adhoc) =>
       updateParams((next) => {
-        const current = normalizeAdhoc(saved, decodeAdhoc(next.get('a')))
-        const merged = normalizeAdhoc(saved, { ...current, ...patch })
-        const encoded = encodeAdhoc(merged)
+        const encoded = updateAdhoc(saved, next.get('a'), patch, view.updated_at)
         if (encoded) next.set('a', encoded)
         else next.delete('a')
       })
@@ -227,7 +229,11 @@ function DatabaseView({
       setFilterOpen,
       saveAdhoc: () => {
         // The link is updated at once, the render that follows a change only later.
-        const patch = unsavedPatch(saved, window.location.search)
+        const patch = adhocPatch(
+          saved,
+          new URLSearchParams(window.location.search).get('a'),
+          view.updated_at,
+        )
         if (!patch) return
         void actions.updateView(view.id, { config: patch })
         setAdhoc({ filter: undefined, sorts: undefined, group_by: undefined })

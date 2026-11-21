@@ -1,4 +1,4 @@
-import { leafFits, toApiFilter } from './filters'
+import { countLeaves, filterNeedsRepair, leafFits, toApiFilter } from './filters'
 import type { FilterNode, GroupKey, Property, QueryGroup, Sort, ViewConfig } from './types'
 import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
 
@@ -9,6 +9,7 @@ import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
  */
 export interface Adhoc {
   filter?: FilterNode | null
+  filterRevision?: string
   sorts?: Sort[]
   group_by?: string | null
 }
@@ -39,10 +40,11 @@ export function decodeAdhoc(text: string | null): Adhoc {
   try {
     const value = JSON.parse(fromBase64Url(text)) as unknown
     if (!value || typeof value !== 'object') return {}
-    const { filter, sorts, group_by } = value as Record<string, unknown>
+    const { filter, filterRevision, sorts, group_by } = value as Record<string, unknown>
     const adhoc: Adhoc = {}
     if (filter === null || (filter && typeof filter === 'object')) {
       adhoc.filter = filter as FilterNode | null
+      if (typeof filterRevision === 'string') adhoc.filterRevision = filterRevision
     }
     if (Array.isArray(sorts)) adhoc.sorts = sorts as Sort[]
     if (group_by === null || typeof group_by === 'string') adhoc.group_by = group_by
@@ -63,10 +65,16 @@ export function effectiveConfig(config: ViewConfig, adhoc: Adhoc): ViewConfig {
 }
 
 /** Drops from the unsaved changes what equals the saved view, so that "Reset" only shows when needed. */
-export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc): Adhoc {
+export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc, updatedAt?: string): Adhoc {
   const next: Adhoc = {}
-  if (adhoc.filter !== undefined && !sameJson(adhoc.filter, config.filter))
-    next.filter = adhoc.filter
+  if (adhoc.filter !== undefined && !sameJson(adhoc.filter, config.filter)) {
+    const revision = filterNeedsRepair(config.filter) ? updatedAt : undefined
+    // A draft from before the suspension cannot replace the conditions now awaiting repair.
+    if (adhoc.filterRevision === revision) {
+      next.filter = adhoc.filter
+      if (revision !== undefined) next.filterRevision = revision
+    }
+  }
   if (adhoc.sorts !== undefined && !sameJson(adhoc.sorts, config.sorts)) next.sorts = adhoc.sorts
   if (adhoc.group_by !== undefined && adhoc.group_by !== config.group_by) {
     next.group_by = adhoc.group_by
@@ -74,15 +82,36 @@ export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc): Adhoc {
   return next
 }
 
-/**
- * What "Save for everyone" writes into the view: the unsaved changes of a link
- * (its query string), or null when it holds none. Read from the link as it is at
- * that moment, not as the last render saw it, so that a change made just before
- * the click (ungrouping, say) is saved too.
- */
-export function unsavedPatch(config: ViewConfig, search: string): Partial<ViewConfig> | null {
-  const adhoc = normalizeAdhoc(config, decodeAdhoc(new URLSearchParams(search).get('a')))
-  if (isAdhocEmpty(adhoc)) return null
+export function updateAdhoc(
+  config: ViewConfig,
+  encoded: string | null,
+  patch: Adhoc,
+  updatedAt: string,
+): string | null {
+  const current = normalizeAdhoc(config, decodeAdhoc(encoded), updatedAt)
+  const merged = { ...current, ...patch }
+  if (patch.filter !== undefined && filterNeedsRepair(config.filter)) {
+    merged.filterRevision = updatedAt
+  }
+  return encodeAdhoc(normalizeAdhoc(config, merged, updatedAt))
+}
+
+export function hasIncompleteRepair(config: ViewConfig, adhoc: Adhoc): boolean {
+  return (
+    filterNeedsRepair(config.filter) &&
+    adhoc.filter != null &&
+    countLeaves(adhoc.filter) !== countLeaves(toApiFilter(adhoc.filter, 'save'))
+  )
+}
+
+/** What "Save for everyone" writes from the current draft. */
+export function adhocPatch(
+  config: ViewConfig,
+  encoded: string | null,
+  updatedAt: string,
+): Partial<ViewConfig> | null {
+  const adhoc = normalizeAdhoc(config, decodeAdhoc(encoded), updatedAt)
+  if (isAdhocEmpty(adhoc) || hasIncompleteRepair(config, adhoc)) return null
   return {
     ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter, 'save') } : {}),
     ...(adhoc.sorts !== undefined ? { sorts: adhoc.sorts } : {}),
@@ -105,6 +134,7 @@ export interface QuerySpec {
    * filter is only being tried is exactly what saving it would give.
    */
   view_id?: string
+  filter_suspended?: true
 }
 
 /**
@@ -116,6 +146,7 @@ export function querySpec(
   properties: Property[],
   search: string,
   viewId?: string,
+  suspended = false,
 ): QuerySpec {
   const known = new Map(properties.map((prop) => [prop.id, prop]))
   const prune = (node: FilterNode | null): FilterNode | null => {
@@ -129,7 +160,7 @@ export function querySpec(
   }
   const groupProp = config.group_by ? known.get(config.group_by) : undefined
   return {
-    filter: toApiFilter(prune(config.filter)),
+    filter: suspended ? null : toApiFilter(prune(config.filter)),
     sorts: config.sorts.filter((sort) => {
       const prop = known.get(sort.property)
       return prop && !NOT_SORTABLE.has(prop.type)
@@ -137,6 +168,7 @@ export function querySpec(
     group_by: groupProp && GROUPABLE_TYPES.has(groupProp.type) ? groupProp.id : null,
     search: search.trim(),
     ...(viewId ? { view_id: viewId } : {}),
+    ...(suspended ? { filter_suspended: true } : {}),
   }
 }
 

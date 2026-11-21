@@ -6,7 +6,7 @@ an update replaces only the keys it names:
 * ``visible_properties``: property ids in display order, or null for all.
 * ``property_widths``: ``{property id: width in pixels}`` (40 to 2000).
 * ``filter``: a filter tree (see ``syna.databases.query.clean_filter``) or null.
-  Conditions marked ``needs_repair`` after a conversion are kept for editing.
+  Conditions marked ``needs_repair`` after a conversion suspend the filter.
 * ``sorts``: ``[{"property": id, "direction": "ascending" | "descending"}]``.
 * ``group_by``: a select, multi-select, status or person property, or null;
   boards are grouped by it.
@@ -26,7 +26,8 @@ ignores it, and it works again if the property is restored.
 """
 
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -37,15 +38,7 @@ from syna.databases import calculations, query
 from syna.databases.access import DatabaseAccess, conflict, load_database, not_found
 from syna.databases.charts import clean_chart
 from syna.databases.models import DatabaseView, DatabaseViewLayout
-from syna.databases.properties import (
-    OPTION_TYPES,
-    Property,
-    PropertyType,
-    Schema,
-    invalid,
-    is_empty,
-)
-from syna.errors import ApiError
+from syna.databases.properties import PropertyType, Schema, invalid
 from syna.workspaces.models import Role
 
 T = PropertyType
@@ -66,8 +59,6 @@ _DEFAULTS: dict[str, Any] = {
     "chart": None,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
-_TEXT_TYPES = frozenset({T.TEXT, T.URL, T.EMAIL, T.PHONE})
-_EQUALITY = {"equals": "contains", "does_not_equal": "does_not_contain"}
 
 
 def default_config() -> dict[str, Any]:
@@ -144,111 +135,23 @@ def clean_config(
     return result
 
 
-def _person_condition(
-    old: Property,
-    operator: str,
-    value: Any,
-    transform: Callable[[Any], tuple[Any, bool, bool]],
-) -> tuple[str, Any] | None:
-    def people(option: str) -> tuple[list[str], bool]:
-        source = [option] if old.type is T.MULTI_SELECT else option
-        target, lost, _ = transform(source)
-        return target or [], lost
-
-    if operator in ("is_empty", "is_not_empty"):
-        if all(people(option["id"])[0] for option in old.options):
-            return operator, value
-        return None
-    if operator in ("is_any_of", "is_none_of"):
-        options = list(dict.fromkeys(value))
-        if len(options) != 1:
-            return None
-        value = options[0]
-        operator = "equals" if operator == "is_any_of" else "does_not_equal"
-    targets, lost = people(value)
-    if lost or len(targets) != 1:
-        return None
-    person = targets[0]
-    # Another option could also make the new condition match the row.
-    if any(person in people(option["id"])[0] for option in old.options if option["id"] != value):
-        return None
-    return _EQUALITY.get(operator, operator), person
-
-
-def _migrate_filter(
-    node: dict[str, Any],
-    old: Property,
-    new: Property,
-    transform: Callable[[Any], tuple[Any, bool, bool]],
-) -> dict[str, Any]:
+def _suspend_filter(node: dict[str, Any], property_id: str) -> dict[str, Any]:
     for join in ("and", "or"):
         if join in node:
-            return {join: [_migrate_filter(child, old, new, transform) for child in node[join]]}
-    if node["property"] != old.id or node.get("needs_repair"):
-        return node
-
-    repair = {**node, "needs_repair": True}
-    try:
-        original = query.clean_filter(node, Schema([old.dump()]))
-    except ApiError:
-        return repair
-    operator, value = original["operator"], original["value"]
-    if old.type in OPTION_TYPES and new.type is T.PERSON:
-        condition = _person_condition(old, operator, value, transform)
-        if condition is None:
-            return repair
-        operator, value = condition
-    elif operator in ("is_empty", "is_not_empty"):
-        pass
-    elif old.type in OPTION_TYPES and new.type in OPTION_TYPES:
-        if old.type is T.MULTI_SELECT:
-            operator = {contains: equals for equals, contains in _EQUALITY.items()}.get(
-                operator, operator
-            )
-        elif new.type is T.MULTI_SELECT:
-            operator = _EQUALITY.get(operator, operator)
-        many = operator in ("is_any_of", "is_none_of")
-        converted = []
-        for option in value if many else [value]:
-            source = [option] if old.type is T.MULTI_SELECT else option
-            target, lost, _ = transform(source)
-            if lost or is_empty(target) or (isinstance(target, list) and len(target) != 1):
-                return repair
-            converted.append(target[0] if isinstance(target, list) else target)
-        value = list(dict.fromkeys(converted)) if many else converted[0]
-    elif (
-        {old.type, new.type} <= _TEXT_TYPES
-        or {old.type, new.type} <= _DATE_TYPES
-        or {old.type, new.type} <= {T.NUMBER, T.UNIQUE_ID}
-    ):
-        pass
-    elif operator in _EQUALITY and (
-        (old.type in _TEXT_TYPES and new.type in (T.NUMBER, T.SELECT, T.STATUS))
-        or (old.type in (T.NUMBER, T.SELECT, T.STATUS) and new.type in _TEXT_TYPES)
-    ):
-        value, lost, _ = transform(value)
-        if lost or is_empty(value):
-            return repair
-    else:
-        return repair
-    try:
-        return query.clean_filter(
-            {**node, "operator": operator, "value": value}, Schema([new.dump()])
-        )
-    except ApiError:
-        return repair
+            return {join: [_suspend_filter(child, property_id) for child in node[join]]}
+    if node["property"] == property_id:
+        return {**node, "needs_repair": True}
+    return node
 
 
-async def migrate_property_filters(
+async def suspend_property_filters(
     session: AsyncSession,
     database_id: uuid.UUID,
-    old: Property,
-    new: Property,
-    transform: Callable[[Any], tuple[Any, bool, bool]],
+    property_id: str,
     *,
     restore: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Migrate saved conditions under the schema lock, keeping obsolete ones for repair."""
+    """Keep conditions intact and snapshot affected filters for conversion undo."""
     changes = {}
     statement = (
         select(DatabaseView)
@@ -260,17 +163,21 @@ async def migrate_property_filters(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    changed_at = datetime.now(UTC)
     for view in await session.scalars(statement):
         before = view.config["filter"]
         previous = (restore or {}).get(str(view.id))
-        after = (
-            previous[0]
-            if previous is not None and before == previous[1]
-            else _migrate_filter(before, old, new, transform)
-        )
+        # Older snapshots lack a revision that can confirm the view was untouched.
+        if isinstance(previous, Mapping) and view.updated_at == datetime.fromisoformat(
+            previous["updated_at"]
+        ):
+            after = previous["filter"]
+        else:
+            after = _suspend_filter(before, property_id)
         if before != after:
             view.config = {**view.config, "filter": after}
-            changes[str(view.id)] = [before, after]
+            view.updated_at = changed_at
+            changes[str(view.id)] = {"filter": before, "updated_at": changed_at.isoformat()}
     return changes
 
 
@@ -284,9 +191,11 @@ async def list_views(session: AsyncSession, database_id: uuid.UUID) -> list[Data
 
 
 async def get_view(
-    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID
+    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID, *, for_update: bool = False
 ) -> DatabaseView:
-    view = await session.get(DatabaseView, view_id, populate_existing=True)
+    view = await session.get(
+        DatabaseView, view_id, populate_existing=True, with_for_update=for_update
+    )
     if view is None or view.database_id != found.id:
         raise not_found("View")
     return view
@@ -355,7 +264,7 @@ async def update_view(
     config = changes.get("config")
     if config is not None:
         database = await load_database(session, found.id, for_share=True)
-        view = await get_view(session, found, view.id)
+        view = await get_view(session, found, view.id, for_update=True)
         view.config = clean_config(config, Schema(database.properties), view.config)
     if changes.get("name") is not None:
         view.name = _name(changes["name"])

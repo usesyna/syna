@@ -110,7 +110,9 @@ export function useCalculations(
     staleTime: 30_000,
     // The numbers of the previous choice stay on screen until the new ones arrive.
     placeholderData: (previous, query) =>
-      previous && query?.queryKey[1] === databaseId ? previous : undefined,
+      !spec.filter_suspended && previous && query?.queryKey[1] === databaseId
+        ? previous
+        : undefined,
   })
 }
 
@@ -162,7 +164,9 @@ export function useRows(databaseId: string, spec: QuerySpec, options: RowsOption
     staleTime: 30_000,
     placeholderData: (previous, query) =>
       // Keep the rows on screen while a new filter or sort loads, but not across databases.
-      previous && query?.queryKey[1] === databaseId ? previous : undefined,
+      !spec.filter_suspended && previous && query?.queryKey[1] === databaseId
+        ? previous
+        : undefined,
   })
 }
 

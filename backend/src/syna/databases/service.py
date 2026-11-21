@@ -917,7 +917,7 @@ async def convert_property(
         await _write_values(session, updates)
         for template, values in template_updates:
             template.values = values
-        filter_undo = await views.migrate_property_filters(session, found.id, old, new, transformed)
+        filter_undo = await views.suspend_property_filters(session, found.id, property_id)
         if old.type is T.RELATION and old.config.get("two_way"):
             await _unpair(session, found, schema, old)
         if type is T.RELATION and new.config["two_way"]:
@@ -1038,13 +1038,8 @@ async def undo_conversion(
             template.values = template_updates[template.id]
     restored = Property.load(backup["before"])
     restored.name = current.name
-    await views.migrate_property_filters(
-        session,
-        found.id,
-        current,
-        restored,
-        lambda value: (*convert(current, restored, value), False),
-        restore=backup.get("filters"),
+    await views.suspend_property_filters(
+        session, found.id, property_id, restore=backup.get("filters")
     )
     schema.all[schema.all.index(current)] = restored
     database.conversion_undo = None

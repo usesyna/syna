@@ -143,6 +143,53 @@ async def test_chart_aggregates_every_readable_filtered_row_and_drills_through(
     assert refused.status_code == 403
 
 
+async def test_chart_drill_down_uses_row_order_even_over_the_formula_sort_limit(
+    world: World, monkeypatch
+) -> None:
+    monkeypatch.setattr(query, "COMPUTED_ROW_LIMIT", 3)
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    points = await add_property(actor, database, "Points", "number")
+    formula = await add_property(
+        actor, database, "Double", "formula", expression='prop("Points") * 2'
+    )
+    view_id = database["views"][0]["id"]
+    view_url = f"/database-views/{view_id}"
+    sorts = [{"property": formula["id"], "direction": "descending"}]
+    edited = await actor.client.patch(view_url, json={"config": {"sorts": sorts}})
+    assert edited.status_code == 200, edited.text
+
+    for index in range(4):
+        await create_row(actor, database, f"Row {index}", values={points["id"]: index})
+    reordered = await actor.client.patch(
+        view_url, json={"layout": "chart", "config": {"chart": {"type": "bar"}}}
+    )
+    assert reordered.status_code == 200, reordered.text
+    assert reordered.json()["config"]["sorts"] == sorts
+    result = await run_query(actor, database, view_id=view_id, chart_only=True)
+    [bar] = result["chart"]["buckets"]
+    assert bar["value"] == 4
+    bucket = {"axis": bar["axis"], "series": bar["series"]}
+    first = await run_query(actor, database, view_id=view_id, chart_bucket=bucket, limit=2)
+    second = await run_query(
+        actor,
+        database,
+        view_id=view_id,
+        chart_bucket=bucket,
+        sorts=sorts,
+        limit=2,
+        cursor=first["next_cursor"],
+    )
+    assert first["total"] == second["total"] == 4
+    assert [row["title"] for row in first["rows"] + second["rows"]] == [
+        "Row 0",
+        "Row 1",
+        "Row 2",
+        "Row 3",
+    ]
+    assert second["next_cursor"] is None
+
+
 async def test_relation_and_rollup_exclude_hidden_targets(world: World) -> None:
     costs = await create_database(world.owner, world.general, "Costs", level_rank=0)
     price = await add_property(world.owner, costs, "Price", "number")

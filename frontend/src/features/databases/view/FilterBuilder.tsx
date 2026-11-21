@@ -231,7 +231,7 @@ function Condition({
       {!fits ? (
         <p className="flex items-center gap-1.5 text-xs font-medium text-warning-text">
           <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-          {t('filter.misfit')}
+          {t(leaf.needs_repair ? 'filter.repairCondition' : 'filter.misfit')}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
@@ -252,12 +252,12 @@ function Condition({
         </Select>
         <Select
           aria-label={t('filter.operator')}
-          value={leaf.operator}
+          value={leaf.needs_repair ? '' : leaf.operator}
           onChange={(event) => onChange(withOperator(prop, leaf, event.target.value))}
           className={cn(fieldClasses, 'w-40 shrink-0')}
         >
-          {!OPERATORS[prop.type].includes(leaf.operator) ? (
-            <option value={leaf.operator} disabled>
+          {leaf.needs_repair || !OPERATORS[prop.type].includes(leaf.operator) ? (
+            <option value={leaf.needs_repair ? '' : leaf.operator} disabled>
               {t('filter.chooseOperator')}
             </option>
           ) : null}
@@ -268,7 +268,7 @@ function Condition({
           ))}
         </Select>
         <div className="min-w-32 flex-1">
-          {OPERATORS[prop.type].includes(leaf.operator) ? (
+          {!leaf.needs_repair && OPERATORS[prop.type].includes(leaf.operator) ? (
             <ValueField
               prop={prop}
               leaf={leaf}

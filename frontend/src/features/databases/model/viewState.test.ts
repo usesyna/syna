@@ -10,7 +10,8 @@ import {
   orderGroups,
   querySpec,
   toggleVisible,
-  unsavedPatch,
+  adhocPatch,
+  updateAdhoc,
   visibleProperties,
 } from './viewState'
 
@@ -75,10 +76,12 @@ describe('unsaved view changes', () => {
       filter: { and: [{ property: 'a', operator: 'is_empty' }] },
       group_by: 'a',
     }
-    const link = `?v=view-1&a=${encodeAdhoc({ filter: null, group_by: null })}`
-    expect(unsavedPatch(saved, link)).toEqual({ filter: null, group_by: null })
-    expect(unsavedPatch(saved, `?a=${encodeAdhoc({ group_by: 'a' })}`)).toBeNull()
-    expect(unsavedPatch(saved, '')).toBeNull()
+    expect(adhocPatch(saved, encodeAdhoc({ filter: null, group_by: null }), 'current')).toEqual({
+      filter: null,
+      group_by: null,
+    })
+    expect(adhocPatch(saved, encodeAdhoc({ group_by: 'a' }), 'current')).toBeNull()
+    expect(adhocPatch(saved, null, 'current')).toBeNull()
   })
 
   it('keeps conditions awaiting repair when saving another change to the filter', () => {
@@ -87,7 +90,6 @@ describe('unsaved view changes', () => {
     const saved = { ...DEFAULT_CONFIG, filter: { or: [{ and: [repair] }, priority] } }
     const urgent = { ...priority, value: 'urgent' }
     const filter = { or: [{ and: [repair] }, urgent] }
-    const link = `?a=${encodeAdhoc({ filter })}`
     const properties: Property[] = [
       { id: 'owner', name: 'Owner', type: 'person', config: {}, deleted_at: null },
       {
@@ -99,12 +101,31 @@ describe('unsaved view changes', () => {
       },
     ]
 
-    const patch = unsavedPatch(saved, link)
+    const draft = updateAdhoc(saved, null, { filter }, 'current')
+    const patch = adhocPatch(saved, draft, 'current')
     expect(patch).toEqual({ filter })
-    expect(querySpec({ ...saved, ...patch }, properties, '').filter).toEqual({ or: [urgent] })
-    expect(unsavedPatch(saved, `?a=${encodeAdhoc({ filter: { or: [urgent] } })}`)).toEqual({
-      filter: { or: [urgent] },
+    expect(querySpec({ ...saved, ...patch }, properties, '', 'view-1', true)).toMatchObject({
+      filter: null,
+      filter_suspended: true,
+      view_id: 'view-1',
     })
+    const cleared = updateAdhoc(saved, draft, { filter: { or: [urgent] } }, 'current')
+    expect(adhocPatch(saved, cleared, 'current')).toEqual({ filter: { or: [urgent] } })
+
+    const incomplete = updateAdhoc(
+      saved,
+      draft,
+      { filter: { or: [{ property: 'owner', operator: 'contains' }, urgent] } },
+      'current',
+    )
+    expect(adhocPatch(saved, incomplete, 'current')).toBeNull()
+  })
+
+  it('keeps the suspension when saving other changes from a pre-conversion draft', () => {
+    const repair = { property: 'a', operator: 'is_empty', needs_repair: true }
+    const saved = { ...DEFAULT_CONFIG, filter: repair }
+    const draft = encodeAdhoc({ filter: null, group_by: 'a' })
+    expect(adhocPatch(saved, draft, 'after-conversion')).toEqual({ group_by: 'a' })
   })
 
   it('name the view the rows are read for, so that a trial equals a save', () => {

@@ -299,8 +299,6 @@ def usable_filter(node: Mapping[str, Any] | None, schema: Schema) -> dict[str, A
                 child for item in node[join] if (child := usable_filter(item, schema)) is not None
             ]
             return {join: children} if children else None
-    if node.get("needs_repair"):
-        return None
     try:
         return clean_filter(node, schema)
     except ApiError:
@@ -990,18 +988,20 @@ async def plan_for_reader(
             raise not_found("View")
         layout = view.layout
         config = dict(view.config)
+    saved_filter = config.get("filter")
+    suspended = any(leaf.get("needs_repair") is True for leaf in _leaves(saved_filter))
     filters = []
-    if (
-        spec.filter_mode != "replace"
-        and (saved := usable_filter(config.get("filter"), schema)) is not None
-    ):
-        filters.append(saved)
-    if spec.filter:
-        filters.append(clean_filter(spec.filter, schema))
+    if not suspended:
+        if spec.filter_mode != "replace" and (saved := usable_filter(saved_filter, schema)):
+            filters.append(saved)
+        if spec.filter:
+            filters.append(clean_filter(spec.filter, schema))
     tree = {"and": filters} if filters else None
-    sorts = clean_sorts(spec.sorts, schema) if spec.sorts is not None else config.get("sorts", [])
-    if spec.chart_only:
-        sorts = []
+    sorts = []
+    if not (suspended or spec.chart_only or spec.chart_bucket is not None):
+        sorts = (
+            clean_sorts(spec.sorts, schema) if spec.sorts is not None else config.get("sorts", [])
+        )
     group_by = spec.group_by if spec.group_by is not None else config.get("group_by")
     group_prop = schema.get(group_by) if group_by else None
     if (
@@ -1053,7 +1053,7 @@ async def plan_for_reader(
     )
     if track:
         await _reference_targets(session, computer, base, schema, leaves)
-    matching = base.where(compile_filter(tree, ctx))
+    matching = base.where(false() if suspended else compile_filter(tree, ctx))
     keys = _expanded(_sort_keys(sorts, schema, orders))
     return Plan(schema, config, computer, matching, keys, group_prop, layout)
 

@@ -1,9 +1,9 @@
-import { ArrowDown, ArrowUp, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, TriangleAlert, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useDatabaseContext } from '../context'
-import { countLeaves } from '../model/filters'
-import { isAdhocEmpty } from '../model/viewState'
+import { countLeaves, filterNeedsRepair } from '../model/filters'
+import { hasIncompleteRepair, isAdhocEmpty } from '../model/viewState'
 import { useViewControls } from '../viewContext'
 
 /**
@@ -19,14 +19,28 @@ export function AdhocBar() {
   const sorts = config.sorts
   const filters = countLeaves(config.filter)
   const changed = !isAdhocEmpty(adhoc)
+  const suspended = canEdit && filterNeedsRepair(controls.saved.filter)
+  const incomplete = suspended && hasIncompleteRepair(controls.saved, adhoc)
 
-  if (!changed && !sorts.length && !filters) return null
+  if (!suspended && !changed && !sorts.length && !filters) return null
 
   return (
     <div
       className="flex min-h-9 flex-wrap items-center gap-1.5 border-t border-border py-1.5 text-xs"
       aria-live="polite"
     >
+      {suspended ? (
+        <div
+          className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-sm bg-warning-soft px-2 py-1 text-warning-text"
+          role="alert"
+        >
+          <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+          <span className="flex-1">{t('filter.suspended')}</span>
+          <Button size="xs" variant="ghost" onClick={() => controls.setFilterOpen(true)}>
+            {t('filter.repair')}
+          </Button>
+        </div>
+      ) : null}
       {sorts.map((sort, index) => {
         const Arrow = sort.direction === 'ascending' ? ArrowUp : ArrowDown
         return (
@@ -62,12 +76,19 @@ export function AdhocBar() {
       ) : null}
       {changed ? (
         <>
-          <span className="ml-auto text-fg-subtle">{t('adhoc.unsaved')}</span>
+          <span className="ml-auto text-fg-subtle">
+            {t(incomplete ? 'filter.completeRepair' : 'adhoc.unsaved')}
+          </span>
           <Button size="xs" variant="ghost" onClick={() => controls.setAdhoc(RESET)}>
             {t('adhoc.reset')}
           </Button>
           {canEdit ? (
-            <Button size="xs" variant="secondary" onClick={controls.saveAdhoc}>
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={incomplete}
+              onClick={controls.saveAdhoc}
+            >
               {t('adhoc.save')}
             </Button>
           ) : null}

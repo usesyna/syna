@@ -180,6 +180,10 @@
     "count_other": "{{count}} filters",
     "quickOnly": "Show only this {{name}}",
     "quickExclude": "Hide this {{name}}",
+    "suspended": "The filter uses a property that changed: fix it",
+    "repair": "Repair filter",
+    "completeRepair": "Complete or remove unfinished conditions to save the filter.",
+    "repairCondition": "Update or remove this condition.",
     "misfit": "This condition no longer fits its property and is ignored. Change it or remove it.",
     "chooseOperator": "Choose an operator"
   },

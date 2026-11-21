@@ -506,7 +506,7 @@ async def test_obsolete_saved_or_branch_does_not_match_every_row(
     )
 
 
-async def test_a_condition_saved_before_a_type_change_no_longer_filters(
+async def test_unmapped_type_change_suspends_only_views_using_the_property(
     world: World, catalog: dict
 ) -> None:
     database = catalog["database"]
@@ -523,140 +523,155 @@ async def test_a_condition_saved_before_a_type_change_no_longer_filters(
     )
     assert converted.status_code == 200, converted.text
 
-    assert len(await titles(world.editor, database, view_id=view["id"])) == 4
+    assert await titles(world.editor, database, view_id=view["id"]) == []
+    assert len(await titles(world.editor, database, view_id=database["views"][0]["id"])) == 4
 
 
 @pytest.mark.parametrize(
-    ("open_people", "closed_people", "migrates"),
+    ("target", "operator", "values", "original_rows"),
     [
-        (["editor"], ["admin"], True),
-        (["editor"], ["editor"], False),
-        (["editor", "admin"], ["viewer"], False),
+        ("person", "equals", ["Open"], {"Open work"}),
+        ("person", "is_any_of", ["Open", "Closed"], {"Open work", "Closed work"}),
+        ("person", "is_none_of", ["Open", "Closed"], {"Blocked work"}),
+        ("multi_select", "equals", ["Open"], {"Open work"}),
     ],
 )
-async def test_option_to_person_filter_requires_an_unambiguous_mapping(
-    world: World, open_people: list[str], closed_people: list[str], migrates: bool
+async def test_mapped_conversion_suspends_the_entire_filter(
+    world: World, target: str, operator: str, values: list[str], original_rows: set[str]
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general, level_rank=0)
+    stage = await add_property(
+        actor,
+        database,
+        "Stage",
+        "select",
+        options=[
+            {"name": name}
+            for name in (
+                "Open",
+                "Closed",
+                "Blocked",
+            )
+        ],
+    )
+    for name in ("Open", "Closed", "Blocked"):
+        await create_row(actor, database, f"{name} work", values={stage["id"]: name})
+
+    options = [option_id(stage, value) for value in values]
+    stage_leaf = {
+        "property": stage["id"],
+        "operator": operator,
+        "value": options[0] if operator == "equals" else options,
+    }
+    other = {"property": "title", "operator": "equals", "value": "Closed work"}
+    original = {"or": [{"and": [stage_leaf]}, other]}
+    base = f"/databases/{database['id']}"
+    view = await actor.client.post(
+        f"{base}/views", json={"name": "Work", "config": {"filter": original}}
+    )
+    assert view.status_code == 201, view.text
+    view_id = view.json()["id"]
+    assert set(await titles(world.viewer, database, view_id=view_id)) == original_rows | {
+        "Closed work"
+    }
+
+    mapping = (
+        {
+            "Open": [str(world.editor.id)],
+            "Closed": [str(world.admin.id)],
+            "Blocked": [str(world.viewer.id)],
+        }
+        if target == "person"
+        else {"Open": ["Closed"]}
+    )
+    converted = await actor.client.post(
+        f"{base}/properties/{stage['id']}/convert", json={"type": target, "mapping": mapping}
+    )
+    assert converted.status_code == 200, converted.text
+    views = (await actor.client.get(f"{base}/views")).json()
+    saved = next(item["config"]["filter"] for item in views if item["id"] == view_id)
+    assert saved == {"or": [{"and": [{**stage_leaf, "needs_repair": True}]}, other]}
+
+    assert await titles(actor, database, view_id=view_id) == []
+    assert await titles(world.viewer, database, view_id=view_id, filter_mode="replace") == []
+    assert await titles(actor, database, view_id=view_id, filter=other, filter_mode="replace") == []
+
+
+@pytest.mark.parametrize("edit", ["none", "filter", "rename"])
+async def test_conversion_undo_restores_only_an_unedited_view_filter(
+    world: World, edit: str
 ) -> None:
     actor = world.editor
     database = await create_database(actor, world.general)
     stage = await add_property(
         actor, database, "Stage", "select", options=[{"name": "Open"}, {"name": "Closed"}]
     )
-    priority = await add_property(actor, database, "Priority", "checkbox")
-    await create_row(actor, database, "Open work", values={stage["id"]: "Open"})
-    await create_row(actor, database, "Closed work", values={stage["id"]: "Closed"})
-    await create_row(actor, database, "High priority", values={priority["id"]: True})
-    stage_leaf = {"property": stage["id"], "operator": "equals", "value": option_id(stage, "Open")}
-    priority_leaf = {"property": priority["id"], "operator": "equals", "value": True}
-    base = f"/databases/{database['id']}"
-    view = await actor.client.post(
-        f"{base}/views",
-        json={"name": "Work", "config": {"filter": {"or": [stage_leaf, priority_leaf]}}},
-    )
-    assert view.status_code == 201, view.text
-    view_id = view.json()["id"]
-    assert set(await titles(actor, database, view_id=view_id)) == {"Open work", "High priority"}
-
-    converted = await actor.client.post(
-        f"{base}/properties/{stage['id']}/convert",
-        json={
-            "type": "person",
-            "mapping": {
-                "Open": [str(getattr(world, role).id) for role in open_people],
-                "Closed": [str(getattr(world, role).id) for role in closed_people],
-            },
-        },
-    )
-    assert converted.status_code == 200, converted.text
-    saved = await actor.client.get(f"{base}/views")
-    assert saved.status_code == 200, saved.text
-    filter_ = next(item["config"]["filter"] for item in saved.json() if item["id"] == view_id)
-    if migrates:
-        expected = {**stage_leaf, "operator": "contains", "value": str(world.editor.id)}
-        matches = {"Open work", "High priority"}
-    else:
-        expected = {**stage_leaf, "needs_repair": True}
-        matches = {"High priority"}
-    assert filter_ == {"or": [expected, priority_leaf]}
-    assert set(await titles(actor, database, view_id=view_id)) == matches
-
-
-async def test_conversion_migrates_compatible_filters_and_flags_an_incompatible_or_branch(
-    world: World,
-) -> None:
-    actor = world.editor
-    database = await create_database(actor, world.general)
-    stage = await add_property(actor, database, "Stage", "select", options=[{"name": "Open"}])
     priority = await add_property(
-        actor, database, "Priority", "select", options=[{"name": "High"}, {"name": "Urgent"}]
+        actor,
+        database,
+        "Priority",
+        "select",
+        options=[
+            {"name": "High"},
+            {"name": "Urgent"},
+        ],
     )
-    estimate = await add_property(actor, database, "Estimate", "text")
-    await create_row(actor, database, "Scheduled", values={stage["id"]: "Open"})
+    await create_row(actor, database, "Open work", values={stage["id"]: "Open"})
+    await create_row(actor, database, "High work", values={priority["id"]: "High"})
     await create_row(
-        actor, database, "Urgent", values={priority["id"]: "High", estimate["id"]: "5"}
+        actor, database, "Urgent work", values={stage["id"]: "Closed", priority["id"]: "Urgent"}
     )
-    await create_row(actor, database, "Later", values={priority["id"]: "Urgent"})
-    base = f"/databases/{database['id']}"
     stage_leaf = {"property": stage["id"], "operator": "equals", "value": option_id(stage, "Open")}
-    priority_leaf = {
-        "property": priority["id"],
-        "operator": "equals",
-        "value": option_id(priority, "High"),
-    }
-    estimate_leaf = {"property": estimate["id"], "operator": "equals", "value": "5"}
+    high = {"property": priority["id"], "operator": "equals", "value": option_id(priority, "High")}
+    urgent = {**high, "value": option_id(priority, "Urgent")}
+    original = {"or": [stage_leaf, high]}
+    base = f"/databases/{database['id']}"
     view = await actor.client.post(
-        f"{base}/views",
-        json={
-            "name": "Work",
-            "config": {"filter": {"or": [stage_leaf, priority_leaf, estimate_leaf]}},
-        },
+        f"{base}/views", json={"name": "Work", "config": {"filter": original}}
     )
     assert view.status_code == 201, view.text
     view_id = view.json()["id"]
-    assert set(await titles(actor, database, view_id=view_id)) == {"Scheduled", "Urgent"}
-
-    url = f"{base}/properties/{stage['id']}/convert"
-    preview = await actor.client.post(url, json={"type": "person", "dry_run": True})
-    assert preview.status_code == 200, preview.text
-    applied = await actor.client.post(
-        url,
+    view_url = f"/database-views/{view_id}"
+    prop_url = f"{base}/properties/{stage['id']}"
+    conversion = await actor.client.post(
+        f"{prop_url}/convert",
         json={
             "type": "person",
-            "preview_token": preview.json()["preview_token"],
-            "confirm_loss": True,
+            "mapping": {"Open": [str(world.editor.id)], "Closed": [str(world.admin.id)]},
         },
     )
-    assert applied.status_code == 200, applied.text
-    migrated = await actor.client.post(
-        f"{base}/properties/{estimate['id']}/convert", json={"type": "number"}
-    )
-    assert migrated.status_code == 200, migrated.text
+    assert conversion.status_code == 200, conversion.text
+    repair = {**stage_leaf, "needs_repair": True}
+    suspended = {"or": [repair, high]}
+    if edit == "filter":
+        suspended = {"or": [repair, urgent]}
+        updated = await actor.client.patch(view_url, json={"config": {"filter": suspended}})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["config"]["filter"] == suspended
+    elif edit == "rename":
+        updated = await actor.client.patch(view_url, json={"name": "Renamed"})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["config"]["filter"] == suspended
+    assert await titles(actor, database, view_id=view_id) == []
 
-    assert await titles(actor, database, view_id=view_id) == ["Urgent"]
-    saved = await actor.client.get(f"{base}/views")
-    assert saved.status_code == 200, saved.text
-    config = next(item["config"] for item in saved.json() if item["id"] == view_id)
-    assert config["filter"] == {
-        "or": [
-            {**stage_leaf, "needs_repair": True},
-            priority_leaf,
-            {**estimate_leaf, "value": 5},
-        ]
-    }
-
-    edited_filter = {
-        "or": [
-            config["filter"]["or"][0],
-            {**priority_leaf, "value": option_id(priority, "Urgent")},
-            config["filter"]["or"][2],
-        ]
-    }
-    updated = await actor.client.patch(
-        f"/database-views/{view_id}", json={"config": {"filter": edited_filter}}
+    undone = await actor.client.post(
+        f"{prop_url}/undo-conversion", json={"undo_id": conversion.json()["undo_id"]}
     )
-    assert updated.status_code == 200, updated.text
-    assert updated.json()["config"]["filter"] == edited_filter
-    assert set(await titles(actor, database, view_id=view_id)) == {"Urgent", "Later"}
+    assert undone.status_code == 200, undone.text
+    views = (await actor.client.get(f"{base}/views")).json()
+    saved = next(item for item in views if item["id"] == view_id)
+    assert saved["config"]["filter"] == (original if edit == "none" else suspended)
+    if edit == "none":
+        assert set(await titles(actor, database, view_id=view_id)) == {"Open work", "High work"}
+    else:
+        assert await titles(actor, database, view_id=view_id) == []
+        fixed = {"or": [stage_leaf, urgent]} if edit == "filter" else high
+        updated = await actor.client.patch(view_url, json={"config": {"filter": fixed}})
+        assert updated.status_code == 200, updated.text
+        assert set(await titles(actor, database, view_id=view_id)) == (
+            {"Open work", "Urgent work"} if edit == "filter" else {"High work"}
+        )
 
 
 async def test_search_matches_titles(world: World, catalog: dict) -> None:

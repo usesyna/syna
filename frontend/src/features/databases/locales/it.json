@@ -180,6 +180,10 @@
     "count_other": "{{count}} filtri",
     "quickOnly": "Mostra solo questo valore di {{name}}",
     "quickExclude": "Nascondi questo valore di {{name}}",
+    "suspended": "Il filtro usa una proprietà cambiata: sistemalo",
+    "repair": "Ripara filtro",
+    "completeRepair": "Completa o rimuovi le condizioni incomplete per salvare il filtro.",
+    "repairCondition": "Modifica o rimuovi questa condizione.",
     "misfit": "Questa condizione non è più adatta alla sua proprietà e viene ignorata. Cambiala o toglila.",
     "chooseOperator": "Scegli un operatore"
   },
