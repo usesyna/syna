@@ -9,6 +9,11 @@ from syna.mcp import content as mcp_content
 from syna.pages import document
 from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown
 
+from .conftest import Api, World
+from .mcp_support import connect, ok
+from .test_whiteboards_embedding import page as create_page
+from .test_whiteboards_embedding import store
+
 STYLE = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 
 
@@ -205,6 +210,59 @@ def test_content_nests_inside_columns_toggles_and_callouts() -> None:
             children=[columns([block("paragraph", "A")], [block("paragraph", "B")])],
         ),
     )
+
+
+async def test_mcp_get_page_then_replace_preserves_nested_blocks(world: World, api: Api) -> None:
+    host = await create_page(world.owner, world.general, "Project notes")
+    await store(
+        host["id"],
+        block("paragraph", "Before the columns"),
+        columns(
+            [
+                block(
+                    "toggleListItem",
+                    text("Open for details", "bold"),
+                    children=[
+                        block(
+                            "bulletListItem",
+                            "Prepare",
+                            children=[
+                                block(
+                                    "numberedListItem",
+                                    "Review",
+                                    children=[block("checkListItem", "Approved", checked=True)],
+                                )
+                            ],
+                        ),
+                        callout("Schedule may change", tone="warning"),
+                    ],
+                )
+            ],
+            [callout("Ship on Friday", tone="decision", children=[block("paragraph", "Agreed")])],
+            widths=[1.2345678901234567, 0.7654321098765433],
+        ),
+        block("paragraph", "After the columns"),
+    )
+    url = f"/pages/{host['id']}/content"
+    before = (await world.owner.client.get(url)).json()["content"]
+    _, created = await api.token(world.editor)
+
+    async with connect(created["token"]) as client:
+        original = await ok(client, "get_page", id=host["id"])
+        replaced = await ok(
+            client,
+            "update_page",
+            id=host["id"],
+            mode="replace",
+            markdown=original.data["markdown"],
+            base_version=original.data["page"]["version"],
+        )
+        assert replaced.data["page"]["version"] > original.data["page"]["version"]
+        again = await ok(client, "get_page", id=host["id"])
+        assert again.data["markdown"] == original.data["markdown"]
+
+    after = (await world.owner.client.get(url)).json()["content"]
+    assert without_ids(after) == without_ids(before)
 
 
 def test_code_and_text_made_of_colons_do_not_close_a_directive() -> None:

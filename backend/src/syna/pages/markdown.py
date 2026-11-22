@@ -93,7 +93,7 @@ _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _DIRECTIVE_OPEN = re.compile(
     r"^(:{3,})[ \t]*(paragraph|toggle|callout|columns|column|child-pages)"
-    r"((?:[ \t]+[a-z]+(?:=[\w.-]+)?)*)[ \t]*$"
+    r"((?:[ \t]+[a-z]+(?:=[\w.+-]+)?)*)[ \t]*$"
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
 _TASK = re.compile(r"^\[([ xX])\](?:\s+|$)")
@@ -817,7 +817,7 @@ def _columns_markdown(columns: Json) -> str:
         width = (column.get("attrs") or {}).get("width")
         header = "column"
         if isinstance(width, int | float) and not isinstance(width, bool) and width != 1:
-            header += f" width={width:g}"
+            header += f" width={str(width).removesuffix('.0')}"
         parts.append(_directive_markdown(header, _group_markdown(column, True)))
     return _directive_markdown("columns", "\n".join(parts))
 
