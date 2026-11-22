@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
+  draftKey,
   findDraft,
   findMergedDraft,
   hasDraft,
   legacyMergedDraftKey,
   mergedDraftKey,
-  migrateDraft,
+  readDraft,
+  removeRestoredDraft,
   writeDraft,
 } from './drafts'
 
@@ -21,23 +23,27 @@ afterEach(() => {
   localStorage.clear()
 })
 
-it('migrates the newest legacy workspace draft and restores the older file after it is sent', () => {
+it('chooses the newest owned workspace draft and leaves the older file available', () => {
   const now = vi.spyOn(Date, 'now').mockReturnValue(100)
-  const key = mergedDraftKey('me', 'thread')
+  const me = 'me'
+  const key = mergedDraftKey(me, 'thread')
   const sources = ['source-a', 'source-b']
-  writeDraft('source-a', { blocks: ['older draft'], attachments: [file('a-file')] })
+  const older = draftKey(me, 'source-a')
+  const newer = draftKey(me, 'source-b')
+  writeDraft(older, { blocks: ['older draft'], attachments: [file('a-file')] })
   now.mockReturnValue(200)
-  writeDraft('source-b', { blocks: ['newer draft'], attachments: [file('b-file')] })
+  writeDraft(newer, { blocks: ['newer draft'], attachments: [file('b-file')] })
 
-  const newest = findDraft(key, sources)!
-  expect(newest.source).toBe('source-b')
-  migrateDraft(key, newest, newest.source)
-  expect(hasDraft('source-b')).toBe(false)
-  expect(findDraft(key, sources)?.draft.attachmentOwners).toEqual({ 'b-file': 'source-b' })
+  const thread = { key, me, sources, legacyKeys: [] }
+  const restored = findMergedDraft(thread)!
+  expect(restored.source).toBe(newer)
+  writeDraft(key, restored.draft)
+  expect(removeRestoredDraft(restored)).toBe(true)
+  expect(hasDraft(newer)).toBe(false)
 
   writeDraft(key, null)
-  expect(findDraft(key, sources)).toMatchObject({
-    source: 'source-a',
+  expect(findMergedDraft(thread)).toMatchObject({
+    source: older,
     draft: { blocks: ['older draft'], attachments: [file('a-file')] },
   })
 })
@@ -45,8 +51,9 @@ it('migrates the newest legacy workspace draft and restores the older file after
 it('ignores the old empty marker when an unsent workspace draft remains', () => {
   const legacy = legacyMergedDraftKey('me', ['me', 'peer'])
   localStorage.setItem(`syna.draft.${legacy}`, 'null')
-  writeDraft('source-a', { blocks: ['still unsent'], attachments: [file('a-file')] })
-  expect(findDraft(mergedDraftKey('me', 'thread'), [legacy, 'source-a'])?.draft.blocks).toEqual([
+  const source = draftKey('me', 'source-a')
+  writeDraft(source, { blocks: ['still unsent'], attachments: [file('a-file')] })
+  expect(findDraft(mergedDraftKey('me', 'thread'), [legacy, source])?.draft.blocks).toEqual([
     'still unsent',
   ])
 })
@@ -69,7 +76,8 @@ it('restores a draft keyed to a lost group source when its file was uploaded to 
   const thread = { key, me: 'me', sources: ['source-a'], legacyKeys: [] }
   const restored = findMergedDraft(thread)!
   expect(restored.source).toBe(old)
-  migrateDraft(key, restored, 'source-a')
+  writeDraft(key, restored.draft)
+  removeRestoredDraft(restored)
   expect(findMergedDraft(thread)).toMatchObject({
     source: key,
     draft: {
@@ -80,4 +88,44 @@ it('restores a draft keyed to a lost group source when its file was uploaded to 
   })
   writeDraft(key, null)
   expect(findMergedDraft(thread)).toBeNull()
+})
+
+it('ignores ownerless keys and other accounts when looking up merged draft sources', () => {
+  const content = { blocks: ['private draft'], attachments: [file('private-file')] }
+  const legacy = legacyMergedDraftKey('first', ['first', 'second'])
+  writeDraft('source-a', content)
+  writeDraft(draftKey('first', 'source-a'), content)
+  writeDraft(legacy, content)
+
+  expect(
+    findMergedDraft({
+      key: mergedDraftKey('second', 'group:stable'),
+      me: 'second',
+      sources: ['source-a'],
+      legacyKeys: [legacyMergedDraftKey('second', ['first', 'second'])],
+    }),
+  ).toBeNull()
+  expect(
+    findMergedDraft({
+      key: mergedDraftKey('first', 'group:stable'),
+      me: 'first',
+      sources: ['source-a'],
+      legacyKeys: [legacy],
+    })?.draft,
+  ).toMatchObject(content)
+  expect(readDraft('source-a')).toMatchObject(content)
+})
+
+it('expires editor drafts and their badges together after 30 days', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(100)
+  const key = draftKey('me', 'channel')
+  writeDraft(key, { blocks: ['draft'], attachments: [] })
+
+  now.mockReturnValue(100 + 30 * 24 * 60 * 60 * 1000)
+  expect(hasDraft(key)).toBe(true)
+  expect(readDraft(key)?.blocks).toEqual(['draft'])
+
+  now.mockReturnValue(Date.now() + 1)
+  expect(hasDraft(key)).toBe(false)
+  expect(readDraft(key)).toBeNull()
 })

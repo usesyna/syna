@@ -204,6 +204,8 @@
     "uploading": "Uploading, {{percent}}%",
     "removeFile": "Remove {{name}}",
     "retryFile": "Upload {{name}} again",
+    "draftSaveFailed": "Draft not saved on this device.",
+    "retryDraftSave": "Retry saving draft",
     "stillUploading": "Wait for the files to finish uploading",
     "refused": {
       "tooLarge": "{{name}} is too large to attach",

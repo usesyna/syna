@@ -204,6 +204,8 @@
     "uploading": "Caricamento, {{percent}}%",
     "removeFile": "Togli {{name}}",
     "retryFile": "Carica di nuovo {{name}}",
+    "draftSaveFailed": "Bozza non salvata su questo dispositivo.",
+    "retryDraftSave": "Riprova a salvare la bozza",
     "stillUploading": "Aspetta che i file finiscano di caricarsi",
     "refused": {
       "tooLarge": "{{name}} è troppo grande per essere allegato",

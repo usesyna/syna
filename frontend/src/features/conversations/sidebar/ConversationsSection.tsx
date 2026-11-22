@@ -142,7 +142,7 @@ export function ConversationsSection({
   ) => {
     const { unread, count } = unreadOf(conversation)
     const muted = conversation.membership?.muted
-    const hasDraft = drafts.has(draftKey(conversation.id))
+    const hasDraft = drafts.has(draftKey(people.me, conversation.id))
     const current = conversation.id === currentId
     const home = homeOf(conversation)
     const mark = home ? <HomeWorkspaceTag workspace={home} /> : null

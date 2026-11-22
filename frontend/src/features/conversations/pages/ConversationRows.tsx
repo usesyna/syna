@@ -113,7 +113,7 @@ export function ConversationRows({
                   </span>
                 </span>
               </span>
-              {drafts.has(draftKey(conversation.id)) ? (
+              {drafts.has(draftKey(people.me, conversation.id)) ? (
                 <PenLine aria-label={t('sidebar.draft')} className={cn(iconSm, 'text-fg-subtle')} />
               ) : null}
               {count > 0 && !muted ? (

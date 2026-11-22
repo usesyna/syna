@@ -21,8 +21,10 @@ const PREFIX = 'syna.draft.'
 // Drafts nobody came back to are dropped after a month.
 const MAX_AGE_MS = 30 * 24 * 3600_000
 
-export function draftKey(conversationId: string, rootId: string | null = null): string {
-  return rootId ? `${conversationId}:${rootId}` : conversationId
+export function draftKey(me: string, conversationId: string, rootId: string | null = null): string {
+  // The old conversation and reply keys have no owner and cannot be recovered safely.
+  const key = `account:${me}:${conversationId}`
+  return rootId ? `${key}:${rootId}` : key
 }
 
 export function mergedDraftKey(me: string, identity: string): string {
@@ -40,12 +42,12 @@ export interface MergedDraft {
   legacyKeys: string[]
 }
 
-type Restored = { draft: Draft; source: string }
+export type Restored = { draft: Draft; source: string }
 
 export function findMergedDraft({ key, me, sources, legacyKeys }: MergedDraft): Restored | null {
   const saved = readDraft(key)
   if (saved) return { draft: saved, source: key }
-  const candidates = new Set([...sources, ...legacyKeys])
+  const candidates = new Set([...sources.map((source) => draftKey(me, source)), ...legacyKeys])
   // Older group composers could save under the source they opened, even when uploads
   // went to another source. Local file ownership can still identify that draft.
   const threadPrefix = `${PREFIX}thread:${me}:`
@@ -88,18 +90,9 @@ export function findDraft(key: string, sources: string[]): Restored | null {
   return latest
 }
 
-export function migrateDraft(key: string, restored: Restored, attachmentOwner: string) {
-  if (restored.source === key || readDraft(key)) return
-  const { draft, source } = restored
-  const attachmentOwners =
-    draft.attachmentOwners ??
-    Object.fromEntries(draft.attachments.map(({ id }) => [id, attachmentOwner]))
-  if (
-    writeDraft(key, { ...draft, attachmentOwners }) &&
-    readDraft(source)?.savedAt === draft.savedAt
-  ) {
-    writeDraft(source, null)
-  }
+export function removeRestoredDraft({ source, draft }: Restored): boolean {
+  const current = readDraft(source)
+  return JSON.stringify(current) !== JSON.stringify(draft) || writeDraft(source, null)
 }
 
 const listeners = new Set<() => void>()
@@ -123,7 +116,13 @@ export function readDraft(key: string): Draft | null {
     const raw = stored(key)
     if (!raw || raw === 'null') return null
     const draft = JSON.parse(raw) as Draft
-    if (Date.now() - draft.savedAt > MAX_AGE_MS) return null
+    if (
+      !Array.isArray(draft.blocks) ||
+      !Array.isArray(draft.attachments) ||
+      !Number.isFinite(draft.savedAt) ||
+      Date.now() - draft.savedAt > MAX_AGE_MS
+    )
+      return null
     return draft
   } catch {
     return null
@@ -143,8 +142,7 @@ export function writeDraft(key: string, draft: Omit<Draft, 'savedAt'> | null): b
 }
 
 export function hasDraft(key: string): boolean {
-  const raw = stored(key)
-  return raw !== null && raw !== 'null'
+  return readDraft(key) !== null
 }
 
 /** Re-renders when a draft appears or goes; `has(key)` tells whether one is kept. */
@@ -153,7 +151,7 @@ export function useDrafts(): { has: (key: string) => boolean } {
     (listener) => {
       listeners.add(listener)
       const onStorage = (event: StorageEvent) => {
-        if (event.key?.startsWith(PREFIX)) changed()
+        if (event.key === null || event.key.startsWith(PREFIX)) changed()
       }
       window.addEventListener('storage', onStorage)
       return () => {
