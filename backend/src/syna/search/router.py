@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -112,7 +112,7 @@ async def get_search_status(
 ) -> SearchIndexStatus:
     """Whether search understands meaning in this workspace, and how far indexing is.
 
-    Counts cover the items the caller can read.
+    Counts cover active items the caller can read.
     """
     workspace = await session.get(Workspace, workspace_id)
     target = await indexing.current_model(session, workspace)
@@ -172,27 +172,32 @@ def _minutes_since(moment: datetime | None) -> int:
 
 async def search_index_section(session: AsyncSession) -> dict[str, Any]:
     """Embedding backlog and failures across the instance, without any content."""
+    pending_for_embedding = (IndexedItem.embedding_state == EmbeddingState.PENDING) & (
+        indexing.active_embedding_item()
+    )
     counts = dict(
         (
             await session.execute(
-                select(IndexedItem.embedding_state, func.count()).group_by(
-                    IndexedItem.embedding_state
-                )
+                select(IndexedItem.embedding_state, func.count())
+                .where(IndexedItem.embedding_state != EmbeddingState.PENDING)
+                .group_by(IndexedItem.embedding_state)
             )
         ).all()
     )
-    pending = counts.get(EmbeddingState.PENDING, 0)
-    failed = counts.get(EmbeddingState.FAILED, 0)
-    oldest = await session.scalar(
-        select(func.min(IndexedItem.embedding_requested_at)).where(
-            IndexedItem.embedding_state == EmbeddingState.PENDING
+    pending, oldest = (
+        await session.execute(
+            select(func.count(), func.min(IndexedItem.embedding_requested_at))
+            .join(MemoryItem, MemoryItem.id == IndexedItem.item_id)
+            .where(pending_for_embedding)
         )
-    )
+    ).one()
+    failed = counts.get(EmbeddingState.FAILED, 0)
     errors = (
         await session.execute(
             select(IndexedItem.embedding_error, func.count())
+            .join(MemoryItem, MemoryItem.id == IndexedItem.item_id)
             .where(
-                IndexedItem.embedding_state.in_([EmbeddingState.PENDING, EmbeddingState.FAILED]),
+                or_(IndexedItem.embedding_state == EmbeddingState.FAILED, pending_for_embedding),
                 IndexedItem.embedding_error.is_not(None),
             )
             .group_by(IndexedItem.embedding_error)

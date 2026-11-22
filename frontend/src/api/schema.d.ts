@@ -8213,7 +8213,7 @@ export interface paths {
      * Get Search Status
      * @description Whether search understands meaning in this workspace, and how far indexing is.
      *
-     *     Counts cover the items the caller can read.
+     *     Counts cover active items the caller can read.
      */
     get: operations['get_search_status']
     put?: never

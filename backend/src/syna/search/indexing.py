@@ -418,6 +418,11 @@ def _active_item():
     return permissions.active_project(MemoryItem.project_id) & derived.active_item(MemoryItem.id)
 
 
+def active_embedding_item() -> ColumnElement[bool]:
+    """Whether an item and its inputs are active for the embedding worker."""
+    return MemoryItem.trashed_at.is_(None) & _active_item()
+
+
 async def _resume_embeddings(session: AsyncSession, event: events.Event) -> None:
     if event.workspace_id is None:
         return
@@ -435,7 +440,7 @@ def _pending_of(workspace_id: uuid.UUID) -> Select:
         .join(MemoryItem, MemoryItem.id == IndexedItem.item_id)
         .where(
             MemoryItem.workspace_id == workspace_id,
-            _active_item(),
+            active_embedding_item(),
             IndexedItem.embedding_state == EmbeddingState.PENDING,
         )
     )
@@ -555,8 +560,7 @@ async def _embed_request(
                     select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
                     .where(
                         MemoryItem.id.in_(ids),
-                        MemoryItem.trashed_at.is_(None),
-                        _active_item(),
+                        active_embedding_item(),
                     )
                     .order_by(MemoryItem.id)
                     .with_for_update(read=True, nowait=True)
@@ -632,8 +636,7 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                 .join(MemoryItem, MemoryItem.id == IndexedItem.item_id)
                 .where(
                     MemoryItem.workspace_id == workspace_id,
-                    MemoryItem.trashed_at.is_(None),
-                    _active_item(),
+                    active_embedding_item(),
                     IndexedItem.embedding_state == EmbeddingState.PENDING,
                 )
                 .order_by(IndexedItem.embedding_requested_at, IndexedItem.id)
@@ -944,8 +947,7 @@ async def sweep(session: AsyncSession) -> int:
         select(MemoryItem.workspace_id)
         .join(IndexedItem, IndexedItem.item_id == MemoryItem.id)
         .where(
-            MemoryItem.trashed_at.is_(None),
-            _active_item(),
+            active_embedding_item(),
             IndexedItem.embedding_state == EmbeddingState.PENDING,
             IndexedItem.embedding_requested_at < func.now() - PENDING_GRACE,
         )

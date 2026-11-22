@@ -74014,7 +74014,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/search/status": {
       "get": {
-        "description": "Whether search understands meaning in this workspace, and how far indexing is.\n\nCounts cover the items the caller can read.",
+        "description": "Whether search understands meaning in this workspace, and how far indexing is.\n\nCounts cover active items the caller can read.",
         "operationId": "get_search_status",
         "parameters": [
           {

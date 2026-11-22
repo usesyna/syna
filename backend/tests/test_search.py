@@ -375,6 +375,8 @@ async def test_embeddings_wait_for_restore(
     target, name = (world.acme, "Acme") if kind == "workspace" else (world.general, "General")
     path = f"/trash/{kind}/{target}"
     assert (await world.owner.client.post(path, json={"name": name})).is_success
+    section = await search_index_section(db)
+    assert (section["pending"], section["oldest_pending_at"]) == (0, None)
     assert not await indexing._embed_request(uuid.UUID(world.acme), chunks, "test", 1536)
     await run_jobs()
     assert embedder.inputs == []
@@ -383,6 +385,55 @@ async def test_embeddings_wait_for_restore(
     await run_jobs()
     # Restore requeues the deferred job; a retry of the original may also send it once.
     assert set(embedder.inputs) == {"Confidential title\n\nprivate chunks"}
+
+
+@pytest.mark.parametrize("kind", ["page", "note"])
+async def test_trashed_item_leaves_the_embedding_backlog_until_restored(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings, kind: str
+) -> None:
+    client = world.owner.client
+    if kind == "page":
+        created = await client.post(f"/projects/{world.general}/pages", json={"title": "Kestrel"})
+        assert created.status_code == 201, created.text
+        page_id = created.json()["id"]
+        path = f"/pages/{page_id}"
+        item_id = await db.scalar(select(MemoryItem.id).where(MemoryItem.external_id == page_id))
+        assert item_id is not None
+    else:
+        item = await note(db, world.owner, world.general, "Kestrel")
+        item_id = item.id
+        path = f"/memory/items/{item_id}"
+
+    async def assert_backlog(pending: int, oldest: str | None) -> None:
+        instance = await client.get("/instance/status")
+        assert instance.status_code == 200, instance.text
+        section = instance.json()["sections"]["search_index"]
+        assert (section["pending"], section["oldest_pending_at"]) == (pending, oldest)
+        workspace = await client.get(f"/workspaces/{world.acme}/search/status")
+        assert workspace.status_code == 200, workspace.text
+        assert workspace.json()["pending"] == pending
+
+    entry = await entry_of(db, item_id)
+    assert entry.embedding_state is EmbeddingState.PENDING
+    requested_at = entry.embedding_requested_at.isoformat()
+    await assert_backlog(1, requested_at)
+
+    assert (await client.delete(path)).status_code == 204
+    await assert_backlog(0, None)
+    active = await note(db, world.owner, world.general, "Falcon")
+    active_entry = await entry_of(db, active.id)
+    await assert_backlog(1, active_entry.embedding_requested_at.isoformat())
+    await run_jobs()
+    assert embedder.inputs == ["Falcon"]
+    assert (await entry_of(db, item_id)).embedding_state is EmbeddingState.PENDING
+    await assert_backlog(0, None)
+
+    assert (await client.post(f"{path}/restore")).is_success
+    await assert_backlog(1, requested_at)
+    await run_jobs()
+    assert embedder.inputs == ["Falcon", "Kestrel"]
+    assert (await entry_of(db, item_id)).embedding_state is EmbeddingState.EMBEDDED
+    await assert_backlog(0, None)
 
 
 async def test_content_above_the_ceiling_is_never_sent(
