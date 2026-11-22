@@ -34,6 +34,15 @@ PUBLIC_SITES = "6ef935ec145b"
 REMINDERS_REVISION = "a820fa6e3101"
 REMINDERS_PARENT = "73a8da5c18b4"
 
+
+def head_revision() -> str:
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini")).get_current_head()
+    assert head is not None
+    return head
+
+
 INSERT_SITE = text("""
     INSERT INTO public_sites (
         project_id, slug, title, theme, level_rank, excluded_ids, published_at
@@ -63,10 +72,10 @@ async def test_reminder_migration_downgrade(world: World, db: AsyncSession, pend
             with pytest.raises(DBAPIError, match="Deliver or cancel all pending message reminders"):
                 await asyncio.to_thread(command.downgrade, config, REMINDERS_PARENT)
             async with engine.connect() as connection:
-                assert (
-                    await connection.scalar(text("SELECT version_num FROM alembic_version"))
-                    == REMINDERS_REVISION
-                )
+                # A refused downgrade rolls back whole: the database stays at its head.
+                assert await connection.scalar(
+                    text("SELECT version_num FROM alembic_version")
+                ) == await asyncio.to_thread(head_revision)
                 assert await connection.scalar(text("SELECT count(*) FROM message_reminders")) == 1
         else:
             await asyncio.to_thread(command.downgrade, config, REMINDERS_PARENT)
