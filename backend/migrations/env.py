@@ -28,7 +28,6 @@ def run_migrations_offline() -> None:
         url=_database_url(),
         target_metadata=target_metadata,
         include_name=models.include_name,
-        transaction_per_migration=True,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -41,7 +40,6 @@ def do_run_migrations(connection: Connection) -> None:
         connection=connection,
         target_metadata=target_metadata,
         include_name=models.include_name,
-        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()

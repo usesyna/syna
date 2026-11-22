@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from io import StringIO
 
 import pytest
 from alembic import command
@@ -121,6 +122,30 @@ async def test_dependency_upgrade_retries_view_lock_timeout() -> None:
             )
     finally:
         await asyncio.to_thread(command.upgrade, config, revision)
+
+
+@pytest.mark.parametrize("downgrade", [False, True], ids=["upgrade", "downgrade"])
+def test_dependency_migration_offline_sql_is_atomic(downgrade: bool) -> None:
+    revision, parent = "b14988f9832e", "293f75cd8af6"
+    source, target = (revision, parent) if downgrade else (parent, revision)
+    output = StringIO()
+    config = Config(BACKEND_DIR / "alembic.ini", output_buffer=output)
+    migrate = command.downgrade if downgrade else command.upgrade
+    migrate(config, f"{source}:{target}", sql=True)
+
+    sql = output.getvalue().strip()
+    lines = sql.splitlines()
+    assert lines.count("BEGIN;") == lines.count("COMMIT;") == 1
+    assert sql.startswith("BEGIN;")
+    assert sql.endswith("COMMIT;")
+    index_command = "DROP INDEX IF EXISTS" if downgrade else "CREATE INDEX IF NOT EXISTS"
+    index = sql.index(f"{index_command} ix_automation_page_blocks_page_id_text")
+    function = sql.index("CREATE OR REPLACE FUNCTION memory_inputs_of")
+    view = sql.index("CREATE OR REPLACE VIEW block_input_dependencies")
+    stamp = sql.index(f"UPDATE alembic_version SET version_num='{target}'")
+    assert index < function < view < stamp
+    assert "SAVEPOINT" not in sql
+    assert "lock_timeout" not in sql
 
 
 @pytest.mark.parametrize("kind", ["project", "workspace"])

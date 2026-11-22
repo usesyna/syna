@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 
 import sqlalchemy as sa
 from alembic import op
-from psycopg.errors import LockNotAvailable
+from psycopg.errors import DeadlockDetected, LockNotAvailable
 from sqlalchemy.exc import DBAPIError
 
 revision: str = "b14988f9832e"
@@ -21,59 +21,49 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 INDEX_NAME = "ix_automation_page_blocks_page_id_text"
-LOCK_ATTEMPTS = 20
+LOCK_ATTEMPTS = 40
 
 
-def _replace_definitions(replace: Callable[[], None]) -> None:
+def _run_with_lock_retries(migrate: Callable[[], None]) -> None:
     if op.get_context().as_sql:
-        op.execute("SET LOCAL lock_timeout = '1s'")
-        replace()
+        migrate()
         return
 
     connection = op.get_bind()
+    previous_timeout = connection.exec_driver_sql("SHOW lock_timeout").scalar_one()
     for attempt in range(1, LOCK_ATTEMPTS + 1):
         try:
             with connection.begin_nested():
-                op.execute("SET LOCAL lock_timeout = '1s'")
-                replace()
+                # Keep the lock wait shorter than PostgreSQL's default deadlock_timeout.
+                op.execute("SET LOCAL lock_timeout = '500ms'")
+                migrate()
+                connection.execute(
+                    sa.text("SELECT set_config('lock_timeout', :timeout, true)"),
+                    {"timeout": previous_timeout},
+                )
             return
         except DBAPIError as exc:
-            if not isinstance(exc.orig, LockNotAvailable) or attempt == LOCK_ATTEMPTS:
+            retryable = isinstance(exc.orig, (LockNotAvailable, DeadlockDetected))
+            if not retryable or attempt == LOCK_ATTEMPTS:
                 raise
             time.sleep(random.uniform(0.5, 2.0))
 
 
 def upgrade() -> None:
-    context = op.get_context()
-    with context.autocommit_block():
-        # A failed build can leave an invalid index. Offline SQL always clears
-        # any earlier attempt because it cannot check the index's validity.
-        if context.as_sql or op.get_bind().scalar(
-            sa.text("SELECT NOT indisvalid FROM pg_index WHERE indexrelid = to_regclass(:name)"),
-            {"name": INDEX_NAME},
-        ):
-            op.drop_index(INDEX_NAME, if_exists=True, postgresql_concurrently=True)
-        op.create_index(
-            INDEX_NAME,
-            "automation_page_blocks",
-            [sa.literal_column("(page_id::text)")],
-            if_not_exists=True,
-            postgresql_concurrently=True,
-        )
-
-    # Acquire the exclusive view lock only for the definition change and version update.
-    _replace_definitions(_upgrade_definitions)
+    _run_with_lock_retries(_upgrade)
 
 
 def downgrade() -> None:
-    # Finish the index change before taking the exclusive view lock.
-    with op.get_context().autocommit_block():
-        op.drop_index(INDEX_NAME, if_exists=True, postgresql_concurrently=True)
-
-    _replace_definitions(_downgrade_definitions)
+    _run_with_lock_retries(_downgrade)
 
 
-def _upgrade_definitions() -> None:
+def _upgrade() -> None:
+    op.create_index(
+        INDEX_NAME,
+        "automation_page_blocks",
+        [sa.literal_column("(page_id::text)")],
+        if_not_exists=True,
+    )
     # Keep the text comparison for legacy mirror IDs, including IDs that are not UUIDs.
     # Scalar lookups keep the recursive step keyed by the current item and its page.
     op.execute("""
@@ -125,7 +115,8 @@ def _upgrade_definitions() -> None:
     """)
 
 
-def _downgrade_definitions() -> None:
+def _downgrade() -> None:
+    op.drop_index(INDEX_NAME, if_exists=True)
     op.execute("""
         CREATE OR REPLACE FUNCTION memory_inputs_of(root uuid)
         RETURNS TABLE(input_id uuid, project_id uuid) LANGUAGE sql STABLE STRICT ROWS 8 AS $$
