@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, Eye, FileImage, FolderInput, Download, Link2, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -55,8 +55,6 @@ import type { BoardControls } from './types'
 import { WhiteboardLevelControl } from './WhiteboardLevelControl'
 import './whiteboard.css'
 
-// Excalidraw and its fonts load with the first board opened, in their own chunk.
-const WhiteboardCanvas = lazy(() => import('./WhiteboardCanvas'))
 const CardPeek = lazy(() =>
   import('../cards/CardPeek').then(({ CardPeek }) => ({ default: CardPeek })),
 )
@@ -158,6 +156,15 @@ function BoardView({
   const location = useLocation()
   const notify = useToast()
   const queryClient = useQueryClient()
+  // The shell and board header can paint while Excalidraw loads. Keep the
+  // existing opening indicator until the canvas mounts and joins the room.
+  const { data: WhiteboardCanvas } = useQuery({
+    queryKey: ['whiteboard-canvas'],
+    queryFn: async () => (await import('./WhiteboardCanvas')).default,
+    staleTime: 'static',
+    retry: false,
+    throwOnError: true,
+  })
   const me = useMe().data!
   const actions = useWhiteboardActions(workspace, project)
   const restore = useRestoreWhiteboard()
@@ -382,7 +389,7 @@ function BoardView({
             openCommandPalette()
           }}
         >
-          <Suspense fallback={<CanvasLoading label={t('board.opening')} />}>
+          {WhiteboardCanvas && (
             <WhiteboardCanvas
               key={trashed ? 'snapshot' : 'live'}
               whiteboardId={board.id}
@@ -401,7 +408,7 @@ function BoardView({
               controlsRef={controlsRef}
               onOpenCard={setPeek}
             />
-          </Suspense>
+          )}
           <CanvasLoading label={t('board.opening')} hidden={status.kind !== 'loading'} />
           {/* Readers have no toolbar: the note takes its place, top centre. */}
           {notice ? (

@@ -8,6 +8,17 @@ interface FeedPage {
   next_cursor?: string | null
 }
 
+export function firstFeedPage<T extends FeedPage>(
+  key: readonly unknown[],
+  fetchPage: (cursor: string | undefined, signal?: AbortSignal) => Promise<T>,
+) {
+  return {
+    queryKey: [...key, 0],
+    queryFn: () => fetchPage(undefined),
+    staleTime: 15_000,
+  }
+}
+
 /** Refresh the first page and load older cursors on demand within that revision. */
 export function usePagedFeed<T extends FeedPage>(
   key: readonly unknown[],
@@ -19,12 +30,11 @@ export function usePagedFeed<T extends FeedPage>(
   }: { enabled?: boolean; refetchInterval?: number | false; refetchOnWindowFocus?: boolean } = {},
 ) {
   const client = useQueryClient()
-  const firstKey = [...key, 0]
+  const firstOptions = firstFeedPage(key, fetchPage)
+  const firstKey = firstOptions.queryKey
   const first = useQuery({
-    queryKey: firstKey,
-    queryFn: () => fetchPage(undefined),
+    ...firstOptions,
     enabled,
-    staleTime: 15_000,
     refetchInterval,
     refetchOnWindowFocus,
   })

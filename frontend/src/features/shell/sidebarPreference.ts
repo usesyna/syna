@@ -2,6 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 
 const keyOf = (userId: string) => `syna.sidebarCollapsed.${userId}`
 
+export const sidebarModeKey = (userId: string) => `syna.sidebar.mode.${userId}`
+
+export function readSoloSidebar(userId: string) {
+  try {
+    return localStorage.getItem(sidebarModeKey(userId)) === 'solo'
+  } catch {
+    return false
+  }
+}
+
 /** Whether this person left the sidebar collapsed; open when storage is unavailable. */
 export function readSidebarCollapsed(userId: string): boolean {
   try {

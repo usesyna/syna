@@ -10,6 +10,15 @@ export const sampleKeys = { status: ['sample-workspace'] as const }
 
 const POLL = 1500
 
+export function homeFeedQuery(userId: string, workspaceId?: string) {
+  return {
+    queryKey: ['home', userId, workspaceId ?? 'all'],
+    staleTime: 15_000,
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/me/home', { params: { query: { workspace_id: workspaceId } } })),
+  }
+}
+
 /** Whether to offer the sample company, or how far the one this person asked for is. */
 export function useSampleStatus() {
   return useQuery({

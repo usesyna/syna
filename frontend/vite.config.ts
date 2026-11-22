@@ -38,13 +38,85 @@ function excalidrawFonts(): Plugin {
   }
 }
 
+// The HTML response is shared across routes. Select the initial workspace route in the
+// browser so direct links can fetch its code while the entry is still downloading.
+const startupRoutes = [
+  ['/inbox', 'inbox/InboxPage.tsx'],
+  ['', 'home/HomePage.tsx'],
+  ['/tasks', 'tasks/TasksPage.tsx'],
+  ['/p/[^/]+/pages/[^/]+', 'pages/page/PageRoute.tsx'],
+  ['/p/[^/]+/whiteboards/[^/]+', 'whiteboards/board/WhiteboardRoute.tsx'],
+  [
+    '/c/(?!(?:unread|threads|scheduled|saved)$)[^/]+(?:/t/[^/]+)?',
+    'conversations/view/ConversationPage.tsx',
+  ],
+] as const
+
+function startupPreloads(): Plugin {
+  let base: string
+  return {
+    name: 'syna-startup-preloads',
+    apply: 'build',
+    configResolved(config) {
+      base = config.base
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle }) {
+        if (!bundle) return
+        const routes = startupRoutes.map(([suffix, source]) => {
+          const entry = Object.values(bundle).find(
+            (chunk) =>
+              chunk.type === 'chunk' && chunk.facadeModuleId?.endsWith(`/src/features/${source}`),
+          )
+          if (!entry || entry.type !== 'chunk') {
+            throw new Error(`Missing startup route chunk for ${source}`)
+          }
+          return [`^/w/[^/]+${suffix}$`, base + entry.fileName]
+        })
+        return [
+          {
+            tag: 'script',
+            injectTo: 'head',
+            children: `(() => {
+              const path = location.pathname.replace(/\\/+$/, '')
+              const routes = ${JSON.stringify(routes)}
+              const route = routes.find(([pattern]) => new RegExp(pattern, 'i').test(path))
+              if (!route) return
+              const module = document.createElement('link')
+              module.rel = 'modulepreload'
+              module.crossOrigin = 'anonymous'
+              module.href = route[1]
+              document.head.append(module)
+              const session = document.createElement('link')
+              session.rel = 'preload'
+              session.as = 'fetch'
+              session.crossOrigin = 'use-credentials'
+              session.href = '/api/v1/auth/me'
+              document.head.append(session)
+            })()`,
+          },
+        ]
+      },
+    },
+  }
+}
+
 // The end-to-end suite points the proxy at its own API with SYNA_API_URL, and
 // a second checkout can run on its own ports with SYNA_WEB_PORT.
 const backend = process.env.SYNA_API_URL ?? 'http://localhost:8010'
 const port = Number(process.env.SYNA_WEB_PORT ?? 5180)
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), excalidrawFonts()],
+  plugins: [react(), tailwindcss(), excalidrawFonts(), startupPreloads()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // These modules already load together on every entry to the app.
+        codeSplitting: { groups: [{ name: 'startup', tags: ['$initial'] }] },
+      },
+    },
+  },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

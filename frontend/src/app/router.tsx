@@ -3,6 +3,7 @@ import type { RouteObject } from 'react-router'
 import { ShellLayout } from '@/features/shell/ShellLayout'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { BootSkeleton } from '@/components/BootSkeleton'
+import { ListLoading } from '@/components/ListLoading'
 import type { FeatureRoutes } from './featureRoutes'
 import { RequireSignIn, RootRedirect } from './guards'
 
@@ -30,6 +31,10 @@ function collect(slot: keyof FeatureRoutes): RouteObject[] {
   return features.flatMap((feature) => feature[slot] ?? [])
 }
 
+function WorkspaceLoading() {
+  return <ListLoading className="px-6" />
+}
+
 export const routes: RouteObject[] = [
   {
     // Shown while the code of the first page loads.
@@ -47,6 +52,7 @@ export const routes: RouteObject[] = [
               ...collect('shell'),
               {
                 path: '/w/:workspace',
+                HydrateFallback: WorkspaceLoading,
                 children: [...collect('workspace'), { path: '*', element: <NotFoundPage /> }],
               },
             ],

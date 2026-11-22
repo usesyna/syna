@@ -1,13 +1,19 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { matchPath } from 'react-router'
 import { instanceQuery, meQuery, projectQuery } from '@/api/hooks'
+import { firstFeedPage } from '@/api/usePagedFeed'
 import { conversationQueryOptions } from '@/features/conversations/api'
 import { prefetchTimeline } from '@/features/conversations/view/useTimeline'
 import { databaseQueryOptions, rowsQueryOptions } from '@/features/databases/api'
 import { filterNeedsRepair } from '@/features/databases/model/filters'
 import { viewConfig } from '@/features/databases/model/types'
 import { querySpec } from '@/features/databases/model/viewState'
+import { homeFeedQuery } from '@/features/home/api'
+import { localDay } from '@/features/home/feed'
 import { pageQueryOptions } from '@/features/pages/api'
+import { readSoloSidebar } from '@/features/shell/sidebarPreference'
+import { sidebarSectionQuery } from '@/features/sidebar/navigation'
+import { taskCountsQuery, taskFeed } from '@/features/tasks/api'
 import { whiteboardQueryOptions } from '@/features/whiteboards/api'
 
 export function preloadInitialQueries(client: QueryClient, pathname: string, signedIn: boolean) {
@@ -16,20 +22,36 @@ export function preloadInitialQueries(client: QueryClient, pathname: string, sig
   void client
     .fetchQuery(meQuery)
     .then(async (me) => {
+      const slug = matchPath('/w/:workspace/*', pathname)?.params.workspace
+      const workspace = me?.workspaces.find((item) => item.slug === slug)
+      if (!me || !workspace) return
+      const home = matchPath('/w/:workspace', pathname)
+      const tasks = matchPath('/w/:workspace/tasks', pathname)
       const page = matchPath('/w/:workspace/p/:project/pages/:pageId', pathname)?.params
       const board = matchPath(
         '/w/:workspace/p/:project/whiteboards/:whiteboardId',
         pathname,
       )?.params
       const channel = matchPath('/w/:workspace/c/:conversationId/*', pathname)?.params
-      const workspace = me?.workspaces.find(
-        (item) => item.slug === (page ?? board ?? channel)?.workspace,
-      )
-      if (!workspace) return
-      if (page?.pageId && workspace.role !== 'guest') {
+      if ((home || tasks) && workspace.role !== 'guest') {
+        const userId = me.user.id
+        const scope = readSoloSidebar(userId) ? workspace.id : undefined
+        if (home) {
+          void client.prefetchQuery(homeFeedQuery(userId, scope))
+          void client.prefetchQuery(sidebarSectionQuery('navigation', userId, scope))
+        } else {
+          const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+          const feed = taskFeed(userId, { workspace_id: scope, time_zone: timeZone })
+          void client.prefetchQuery(taskCountsQuery(userId, scope, timeZone, localDay(new Date())))
+          void client.prefetchQuery(firstFeedPage(feed.key, feed.fetchPage))
+        }
+      } else if (page?.pageId && workspace.role !== 'guest') {
         void client.prefetchQuery(projectQuery(workspace.id))
         const detail = await client.fetchQuery(pageQueryOptions(page.pageId))
         if (detail.kind === 'database' && !detail.trashed_at) {
+          // The page and database share a URL shape. Start the view code as soon as
+          // the page metadata identifies a database, alongside its data requests.
+          void import('@/features/databases/DatabaseScreen').catch(() => {})
           const database = await client.fetchQuery(databaseQueryOptions(detail.id))
           const view = database.views[0]
           if (view?.layout === 'table' && !window.location.search && !database.trashed_at) {

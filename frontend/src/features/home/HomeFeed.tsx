@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { RefreshCw, ShieldCheck } from 'lucide-react'
-import { api, unwrap } from '@/api/client'
 import type { Workspace } from '@/api/hooks'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { LoadError } from '@/components/LoadError'
@@ -19,6 +18,7 @@ import { MixedFavourite } from '@/features/sidebar/FavouritesSection'
 import { ConversationsLoadError } from '@/features/sidebar/ConversationsLoadError'
 import { favouriteKey } from '@/features/sidebar/favourites'
 import { useSidebarData } from '@/features/sidebar/navigation'
+import { homeFeedQuery } from './api'
 import { homeItems } from './feed'
 import type { HomeItem } from './feed'
 import { HomeQueue } from './HomeQueue'
@@ -150,12 +150,7 @@ export function HomeFeed({
 }) {
   const { t } = useTranslation('home')
   const client = useQueryClient()
-  const query = useQuery({
-    queryKey: ['home', userId, workspaceId ?? 'all'],
-    staleTime: 15_000,
-    queryFn: () =>
-      unwrap(api.GET('/api/v1/me/home', { params: { query: { workspace_id: workspaceId } } })),
-  })
+  const query = useQuery(homeFeedQuery(userId, workspaceId))
   const refreshHome = () => void client.invalidateQueries({ queryKey: ['home', userId] })
   useRealtime('notification.created', refreshHome)
   useRealtime('notification.read', refreshHome)

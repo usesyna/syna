@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { APIRequestContext, Route } from '@playwright/test'
+import type { APIRequestContext, Browser, Route } from '@playwright/test'
 import { ada, attemptSuffix, createWorkspace, signedIn, signInAdmin } from './support'
 
 // Limits allow about 15% above the measured startup assets of each production route.
@@ -13,6 +13,13 @@ const jsBudget = {
   Messages: 2_100_000,
 } as const
 
+// Leave room for local Chrome scheduling while staying below the previous FCP on every route.
+const fcpBudgetMs = 300
+
+function median(values: number[]) {
+  return values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!
+}
+
 async function createItem(
   request: APIRequestContext,
   path: string,
@@ -23,12 +30,78 @@ async function createItem(
   return response.json()
 }
 
-test('cold routes stay within their JavaScript budgets', async ({ browser, request }, testInfo) => {
+type ColdRoute = {
+  name: keyof typeof jsBudget
+  path: string
+  selector?: string
+  text?: string
+}
+
+async function measureColdRoute(
+  browser: Browser,
+  route: ColdRoute,
+  workspaceId: string,
+  pageId: string,
+) {
+  const context = await signedIn(browser, ada)
+  try {
+    await context.addInitScript(
+      ({ workspaceId, pageId }) =>
+        localStorage.setItem(`syna.recentPages.${workspaceId}`, JSON.stringify([pageId])),
+      { workspaceId, pageId },
+    )
+    await context.addInitScript(({ selector, text }) => {
+      performance.setResourceTimingBufferSize(2000)
+      const ready = () => {
+        const main = document.querySelector('main')
+        const content = selector ? main?.querySelector(selector) : main
+        if (content && (selector || content.textContent?.includes(text ?? ''))) {
+          performance.mark('route-content')
+        } else {
+          requestAnimationFrame(ready)
+        }
+      }
+      requestAnimationFrame(ready)
+    }, route)
+    const page = await context.newPage()
+    await page.goto(route.path)
+    const main = page.getByRole('main')
+    const content = route.selector ? main.locator(route.selector) : main.getByText(route.text!)
+    await expect(content.first()).toBeVisible()
+    if (route.name === 'Page') await expect(content.first()).toHaveValue(route.text!)
+    await page.waitForFunction(
+      () =>
+        performance.getEntriesByName('first-contentful-paint').length &&
+        performance.getEntriesByName('route-content').length,
+    )
+    return await page.evaluate(() => {
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0]!.startTime
+      const useful = performance.getEntriesByName('route-content')[0]!.startTime
+      const resources = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+        .map(({ name, startTime, responseEnd, decodedBodySize }) => ({
+          file: new URL(name).pathname,
+          startTime,
+          responseEnd,
+          bytes: decodedBodySize,
+        }))
+        .filter(({ file }) => /\.(js|css)$/.test(file))
+      const firstPaint = resources.filter(({ responseEnd }) => responseEnd <= fcp)
+      const bytes = firstPaint
+        .filter(({ file }) => file.endsWith('.js'))
+        .reduce((sum, asset) => sum + asset.bytes, 0)
+      return { fcp, useful, bytes, firstPaint, resources }
+    })
+  } finally {
+    await context.close()
+  }
+}
+
+test('cold routes stay within their startup budgets', async ({ browser, request }, testInfo) => {
   test.skip(
     process.env.SYNA_E2E_BUNDLE !== 'production',
     'Run vite build, then set SYNA_E2E_BUNDLE=production',
   )
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   await signInAdmin(request)
   const workspace = await createWorkspace(
     request,
@@ -76,78 +149,33 @@ test('cold routes stay within their JavaScript budgets', async ({ browser, reque
       selector: '.excalidraw .interactive',
     },
     { name: 'Messages', path: `${home}/c/${channel.id}`, text: 'Performance message' },
-  ] satisfies {
-    name: keyof typeof jsBudget
-    path: string
-    selector?: string
-    text?: string
-  }[]
+  ] satisfies ColdRoute[]
 
   for (const route of routes) {
     await test.step(route.name, async () => {
-      const context = await signedIn(browser, ada)
-      try {
-        await context.addInitScript(
-          ({ workspaceId, pageId }) =>
-            localStorage.setItem(`syna.recentPages.${workspaceId}`, JSON.stringify([pageId])),
-          { workspaceId: workspace.id, pageId: brief.id },
-        )
-        await context.addInitScript(({ selector, text }) => {
-          performance.setResourceTimingBufferSize(2000)
-          const ready = () => {
-            const main = document.querySelector('main')
-            const content = selector ? main?.querySelector(selector) : main
-            if (content && (selector || content.textContent?.includes(text ?? ''))) {
-              performance.mark('route-content')
-            } else {
-              requestAnimationFrame(ready)
-            }
-          }
-          requestAnimationFrame(ready)
-        }, route)
-        const page = await context.newPage()
-        await page.goto(route.path)
-        const main = page.getByRole('main')
-        const content = route.selector ? main.locator(route.selector) : main.getByText(route.text!)
-        await expect(content.first()).toBeVisible()
-        if (route.name === 'Page') await expect(content.first()).toHaveValue(route.text!)
-        await page.waitForFunction(
-          () =>
-            performance.getEntriesByName('first-contentful-paint').length &&
-            performance.getEntriesByName('route-content').length,
-        )
-        const timing = await page.evaluate(() => {
-          const fcp = performance.getEntriesByName('first-contentful-paint')[0]!.startTime
-          const useful = performance.getEntriesByName('route-content')[0]!.startTime
-          const resources = (
-            performance.getEntriesByType('resource') as PerformanceResourceTiming[]
-          )
-            .map(({ name, startTime, responseEnd, decodedBodySize }) => ({
-              file: new URL(name).pathname,
-              startTime,
-              responseEnd,
-              bytes: decodedBodySize,
-            }))
-            .filter(({ file }) => /\.(js|css)$/.test(file))
-          const firstPaint = resources.filter(({ responseEnd }) => responseEnd <= fcp)
-          const bytes = firstPaint
-            .filter(({ file }) => file.endsWith('.js'))
-            .reduce((sum, asset) => sum + asset.bytes, 0)
-          return { fcp, useful, bytes, firstPaint, resources }
-        })
-        console.log(
-          `${route.name}: ${timing.bytes} JS bytes, FCP ${timing.fcp.toFixed(0)} ms, content ${timing.useful.toFixed(0)} ms`,
-        )
-        await testInfo.attach(`${route.name} resources`, {
-          body: JSON.stringify(timing, null, 2),
-          contentType: 'application/json',
-        })
+      const samples = []
+      for (let sample = 0; sample < 3; sample++) {
+        samples.push(await measureColdRoute(browser, route, workspace.id, brief.id))
+      }
+      const fcp = median(samples.map((sample) => sample.fcp))
+      const useful = median(samples.map((sample) => sample.useful))
+      const bytes = median(samples.map((sample) => sample.bytes))
+      console.log(
+        `${route.name}: ${bytes} JS bytes, FCP ${fcp.toFixed(0)} ms, content ${useful.toFixed(0)} ms (medians)`,
+      )
+      await testInfo.attach(`${route.name} resources`, {
+        body: JSON.stringify(samples, null, 2),
+        contentType: 'application/json',
+      })
+      for (const timing of samples) {
         expect(timing.bytes, `${route.name} JavaScript loaded before FCP`).toBeGreaterThan(0)
         expect(timing.bytes, `${route.name} JavaScript loaded before FCP`).toBeLessThanOrEqual(
           jsBudget[route.name],
         )
-      } finally {
-        await context.close()
+      }
+      expect(fcp, `${route.name} median first contentful paint`).toBeLessThanOrEqual(fcpBudgetMs)
+      if (route.name === 'Database' || route.name === 'Whiteboard') {
+        expect(useful, `${route.name} median useful content`).toBeLessThan(1_000)
       }
     })
   }

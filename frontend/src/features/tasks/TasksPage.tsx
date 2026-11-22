@@ -3,8 +3,7 @@ import { CheckCircle2, Database } from 'lucide-react'
 import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { pageSize, usePagedFeed } from '@/api/usePagedFeed'
-import { api, unwrap } from '@/api/client'
+import { usePagedFeed } from '@/api/usePagedFeed'
 import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
@@ -25,6 +24,7 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
 import { useToast } from '@/lib/toast'
+import { taskCountsQuery, taskFeed } from './api'
 import { groupTasks } from './group'
 import type { Bucket, Task } from './group'
 import { completeTask } from './write'
@@ -91,27 +91,9 @@ function TaskList({ scope }: { scope?: string }) {
     status_name: status || undefined,
     time_zone,
   }
-  const key = ['tasks', me.user.id]
-  const facets = useQuery({
-    queryKey: [...key, 'counts', scope, time_zone, today],
-    queryFn: ({ signal }) =>
-      unwrap(
-        api.GET('/api/v1/me/tasks/counts', {
-          params: { query: { workspace_id: scope, time_zone } },
-          signal,
-        }),
-      ),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-  })
-  const query = usePagedFeed([...key, 'rows', params], (cursor, signal) =>
-    unwrap(
-      api.GET('/api/v1/me/tasks/feed', {
-        params: { query: { ...params, cursor, limit: pageSize } },
-        signal,
-      }),
-    ),
-  )
+  const facets = useQuery(taskCountsQuery(me.user.id, scope, time_zone, today))
+  const feed = taskFeed(me.user.id, params)
+  const query = usePagedFeed(feed.key, feed.fetchPage)
   const all = facets.data ?? []
   const spaces = me.workspaces.filter((w) => all.some((row) => row.workspace_id === w.id))
   const byId = new Map(me.workspaces.map((w) => [w.id, w]))

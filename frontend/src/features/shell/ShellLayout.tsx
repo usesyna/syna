@@ -93,7 +93,12 @@ import { useReviewCount } from '@/features/review/api'
 import { TopBar } from './TopBar'
 import type { Crumb } from './TopBar'
 import { useShell } from './ShellContext'
-import { useSidebarCollapsed, useSidebarShortcut } from './sidebarPreference'
+import {
+  readSoloSidebar,
+  sidebarModeKey,
+  useSidebarCollapsed,
+  useSidebarShortcut,
+} from './sidebarPreference'
 import { ShellPageContext } from './WorkspaceContext'
 import type { ShellPageValue, TopBarSlots } from './WorkspaceContext'
 import { useWorkspaceLabel } from './workspaceLabel'
@@ -149,14 +154,8 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
   const { workspaces } = me
   const fromUrl = slug ? workspaces.find((item) => item.slug === slug) : undefined
   const workspace: Workspace | undefined = fromUrl ?? landingWorkspace(workspaces)
-  const modeKey = 'syna.sidebar.mode.' + me.user.id
-  const [solo, setSolo] = useState(() => {
-    try {
-      return localStorage.getItem(modeKey) === 'solo'
-    } catch {
-      return false
-    }
-  })
+  const modeKey = sidebarModeKey(me.user.id)
+  const [solo, setSolo] = useState(() => readSoloSidebar(me.user.id))
   const selectMode = useCallback(
     (id: string, stay = false) => {
       const target = workspaces.find((w) => w.id === id)

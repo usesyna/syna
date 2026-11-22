@@ -109,13 +109,13 @@ export function sidebarThreads(
   return [...threads.values()].sort((a, b) => Number(b.favourite) - Number(a.favourite))
 }
 
-function useSidebarSection(
+export function sidebarSectionQuery(
   section: 'navigation' | 'conversations',
   me: string,
   solo?: string,
   current?: string,
 ) {
-  return useQuery({
+  return {
     queryKey: ['sidebar', 'contents', section, me, solo, current],
     queryFn: () =>
       unwrap(
@@ -124,12 +124,12 @@ function useSidebarSection(
         }),
       ),
     staleTime: 30_000,
-  })
+  }
 }
 
 export function useSidebarData(me: string, solo?: string, current?: string) {
-  const navigation = useSidebarSection('navigation', me, solo)
-  const live = useSidebarSection('conversations', me, solo, current)
+  const navigation = useQuery(sidebarSectionQuery('navigation', me, solo))
+  const live = useQuery(sidebarSectionQuery('conversations', me, solo, current))
   return { navigation, live }
 }
 
