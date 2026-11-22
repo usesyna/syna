@@ -174,7 +174,6 @@ function TurnBody({
     ),
   )
   const answerProps = {
-    turnKey: view.key,
     sources: sourceMap,
     active,
     onActive,

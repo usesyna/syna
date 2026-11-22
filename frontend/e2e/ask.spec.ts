@@ -196,7 +196,7 @@ test('the screen opens ready to type, says what it does and that it only uses wh
   expect(controls.y).toBeGreaterThanOrEqual(question.y + question.height)
 })
 
-test('a streamed answer cites its sources, and a citation opens the source', async () => {
+test('a streamed answer previews cited passages and opens the full source', async () => {
   fake.delayMs = 30
   fake.title = 'releases ship'
   const turn = await ask(page, 'When do releases ship?')
@@ -217,8 +217,20 @@ test('a streamed answer cites its sources, and a citation opens the source', asy
   await expect(sources).toContainText('Internal')
   await expect(turn.getByText('Model fake-chat')).toBeVisible()
 
-  // The citation opens the source beside the answer, docked in place of the conversations.
+  const preview = page.getByRole('dialog', { name: /^Source \d: Release process$/ })
+  await chip.hover()
+  await expect(preview).toBeVisible()
+  await expect(preview).toContainText('The release manager tags the build')
+  await expect(preview).toContainText('Atlas')
+  await expect(preview).toContainText('Internal')
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeHidden()
+  await expect(chip).toBeFocused()
+
   await chip.click()
+  await expect(preview).toBeVisible()
+  await preview.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(preview).toBeHidden()
   const panel = page.getByRole('complementary', { name: 'Source' })
   await expect(panel.getByRole('heading', { name: 'Release process' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -226,6 +238,36 @@ test('a streamed answer cites its sources, and a citation opens the source', asy
 
   // Focus comes back to the composer for the next question.
   await expect(page.getByRole('textbox', { name: 'Your question' })).toBeVisible()
+})
+
+test('a citation opens on tap and fits a phone in dark mode', async ({ browser }) => {
+  const viewport = { width: 320, height: 640 }
+  const phone = await browser.newContext({
+    storageState: await adaContext.storageState(),
+    viewport,
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: 'dark',
+  })
+  try {
+    const mobile = await phone.newPage()
+    await mobile.goto(`/w/${WORKSPACE}/ask/${adaConversation}`)
+    await expect(mobile.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await mobile.getByRole('button', { name: /^Source \d: Release process$/ }).tap()
+    const preview = mobile.getByRole('dialog', { name: /^Source \d: Release process$/ })
+    await expect(preview).toBeVisible()
+    const box = (await preview.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+    await preview.getByRole('button', { name: 'Open', exact: true }).tap()
+    await expect(mobile).toHaveURL(
+      new RegExp(`/w/${WORKSPACE}/memories/${notes['Release process']}$`),
+    )
+  } finally {
+    await phone.close()
+  }
 })
 
 test('history opens on demand beside the answer and as a full-screen sheet on a phone', async () => {

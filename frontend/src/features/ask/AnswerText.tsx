@@ -1,16 +1,30 @@
-import { createContext, useContext, useMemo } from 'react'
+import { ArrowRight } from 'lucide-react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown from 'react-markdown'
 import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { CITE_LINK_GAP, CitationPreview } from '@/components/ui/Citation'
+import { iconSm, iconXs } from '@/components/ui/icon'
+import {
+  Popover,
+  PopoverArrow,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/Popover'
+import { sourceInfo, sourceVars } from '@/features/memories/describe'
+import { ItemIcon, ItemLevel, useSourceName } from '@/features/memories/marks'
 import { cn } from '@/lib/cn'
+import { formatDate } from '@/lib/format'
 import { sourceTitle } from './answer'
 import type { AskSource } from './api'
 import { answerPlugin, settled } from './markdown'
+import { useSourceTargets } from './sourceLinks'
 
 interface AnswerTextProps {
   text: string
-  turnKey: string
   /** The sources by number, to name each citation. */
   sources: Map<number, AskSource>
   active: number | null
@@ -38,7 +52,6 @@ const prose = cn(
 // the Markdown renderer never change: new components would remount every chip, and a chip
 // remounted under the pointer as it is hovered loses the click.
 const CitationContext = createContext<{
-  turnKey: string
   sources: Map<number, AskSource>
   active: number | null
   onActive: (number: number | null) => void
@@ -59,7 +72,6 @@ function Citations({ numbers }: { numbers?: string }) {
             <CitationChip
               key={number}
               number={number}
-              turnKey={citations.turnKey}
               source={citations.sources.get(number)}
               active={citations.active === number}
               onActive={citations.onActive}
@@ -84,7 +96,6 @@ const components = {
  */
 export function AnswerText({
   text,
-  turnKey,
   sources,
   active,
   onActive,
@@ -96,7 +107,7 @@ export function AnswerText({
   const plugins = useMemo(() => [remarkGfm, answerPlugin({ caret: writing })], [writing])
 
   return (
-    <CitationContext value={{ turnKey, sources, active, onActive, onOpen }}>
+    <CitationContext value={{ sources, active, onActive, onOpen }}>
       <div className={cn(prose, className)}>
         {shown.trim() ? (
           <ReactMarkdown remarkPlugins={plugins} components={components} skipHtml>
@@ -123,43 +134,185 @@ function Caret() {
 
 function CitationChip({
   number,
-  turnKey,
   source,
   active,
   onActive,
   onOpen,
 }: {
   number: number
-  turnKey: string
   source: AskSource | undefined
   active: boolean
   onActive: (number: number | null) => void
   onOpen: (source: AskSource) => void
 }) {
   const { t } = useTranslation('ask')
-  const title = source ? sourceTitle(source) : ''
+  const available = source?.state === 'available' ? source : undefined
+  const title = available ? sourceTitle(available) : ''
   const label = title ? t('cite.label', { number, title }) : t('cite.labelUntitled', { number })
-  return (
+  const [mode, setMode] = useState<'hover' | 'pinned' | null>(null)
+  const timer = useRef<number>(undefined)
+  const chipRef = useRef<HTMLButtonElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const restoreFocus = useRef(false)
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const changeOpen = (open: boolean) => {
+    window.clearTimeout(timer.current)
+    if (open) restoreFocus.current = true
+    setMode(open ? 'pinned' : null)
+  }
+
+  const enterChip = (event: PointerEvent) => {
+    if (event.pointerType === 'touch' || !window.matchMedia('(any-pointer: fine)').matches) return
+    window.clearTimeout(timer.current)
+    if (!mode) {
+      timer.current = window.setTimeout(() => {
+        restoreFocus.current = false
+        setMode('hover')
+      }, 250)
+    }
+  }
+  const leave = () => {
+    window.clearTimeout(timer.current)
+    if (mode === 'hover') {
+      timer.current = window.setTimeout(() => {
+        if (!contentRef.current?.contains(document.activeElement)) setMode(null)
+      }, 150)
+    }
+  }
+
+  const chip = (
     <button
+      ref={chipRef}
       type="button"
       aria-label={label}
-      aria-controls={`${turnKey}-source-${number}`}
       data-active={active || undefined}
       onMouseEnter={() => onActive(number)}
       onMouseLeave={() => onActive(null)}
       onFocus={() => onActive(number)}
       onBlur={() => onActive(null)}
-      onClick={() => {
-        if (source) onOpen(source)
+      onPointerEnter={available ? enterChip : undefined}
+      onPointerLeave={available ? leave : undefined}
+      onClick={(event) => {
+        if (mode !== 'hover') return
+        // Keep the preview open when a click follows a hover.
+        event.preventDefault()
+        changeOpen(true)
+        contentRef.current?.focus({ preventScroll: true })
       }}
       className={cn(
         'inline-grid h-4.5 min-w-4.5 cursor-pointer place-items-center rounded-xs px-1 align-[0.14em] font-text text-2xs leading-none font-bold tabular-nums',
         'transition-colors duration-(--duration-fast) ease-out',
         'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus',
-        active ? 'bg-secondary-soft text-secondary-text' : 'bg-muted text-fg-muted',
+        active || (available && mode)
+          ? 'bg-secondary-soft text-secondary-text'
+          : 'bg-muted text-fg-muted',
       )}
     >
       {number}
     </button>
+  )
+
+  if (!available) return chip
+
+  return (
+    <Popover open={mode !== null} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>{chip}</PopoverTrigger>
+      <PopoverContent
+        ref={contentRef}
+        aria-label={label}
+        sideOffset={0}
+        alignOffset={-14}
+        className="w-fit max-w-(--radix-popover-content-available-width) p-0"
+        onPointerEnter={() => window.clearTimeout(timer.current)}
+        onPointerLeave={leave}
+        onOpenAutoFocus={(event) => {
+          if (mode === 'hover') event.preventDefault()
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!restoreFocus.current) {
+            event.preventDefault()
+          } else if (document.activeElement === document.body) {
+            chipRef.current?.focus({ preventScroll: true })
+          }
+        }}
+        onEscapeKeyDown={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          restoreFocus.current = false
+          changeOpen(false)
+          chipRef.current?.focus({ preventScroll: true })
+        }}
+      >
+        <SourcePreview source={available} onOpen={onOpen} />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function SourcePreview({
+  source,
+  onOpen,
+}: {
+  source: AskSource
+  onOpen: (source: AskSource) => void
+}) {
+  const { t, i18n } = useTranslation('ask')
+  const { place, target, isPersonal } = useSourceTargets()
+  const sourceName = useSourceName()
+  const sourceType = source.source_type ?? ''
+  const kind =
+    source.kind === 'fact'
+      ? t('sources.fact')
+      : source.kind === 'page'
+        ? t('sources.page')
+        : sourceName(sourceType)
+
+  return (
+    <>
+      <CitationPreview
+        embedded
+        className="max-h-(--radix-popover-content-available-height) overflow-y-auto [overflow-wrap:anywhere]"
+        memory={{
+          source: sourceInfo(sourceType).hue,
+          title: sourceTitle(source) || t('sources.untitled'),
+          origin: place(source) ?? '',
+          kind,
+          excerpt: source.excerpt?.trim() ?? '',
+          footnote: source.occurred_at ? formatDate(source.occurred_at, i18n.language) : undefined,
+        }}
+        icon={<ItemIcon item={source} className={cn(iconSm, 'shrink-0')} />}
+        badge={
+          source.level_rank != null && source.workspace_id && !isPersonal(source) ? (
+            <ItemLevel workspaceId={source.workspace_id} rank={source.level_rank} />
+          ) : null
+        }
+        action={
+          target(source).kind !== 'none' ? (
+            <PopoverClose
+              type="button"
+              onClick={() => onOpen(source)}
+              className="inline-flex cursor-pointer items-center gap-0.5 rounded-xs font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+            >
+              {t('cite.open')}
+              <ArrowRight aria-hidden className={iconXs} />
+            </PopoverClose>
+          ) : null
+        }
+      />
+      <PopoverArrow asChild>
+        <span
+          aria-hidden
+          style={{ height: CITE_LINK_GAP }}
+          className={cn(
+            sourceVars(sourceType),
+            'pointer-events-none relative w-1.75',
+            'before:absolute before:inset-y-0 before:left-1/2 before:border-l before:border-(--source)',
+            'after:absolute after:inset-x-0 after:top-0 after:size-1.75 after:rounded-full after:bg-(--source) after:shadow-[0_0_0_2px_var(--color-raised)]',
+          )}
+        />
+      </PopoverArrow>
+    </>
   )
 }

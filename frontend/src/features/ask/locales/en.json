@@ -261,7 +261,8 @@
   },
   "cite": {
     "label": "Source {{number}}: {{title}}",
-    "labelUntitled": "Source {{number}}"
+    "labelUntitled": "Source {{number}}",
+    "open": "Open"
   },
   "actions": {
     "copy": "Copy the answer with its sources",

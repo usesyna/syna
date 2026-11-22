@@ -6,6 +6,7 @@ export const Popover = PopoverPrimitive.Root
 export const PopoverTrigger = PopoverPrimitive.Trigger
 export const PopoverAnchor = PopoverPrimitive.Anchor
 export const PopoverClose = PopoverPrimitive.Close
+export const PopoverArrow = PopoverPrimitive.Arrow
 
 /** A floating popover: float glass, radius 12, growing from the corner it hangs from. */
 export const popoverSurfaceClasses = cn(

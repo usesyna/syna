@@ -1,46 +1,110 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AnswerText } from './AnswerText'
 import type { AskSource } from './api'
 
-const release = { state: 'available', number: 1, title: 'Release process' } as AskSource
+vi.mock('./sourceLinks', () => ({
+  useSourceTargets: () => ({
+    target: () => ({ kind: 'panel', itemId: 'release' }),
+    place: () => 'Atlas',
+    isPersonal: () => false,
+  }),
+}))
+
+const release: AskSource = {
+  state: 'available',
+  number: 1,
+  title: 'Release process',
+  excerpt: 'The release manager tags the build.',
+  kind: 'source',
+  item_id: 'release',
+  chunk_id: null,
+  conversation_id: null,
+  level_rank: null,
+  occurred_at: '2026-05-12T12:00:00Z',
+  origin: null,
+  page_id: null,
+  project_id: 'atlas',
+  source_type: 'manual',
+  url: null,
+  verification_state: null,
+  verified: null,
+  whiteboard_id: null,
+  workspace_id: 'workspace',
+}
+
+const citation = () => screen.getByRole('button', { name: 'Source 1: Release process' })
+const preview = () => screen.getByRole('dialog', { name: 'Source 1: Release process' })
 
 describe('AnswerText', () => {
-  it('names each citation after its source and opens it on click', () => {
-    const onOpen = vi.fn()
+  it('opens the preview on click and opens the full source through its action', async () => {
+    const user = userEvent.setup()
+    const openPanel = vi.fn()
     const onActive = vi.fn()
     render(
       <AnswerText
         text="Releases ship every second Tuesday [1]. Hotfixes any day [2]."
-        turnKey="t1"
         sources={new Map([[1, release]])}
         active={null}
         onActive={onActive}
-        onOpen={onOpen}
+        onOpen={openPanel}
       />,
     )
-    const chip = screen.getByRole('button', { name: 'Source 1: Release process' })
-    expect(chip).toHaveAttribute('aria-controls', 't1-source-1')
-    fireEvent.focus(chip)
+    const chip = citation()
+    expect(chip).toHaveAttribute('aria-expanded', 'false')
+    await user.click(chip)
     expect(onActive).toHaveBeenCalledWith(1)
-    fireEvent.click(chip)
-    expect(onOpen).toHaveBeenCalledWith(release)
+    const card = within(preview())
+    expect(chip).toHaveAttribute('aria-expanded', 'true')
+    expect(chip).toHaveAttribute('aria-controls', preview().id)
+    expect(card.getByText(release.title!)).toBeVisible()
+    expect(card.getByText(release.excerpt!)).toBeVisible()
+    expect(card.getByText('Atlas')).toBeVisible()
+    expect(openPanel).not.toHaveBeenCalled()
+    await user.click(card.getByRole('button', { name: 'Open' }))
+    expect(openPanel).toHaveBeenCalledWith(release)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Source 2' })).toBeInTheDocument()
+  })
+
+  it.each(['{Enter}', ' '])('opens with %j and returns focus on Escape', async (key) => {
+    const user = userEvent.setup()
+    view('Releases ship every second Tuesday [1].')
+    await user.tab()
+    expect(citation()).toHaveFocus()
+    await user.keyboard(key)
+    expect(preview()).toBeVisible()
+    expect(within(preview()).getByRole('button', { name: 'Open' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(citation()).toHaveFocus())
+  })
+
+  it('dismisses the preview on an outside click', async () => {
+    const user = userEvent.setup()
+    view('Releases ship every second Tuesday [1].')
+    await user.click(citation())
+    expect(preview()).toBeVisible()
+    await user.click(screen.getByText(/Releases ship every second Tuesday/))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(citation()).toHaveFocus())
   })
 
   it('keeps a chip in place when the highlighted citation changes, so a click still lands', () => {
     const props = {
       text: 'Releases ship every second Tuesday [1].',
-      turnKey: 't1',
       onActive: vi.fn(),
       onOpen: vi.fn(),
     }
     const { rerender } = render(
       <AnswerText {...props} sources={new Map([[1, release]])} active={null} />,
     )
-    const chip = screen.getByRole('button', { name: 'Source 1: Release process' })
+    const chip = citation()
+    fireEvent.mouseEnter(chip)
+    expect(props.onActive).toHaveBeenCalledWith(1)
     rerender(<AnswerText {...props} sources={new Map([[1, release]])} active={1} />)
-    expect(screen.getByRole('button', { name: 'Source 1: Release process' })).toBe(chip)
+    expect(citation()).toBe(chip)
     expect(chip).toHaveAttribute('data-active', 'true')
   })
 
@@ -48,7 +112,6 @@ describe('AnswerText', () => {
     render(
       <AnswerText
         text={text}
-        turnKey="t1"
         sources={new Map([[1, release]])}
         active={null}
         onActive={vi.fn()}

@@ -261,7 +261,8 @@
   },
   "cite": {
     "label": "Fonte {{number}}: {{title}}",
-    "labelUntitled": "Fonte {{number}}"
+    "labelUntitled": "Fonte {{number}}",
+    "open": "Apri"
   },
   "actions": {
     "copy": "Copia la risposta con le fonti",

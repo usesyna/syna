@@ -130,29 +130,46 @@ export interface CitationMemory {
 }
 
 interface CitationPreviewProps {
-  memory: CitationMemory
+  memory: Omit<CitationMemory, 'citeKey' | 'level'> & Partial<Pick<CitationMemory, 'level'>>
+  icon?: ReactNode
+  badge?: ReactNode
+  action?: ReactNode
+  embedded?: boolean
   className?: string
 }
 
 /** Enough to trust a claim without leaving the page. */
-export function CitationPreview({ memory, className }: CitationPreviewProps) {
+export function CitationPreview({
+  memory,
+  icon,
+  badge,
+  action,
+  embedded = false,
+  className,
+}: CitationPreviewProps) {
   const { t } = useTranslation()
   const { icon: Icon, vars } = SOURCE_STYLES[memory.source]
+  const level = badge ?? (memory.level ? <LevelBadge level={memory.level} /> : null)
   return (
     <div
       role="group"
       aria-label={t('citation.preview')}
       className={cn(
         vars,
-        'glass w-102 max-w-full rounded-lg text-sm leading-normal text-fg',
+        'w-102 max-w-full rounded-lg text-sm leading-normal text-fg',
+        !embedded && 'glass',
         className,
       )}
     >
       <div className="px-3.5 pt-3 pb-3.5">
         <div className="flex items-center gap-1.5 text-xs text-fg-subtle">
-          <Icon aria-hidden className={cn(iconSm, 'text-(--source)')} />
-          <span className="truncate">{memory.origin}</span>
-          <DotSeparator />
+          {icon ?? <Icon aria-hidden className={cn(iconSm, 'text-(--source)')} />}
+          {memory.origin ? (
+            <>
+              <span className="truncate">{memory.origin}</span>
+              <DotSeparator />
+            </>
+          ) : null}
           <span className="truncate">{memory.kind}</span>
           {memory.url ? (
             <a
@@ -169,14 +186,17 @@ export function CitationPreview({ memory, className }: CitationPreviewProps) {
         <div className="mt-1.5 font-display text-lg leading-snug font-semibold tracking-heading">
           {memory.title}
         </div>
-        <p className="mt-1 text-fg-muted">{memory.excerpt}</p>
+        {memory.excerpt ? <p className="mt-1 text-fg-muted">{memory.excerpt}</p> : null}
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-glass-divider px-3.5 py-2 text-xs text-fg-subtle">
-        {memory.footnote ? <span>{memory.footnote}</span> : null}
-        <span className="flex-1" />
-        {memory.autoExtracted ? <AutoExtractedBadge /> : null}
-        <LevelBadge level={memory.level} />
-      </div>
+      {memory.footnote || memory.autoExtracted || level || action ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-glass-divider px-3.5 py-2 text-xs text-fg-subtle">
+          {memory.footnote ? <span>{memory.footnote}</span> : null}
+          <span className="flex-1" />
+          {memory.autoExtracted ? <AutoExtractedBadge /> : null}
+          {level}
+          {action}
+        </div>
+      ) : null}
     </div>
   )
 }
