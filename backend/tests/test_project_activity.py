@@ -258,15 +258,23 @@ async def test_activity_signals_follow_reader_scope(
 ):
     reader = await streams.connect(world.viewer)
     owner = world.owner
+    await streams.connect(owner)
     project = world.general
-    signal = "project_activity.changed"
+    signals_by_type = {"page.changed", "fact.changed"}
 
     async def signals():
         await realtime.publish_ephemeral(db, "test.end", {}, realtime.to_users([world.viewer.id]))
         await db.commit()
-        return [frame for frame in await reader.until("test.end") if frame["type"] == signal]
+        return [
+            (frame["type"], frame["data"])
+            for frame in await reader.until("test.end")
+            if frame["type"] in signals_by_type
+        ]
 
-    await create(owner, project, "Private page", level_rank=0, private=True)
+    private = await create(owner, project, "Private page", level_rank=0, private=True)
+    mirror = await mirror_of(db, private["id"])
+    assert mirror is not None
+    await verify(owner, "Fact from a private page.", evidence_ids=[str(mirror.id)])
     await verify(owner, "Confidential fact.", project_id=project, level_rank=30)
     assert await signals() == []
 
@@ -277,7 +285,12 @@ async def test_activity_signals_follow_reader_scope(
         f"/memory/items/{fact['id']}/verified", json={"verified": False}
     )
     assert response.status_code == 200
-    assert [frame["data"] for frame in await signals()] == [{}, {}, {}, {}]
+    assert await signals() == [
+        ("page.changed", {"project_id": project}),
+        ("page.changed", {"project_id": project}),
+        ("fact.changed", {"project_id": project}),
+        ("fact.changed", {"project_id": project}),
+    ]
 
 
 async def test_activity_unavailable_to_guests_and_inactive_tenancy(

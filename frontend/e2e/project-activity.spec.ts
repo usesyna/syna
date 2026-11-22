@@ -11,6 +11,7 @@ test('the project overview opens just the updates and verified facts each reader
   page,
   browser,
 }) => {
+  test.slow() // This scenario waits for several debounced realtime refreshes.
   const request = page.context().request
   await signInAdmin(request)
   const workspace = await createWorkspace(request, 'Activity Studio', 'activity-studio')

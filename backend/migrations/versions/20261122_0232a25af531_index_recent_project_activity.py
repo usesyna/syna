@@ -18,16 +18,19 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.create_index(
         "ix_memory_items_project_activity",
         "memory_items",
         ["project_id", "verified_at", "id"],
+        if_not_exists=True,
         postgresql_where=sa.text("verified AND trashed_at IS NULL"),
     )
     op.create_index(
         "ix_pages_project_activity",
         "pages",
         ["project_id", "updated_at", "id"],
+        if_not_exists=True,
         postgresql_where=sa.text("trashed_at IS NULL"),
     )
 

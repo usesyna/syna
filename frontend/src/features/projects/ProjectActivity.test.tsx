@@ -2,12 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { useRealtime } from '@/api/RealtimeProvider'
 import i18n from '@/i18n'
 import { ProjectActivity } from './ProjectActivity'
 
+vi.mock('@/api/RealtimeProvider', () => ({ useRealtime: vi.fn() }))
+
 function showActivity() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <ProjectActivity projectId="handbook-id" projectSlug="handbook" workspaceSlug="studio" />
@@ -19,6 +22,8 @@ function showActivity() {
 afterEach(async () => {
   cleanup()
   vi.useRealTimers()
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   await i18n.changeLanguage('en')
 })
@@ -146,4 +151,51 @@ it('uses cursor history to go forward and back through the drill-down', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
   expect(await screen.findByRole('link', { name: /Newer page/ })).toBeVisible()
   expect(cursors).toEqual([null, 'from-first-page', null])
+})
+
+it('only refreshes for a burst of matching edits while the summary is visible and mounted', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const request = vi.fn(async () =>
+    Response.json({ pages_updated: 0, facts_verified: 0, refresh_after_ms: null }),
+  )
+  vi.stubGlobal('fetch', request)
+  const { unmount } = showActivity()
+  await vi.waitFor(() => expect(screen.getByText('No recent changes')).toBeVisible())
+
+  function edit(type: 'page.changed' | 'fact.changed', projectId: string) {
+    const handler = vi.mocked(useRealtime).mock.calls.find(([name]) => name === type)![1]
+    const data = { project_id: projectId }
+    act(() => handler(data, { type, data, workspace_id: 'studio', seq: null, at: null }))
+  }
+
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  edit('page.changed', 'other-project')
+  edit('fact.changed', 'other-project')
+  await advance(6_000)
+  expect(request).toHaveBeenCalledTimes(1)
+
+  edit('page.changed', 'handbook-id')
+  await advance(3_000)
+  edit('page.changed', 'handbook-id')
+  edit('fact.changed', 'handbook-id')
+  await advance(3_000)
+  edit('page.changed', 'other-project')
+  expect(request).toHaveBeenCalledTimes(1)
+  await advance(3_000)
+  expect(request).toHaveBeenCalledTimes(2)
+
+  edit('page.changed', 'handbook-id')
+  visibility.mockReturnValue('hidden')
+  fireEvent(document, new Event('visibilitychange'))
+  edit('fact.changed', 'handbook-id')
+  visibility.mockReturnValue('visible')
+  fireEvent(document, new Event('visibilitychange'))
+  await advance(6_000)
+  expect(request).toHaveBeenCalledTimes(2)
+
+  edit('page.changed', 'handbook-id')
+  unmount()
+  await advance(6_000)
+  expect(request).toHaveBeenCalledTimes(2)
 })

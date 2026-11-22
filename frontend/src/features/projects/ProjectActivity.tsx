@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useRealtime } from '@/api/RealtimeProvider'
@@ -24,6 +24,7 @@ interface ProjectActivityProps {
 
 const activityKey = (projectId: string) => ['project-activity', projectId]
 const pageSize = 20
+const editDebounceMs = 5_000
 
 export function ProjectActivity({ projectId, ...scope }: ProjectActivityProps) {
   const { t, i18n } = useTranslation('projects')
@@ -32,9 +33,41 @@ export function ProjectActivity({ projectId, ...scope }: ProjectActivityProps) {
     () => void client.invalidateQueries({ queryKey: activityKey(projectId) }),
     [client, projectId],
   )
-  useRealtime('project_activity.changed', refresh)
-  useRealtime('access.changed', refresh)
-  useRealtime('hello', refresh)
+  const summary = useRef<HTMLDivElement>(null)
+  const inView = useRef(true)
+  const editTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const visible = () => inView.current && document.visibilityState === 'visible'
+
+  function onEdit(event: { project_id: string }) {
+    if (event.project_id !== projectId || !visible()) return
+    clearTimeout(editTimer.current)
+    editTimer.current = setTimeout(() => {
+      if (visible()) refresh()
+    }, editDebounceMs)
+  }
+  useRealtime('page.changed', onEdit)
+  useRealtime('fact.changed', onEdit)
+  useEffect(() => {
+    const cancel = () => clearTimeout(editTimer.current)
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') cancel()
+    }
+    const observer =
+      typeof IntersectionObserver === 'undefined'
+        ? undefined
+        : new IntersectionObserver(([entry]) => {
+            if (!entry) return
+            inView.current = entry.isIntersecting
+            if (!entry.isIntersecting) cancel()
+          })
+    if (summary.current) observer?.observe(summary.current)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      cancel()
+      observer?.disconnect()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [projectId])
 
   const activity = useQuery({
     queryKey: activityKey(projectId),
@@ -65,7 +98,10 @@ export function ProjectActivity({ projectId, ...scope }: ProjectActivityProps) {
   ] as const
 
   return (
-    <div className="mb-5 flex min-h-(--control-sm) flex-wrap items-center gap-x-2 text-sm text-fg-muted">
+    <div
+      ref={summary}
+      className="mb-5 flex min-h-(--control-sm) flex-wrap items-center gap-x-2 text-sm text-fg-muted"
+    >
       <span>{t('activity.period')}</span>
       {activity.isPending ? (
         <span role="status">
