@@ -416,7 +416,9 @@ export function EmbeddedView({
     setUi,
   ])
 
-  const rowMode = phone ? 'full' : config.row_open
+  // A row opened beside or over a page made its editor reload in a loop: rows of an
+  // embedded database open as their own page until that is fixed.
+  const rowMode = (phone || config.row_open ? 'full' : config.row_open) as typeof config.row_open
   const { reportRows, queries, viewRef } = useViewRowOrder()
   const openRow = useCallback(
     (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
