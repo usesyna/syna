@@ -124,7 +124,7 @@ export async function approveAll(entries: ReviewEntry[]) {
       },
     }),
   )
-  const projects = new Set(result.results.map((outcome) => outcome.item?.project_id))
-  for (const projectId of projects) projectActivityEdited(projectId)
+  const projects = new Set((result.results ?? []).map((outcome) => outcome.item?.project_id))
+  for (const projectId of projects) if (projectId) projectActivityEdited(projectId)
   return result
 }
