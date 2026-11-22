@@ -1,13 +1,13 @@
 """Add an optional emoji icon to whiteboards.
 
 Revision ID: ef28537c42e1
-Revises: 73a8da5c18b4
+Revises: a820fa6e3101
 """
 
 from alembic import op
 
 revision = "ef28537c42e1"
-down_revision = "73a8da5c18b4"
+down_revision = "a820fa6e3101"
 branch_labels = None
 depends_on = None
 

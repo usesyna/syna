@@ -421,7 +421,7 @@ async def test_forms_migration_downgrades_without_losing_ordinary_rows(world: Wo
 async def test_whiteboard_icon_downgrade_drops_the_column(world: World) -> None:
     board = await create_whiteboard(world.owner, world.general, "Roadmap", icon="🚀")
     config = Config(BACKEND_DIR / "alembic.ini")
-    previous = "73a8da5c18b4"
+    previous = "a820fa6e3101"
     try:
         await asyncio.to_thread(command.downgrade, config, previous)
         async with engine.connect() as connection:
