@@ -164,7 +164,7 @@ def rewrite_system(block: str | None) -> str:
 
 @dataclass(frozen=True, slots=True)
 class HistoryTurn:
-    """An earlier exchange of the conversation, for rewriting a follow-up."""
+    """An earlier exchange of the conversation, for following up on it."""
 
     question: str
     answer: str | None = None
@@ -176,6 +176,7 @@ class HistoryTurn:
     # Where they were when it was written (``AskResult.provenance``); None for a turn saved
     # before that was kept.
     provenance: tuple[dict[str, Any], ...] | None = None
+    cited_items: tuple[tuple[int, uuid.UUID], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

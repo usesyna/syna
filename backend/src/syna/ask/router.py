@@ -60,6 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import errors, events, permissions
 from syna.ask import agent, conversations, health, proposals, provenance, service
+from syna.ask.intent import ActionRequest, action_request
 from syna.ask.models import AskConversation
 from syna.ask.provenance import recheck
 from syna.ask.schemas import (
@@ -202,9 +203,19 @@ async def _prepare(session: AsyncSession, principal: Principal, payload: AskRequ
     )
 
 
+async def _action_events(
+    question: str, action: ActionRequest
+) -> AsyncIterator[AskStart | AskResult]:
+    question = question.strip()[: service.MAX_QUESTION_LENGTH]
+    yield AskStart(question, [])
+    yield AskResult("answered", question, question, action.help, [])
+
+
 def _events(
     session: AsyncSession, principal: Principal, payload: AskRequest, ask: _Ask
 ) -> AsyncIterator[AskStart | str | AskResult]:
+    if action := action_request(payload.question):
+        return _action_events(payload.question, action)
     return service.stream(
         session,
         principal,
@@ -225,13 +236,19 @@ class _Saved:
     mode: TurnMode
     conversation_id: uuid.UUID | None
     turn_id: uuid.UUID | None = None
+    new_conversation_id: uuid.UUID | None = None
 
 
-def _saved(payload: AskRequest, ask: _Ask, turn: agent.AgentTurn | None) -> _Saved:
-    if turn is None:
-        return _Saved(payload.answer_mode(), ask.conversation_id)
-    conversation_id = turn.conversation_id if turn.conversation_exists else None
-    return _Saved("agent", conversation_id, turn.turn_id)
+def _saved(
+    payload: AskRequest,
+    ask: _Ask,
+    turn: agent.AgentTurn | None,
+    stream_ids: tuple[uuid.UUID, uuid.UUID] | None = None,
+) -> _Saved:
+    conversation_id, turn_id = stream_ids or (None, None)
+    existing = turn.conversation_id if turn and turn.conversation_exists else ask.conversation_id
+    mode = "agent" if turn is not None else payload.answer_mode()
+    return _Saved(mode, existing, turn_id, None if existing else conversation_id)
 
 
 async def _save(
@@ -262,6 +279,7 @@ async def _save(
         result=result,
         turn_id=saved.turn_id,
         title=title,
+        new_conversation_id=saved.new_conversation_id,
     )
     if result.outcome == "not_covered":
         entry_id = await health.log(
@@ -323,7 +341,7 @@ async def _save_stopped(
         try:
             await events.aclose()
             await session.rollback()
-            if saved.turn_id is not None:
+            if saved.mode == "agent" and saved.turn_id is not None:
                 await proposals.discard_pending_of_turn(session, principal.user_id, saved.turn_id)
             await _save(session, principal, ask, result, saved)
             await session.commit()
@@ -398,7 +416,8 @@ class _StreamRevoked(Exception):
     responses={
         200: {
             "description": "Server-sent events: `start`, `token`..., `result` "
-            "(see AskStartEvent, AskTokenEvent, AskTurnOut).",
+            "(see AskStartEvent, AskTokenEvent, AskTurnOut). The `start` event includes "
+            "`conversation_id` and `turn_id` for finding the saved turn after a stop.",
             "content": {"text/event-stream": {"schema": {"type": "string"}}},
         },
         **errors.responses(403, 404, 422, 429),
@@ -429,6 +448,8 @@ async def ask_question_stream(
 
     async def body() -> AsyncIterator[bytes]:
         async with SessionLocal() as stream_session:
+            conversation_id, turn_id = ask.conversation_id or uuid.uuid4(), uuid.uuid4()
+            stream_ids = (conversation_id, turn_id)
             turn: agent.AgentTurn | None = None
             if agent_mode:
                 assert ask.workspace_id is not None
@@ -438,9 +459,10 @@ async def ask_question_stream(
                     payload.question,
                     workspace_id=ask.workspace_id,
                     project_id=ask.project_id,
-                    conversation_id=ask.conversation_id or uuid.uuid4(),
+                    conversation_id=conversation_id,
                     conversation_exists=ask.conversation_id is not None,
                     history=ask.history,
+                    turn_id=turn_id,
                 )
                 events: AsyncIterator[object] = turn.run()
             else:
@@ -511,7 +533,13 @@ async def ask_question_stream(
                                 mode = "agent" if turn is not None else payload.answer_mode()
                                 yield _sse(
                                     "start",
-                                    AskStartEvent(query=event.query, sources=sources, mode=mode),
+                                    AskStartEvent(
+                                        query=event.query,
+                                        conversation_id=conversation_id,
+                                        turn_id=turn_id,
+                                        sources=sources,
+                                        mode=mode,
+                                    ),
                                 )
                             case str():
                                 if not await readable():
@@ -519,6 +547,8 @@ async def ask_question_stream(
                                 written.append(event)
                                 yield _sse("token", AskTokenEvent(text=event))
                             case agent.ToolStep():
+                                if event.phase == "start":
+                                    written.clear()
                                 yield _sse(
                                     "tool",
                                     AskToolEvent(
@@ -547,7 +577,7 @@ async def ask_question_stream(
                         events = _events(stream_session, principal, payload, ask)
                     elif result is None:
                         raise RuntimeError("The answer ended without a result")
-                saved = _saved(payload, ask, turn)
+                saved = _saved(payload, ask, turn, stream_ids)
                 with anyio.CancelScope(shield=True):
                     shown = await _save(stream_session, principal, ask, result, saved, notice)
                     await stream_session.commit()
@@ -566,11 +596,12 @@ async def ask_question_stream(
             except (asyncio.CancelledError, GeneratorExit):
                 # The client went away: the asker stopped the answer.
                 if start is not None and result is None:
+                    text = "".join(written)
                     if turn is not None:
-                        stopped = turn.stopped(turn.written)
+                        stopped = turn.stopped(text)
                     else:
-                        stopped = service.stopped(start, payload.question, "".join(written))
-                    saved = _saved(payload, ask, turn)
+                        stopped = service.stopped(start, payload.question, text)
+                    saved = _saved(payload, ask, turn, stream_ids)
                     await _save_stopped(stream_session, principal, ask, events, stopped, saved)
                 raise
             # A withheld result contains the original question and fixed tool statuses.
@@ -699,7 +730,11 @@ async def set_ask_feedback(
     turn.feedback = payload.vote
     turn.feedback_reason = payload.reason if payload.vote == "down" else None
     restrictions = None
-    if voted_down and turn.outcome == "answered":
+    if (
+        voted_down
+        and turn.outcome == "answered"
+        and not any(step["outcome"] == "proposed" for step in turn.steps)
+    ):
         # Not logged when what the answer relied on cannot be established any more.
         restrictions = await health.restrictions_of(session, turn)
     if restrictions is not None:

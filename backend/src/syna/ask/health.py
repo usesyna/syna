@@ -34,6 +34,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.ask.intent import action_request
 from syna.ask.models import AskPreference, AskTurn, AskUnanswered
 from syna.errors import ApiError
 from syna.memory.models import MemoryItem
@@ -132,7 +133,12 @@ async def log(
 ) -> uuid.UUID | None:
     """Count a question in the feed of its scope, unless it must not be logged."""
     normalized = normalize(question)
-    if workspace_id is None or not normalized or not await logs_questions(session, user_id):
+    if (
+        workspace_id is None
+        or not normalized
+        or action_request(question) is not None
+        or not await logs_questions(session, user_id)
+    ):
         return None
     hour = _hour()
     table = AskUnanswered.__table__

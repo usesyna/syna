@@ -277,6 +277,8 @@ class AskStartEvent(BaseModel):
     """`start` event of the stream."""
 
     query: str = Field(description="What was searched (a follow-up is made standalone).")
+    conversation_id: uuid.UUID = Field(description="The conversation the turn will be saved in.")
+    turn_id: uuid.UUID = Field(description="The turn's ID, also used if the answer is stopped.")
     sources: list[AskSourceOut] = Field(description="The numbered sources given to the model.")
     mode: TurnMode = Field(
         default="answer",

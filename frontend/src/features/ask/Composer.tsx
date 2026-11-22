@@ -32,6 +32,7 @@ interface ComposerProps {
   onStop: () => void
   /** An answer is being written: Send becomes Stop. */
   busy: boolean
+  saving?: boolean
   /** Up in an empty composer brings the last question back, to edit it. */
   onEditLast?: () => void
   scope: ReactNode
@@ -70,6 +71,7 @@ export function Composer({
   onSubmit,
   onStop,
   busy,
+  saving,
   onEditLast,
   scope,
   scopeState,
@@ -85,7 +87,7 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useTranslation('ask')
   const waiting = useRateWait(notice, onNoticeDone)
-  const blocked = waiting !== null || scopeState !== undefined
+  const blocked = saving || waiting !== null || scopeState !== undefined
   const empty = value.trim() === ''
   // Not controlled: React rewrites a controlled textarea's text at every key, and the browser's
   // undo then takes the question back one letter at a time. The text is written when it differs.

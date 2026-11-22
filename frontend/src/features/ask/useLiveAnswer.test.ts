@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import type { AskProposal, AskSource } from './api'
-import { withProposal, withSources, withStart, withTool } from './useLiveAnswer'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/api/client'
+import * as api from './api'
+import type { AskProposal, AskSource, AskTurn, ConversationDetail } from './api'
+import * as stream from './stream'
+import { useLiveAnswer, withProposal, withSources, withStart, withTool } from './useLiveAnswer'
 import type { LiveTurn } from './useLiveAnswer'
 
 const turn: LiveTurn = {
@@ -18,6 +22,46 @@ const turn: LiveTurn = {
 const source = (number: number) => ({ state: 'available', number }) as AskSource
 const proposal = (id: string, status: AskProposal['status'] = 'pending') =>
   ({ id, status }) as AskProposal
+
+afterEach(() => vi.restoreAllMocks())
+
+it('waits for a stopped first reply before allowing a follow-up in its conversation', async () => {
+  const saved = { id: 't1', conversation_id: 'c1', stopped: true } as AskTurn
+  const request = { question: turn.question, workspace_id: 'w1' }
+  const onResult = vi.fn()
+  const onRestore = vi.fn()
+  const fetch = vi
+    .spyOn(api, 'getConversation')
+    .mockRejectedValueOnce(new ApiError(404))
+    .mockResolvedValue({ turns: [saved] } as ConversationDetail)
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation((_request, handlers, signal) => {
+    handlers.onStart({
+      query: 'q',
+      sources: [],
+      mode: 'agent',
+      conversation_id: 'c1',
+      turn_id: 't1',
+    })
+    return new Promise((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    )
+  })
+  const { result } = renderHook(() => useLiveAnswer({ onResult, onRestore }))
+  act(() => void result.current.ask(request))
+  act(() => result.current.stop())
+  await waitFor(() => expect(result.current.live?.phase).toBe('stopped'))
+
+  expect(result.current.busy).toBe(true)
+  act(() => void result.current.ask({ question: 'Create the first page' }))
+  expect(ask).toHaveBeenCalledTimes(1)
+
+  await waitFor(() => expect(onResult).toHaveBeenCalledWith(saved, expect.anything(), request))
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch).toHaveBeenLastCalledWith('c1', expect.any(AbortSignal))
+  expect(result.current.live).toBeNull()
+  expect(result.current.busy).toBe(false)
+  expect(onRestore).not.toHaveBeenCalled()
+})
 
 describe('live agent turn', () => {
   it('keeps the steps, ending the one that runs', () => {

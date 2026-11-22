@@ -23010,7 +23010,7 @@ export interface operations {
       }
     }
     responses: {
-      /** @description Server-sent events: `start`, `token`..., `result` (see AskStartEvent, AskTokenEvent, AskTurnOut). */
+      /** @description Server-sent events: `start`, `token`..., `result` (see AskStartEvent, AskTokenEvent, AskTurnOut). The `start` event includes `conversation_id` and `turn_id` for finding the saved turn after a stop. */
       200: {
         headers: {
           [name: string]: unknown

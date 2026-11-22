@@ -52,14 +52,16 @@ async function* textChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<str
 }
 
 /**
- * The first event: what was searched, the numbered sources given to the model and how
- * it is answered. In agent mode it has no sources yet; a second `start` in answer mode
- * follows when the model refused tools.
+ * The first event identifies the turn and conversation and gives the search and sources.
+ * In agent mode it has no sources yet; a second `start` in answer mode follows when the
+ * model refused tools.
  */
 export interface AskStart {
   query: string
   sources: AskSource[]
   mode?: AskTurn['mode']
+  conversation_id?: string
+  turn_id?: string
 }
 
 /** Agent mode: a tool starts or ends. Never what it read. */

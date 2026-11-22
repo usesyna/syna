@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.ask import agent as ask_agent
 from syna.ask import proposals
 from syna.ask import router as ask_router
-from syna.ask.models import AskProposal, AskTurn
+from syna.ask.models import AskProposal, AskTurn, AskUnanswered
 from syna.ask.schemas import AskRequest
 from syna.audit.models import AuditEvent
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
@@ -1199,6 +1199,200 @@ async def test_a_model_refusing_tools_falls_back_to_answer_mode(
 # --- Stopping and saving -----------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("lower_ceiling", [False, True])
+async def test_create_the_first_two_pages_from_a_stopped_answer(
+    api: Api, db: AsyncSession, world: World, agent: ScriptedAgent, lower_ceiling: bool
+) -> None:
+    creator = world.admin
+    ideas = (await api.create_project(world.owner, world.acme, "Idee"))["id"]
+    community = (await api.create_project(world.owner, world.acme, "Community"))["id"]
+    parent = await create_page(creator, community, "Eventi", level_rank=10)
+    workshop = "Workshop: ragionare con un LLM"
+    kit = "Kit Anthropic per i Claude Community Event"
+    workshop_body = "Esercizi di ragionamento guidato in piccoli gruppi."
+    kit_body = "Una scaletta e una lista di materiali per gli eventi."
+    notes = [
+        await note(db, creator, ideas, "Appunti del workshop", workshop_body, level_rank=10),
+        await note(db, creator, community, "Materiali degli eventi", kit_body, level_rank=20),
+    ]
+    calls = [("get_memory_item", {"id": str(item.id)}) for item in notes]
+    suggestions = (
+        f"1. Idee → {workshop}, livello 20 [1].\n"
+        f"2. Community → Eventi → {kit}, livello 20 [2].\n"
+        "3. Idee → Esercizi di gruppo [1].\n"
+        "4. Community → Scaletta dell'evento [2].\n"
+        "5. Community → Materiali per i partecipanti [2]."
+    )
+    question = "sulla base delle memorie che pagine creeresti?"
+    agent.script = [("", calls), suggestions]
+    payload = AskRequest(question=question, workspace_id=uuid.UUID(world.acme))
+    response = await ask_router.ask_question_stream(payload, await _session_principal(creator), db)
+    body = response.body_iterator
+    opening = await anext(body)
+    assert opening.startswith(b"event: start")
+    started = json.loads(opening.split(b"data: ", 1)[1])
+    streamed = ""
+    async for event in body:
+        if event.startswith(b"event: token"):
+            streamed += json.loads(event.split(b"data: ", 1)[1])["text"]
+            if "4. Community" in streamed:
+                break
+    await body.aclose()
+    assert "4. Community" in streamed
+    assert "5. Community" not in streamed
+
+    conversation_id = started["conversation_id"]
+    path = f"/ask/conversations/{conversation_id}"
+    [saved] = (await creator.client.get(path)).json()["turns"]
+    assert saved["id"] == started["turn_id"]
+    assert saved["stopped"]
+    assert saved["model_level_rank"] == 20
+    assert saved["answer"] == streamed.strip()
+    assert [source["item_id"] for source in saved["sources"]] == [str(item.id) for item in notes]
+
+    def open_follow_up(body: dict) -> Reply:
+        system, user = body["messages"]
+        assert "start with get_previous_answer" in system["content"]
+        assert [tool["function"]["name"] for tool in body["tools"]] == ["get_previous_answer"]
+        assert body["tool_choice"] == "required"
+        assert question in user["content"]
+        assert workshop not in user["content"]
+        return "", [("get_previous_answer", {"question_number": 1})]
+
+    def read_sources(body: dict) -> Reply:
+        [previous] = tool_results(body)
+        assert "create_page" in {tool["function"]["name"] for tool in body["tools"]}
+        assert f"{workshop}, livello 20 [previous source 1]" in previous
+        assert f"{kit}, livello 20 [previous source 2]" in previous
+        assert "4. Community" in previous
+        assert "5. Community" not in previous
+        for number, item in enumerate(notes, start=1):
+            assert f"Source {number}: memory_item id={item.id} (get_memory_item)" in previous
+        return "", [
+            *calls,
+            ("list_projects", {"workspace_id": world.acme}),
+            ("get_page", {"id": parent["id"]}),
+        ]
+
+    drafts = [
+        {
+            "project_id": ideas,
+            "title": workshop,
+            "level_rank": 20,
+            "markdown": f"{workshop_body} [Appunti]({content.memory_uri(notes[0].id)})",
+        },
+        {
+            "project_id": community,
+            "parent_id": parent["id"],
+            "title": kit,
+            "level_rank": 20,
+            "markdown": f"{kit_body} [Materiali]({content.memory_uri(notes[1].id)})",
+        },
+    ]
+
+    def propose_pages(body: dict) -> Reply:
+        first, second, projects, destination = tool_results(body)
+        assert workshop_body in first
+        assert kit_body in second
+        assert ideas in projects
+        assert community in projects
+        assert parent["id"] in destination
+        return "", [("create_page", draft) for draft in drafts]
+
+    def confirm_pending(body: dict) -> Reply:
+        assert len(tool_results(body)) == 2
+        assert all("Proposed, NOT applied" in result for result in tool_results(body))
+        return "Ho proposto le due pagine. Aspettano la tua conferma."
+
+    if lower_ceiling:
+        await _ceiling(world)
+    agent.script = [open_follow_up, read_sources, propose_pages, confirm_pending]
+    events = await ask_stream(
+        creator.client,
+        "ok riesci a creare le pagine per 1 e 2?",
+        conversation_id=conversation_id,
+    )
+    follow_up = _result(events)
+    assert (follow_up["outcome"], follow_up["logged_unanswered"]) == ("answered", False)
+    pending = _events(events, "proposal")
+    if lower_ceiling:
+        assert pending == []
+        assert follow_up["steps"][0]["outcome"] == "answer.unavailable"
+        assert "Nuova pagina" in follow_up["answer"]
+        assert len(agent.script) == 3
+        assert not await db.scalar(select(AskUnanswered.id))
+        return
+    assert follow_up["proposals"] == pending
+    assert [p["arguments"] for p in pending] == drafts
+    assert [(p["tool"], p["status"]) for p in pending] == [("create_page", "pending")] * 2
+    assert not await db.scalar(select(Page.id).where(Page.title.in_([workshop, kit])))
+    for proposal in pending:
+        stored = await db.get_one(AskProposal, uuid.UUID(proposal["id"]))
+        assert {str(item.id) for item in notes} <= {source["id"] for source in stored.provenance}
+        applied = await creator.client.post(f"{path}/proposals/{proposal['id']}/apply")
+        assert applied.status_code == 200, applied.text
+    assert await db.scalar(select(func.count(Page.id)).where(Page.title.in_([workshop, kit]))) == 2
+    assert not await db.scalar(select(AskUnanswered.id))
+
+
+@pytest.mark.parametrize("mode", ["answer", "sources_only", "agent"])
+async def test_action_follow_up_without_a_proposal_gives_manual_instructions(
+    db: AsyncSession, world: World, agent: ScriptedAgent, mode: str
+) -> None:
+    viewer = world.viewer
+    page = await create_page(world.editor, world.general, "Appunti", level_rank=0)
+    agent.script = [
+        ("", [("get_page", {"id": page["id"]})]),
+        "1. General → Una pagina di appunti [1].",
+    ]
+    first = _result(
+        await ask_stream(viewer.client, "Che pagine creeresti?", workspace_id=world.acme)
+    )
+    agent.script = [
+        ("", [("get_previous_answer", {"question_number": 1})]),
+        ("", [("create_page", {"project_id": world.general, "title": "Una pagina di appunti"})]),
+        "[NOT_COVERED]",
+    ]
+    events = await ask_stream(
+        viewer.client,
+        "ok riesci a creare le pagine per 1 e 2?",
+        conversation_id=first["conversation_id"],
+        mode=mode,
+    )
+    turn = _result(events)
+    assert turn["outcome"] == "answered"
+    assert "Qui non posso creare pagine" in turn["answer"]
+    assert "Nuova pagina" in turn["answer"]
+    assert turn["logged_unanswered"] is False
+    assert _events(events, "proposal") == []
+    if mode == "agent":
+        assert turn["steps"][-1]["outcome"] != "proposed"
+    url = f"/ask/conversations/{turn['conversation_id']}/turns/{turn['id']}/feedback"
+    assert (await viewer.client.put(url, json={"vote": "down"})).status_code == 200
+    assert not await db.scalar(select(AskUnanswered.id))
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_move_and_edit_requests_do_not_feed_knowledge_health(
+    db: AsyncSession, world: World, agent: ScriptedAgent, stream: bool
+) -> None:
+    question = "Please move the page to another project" if stream else "Change the page title"
+    agent.script = ["[NOT_COVERED]"]
+    client = world.editor.client
+    if stream:
+        turn = _result(await ask_stream(client, question, workspace_id=world.acme))
+    else:
+        response = await client.post(
+            "/ask", json={"question": question, "workspace_id": world.acme}
+        )
+        assert response.status_code == 200, response.text
+        turn = response.json()
+    assert turn["outcome"] == "answered"
+    assert "I can't make that change here" in turn["answer"]
+    assert turn["logged_unanswered"] is False
+    assert not await db.scalar(select(AskUnanswered.id))
+
+
 async def test_stopping_a_turn_discards_its_proposals(
     db: AsyncSession, world: World, agent: ScriptedAgent
 ) -> None:
@@ -1329,7 +1523,10 @@ async def test_an_earlier_answer_only_reaches_the_model_through_a_checked_tool(
 
     [previous] = tool_results(follow_up)
     assert content.UNTRUSTED_PREFACE in previous
-    assert ("The launch is called Project Nightingale." in previous) == (change == "none")
+    assert ("The launch is called Project Nightingale [previous source 1]." in previous) == (
+        change == "none"
+    )
+    assert (f"Source 1: page id={cited['id']} (get_page)" in previous) == (change == "none")
     assert "Launch plan" not in previous
     assert "[1]" not in previous
     assert result["steps"][0]["outcome"] == ("ok" if change == "none" else "answer.unavailable")

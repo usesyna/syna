@@ -224,6 +224,7 @@ async def record(
     result: AskResult,
     turn_id: uuid.UUID | None = None,
     title: str | None = None,
+    new_conversation_id: uuid.UUID | None = None,
 ) -> tuple[AskConversation, AskTurn]:
     """Save a turn, in a new conversation or at the end of the given one; ``turn_id`` is
     the id an agent turn's proposals were stored with."""
@@ -234,6 +235,7 @@ async def record(
             result.question,
             workspace_id=workspace_id,
             project_id=project_id,
+            conversation_id=new_conversation_id,
             title=title,
         )
     else:
@@ -606,7 +608,7 @@ async def turns_out(
 async def history(
     session: AsyncSession, principal: Principal, conversation: AskConversation
 ) -> list[HistoryTurn]:
-    """The latest turns for rewriting a follow-up; withheld answers are left out."""
+    """The latest exchanges, including readable text from stopped answers."""
     turns = (await turns_of(session, conversation))[-MAX_HISTORY_TURNS:]
     references = await _references(session, principal, turns)
     return [
@@ -619,6 +621,9 @@ async def history(
             workspace_id=turn.workspace_id,
             item_ids=tuple(_item_ids(turn)),
             provenance=None if turn.provenance is None else tuple(turn.provenance),
+            cited_items=tuple(
+                (source["number"], uuid.UUID(source["item_id"])) for source in turn.sources
+            ),
         )
         for turn in turns
     ]

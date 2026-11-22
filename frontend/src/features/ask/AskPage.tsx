@@ -134,7 +134,9 @@ export function AskPage() {
     const id = turn.conversation_id
     queryClient.setQueryData<ConversationDetail>(askKeys.conversation(id), (detail) =>
       detail
-        ? { ...detail, updated_at: turn.created_at, turns: [...detail.turns, turn] }
+        ? detail.turns.some((saved) => saved.id === turn.id)
+          ? detail
+          : { ...detail, updated_at: turn.created_at, turns: [...detail.turns, turn] }
         : {
             id,
             title: turn.conversation_title ?? turn.question.slice(0, 120),
@@ -477,7 +479,8 @@ export function AskPage() {
                 onChange={setDraft}
                 onSubmit={() => ask(draft)}
                 onStop={live.stop}
-                busy={live.busy}
+                busy={live.busy && !live.saving}
+                saving={live.saving}
                 scopeState={scopeState}
                 onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
                 sourcesOnly={sourcesOnly}

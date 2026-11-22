@@ -51,15 +51,19 @@ export function useConversations(search = '', workspaceId?: string) {
   })
 }
 
+export function getConversation(id: string, signal?: AbortSignal) {
+  return unwrap(
+    api.GET('/api/v1/ask/conversations/{conversation_id}', {
+      params: { path: { conversation_id: id } },
+      signal,
+    }),
+  )
+}
+
 export function useConversation(id: string | undefined) {
   return useQuery({
     queryKey: askKeys.conversation(id ?? ''),
-    queryFn: () =>
-      unwrap(
-        api.GET('/api/v1/ask/conversations/{conversation_id}', {
-          params: { path: { conversation_id: id! } },
-        }),
-      ),
+    queryFn: ({ signal }) => getConversation(id!, signal),
     enabled: Boolean(id),
     retry: false,
   })

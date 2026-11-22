@@ -1,0 +1,91 @@
+"""Direct requests to change the workspace, in the supported interface languages."""
+
+import re
+from dataclasses import dataclass
+
+from syna.search.text import fold
+
+_ENGLISH = re.compile(
+    r"^(?:(?:ok(?:ay)?|yes|and|then|now|please)\s+)*"
+    r"(?:(?:can|could|would|will) you(?: please)?\s+|i(?: would|'d) like you to\s+)?"
+    r"(?P<verb>create|make|write|draft|add|change|edit|update|rename|move|trash|delete|"
+    r"remove|archive|restore|publish|post|send|save)\s+(?P<target>.+)"
+)
+_ITALIAN = re.compile(
+    r"^(?:(?:ok|va bene|si|bene|e|allora|ora|per favore|per piacere)\s+)*"
+    r"(?:(?:puoi|potresti|riesci a|riusciresti a|ti chiedo di|vorrei che tu)\s+)?"
+    r"(?P<verb>crea(?:re)?|fai|faccia|fare|scrivi|scrivere|prepara(?:re)?|aggiungi|aggiungere|"
+    r"cambia(?:re)?|modifica(?:re)?|aggiorna(?:re)?|rinomina(?:re)?|sposta(?:re)?|"
+    r"elimina(?:re)?|rimuovi|rimuovere|archivia(?:re)?|ripristina(?:re)?|"
+    r"pubblica(?:re)?|invia(?:re)?|salva(?:re)?)\s+(?P<target>.+)"
+)
+_PAGE = re.compile(r"\b(pages?|pagin[ae])\b")
+_CREATION = frozenset(
+    {
+        "create",
+        "make",
+        "write",
+        "draft",
+        "add",
+        "crea",
+        "creare",
+        "fai",
+        "faccia",
+        "fare",
+        "scrivi",
+        "scrivere",
+        "prepara",
+        "preparare",
+        "aggiungi",
+        "aggiungere",
+    }
+)
+
+_HELP = {
+    "en": (
+        "I can't make that change here. Open the item in Syna and make the change there "
+        "if you have edit access.",
+        "I can't create pages here. Open the destination project in Syna and select New page. "
+        "If you don't have edit access, ask a project editor to create the pages.",
+    ),
+    "it": (
+        "Qui non posso apportare questa modifica. Apri l'elemento in Syna e modificalo "
+        "se hai i permessi di modifica.",
+        "Qui non posso creare pagine. Apri il progetto di destinazione in Syna e seleziona "
+        "Nuova pagina. Se non hai i permessi di modifica, chiedi a chi può modificare il "
+        "progetto di creare le pagine.",
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ActionRequest:
+    language: str = "en"
+    creates_pages: bool = False
+
+    @property
+    def help(self) -> str:
+        return _HELP[self.language][self.creates_pages]
+
+
+def action_request(question: str) -> ActionRequest | None:
+    text = " ".join(re.sub(r"[,!:]", " ", fold(question)).split())
+    for language, pattern in (("en", _ENGLISH), ("it", _ITALIAN)):
+        match = pattern.match(text)
+        if match:
+            pages = match["verb"] in _CREATION and bool(_PAGE.search(match["target"]))
+            if not pages and match["verb"] in {
+                "make",
+                "write",
+                "draft",
+                "fai",
+                "faccia",
+                "fare",
+                "scrivi",
+                "scrivere",
+                "prepara",
+                "preparare",
+            }:
+                continue
+            return ActionRequest(language, pages)
+    return None

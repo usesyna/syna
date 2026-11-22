@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isApiError } from '@/api/client'
+import { getConversation } from './api'
 import type { AskProposal, AskRequest, AskSource, AskTurn } from './api'
 import { askStream, StreamBroken } from './stream'
 import type { AskStart, AskToolEvent } from './stream'
@@ -106,11 +107,41 @@ interface Options {
 
 let nextKey = 1
 
+async function waitForSavedTurn(
+  conversationId: string,
+  turnId: string,
+  recovery: AbortController,
+): Promise<AskTurn | undefined> {
+  const timeout = window.setTimeout(() => recovery.abort(), 10_000)
+  try {
+    while (!recovery.signal.aborted) {
+      try {
+        const detail = await getConversation(conversationId, recovery.signal)
+        const saved = detail.turns.find((turn) => turn.id === turnId)
+        if (saved) return saved
+      } catch (error) {
+        // A new conversation and its first turn become visible together.
+        if (!isApiError(error, 404)) return
+      }
+      if (!recovery.signal.aborted) {
+        await new Promise((resolve) => window.setTimeout(resolve, 250))
+      }
+    }
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
 /** One question at a time, followed as it is answered. */
 export function useLiveAnswer({ onResult, onRestore }: Options) {
   const [live, setLive] = useState<LiveTurn | null>(null)
   const [notice, setNotice] = useState<AskNotice | null>(null)
-  const current = useRef<{ key: string; abort: AbortController } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const current = useRef<{
+    key: string
+    abort: AbortController
+    recovery: AbortController
+  } | null>(null)
   const callbacks = useRef({ onResult, onRestore })
   useEffect(() => {
     callbacks.current = { onResult, onRestore }
@@ -131,7 +162,10 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
 
   useEffect(
     () => () => {
-      current.current?.abort.abort()
+      const running = current.current
+      current.current = null
+      running?.abort.abort()
+      running?.recovery.abort()
       if (frame.current !== null) cancelAnimationFrame(frame.current)
     },
     [],
@@ -142,7 +176,8 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
       if (current.current) return
       const key = `live-${nextKey++}`
       const abort = new AbortController()
-      current.current = { key, abort }
+      const recovery = new AbortController()
+      current.current = { key, abort, recovery }
       const mine = () => current.current?.key === key
       setNotice(null)
       pending.current = ''
@@ -158,8 +193,7 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
         proposals: [],
       }
       setLive(turn)
-      let started = false
-      let query: string | null = null
+      let start: AskStart | undefined
       const flush = () => {
         frame.current = null
         const text = pending.current
@@ -170,15 +204,15 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
         const result = await askStream(
           request,
           {
-            onStart: (start) => {
-              started = true
-              query = start.query
+            onStart: (event) => {
+              start = event
               if (!mine()) return
               cancelFrame()
               pending.current = ''
-              update(key, (live) => withStart(live, start))
+              update(key, (live) => withStart(live, event))
             },
             onToken: (text) => {
+              if (!mine()) return
               pending.current += text
               frame.current ??= requestAnimationFrame(flush)
             },
@@ -199,22 +233,35 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
           },
           abort.signal,
         )
+        if (!mine()) return
         cancelFrame()
         pending.current = ''
-        if (!mine()) return
         current.current = null
         // Cleared first: the saved turn takes its place in the same render.
         setLive(null)
-        callbacks.current.onResult(result, { ...turn, query }, request)
+        callbacks.current.onResult(result, { ...turn, query: start?.query ?? null }, request)
       } catch (error) {
+        if (!mine()) return
         cancelFrame()
         const rest = pending.current
         pending.current = ''
-        if (!mine()) return
-        current.current = null
         if (abort.signal.aborted) {
           update(key, (live) => ({ ...live, phase: 'stopped', text: live.text + rest }))
-        } else if (error instanceof StreamBroken || started) {
+          if (start?.conversation_id && start.turn_id) {
+            setSaving(true)
+            const saved = await waitForSavedTurn(start.conversation_id, start.turn_id, recovery)
+            if (!mine()) return
+            setSaving(false)
+            current.current = null
+            if (saved) {
+              setLive(null)
+              callbacks.current.onResult(saved, { ...turn, query: start.query }, request)
+            }
+          } else current.current = null
+          return
+        }
+        current.current = null
+        if (error instanceof StreamBroken || start) {
           update(key, (live) => ({ ...live, phase: 'broken', text: live.text + rest }))
         } else {
           // Refused before anything started: nothing to show in the thread.
@@ -239,13 +286,15 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
     const running = current.current
     current.current = null
     running?.abort.abort()
+    running?.recovery.abort()
     cancelFrame()
     pending.current = ''
     setLive(null)
+    setSaving(false)
   }, [])
 
   const clearNotice = useCallback(() => setNotice(null), [])
 
-  const busy = live !== null && (live.phase === 'searching' || live.phase === 'writing')
-  return { live, notice, busy, ask, stop, reset, clearNotice }
+  const busy = saving || (live !== null && (live.phase === 'searching' || live.phase === 'writing'))
+  return { live, notice, busy, saving, ask, stop, reset, clearNotice }
 }
