@@ -70,12 +70,19 @@ function polygon(sides: number, r: number, turn: number): string {
 interface NodeMarkProps {
   shape: NodeShape
   radius: number
+  emoji?: string | null
   selected?: boolean
   center?: boolean
 }
 
 /** The drawing of a node at the origin of its own group: its form, its icon and its ring. */
-export function NodeMark({ shape, radius, selected = false, center = false }: NodeMarkProps) {
+export function NodeMark({
+  shape,
+  radius,
+  emoji,
+  selected = false,
+  center = false,
+}: NodeMarkProps) {
   const Icon = ICONS[shape]
   const color = SHAPE_COLOR[shape]
   const icon = radius * 1.05
@@ -97,21 +104,41 @@ export function NodeMark({ shape, radius, selected = false, center = false }: No
         stroke={color}
         strokeWidth={shape === 'source' ? 2.4 : 1.6}
       />
-      <Icon
-        x={-icon / 2}
-        y={-icon / 2}
-        size={icon}
-        strokeWidth={1.9}
-        stroke={color}
-        aria-hidden
-        className="pointer-events-none"
-      />
+      {emoji ? (
+        <text
+          fontSize={icon}
+          fill="currentColor"
+          textAnchor="middle"
+          dominantBaseline="central"
+          aria-hidden
+        >
+          {emoji}
+        </text>
+      ) : (
+        <Icon
+          x={-icon / 2}
+          y={-icon / 2}
+          size={icon}
+          strokeWidth={1.9}
+          stroke={color}
+          aria-hidden
+          className="pointer-events-none"
+        />
+      )}
     </>
   )
 }
 
 /** A small standalone drawing of a kind of node, for the legend and the panel. */
-export function NodeGlyph({ shape, size = 22 }: { shape: NodeShape; size?: number }) {
+export function NodeGlyph({
+  shape,
+  size = 22,
+  icon,
+}: {
+  shape: NodeShape
+  size?: number
+  icon?: string | null
+}) {
   const r = size * 0.36
   return (
     <svg
@@ -121,7 +148,7 @@ export function NodeGlyph({ shape, size = 22 }: { shape: NodeShape; size?: numbe
       aria-hidden
       className="shrink-0"
     >
-      <NodeMark shape={shape} radius={r} />
+      <NodeMark shape={shape} radius={r} emoji={icon} />
     </svg>
   )
 }

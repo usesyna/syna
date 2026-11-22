@@ -148,6 +148,30 @@ export function useCreateWhiteboard() {
   })
 }
 
+export function useSetWhiteboardIcon(whiteboardId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    scope: { id: `whiteboard-icon:${whiteboardId}` },
+    mutationFn: (icon: string | null) =>
+      unwrap(
+        api.PATCH('/api/v1/whiteboards/{whiteboard_id}', {
+          params: { path: { whiteboard_id: whiteboardId } },
+          body: { icon },
+        }),
+      ),
+    onSuccess: (board) => {
+      patchCached(queryClient, board.id, { icon: board.icon })
+      void invalidateBoth(queryClient)
+      void queryClient.invalidateQueries({ queryKey: ['favourites'] })
+      void queryClient.invalidateQueries({ queryKey: ['search'] })
+      void queryClient.invalidateQueries({ queryKey: ['graph'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['messaging', 'reference', 'whiteboard', board.id],
+      })
+    },
+  })
+}
+
 export function useRenameWhiteboard() {
   const queryClient = useQueryClient()
   return useMutation({

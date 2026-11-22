@@ -13,13 +13,14 @@ vi.mock('./useWhiteboardActions', () => ({
   useWhiteboardActions: () => ({ creating: false, createWhiteboard: vi.fn() }),
 }))
 
-function showBoards() {
+function showBoards(hasPreview = false) {
   const flow = {
     id: 'flow',
     version: 1,
-    has_preview: false,
-    preview_pending: true,
+    has_preview: hasPreview,
+    preview_pending: !hasPreview,
     title: 'Flow',
+    icon: '🧭',
     level_rank: 10,
     updated_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
   }
@@ -29,6 +30,7 @@ function showBoards() {
     version: 2,
     preview_pending: false,
     title: '',
+    icon: null,
     updated_at: new Date().toISOString(),
   }
   const fetchBoards = vi.fn(async () => Response.json([flow, empty]))
@@ -89,4 +91,12 @@ it('polls for an old pending board and stops when only an empty board lacks a pr
   expect(fetchBoards).toHaveBeenCalledTimes(2)
   await act(async () => vi.advanceTimersByTimeAsync(3100))
   expect(fetchBoards).toHaveBeenCalledTimes(2)
+})
+
+it('shows the board emoji on its card even when it has a preview', async () => {
+  showBoards(true)
+  const card = await screen.findByRole('link', { name: /Flow/ })
+  expect(card).toHaveTextContent('🧭')
+  expect(screen.getByText('🧭')).toHaveAttribute('aria-hidden', 'true')
+  expect(screen.getByRole('img', { name: 'Preview of Flow' })).toBeInTheDocument()
 })

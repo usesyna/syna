@@ -260,6 +260,7 @@ async def _whiteboards(
             id=board.whiteboard_id,
             state=board.state,
             title=board.title,
+            icon=board.icon,
             kind="whiteboard" if board.state is ReferenceState.AVAILABLE else None,
             level_rank=board.level_rank,
             project_id=board.project_id,

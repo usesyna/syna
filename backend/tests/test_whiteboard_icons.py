@@ -1,0 +1,119 @@
+"""A whiteboard icon follows the live access and metadata of its board."""
+
+import uuid
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audit.models import AuditEvent
+from syna.whiteboards.models import Whiteboard
+
+from .conftest import World
+from .search_support import install_embeddings, run_jobs, search
+from .test_page_memory import create as create_page
+from .test_page_memory import settle
+from .test_whiteboards import create
+
+
+async def test_an_icon_can_be_set_removed_and_read_without_changing_the_scene(
+    world: World, db: AsyncSession
+) -> None:
+    board = await create(world.editor, world.general, "Roadmap", level_rank=0)
+    url = f"/whiteboards/{board['id']}"
+    assert board["icon"] is None
+
+    changed = await world.editor.client.patch(url, json={"icon": "1️⃣"})
+    assert changed.status_code == 200, changed.text
+    assert (changed.json()["title"], changed.json()["version"], changed.json()["icon"]) == (
+        "Roadmap",
+        board["version"],
+        "1️⃣",
+    )
+    assert (await world.viewer.client.get(url)).json()["icon"] == "1️⃣"
+    assert (await world.viewer.client.patch(url, json={"icon": None})).status_code == 403
+    renamed = await world.editor.client.patch(url, json={"title": "  Updated roadmap  "})
+    assert (renamed.json()["title"], renamed.json()["icon"]) == ("Updated roadmap", "1️⃣")
+
+    removed = await world.editor.client.patch(url, json={"icon": None})
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["icon"] is None
+    events = list(
+        await db.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "whiteboard.change_icon", AuditEvent.target_id == board["id"]
+            )
+        )
+    )
+    assert len(events) == 2
+    assert all(not event.details for event in events)
+
+
+@pytest.mark.parametrize("icon", ["Roadmap", ":rocket:", "📄🚀", "€", "📄 text", ""])
+async def test_create_and_update_validate_the_icon(world: World, icon: str) -> None:
+    board = await create(world.editor, world.general, "Roadmap", icon="🧭")
+    client = world.editor.client
+    url = f"/whiteboards/{board['id']}"
+    assert (
+        await client.post(f"/projects/{world.general}/whiteboards", json={"icon": icon})
+    ).status_code == 422
+    assert (await client.patch(url, json={"icon": icon})).status_code == 422
+    assert (await client.get(url)).json()["icon"] == "🧭"
+
+
+async def test_search_and_suggestions_check_the_live_board_before_returning_its_icon(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_embeddings(monkeypatch)
+    board = await create(world.owner, world.general, "Falcon roadmap", level_rank=0, icon="🦅")
+    page = await create_page(world.owner, world.general, "Falcon handbook", level_rank=0, icon="📘")
+    await settle(page["id"], ["Falcon handbook"])
+    await run_jobs()
+    viewer = world.viewer.client
+
+    async def icons():
+        hits = (await search(viewer, "falcon"))["hits"]
+        suggested = (await search(viewer, "falcon", path="/search/suggest"))["items"]
+        result = []
+        for items in (hits, suggested):
+            visible = {item["page_id"] or item["whiteboard_id"]: item["icon"] for item in items}
+            assert visible[page["id"]] == "📘"
+            result.append(visible.get(board["id"]))
+        return result
+
+    assert await icons() == ["🦅", "🦅"]
+
+    # The next read must check the board itself, even when the mirror still has the old level.
+    await db.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == uuid.UUID(board["id"]))
+        .values(
+            level_rank=30,
+            icon="🔐",
+        )
+    )
+    await db.commit()
+    assert await icons() == [None, None]
+
+
+async def test_trash_and_inactive_tenancy_hide_icons_from_regular_listings(world: World) -> None:
+    client = world.owner.client
+    board = await create(world.owner, world.general, "Roadmap", level_rank=0, icon="🗺️")
+    url = f"/whiteboards/{board['id']}"
+    listing = f"/projects/{world.general}/whiteboards"
+    favourites = f"/workspaces/{world.acme}/favourites"
+    assert (
+        await client.post(favourites, json={"kind": "whiteboard", "target_id": board["id"]})
+    ).status_code == 201
+    assert (await client.get(favourites)).json()["items"][0]["icon"] == "🗺️"
+    assert (await client.delete(url)).status_code == 204
+    assert (await client.get(listing)).json() == []
+    assert (await client.get(favourites)).json()["items"] == []
+    assert (await client.patch(url, json={"icon": None})).status_code == 409
+
+    assert (await client.post(f"{url}/restore")).json()["icon"] == "🗺️"
+    assert (
+        await client.post(f"/trash/project/{world.general}", json={"name": "General"})
+    ).is_success
+    assert (await client.get(url)).status_code == 404
+    assert (await client.get(favourites)).json()["items"] == []

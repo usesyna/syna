@@ -136,6 +136,7 @@ const unavailableBoard = (
   level_rank: null,
   project_id: null,
   title: null,
+  icon: null,
   version: null,
 })
 
@@ -154,6 +155,7 @@ async function resolveWhiteboard(whiteboardId: string): Promise<PageWhiteboardRe
       level_rank: board.level_rank,
       project_id: board.project_id,
       title: board.title,
+      icon: board.icon,
       version: board.version,
     }
   } catch (error) {

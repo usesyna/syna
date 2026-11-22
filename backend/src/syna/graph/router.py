@@ -40,6 +40,7 @@ class GraphNode(BaseModel):
     item_type: str | None = Field(description="Items: issue, pull_request, note, file...")
     project_id: uuid.UUID | None = Field(description="For clustering by project.")
     level_rank: int | None
+    icon: str | None = Field(default=None, description="The emoji of a whiteboard.")
     degree: int | None = Field(description="Overview only: visible edges of the node.")
 
     @classmethod
@@ -54,6 +55,7 @@ class GraphNode(BaseModel):
             project_id=node.project_id,
             level_rank=node.level_rank,
             degree=node.degree,
+            icon=node.icon,
         )
 
 

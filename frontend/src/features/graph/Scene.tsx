@@ -52,6 +52,7 @@ interface Mark {
   radius: number
   degree: number
   group: GroupNode | null
+  icon?: string | null
 }
 
 interface Palette {
@@ -151,6 +152,7 @@ export function Scene(props: SceneProps) {
         radius: radiusOf(node, centerId),
         degree: node.degree ?? 0,
         group: null,
+        icon: node.icon,
       })),
     ],
     [nodes, groups, centerId],
@@ -327,6 +329,12 @@ export function Scene(props: SceneProps) {
         context.textAlign = 'center'
         context.textBaseline = 'middle'
         context.fillText(String(mark.group.members.length), 0, r * 0.05)
+      } else if (r * k >= 6 && mark.icon) {
+        context.fillStyle = colors.fg
+        context.font = `${Math.round(r * 1.05)}px ${colors.font}`
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.fillText(mark.icon, 0, 0)
       } else if (r * k >= 6) {
         const size = r * 1.05
         context.translate(-size / 2, -size / 2)

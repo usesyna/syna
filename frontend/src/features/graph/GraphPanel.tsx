@@ -63,7 +63,7 @@ export function NodePanel({
       {node ? (
         <div className="flex min-h-0 flex-col">
           <div className="flex items-start gap-3 px-4 pt-4">
-            <NodeGlyph shape={shapeOf(node)} size={34} />
+            <NodeGlyph shape={shapeOf(node)} icon={node.icon} size={34} />
             <div className="min-w-0 flex-1">
               <h2 className="font-display text-lg leading-snug font-semibold tracking-heading [overflow-wrap:anywhere]">
                 {node.label}

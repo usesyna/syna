@@ -51,7 +51,9 @@ async def test_a_whiteboard_is_created_under_a_page_and_listed_among_its_childre
 ) -> None:
     handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
     await page(world.editor, world.general, "Intro", parent_id=handbook["id"])
-    sketch = await board(world.editor, world.general, "Sketch", parent_page_id=handbook["id"])
+    sketch = await board(
+        world.editor, world.general, "Sketch", parent_page_id=handbook["id"], icon="🎨"
+    )
     await page(world.editor, world.general, "Outro", parent_id=handbook["id"])
 
     assert (sketch["parent_page_id"], sketch["position"]) == (handbook["id"], 1)
@@ -70,6 +72,7 @@ async def test_a_whiteboard_is_created_under_a_page_and_listed_among_its_childre
         "project_id": world.general,
         "parent_id": handbook["id"],
         "title": "Sketch",
+        "icon": "🎨",
         "level_rank": 0,
         "has_children": False,
         "has_preview": False,

@@ -27,8 +27,8 @@ Images are attachments (``syna.storage``) uploaded with the whiteboard, at its
 level; they follow it when it is raised or moved.
 
 Events (``syna.events``): ``whiteboard.create``, ``whiteboard.rename``,
-``whiteboard.move``, ``whiteboard.change_level``, ``whiteboard.trash``,
-``whiteboard.restore``, ``whiteboard.purge`` and ``whiteboard.change_content``
+``whiteboard.change_icon``, ``whiteboard.move``, ``whiteboard.change_level``,
+``whiteboard.trash``, ``whiteboard.restore``, ``whiteboard.purge`` and ``whiteboard.change_content``
 (not audited). Titles and text travel in the event payload, never in the audit
 metadata.
 """

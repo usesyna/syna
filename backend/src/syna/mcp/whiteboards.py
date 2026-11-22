@@ -32,6 +32,7 @@ from sqlalchemy import select
 
 from syna import permissions
 from syna.db import after_outer_commit
+from syna.icons import StandardIcon
 from syna.mcp import content
 from syna.mcp.drawing import (
     FILLS,
@@ -57,6 +58,7 @@ from syna.mcp.tools import (
     _audit_write,
     _lines,
     _room_write,
+    _with_icon,
     tool,
 )
 from syna.pages.realtime import DocumentTooLarge, PageGone
@@ -64,6 +66,7 @@ from syna.permissions import Role
 from syna.whiteboards import service
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms
+from syna.whiteboards.schemas import WhiteboardUpdate
 from syna.whiteboards.service import WhiteboardAccess
 
 type Json = dict[str, Any]
@@ -119,6 +122,7 @@ def _summary(board: Whiteboard, names: Names) -> Json:
         "id": board.id,
         "uri": content.whiteboard_uri(board.id),
         "title": board.title,
+        "icon": board.icon,
         **names.where(board.workspace_id, board.project_id),
         "parent_page_id": board.readable_parent_id,
         "level": names.level(board.workspace_id, board.level_rank),
@@ -132,9 +136,8 @@ def _line(board: Whiteboard, names: Names) -> str:
     where = names.place(board.workspace_id, board.project_id)
     under = f", under page {board.readable_parent_id}" if board.readable_parent_id else ""
     level = names.level_name(board.workspace_id, board.level_rank)
-    return f"{board.title or '(untitled)'} [whiteboard, {where}{under}, {level}] " + (
-        content.whiteboard_uri(board.id)
-    )
+    title = _with_icon(board.icon, board.title or "(untitled)")
+    return f"{title} [whiteboard, {where}{under}, {level}] " + (content.whiteboard_uri(board.id))
 
 
 async def _names(call: Call, board: Whiteboard) -> Names:
@@ -199,14 +202,16 @@ async def list_whiteboards(call: Call, args: ListWhiteboards) -> Outcome:
                     "id": item.id,
                     "uri": content.whiteboard_uri(item.id),
                     "title": item.title,
+                    "icon": item.icon,
                     "level": names.level(access.workspace_id, item.level_rank),
                     "trashed_at": item.trashed_at,
                     "purge_at": item.purge_at,
                     "untrusted": True,
                 }
             )
+            title = _with_icon(item.icon, item.title or "(untitled)")
             lines.append(
-                f"- {item.title or '(untitled)'} [trashed {item.trashed_at:%Y-%m-%d}, deleted "
+                f"- {title} [trashed {item.trashed_at:%Y-%m-%d}, deleted "
                 f"for good {item.purge_at:%Y-%m-%d}] {content.whiteboard_uri(item.id)}"
             )
     else:
@@ -219,6 +224,7 @@ async def list_whiteboards(call: Call, args: ListWhiteboards) -> Outcome:
                     "id": board.id,
                     "uri": content.whiteboard_uri(board.id),
                     "title": board.title,
+                    "icon": board.icon,
                     "parent_page_id": board.parent_page_id,
                     "level": names.level(access.workspace_id, board.level_rank),
                     "version": board.version,
@@ -228,10 +234,8 @@ async def list_whiteboards(call: Call, args: ListWhiteboards) -> Outcome:
             )
             under = f", under page {board.parent_page_id}" if board.parent_page_id else ""
             level = names.level_name(access.workspace_id, board.level_rank)
-            lines.append(
-                f"- {board.title or '(untitled)'} [{level}{under}] "
-                f"{content.whiteboard_uri(board.id)}"
-            )
+            title = _with_icon(board.icon, board.title or "(untitled)")
+            lines.append(f"- {title} [{level}{under}] {content.whiteboard_uri(board.id)}")
     next_offset = args.offset + args.limit if more else None
     if next_offset is not None:
         lines.append(f"(More: call again with offset={next_offset}.)")
@@ -297,7 +301,7 @@ async def get_whiteboard(call: Call, args: GetWhiteboard) -> Outcome:
         data["text_truncated"] = len(text) > READ_TEXT_MAX_CHARS
     path = " / ".join([*(crumb.title or "(untitled)" for crumb in crumbs), board.title])
     lines = [
-        f"# {board.title or '(untitled)'}",
+        f"# {_with_icon(board.icon, board.title or '(untitled)')}",
         f"[whiteboard, {names.place(board.workspace_id, board.project_id)}, "
         f"{names.level_name(board.workspace_id, board.level_rank)}, version {row.version}"
         f"{', in the trash' if board.trashed_at else ''}] {content.whiteboard_uri(board.id)}",
@@ -321,6 +325,7 @@ async def get_whiteboard(call: Call, args: GetWhiteboard) -> Outcome:
 class CreateWhiteboard(Arguments):
     project_id: Id
     title: Title
+    icon: StandardIcon | None = Field(default=None, description="A standard emoji.")
     parent_id: Id | None = Field(
         default=None,
         description="Put it under this page of the project (not a database). Omit for the top "
@@ -354,6 +359,7 @@ async def create_whiteboard(call: Call, args: CreateWhiteboard) -> Outcome:
         call.session,
         access,
         title=args.title,
+        icon=args.icon,
         level_rank=args.level_rank,
         parent_page_id=args.parent_id,
         principal=call.principal,
@@ -384,7 +390,7 @@ async def rename_whiteboard(call: Call, args: RenameWhiteboard) -> Outcome:
     found = await service.get_whiteboard(
         call.session, call.principal, args.whiteboard_id, Role.EDITOR, in_trash=False
     )
-    await service.rename_whiteboard(call.session, found, args.title)
+    await service.update_whiteboard(call.session, found, WhiteboardUpdate(title=args.title))
     await _audit_write(
         call,
         workspace_id=found.whiteboard.workspace_id,
@@ -394,6 +400,38 @@ async def rename_whiteboard(call: Call, args: RenameWhiteboard) -> Outcome:
     board = await _fresh(call, args.whiteboard_id)
     names = await _names(call, board)
     return Outcome({"whiteboard": _summary(board, names)}, f"Renamed: {_line(board, names)}")
+
+
+class SetWhiteboardIcon(Arguments):
+    whiteboard_id: Id
+    icon: StandardIcon | None = Field(
+        default=None, description="A standard emoji, or null to remove it."
+    )
+
+
+@tool(
+    "set_whiteboard_icon",
+    SetWhiteboardIcon,
+    target="whiteboard",
+    writes=True,
+    description="Set or remove the emoji icon of a whiteboard you can edit.",
+)
+async def set_whiteboard_icon(call: Call, args: SetWhiteboardIcon) -> Outcome:
+    found = await service.get_whiteboard(
+        call.session, call.principal, args.whiteboard_id, Role.EDITOR, in_trash=False
+    )
+    await service.update_whiteboard(call.session, found, WhiteboardUpdate(icon=args.icon))
+    await _audit_write(
+        call,
+        workspace_id=found.whiteboard.workspace_id,
+        target_type="whiteboard",
+        target_id=args.whiteboard_id,
+    )
+    board = await _fresh(call, args.whiteboard_id)
+    names = await _names(call, board)
+    return Outcome(
+        {"whiteboard": _summary(board, names)}, f"Updated the icon: {_line(board, names)}"
+    )
 
 
 class MoveWhiteboard(Arguments):

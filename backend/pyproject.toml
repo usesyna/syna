@@ -40,6 +40,7 @@ dependencies = [
     "syna-connector-webhook",
     "uvicorn[standard]",
     "webauthn>=3.0.1",
+    "emoji>=2.15,<3",
 ]
 
 [project.scripts]

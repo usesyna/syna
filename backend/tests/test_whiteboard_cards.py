@@ -175,7 +175,10 @@ async def test_cards_resolve_for_each_reader_and_restricted_answers_like_missing
     spec = await page(owner, world.general, "Spec", level_rank=0, parent_id=parent["id"])
     await store(spec["id"], embed(str(uuid.uuid4())))
     deals = await database(owner, world.general, "Deals", level_rank=0)
-    sketch = await board(owner, world.general, "Sketch", level_rank=0, parent_page_id=parent["id"])
+    sketch = await board(
+        owner, world.general, "Sketch", level_rank=0, parent_page_id=parent["id"], icon="🎨"
+    )
+    hidden_board = await board(owner, world.general, "Restricted", level_rank=20, icon="🔐")
     hidden = await page(owner, world.general, "Layoffs", level_rank=20)
     secret = await page(owner, world.secret, "Acquisition", level_rank=0)
     foreign = await page(world.outsider, world.other_general, "Foreign", level_rank=0)
@@ -186,6 +189,7 @@ async def test_cards_resolve_for_each_reader_and_restricted_answers_like_missing
         card("page", spec["id"]),
         card("database", deals["id"]),
         card("whiteboard", sketch["id"]),
+        card("whiteboard", hidden_board["id"]),
         card("page", hidden["id"]),
         card("page", secret["id"]),
         card("page", foreign["id"]),
@@ -211,19 +215,19 @@ async def test_cards_resolve_for_each_reader_and_restricted_answers_like_missing
     assert seen["cards"][1]["kind"] == "database"
     assert seen["cards"][1]["title"] == "Deals"
     assert seen["cards"][1]["excerpt"] is None
-    assert seen["cards"][2]["title"] == "Sketch"
+    assert (seen["cards"][2]["title"], seen["cards"][2]["icon"]) == ("Sketch", "🎨")
     assert seen["cards"][2]["breadcrumbs"] == [
         {"id": parent["id"], "title": "Handbook", "icon": "📘"}
     ]
     # Above the clearance, in a private project, in another workspace, nonexistent: one answer.
     assert [card["title"] for card in seen["cards"][3:]] == ["Planning"]
     body = json.dumps(seen)
-    for title in ("Layoffs", "Acquisition", "Foreign", "Secret"):
+    for title in ("Layoffs", "Acquisition", "Foreign", "Secret", "Restricted"):
         assert title not in body
 
     # The owner reads all of this workspace, never the foreign page.
     states = [entry["state"] for entry in (await cards_of(owner.client, host))["cards"]]
-    assert states == ["available"] * 6
+    assert states == ["available"] * 7
 
 
 async def test_revocation_shows_at_once(world: World, db: AsyncSession) -> None:
@@ -253,7 +257,7 @@ async def test_a_trashed_target_reads_as_removed_and_purged_as_restricted(world:
     owner = world.owner
     host = await board(owner, world.general, "Planning", level_rank=0)
     spec = await page(owner, world.general, "Spec", level_rank=0)
-    sketch = await board(owner, world.general, "Sketch", level_rank=0)
+    sketch = await board(owner, world.general, "Sketch", level_rank=0, icon="🎨")
     await draw(owner, host, card("page", spec["id"]), card("whiteboard", sketch["id"]))
     await owner.client.delete(f"/pages/{spec['id']}")
     await owner.client.delete(f"/whiteboards/{sketch['id']}")
@@ -265,6 +269,7 @@ async def test_a_trashed_target_reads_as_removed_and_purged_as_restricted(world:
             ("removed", "Sketch"),
         ]
         assert [entry["can_restore"] for entry in seen] == [can_restore, can_restore]
+        assert seen[1]["icon"] is None
     # Restored, it is back.
     restored = await world.editor.client.post(f"/pages/{spec['id']}/restore")
     assert restored.status_code == 200, restored.text

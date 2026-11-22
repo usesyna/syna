@@ -47,7 +47,7 @@ export function WhiteboardTrashRow({
   const level = levels.data?.find((item) => item.rank === board.level_rank)
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3 last:border-b-0">
-      <BoardIcon className="text-fg-subtle" />
+      <BoardIcon icon={board.icon} className="text-fg-subtle" />
       <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <span className={board.title ? 'truncate font-semibold' : 'truncate text-fg-subtle'}>

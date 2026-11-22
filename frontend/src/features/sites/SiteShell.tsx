@@ -205,6 +205,11 @@ function SiteContent({
                 </nav>
               )}
               <h1 className="mb-6 font-display text-3xl leading-tight font-bold tracking-display text-balance sm:text-4xl">
+                {entry?.kind === 'whiteboard' && entry.icon ? (
+                  <span aria-hidden className="mr-2">
+                    {entry.icon}
+                  </span>
+                ) : null}
                 {entry ? entry.title || t('untitled') : data.title}
               </h1>
               {data.item && (

@@ -194,7 +194,7 @@ async def _resolve(
     if ids["whiteboard"]:
         scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
         rows = await session.execute(
-            select(Whiteboard, Project.name, Project.slug)
+            select(Whiteboard, Whiteboard.icon, Project.name, Project.slug)
             .join(
                 scope,
                 permissions.content_visible(
@@ -204,13 +204,14 @@ async def _resolve(
             .join(Project, Project.id == Whiteboard.project_id)
             .where(Whiteboard.id.in_(ids["whiteboard"]), Whiteboard.trashed_at.is_(None))
         )
-        for board, name, slug in rows:
+        for board, icon, name, slug in rows:
             if board.parent_page_id:
                 parents["whiteboard", board.id] = (board.project_id, board.parent_page_id)
             found["whiteboard", board.id] = FavouriteOut(
                 kind="whiteboard",
                 target_id=board.id,
                 title=board.title,
+                icon=icon,
                 project=FavouriteProject(id=board.project_id, name=name, slug=slug),
             )
 

@@ -26,6 +26,7 @@ const node = (id: string, patch: Partial<GraphNode> = {}): GraphNode => ({
   project_id: null,
   level_rank: 10,
   degree: null,
+  icon: null,
   ...patch,
 })
 const edge = (source: string, target: string, type: GraphEdge['type'] = 'links'): GraphEdge => ({

@@ -37,6 +37,7 @@ const board: WhiteboardNode = {
   project_id: 'p1',
   parent_id: 'host',
   title: 'Sketch',
+  icon: '🎨',
   level_rank: 0,
   has_children: false,
   has_preview: false,
@@ -73,7 +74,7 @@ describe('ChildPages', () => {
       page({ id: 'c', title: '', kind: 'database' }),
     ])
     const links = screen.getAllByRole('link')
-    expect(links.map((link) => link.textContent)).toEqual(['📌Plan', 'Sketch', 'Untitled'])
+    expect(links.map((link) => link.textContent)).toEqual(['📌Plan', '🎨Sketch', 'Untitled'])
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/w/acme/p/-/pages/a',
       '/w/acme/p/-/whiteboards/board',

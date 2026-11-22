@@ -73,7 +73,7 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
         label: item.title,
         group: page ? t('palette.pages') : t('palette.memories'),
         icon: board ? (
-          <BoardIcon className={iconSm} />
+          <BoardIcon icon={item.icon} className={iconSm} />
         ) : page ? (
           <PageIcon kind="doc" icon={item.icon} className={iconSm} />
         ) : (

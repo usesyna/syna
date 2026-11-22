@@ -31,6 +31,7 @@ READ_TOOLS = {"list_whiteboards", "get_whiteboard"}
 WRITE_TOOLS = {
     "create_whiteboard",
     "rename_whiteboard",
+    "set_whiteboard_icon",
     "move_whiteboard",
     "trash_whiteboard",
     "restore_whiteboard",
@@ -225,6 +226,38 @@ async def test_read_only_tokens_get_the_reading_tools_only(api: Api, world: Worl
     async with connect(await token(api, world.editor)) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
     assert names >= READ_TOOLS | WRITE_TOOLS
+
+
+async def test_an_editor_can_create_change_and_remove_a_board_icon(api: Api, world: World) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client,
+            "create_whiteboard",
+            project_id=world.general,
+            title="Map",
+            icon="🗺️",
+            level_rank=0,
+        )
+        board = created.data["whiteboard"]
+        assert board["icon"] == "🗺️"
+        listed = await ok(client, "list_whiteboards", project_id=world.general)
+        assert listed.data["whiteboards"][0]["icon"] == "🗺️"
+        changed = await ok(client, "set_whiteboard_icon", whiteboard_id=board["id"], icon="👩‍🎨")
+        assert changed.data["whiteboard"]["icon"] == "👩‍🎨"
+        invalid = await call(client, "set_whiteboard_icon", whiteboard_id=board["id"], icon="€")
+        assert invalid.error is not None
+
+        async with connect(await token(api, world.viewer)) as viewer:
+            read = await ok(viewer, "get_whiteboard", whiteboard_id=board["id"])
+            assert read.data["whiteboard"]["icon"] == "👩‍🎨"
+            refused = await call(
+                viewer, "set_whiteboard_icon", whiteboard_id=board["id"], icon=None
+            )
+            assert refused.error is not None
+
+        removed = await ok(client, "set_whiteboard_icon", whiteboard_id=board["id"], icon=None)
+        assert removed.data["whiteboard"]["icon"] is None
+        assert removed.data["whiteboard"]["title"] == "Map"
 
 
 # --- Finding and reading ------------------------------------------------------
@@ -513,6 +546,7 @@ async def test_a_move_that_widens_the_audience_is_left_to_a_person(api: Api, wor
 ROLE_REFUSALS = {
     "create_whiteboard": ("post", "/projects/{project}/whiteboards", {"title": "x"}),
     "rename_whiteboard": ("patch", "/whiteboards/{board}", {"title": "x"}),
+    "set_whiteboard_icon": ("patch", "/whiteboards/{board}", {"icon": "🎨"}),
     "move_whiteboard": ("post", "/whiteboards/{board}/move", {}),
     "trash_whiteboard": ("delete", "/whiteboards/{board}", None),
     "restore_whiteboard": ("post", "/whiteboards/{trashed}/restore", None),
@@ -537,6 +571,7 @@ async def test_a_viewer_is_refused_like_the_api_refuses_them(
     arguments = {
         "create_whiteboard": {"project_id": world.general, "title": "x"},
         "rename_whiteboard": {"whiteboard_id": board["id"], "title": "x"},
+        "set_whiteboard_icon": {"whiteboard_id": board["id"], "icon": "🎨"},
         "move_whiteboard": {"whiteboard_id": board["id"]},
         "trash_whiteboard": {"whiteboard_id": board["id"]},
         "restore_whiteboard": {"whiteboard_id": trashed["id"]},
@@ -969,6 +1004,7 @@ async def test_a_token_revoked_during_a_call_draws_and_changes_nothing(
     calls = {
         "create_whiteboard": ("create_whiteboard", {"project_id": world.general, "title": "Late"}),
         "rename_whiteboard": ("get_whiteboard", {**on_board, "title": "Late"}),
+        "set_whiteboard_icon": ("get_whiteboard", {**on_board, "icon": "🎨"}),
         "move_whiteboard": ("get_whiteboard", {**on_board, "parent_id": handbook["id"]}),
         "trash_whiteboard": ("get_whiteboard", on_board),
         "restore_whiteboard": ("get_whiteboard", {"whiteboard_id": old["id"]}),
@@ -1002,9 +1038,9 @@ async def test_a_token_revoked_during_a_call_draws_and_changes_nothing(
     async with connect(await token(api, world.editor)) as client:
         listed = await ok(client, "list_whiteboards", project_id=world.general)
         trash = await ok(client, "list_whiteboards", project_id=world.general, trash=True)
-    assert [(item["title"], item["parent_page_id"]) for item in listed.data["whiteboards"]] == [
-        ("Plan", None)
-    ]
+    assert [
+        (item["title"], item["parent_page_id"], item["icon"]) for item in listed.data["whiteboards"]
+    ] == [("Plan", None, None)]
     assert [item["title"] for item in trash.data["whiteboards"]] == ["Old"]
     assert list(await db.scalars(select(AuditEvent).where(AuditEvent.action == "mcp.write"))) == []
 

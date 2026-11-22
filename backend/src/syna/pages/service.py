@@ -258,6 +258,7 @@ async def list_children(
         scope = permissions.access_scope_cte(principal, project_id=project_id)
         boards = await session.scalars(
             select(Whiteboard)
+            .options(undefer(Whiteboard.icon))
             .join(
                 scope,
                 permissions.content_visible(
@@ -282,6 +283,7 @@ def whiteboard_node(board: Whiteboard) -> WhiteboardNode:
         project_id=board.project_id,
         parent_id=board.parent_page_id,
         title=board.title,
+        icon=board.icon,
         level_rank=board.level_rank,
         has_preview=board.preview_type is not None,
         version=board.version,

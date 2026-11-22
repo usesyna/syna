@@ -269,6 +269,13 @@ export function WhiteboardMentionView({ whiteboardId }: { whiteboardId: string }
       onClick={open}
       source="generic"
       icon={Presentation}
+      glyph={
+        board.icon ? (
+          <span aria-hidden className="text-[1.05em] leading-none">
+            {board.icon}
+          </span>
+        ) : undefined
+      }
       citeKey={board.title || t('untitled')}
       className={chipText}
     />

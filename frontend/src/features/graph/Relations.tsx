@@ -41,7 +41,7 @@ export function Relations({
                     'aria-[current=true]:bg-glass-selected aria-[current=true]:text-fg aria-[current=true]:shadow-lifted',
                   )}
                 >
-                  <NodeGlyph shape={shapeOf(node)} size={22} />
+                  <NodeGlyph shape={shapeOf(node)} icon={node.icon} size={22} />
                   <span className="min-w-0 flex-1 truncate">{node.label}</span>
                 </button>
               </li>

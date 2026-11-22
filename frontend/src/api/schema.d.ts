@@ -7215,7 +7215,7 @@ export interface paths {
     head?: never
     /**
      * Update Whiteboard
-     * @description Rename the whiteboard.
+     * @description Rename the whiteboard or change its icon. Omitted fields are left as they are.
      */
     patch: operations['update_whiteboard']
     trace?: never
@@ -14372,6 +14372,11 @@ export interface components {
        */
       degree: number | null
       /**
+       * Icon
+       * @description The emoji of a whiteboard.
+       */
+      icon: string | null
+      /**
        * Id
        * @description `<type>:<uuid>`, the id used by edges and neighbourhoods.
        */
@@ -18162,6 +18167,8 @@ export interface components {
     PageWhiteboard: {
       /** Has Preview */
       has_preview: boolean | null
+      /** Icon */
+      icon: string | null
       /** Level Rank */
       level_rank: number | null
       /** Project Id */
@@ -20401,7 +20408,7 @@ export interface components {
       chunk_id: string
       /**
        * Icon
-       * @description The emoji of the page the item mirrors, when it has one.
+       * @description The emoji of the page or whiteboard the item mirrors, when it has one.
        */
       icon: string | null
       /**
@@ -21323,7 +21330,7 @@ export interface components {
     SuggestionOut: {
       /**
        * Icon
-       * @description The emoji of the page the item mirrors, when it has one.
+       * @description The emoji of the page or whiteboard the item mirrors, when it has one.
        */
       icon: string | null
       /**
@@ -22079,6 +22086,8 @@ export interface components {
     }
     /** WhiteboardCreate */
     WhiteboardCreate: {
+      /** Icon */
+      icon?: string | null
       /**
        * Level Rank
        * @description Defaults to the level of the parent page, or to the default level of the project. Never below the level of the parent page.
@@ -22243,6 +22252,8 @@ export interface components {
       created_by_id: string | null
       /** Has Preview */
       has_preview: boolean
+      /** Icon */
+      icon: string | null
       /**
        * Id
        * Format: uuid
@@ -22312,6 +22323,8 @@ export interface components {
       has_children: false
       /** Has Preview */
       has_preview: boolean
+      /** Icon */
+      icon: string | null
       /**
        * Id
        * Format: uuid
@@ -22367,6 +22380,8 @@ export interface components {
       created_by_id: string | null
       /** Has Preview */
       has_preview: boolean
+      /** Icon */
+      icon: string | null
       /**
        * Id
        * Format: uuid
@@ -22469,6 +22484,8 @@ export interface components {
     }
     /** WhiteboardTrashed */
     WhiteboardTrashed: {
+      /** Icon */
+      icon: string | null
       /**
        * Id
        * Format: uuid
@@ -22497,8 +22514,13 @@ export interface components {
     }
     /** WhiteboardUpdate */
     WhiteboardUpdate: {
+      /**
+       * Icon
+       * @description Set to null to remove.
+       */
+      icon?: string | null
       /** Title */
-      title: string
+      title?: string
     }
     /** WorkerHeartbeat */
     WorkerHeartbeat: {

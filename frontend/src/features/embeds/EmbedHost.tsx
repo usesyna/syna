@@ -272,7 +272,7 @@ function WhiteboardPicker({
             {boards.map((board) => (
               <Choice
                 key={board.id}
-                icon={<BoardIcon />}
+                icon={<BoardIcon icon={board.icon} />}
                 label={board.title || tBoards('untitled')}
                 onSelect={() => onPick(board)}
               />

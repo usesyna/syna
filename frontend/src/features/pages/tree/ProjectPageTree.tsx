@@ -618,7 +618,10 @@ function BoardRow({
       onDrop={onDrop}
       onDragEnd={stopDragging}
     >
-      <BoardIcon className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-secondary-text" />
+      <BoardIcon
+        icon={board.icon}
+        className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-secondary-text"
+      />
       {renaming ? (
         <BoardRenameField board={board} onDone={() => setRenaming(false)} />
       ) : (

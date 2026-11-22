@@ -109,6 +109,7 @@ async def create_whiteboard(
         session,
         access,
         title=payload.title,
+        icon=payload.icon,
         level_rank=payload.level_rank,
         parent_page_id=payload.parent_page_id,
         principal=principal,
@@ -128,8 +129,8 @@ async def get_whiteboard(
 async def update_whiteboard(
     payload: WhiteboardUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> WhiteboardOut:
-    """Rename the whiteboard."""
-    await service.rename_whiteboard(session, found, payload.title)
+    """Rename the whiteboard or change its icon. Omitted fields are left as they are."""
+    await service.update_whiteboard(session, found, payload)
     await session.commit()
     return await _out(session, principal, found.whiteboard.id)
 

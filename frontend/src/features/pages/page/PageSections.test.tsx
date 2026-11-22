@@ -41,6 +41,7 @@ const child = (over: Partial<PageNode>): PageNode => ({
 
 const board: WhiteboardNode = {
   node: 'whiteboard',
+  icon: '🎨',
   id: 'board',
   project_id: 'p1',
   parent_id: 'host',
@@ -109,6 +110,7 @@ describe('the sections under a page', () => {
     expect(links[0]).toHaveTextContent('Plan')
     expect(links[0]).toHaveTextContent('Handbook')
     expect(links[1]).toHaveTextContent('Sketch')
+    expect(links[1]).toHaveTextContent('🎨')
   })
 
   it('counts only what the list holds, without telling about what is hidden', () => {

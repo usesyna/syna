@@ -5,7 +5,7 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Uuid, delete, func, null, select, update
+from sqlalchemy import Uuid, delete, func, inspect, null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime, weblinks
@@ -372,6 +372,11 @@ async def _withdraw_board_write(session, dep):
     board, state = row
     if dep.element_ids is None:
         board.title = ""
+        # Earlier data migrations also withdraw writes, before the icon column exists.
+        connection = await session.connection()
+        columns = await connection.run_sync(lambda sync: inspect(sync).get_columns("whiteboards"))
+        if any(column["name"] == "icon" for column in columns):
+            board.icon = None
     board.preview = board.preview_type = None
     doc = document.load(state)
     scene = drawing.scene(doc)

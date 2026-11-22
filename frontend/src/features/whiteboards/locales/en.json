@@ -39,6 +39,7 @@
     "raised": "The page it goes into is {{level}}, so this whiteboard becomes {{level}} too. Fewer people may be able to open it."
   },
   "board": {
+    "iconFailed": "Could not update the whiteboard icon",
     "titleLabel": "Title",
     "loading": "Loading the whiteboard",
     "opening": "Opening the board",

@@ -51,6 +51,7 @@ class WhiteboardNode(BaseModel):
     project_id: uuid.UUID
     parent_id: uuid.UUID = Field(description="The page the whiteboard is nested under.")
     title: str = Field(description="May be empty: the whiteboard is untitled.")
+    icon: str | None
     level_rank: int
     has_children: Literal[False] = False
     has_preview: bool
@@ -444,6 +445,7 @@ class PageWhiteboard(BaseModel):
     state: ReferenceState
     project_id: uuid.UUID | None = None
     title: str | None = None
+    icon: str | None = None
     level_rank: int | None = None
     version: int | None = Field(default=None, description="Changes when the scene changes.")
     has_preview: bool | None = None

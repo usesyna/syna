@@ -431,8 +431,8 @@ async def test_a_cut_neighbourhood_never_hints_at_hidden_edges(
 
 async def test_whiteboards_and_database_rows_are_nodes(world: World, db: AsyncSession) -> None:
     owner = world.owner
-    board = await create_board(owner, world.general, "Architecture", level_rank=0)
-    hidden_board = await create_board(owner, world.general, "Reorg", level_rank=30)
+    board = await create_board(owner, world.general, "Architecture", level_rank=0, icon="🏗️")
+    hidden_board = await create_board(owner, world.general, "Reorg", level_rank=30, icon="🔐")
     customers = await create_database(owner, world.general, "Customers", level_rank=0)
     row = await create_row(owner, customers, "Acme Corp")
     hidden_row = await create_row(owner, customers, "Hidden Corp", level_rank=30)
@@ -445,7 +445,7 @@ async def test_whiteboards_and_database_rows_are_nodes(world: World, db: AsyncSe
     assert (f"page:{page['id']}", f"whiteboard:{board['id']}", "links") in edges(graph)
     assert f"whiteboard:{hidden_board['id']}" not in ids(graph)
     node = next(node for node in graph["nodes"] if node["type"] == "whiteboard")
-    assert (node["label"], node["kind"]) == ("Architecture", "whiteboard")
+    assert (node["label"], node["kind"], node["icon"]) == ("Architecture", "whiteboard", "🏗️")
     database = await around(world.editor, world, f"page:{customers['id']}")
     assert edges(database) >= {(f"page:{row['id']}", f"page:{customers['id']}", "parent")}
     assert f"page:{hidden_row['id']}" not in ids(database)

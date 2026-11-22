@@ -80,6 +80,8 @@ class Whiteboard(ChangeSequence, Base):
     # Order among the children of the page, pages and whiteboards together; ties by id.
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     title: Mapped[str] = mapped_column(String(255), server_default="")
+    # Earlier data migrations still load this model before the icon column exists.
+    icon: Mapped[str | None] = mapped_column(String(64), deferred=True)
     level_rank: Mapped[int] = mapped_column(Integer)
 
     # The Yjs document as one merged update. NULL until the first edit.
@@ -110,7 +112,7 @@ class Whiteboard(ChangeSequence, Base):
     updated_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
-    # Last change of the title or the content.
+    # Last change of the title, icon or content.
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), sort_order=101
     )

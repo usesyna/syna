@@ -84,7 +84,7 @@ export function ChildPages() {
                     className={cn(iconSm, 'text-fg-subtle')}
                   />
                 ) : (
-                  <BoardIcon className={cn(iconSm, 'text-fg-subtle')} />
+                  <BoardIcon icon={node.icon} className={cn(iconSm, 'text-fg-subtle')} />
                 )}
                 <span
                   className={cn(

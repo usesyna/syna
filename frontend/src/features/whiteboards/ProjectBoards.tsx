@@ -112,6 +112,7 @@ function BoardCard({ href, board, level }: { href: string; board: Whiteboard; le
         </span>
         <span className="grid gap-0.5 px-0.5">
           <span className="flex min-w-0 items-center gap-2">
+            {board.icon ? <BoardIcon icon={board.icon} /> : null}
             <span
               className={cn(
                 'min-w-0 flex-1 truncate text-sm font-semibold',

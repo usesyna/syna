@@ -77,7 +77,14 @@ from syna import derived, llm, permissions
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
-from syna.memory.models import WHITEBOARD_SOURCE_TYPE, FactOrigin, MemoryItem, MemoryKind, mirrored
+from syna.memory.models import (
+    WHITEBOARD_SOURCE_TYPE,
+    FactOrigin,
+    MemoryItem,
+    MemoryKind,
+    Mirrored,
+    mirrored,
+)
 from syna.pages.models import Page, PageKind, VerificationState
 from syna.pages.verification import state_column
 from syna.permissions import Principal, Role
@@ -96,6 +103,7 @@ from syna.search.text import (
     text_query,
     title_matches,
 )
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, ProjectVisibility, Workspace
 from syna.workspaces.settings import get_settings
 
@@ -914,7 +922,7 @@ async def search(
         workspaces=_counted(Counter(row.workspace_id for row in shown), workspace_names),
     )
     terms = _highlighted(query, match)
-    icons = await _page_icons(session, principal, page)
+    icons = await _content_icons(session, principal, page)
     hits = [
         _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons)
         for row in page
@@ -922,34 +930,40 @@ async def search(
     return SearchResults(hits, mode, notice, next_cursor, facets)
 
 
-async def _page_icons(
+async def _content_icons(
     session: AsyncSession, principal: Principal, rows: Sequence
-) -> dict[uuid.UUID, str]:
-    """The icons of the pages that these readable hits mirror and already name.
-
-    Only a page the hit names, in the hit's own project, not in the trash, and that
-    the caller opens now: the page may have been raised or moved since its item was
-    read, and its icon then says nothing.
-    """
-    named = {(mirrored(row).page_id, row.project_id) for row in rows if mirrored(row).page_id}
-    if not named:
-        return {}
+) -> dict[tuple[Mirrored, uuid.UUID], str]:
+    """Resolve icons only for live targets the caller can still read in the hit's project."""
+    named = {(mirrored(row), row.project_id) for row in rows}
     scope = permissions.access_scope_cte(principal)
-    found = await session.execute(
-        select(Page.id, Page.project_id, Page.icon)
-        .join(
-            scope,
-            permissions.content_visible(
-                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
-            ),
-        )
-        .where(
-            Page.id.in_({page_id for page_id, _ in named}),
-            Page.icon.is_not(None),
-            Page.trashed_at.is_(None),
-        )
-    )
-    return {page_id: icon for page_id, project_id, icon in found if (page_id, project_id) in named}
+    queries = []
+    for model, is_board in ((Page, False), (Whiteboard, True)):
+        ids = {target.whiteboard_id if is_board else target.page_id for target, _ in named}
+        ids.discard(None)
+        if ids:
+            queries.append(
+                select(model.id, model.project_id, model.icon, literal(is_board))
+                .join(
+                    scope,
+                    permissions.content_visible(
+                        principal,
+                        scope,
+                        model.project_id,
+                        model.level_rank,
+                        audience_id=Page.audience_id if model is Page else None,
+                    ),
+                )
+                .where(model.id.in_(ids), model.icon.is_not(None), model.trashed_at.is_(None))
+            )
+    if not queries:
+        return {}
+    found = await session.execute(union_all(*queries))
+    icons = {}
+    for target_id, project_id, icon, is_board in found:
+        target = Mirrored(whiteboard_id=target_id) if is_board else Mirrored(page_id=target_id)
+        if (target, project_id) in named:
+            icons[target, project_id] = icon
+    return icons
 
 
 _HIT_COLUMNS = (
@@ -1022,8 +1036,9 @@ def _hit(
     terms: list[str],
     project_names: dict[uuid.UUID, str],
     workspace_names: dict[uuid.UUID, str],
-    icons: dict[uuid.UUID, str],
+    icons: dict[tuple[Mirrored, uuid.UUID], str],
 ) -> SearchHit:
+    target = mirrored(row)
     return SearchHit(
         item_id=row.item_id,
         chunk_id=row.chunk_id,
@@ -1034,8 +1049,8 @@ def _hit(
         project_name=project_names.get(row.project_id, ""),
         title=row.title,
         url=row.url,
-        page_id=mirrored(row).page_id,
-        whiteboard_id=mirrored(row).whiteboard_id,
+        page_id=target.page_id,
+        whiteboard_id=target.whiteboard_id,
         source_type=row.source_type,
         item_type=row.item_type,
         level_rank=row.level_rank,
@@ -1046,7 +1061,7 @@ def _hit(
         verified=row.verified,
         snippet=snippet(row.body, terms),
         score=score,
-        icon=icons.get(mirrored(row).page_id) if mirrored(row).page_id else None,
+        icon=icons.get((target, row.project_id)),
         audience_id=row.audience_id,
         page_verification=row.page_verification,
     )
@@ -1480,7 +1495,7 @@ async def suggest(
         .limit(min(limit, MAX_SUGGESTIONS))
     )
     items = list(rows)
-    icons = await _page_icons(session, principal, [item for item, _ in items])
+    icons = await _content_icons(session, principal, [item for item, _ in items])
     workspace_names = {workspace.id: workspace.name for workspace in workspaces}
     project_names = dict(
         (
@@ -1509,7 +1524,7 @@ async def suggest(
             private=item.audience_id is not None,
             origin=item.origin,
             verified=item.verified,
-            icon=icons.get(mirrored(item).page_id) if mirrored(item).page_id else None,
+            icon=icons.get((mirrored(item), item.project_id)),
             page_verification=state,
         )
         for item, state in items

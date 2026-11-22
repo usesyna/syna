@@ -18,7 +18,7 @@ from pycrdt import Doc
 from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import with_expression
+from sqlalchemy.orm import undefer, with_expression
 
 from syna import events, jobs, permissions
 from syna.auth.models import User
@@ -47,6 +47,7 @@ from syna.whiteboards.schemas import (
     WhiteboardLevelChange,
     WhiteboardOut,
     WhiteboardTrashed,
+    WhiteboardUpdate,
 )
 from syna.workspaces.models import Project, Role
 from syna.workspaces.schemas import ContentMoveChange
@@ -118,6 +119,7 @@ async def find_whiteboard(
     row = (
         await session.execute(
             visible_whiteboards(principal)
+            .options(undefer(Whiteboard.icon))
             .where(Whiteboard.id == whiteboard_id)
             .execution_options(populate_existing=True)
         )
@@ -163,6 +165,7 @@ def whiteboard_out(found: WhiteboardAccess) -> WhiteboardOut:
         parent_page_id=board.readable_parent_id,
         position=board.position,
         title=board.title,
+        icon=board.icon,
         level_rank=board.level_rank,
         version=board.version,
         has_preview=board.preview_type is not None,
@@ -182,6 +185,7 @@ async def list_whiteboards(
     """The whiteboards of a project the caller can open, most recently changed first."""
     rows = await session.execute(
         visible_whiteboards(principal, project_id=project_id)
+        .options(undefer(Whiteboard.icon))
         .where(Whiteboard.trashed_at.is_(None))
         .order_by(Whiteboard.updated_at.desc(), Whiteboard.id)
     )
@@ -382,6 +386,7 @@ async def create_whiteboard(
     *,
     title: str,
     level_rank: int | None,
+    icon: str | None = None,
     parent_page_id: uuid.UUID | None = None,
     principal: Principal | None = None,
 ) -> Whiteboard:
@@ -419,6 +424,7 @@ async def create_whiteboard(
         parent_page_id=parent_page_id,
         position=position,
         title=title,
+        icon=icon,
         level_rank=level_rank,
         created_by_id=access.user_id,
         updated_by_id=access.user_id,
@@ -442,24 +448,40 @@ async def create_whiteboard(
     return board
 
 
-async def rename_whiteboard(session: AsyncSession, found: WhiteboardAccess, title: str) -> None:
+async def update_whiteboard(
+    session: AsyncSession, found: WhiteboardAccess, changes: WhiteboardUpdate
+) -> None:
     found = await _fresh(session, found)
     board = found.whiteboard
-    if title == board.title:
+    renamed = "title" in changes.model_fields_set and changes.title != board.title
+    icon_changed = "icon" in changes.model_fields_set and changes.icon != board.icon
+    if not (renamed or icon_changed):
         return
-    board.title = title
+    if renamed:
+        board.title = changes.title
+    if icon_changed:
+        board.icon = changes.icon
     board.updated_at = datetime.now(UTC)
     board.updated_by_id = found.access.user_id
     await session.flush()
-    await _mirror(session, board, await _text(session, board))
-    await events.emit(
-        session,
-        "whiteboard.rename",
-        workspace_id=board.workspace_id,
-        target_type="whiteboard",
-        target_id=board.id,
-        payload={"title": title},
-    )
+    if renamed:
+        await _mirror(session, board, await _text(session, board))
+        await events.emit(
+            session,
+            "whiteboard.rename",
+            workspace_id=board.workspace_id,
+            target_type="whiteboard",
+            target_id=board.id,
+            payload={"title": board.title},
+        )
+    if icon_changed:
+        await events.emit(
+            session,
+            "whiteboard.change_icon",
+            workspace_id=board.workspace_id,
+            target_type="whiteboard",
+            target_id=board.id,
+        )
 
 
 async def _image_ids(session: AsyncSession, whiteboard_id: uuid.UUID) -> list[uuid.UUID]:
@@ -742,6 +764,7 @@ async def list_trash(
     """
     rows = await session.execute(
         visible_whiteboards(principal, project_id=project_id)
+        .options(undefer(Whiteboard.icon))
         .outerjoin(Page, Page.id == Whiteboard.parent_page_id)
         .where(
             Whiteboard.trashed_at.is_not(None),
@@ -754,6 +777,7 @@ async def list_trash(
             id=board.id,
             project_id=board.project_id,
             title=board.title,
+            icon=board.icon,
             level_rank=board.level_rank,
             trashed_at=board.trashed_at,
             purge_at=board.trashed_at + TRASH_RETENTION,

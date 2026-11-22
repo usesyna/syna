@@ -220,7 +220,7 @@ function useDrawn(
     const name = item.title || tBoards('untitled')
     return {
       name,
-      icon: <BoardIcon />,
+      icon: <BoardIcon icon={item.icon} />,
       href: whiteboardPaths.board(ws, project?.slug ?? '', item.target_id),
       current: whiteboardIdIn(pathname) === item.target_id,
       kind: t('favourites.kinds.whiteboard'),

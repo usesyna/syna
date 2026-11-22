@@ -15,6 +15,7 @@ interface Hit {
   title: string
   detail: string | null
   shape: NodeShape | null
+  icon?: string | null
   /** In the graph on screen: found there, not opened anew. */
   local: boolean
 }
@@ -47,6 +48,7 @@ export function NodeSearch({
     title: labelOf(node),
     detail: t(`shapes.${shapeOf(node)}`),
     shape: shapeOf(node),
+    icon: node.icon,
     local: true,
   }))
   const seen = new Set(nearby.map((hit) => hit.id))
@@ -60,7 +62,8 @@ export function NodeSearch({
           : graphNodeId('item', hit.item_id),
       title: hit.title ?? '',
       detail: hit.project_name,
-      shape: null,
+      shape: hit.whiteboard_id ? ('whiteboard' as const) : null,
+      icon: hit.whiteboard_id ? hit.icon : null,
       local: false,
     }))
     .filter((hit) => (seen.has(hit.id) ? false : (seen.add(hit.id), true)))
@@ -143,7 +146,7 @@ export function NodeSearch({
                     'mt-1 border-t border-glass-divider pt-2',
                 )}
               >
-                {hit.shape ? <NodeGlyph shape={hit.shape} size={20} /> : null}
+                {hit.shape ? <NodeGlyph shape={hit.shape} icon={hit.icon} size={20} /> : null}
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium text-fg">{hit.title || '—'}</span>
                   <span className="truncate text-xs text-fg-subtle">

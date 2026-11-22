@@ -127,7 +127,7 @@ export function PageSubpages({ workspace, page }: { workspace: Workspace; page: 
               ) : (
                 <PageLinkRow
                   to={whiteboardPaths.board(workspace.slug, slug, node.id)}
-                  icon={<BoardIcon className={cn(iconSm, 'text-fg-subtle')} />}
+                  icon={<BoardIcon icon={node.icon} className={cn(iconSm, 'text-fg-subtle')} />}
                   title={node.title || tBoards('untitled')}
                   untitled={!node.title}
                   place={place?.name}

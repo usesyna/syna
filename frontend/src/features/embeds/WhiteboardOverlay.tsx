@@ -144,7 +144,7 @@ function Board({ board, onClose }: { board: Whiteboard; onClose: () => void }) {
   return (
     <>
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-glass-divider px-3">
-        <BoardIcon className="size-4 text-fg-subtle" />
+        <BoardIcon icon={board.icon} className="size-4 text-fg-subtle" />
         <DialogPrimitive.Title className="min-w-0 truncate text-sm font-semibold">
           {title}
         </DialogPrimitive.Title>

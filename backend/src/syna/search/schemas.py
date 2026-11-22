@@ -83,7 +83,8 @@ class SearchHitOut(BaseModel):
     score: float
 
     icon: str | None = Field(
-        default=None, description="The emoji of the page the item mirrors, when it has one."
+        default=None,
+        description="The emoji of the page or whiteboard the item mirrors, when it has one.",
     )
 
     @classmethod
@@ -185,7 +186,8 @@ class SuggestionOut(BaseModel):
     page_verification: VerificationState | None = None
 
     icon: str | None = Field(
-        default=None, description="The emoji of the page the item mirrors, when it has one."
+        default=None,
+        description="The emoji of the page or whiteboard the item mirrors, when it has one.",
     )
 
     @classmethod

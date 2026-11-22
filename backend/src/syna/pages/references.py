@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from syna import derived, permissions
 from syna.audiences.models import AudienceMember
@@ -282,6 +283,7 @@ async def readable_whiteboards(
     whiteboard_ids: list[uuid.UUID],
     *,
     workspace_id: uuid.UUID | None = None,
+    include_icon: bool = False,
 ) -> dict[uuid.UUID, Whiteboard]:
     """The whiteboards among ``whiteboard_ids`` the caller can open, trashed or not.
 
@@ -302,6 +304,8 @@ async def readable_whiteboards(
     )
     if workspace_id is not None:
         query = query.where(Whiteboard.workspace_id == workspace_id)
+    if include_icon:
+        query = query.options(undefer(Whiteboard.icon))
     return {board.id: board for board in await session.scalars(query)}
 
 
@@ -318,7 +322,7 @@ async def resolve_whiteboards(
     read. Other targets are omitted.
     """
     readable = await readable_whiteboards(
-        session, principal, whiteboard_ids, workspace_id=workspace_id
+        session, principal, whiteboard_ids, workspace_id=workspace_id, include_icon=True
     )
     resolved = []
     for board_id in whiteboard_ids:
@@ -330,6 +334,7 @@ async def resolve_whiteboards(
                     state=ReferenceState.AVAILABLE,
                     project_id=board.project_id,
                     title=board.title,
+                    icon=board.icon,
                     level_rank=board.level_rank,
                     version=board.version,
                     has_preview=board.preview_type is not None,

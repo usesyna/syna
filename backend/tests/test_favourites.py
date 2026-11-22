@@ -112,7 +112,9 @@ async def test_pages_databases_whiteboards_and_direct_conversations_say_where_th
     team = await page(world.editor, world.general, "Team")
     notes = await page(world.editor, world.general, "Notes", parent_id=team["id"], icon="📒")
     table = await page(world.editor, world.general, "Hiring", kind="database")
-    sketch = await board(world.editor, world.general, "Sketch", parent_page_id=notes["id"])
+    sketch = await board(
+        world.editor, world.general, "Sketch", parent_page_id=notes["id"], icon="🎨"
+    )
     direct = await open_direct(world.editor, world.acme, world.viewer)
     for kind, target in [
         ("page", notes["id"]),
@@ -140,7 +142,7 @@ async def test_pages_databases_whiteboards_and_direct_conversations_say_where_th
     assert [(item["title"], item["path"], item["icon"], item["page_kind"]) for item in items] == [
         ("Notes", ["Team"], "📒", "doc"),
         ("Hiring", [], None, "database"),
-        ("Sketch", ["Team", "Notes"], None, None),
+        ("Sketch", ["Team", "Notes"], "🎨", None),
         ("", [], None, None),
     ]
     assert (items[3]["conversation_kind"], items[3]["project"]) == ("direct", None)
@@ -436,6 +438,8 @@ async def test_a_guest_keeps_only_their_conversations(api: Api, world: World) ->
     guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
     await add(guest, world.acme, "conversation", channel["id"])
     await add(guest, world.acme, "project", world.general, expected=404)
+    sketch = await board(world.owner, world.general, "Sketch", level_rank=0, icon="🎨")
+    await add(guest, world.acme, "whiteboard", sketch["id"], expected=404)
     assert await favourites(guest, world.acme) == [("conversation", "project-x")]
 
 

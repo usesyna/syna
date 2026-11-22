@@ -39,7 +39,7 @@ export function EmbeddedList({ workspace, pageId }: { workspace: Workspace; page
         return {
           key: board.whiteboard_id,
           href: home ? whiteboardPaths.board(workspace.slug, home.slug, board.whiteboard_id) : null,
-          icon: <BoardIcon className={cn(iconSm, 'text-fg-subtle')} />,
+          icon: <BoardIcon icon={board.icon} className={cn(iconSm, 'text-fg-subtle')} />,
           title: board.title || tBoards('untitled'),
           project: home?.name,
         }

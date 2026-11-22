@@ -87,7 +87,7 @@ export function TargetPicker({
       kind: 'whiteboard',
       id: board.id,
       title: board.title,
-      icon: null,
+      icon: board.icon,
       projectId: board.project_id,
     }))
   const allDatabases: Row[] = (databases.data ?? []).map((database) => ({
@@ -171,7 +171,7 @@ export function TargetPicker({
                 key={row.id}
                 icon={
                   row.kind === 'whiteboard' ? (
-                    <BoardIcon />
+                    <BoardIcon icon={row.icon} />
                   ) : (
                     <PageIcon kind={row.kind === 'database' ? 'database' : 'doc'} icon={row.icon} />
                   )

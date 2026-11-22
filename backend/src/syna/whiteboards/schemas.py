@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from syna.icons import StandardIcon
 from syna.memory.access import ReferenceState
 from syna.pages.schemas import PageBreadcrumb
 from syna.workspaces.models import Role
@@ -24,6 +25,7 @@ class WhiteboardOut(BaseModel):
         "meaningless at the top level."
     )
     title: str = Field(description="May be empty: the whiteboard is untitled.")
+    icon: str | None
     level_rank: int
     version: int = Field(description="Version of the stored content.")
     has_preview: bool
@@ -43,6 +45,7 @@ class WhiteboardOut(BaseModel):
 
 class WhiteboardCreate(BaseModel):
     title: Title = ""
+    icon: StandardIcon | None = None
     level_rank: int | None = Field(
         default=None,
         description="Defaults to the level of the parent page, or to the default level of the "
@@ -56,7 +59,8 @@ class WhiteboardCreate(BaseModel):
 
 
 class WhiteboardUpdate(BaseModel):
-    title: Title
+    title: Title = ""
+    icon: StandardIcon | None = Field(default=None, description="Set to null to remove.")
 
 
 class WhiteboardMove(BaseModel):
@@ -129,6 +133,7 @@ class WhiteboardTrashed(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
     title: str
+    icon: str | None
     level_rank: int
     trashed_at: datetime
     purge_at: datetime = Field(description="When the whiteboard is deleted for good.")

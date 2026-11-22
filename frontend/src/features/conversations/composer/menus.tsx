@@ -257,7 +257,7 @@ export function ComposerMenus({
             title: item.title || t('composer.untitled'),
             group: page ? t('composer.pages') : t('composer.memories'),
             icon: board ? (
-              <BoardIcon className={cn(iconSm, 'text-fg-subtle')} />
+              <BoardIcon icon={item.icon} className={cn(iconSm, 'text-fg-subtle')} />
             ) : page ? (
               <PageIcon kind="doc" icon={item.icon} className={cn(iconSm, 'text-fg-subtle')} />
             ) : (

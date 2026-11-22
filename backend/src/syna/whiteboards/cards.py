@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlalchemy import case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, undefer
 
 from syna import derived, limits, permissions
 from syna.memory.access import ReferenceState
@@ -123,9 +123,9 @@ async def resolve_cards(
                 parents[page.id] = page.parent_id
     if board_ids:
         rows = await session.execute(
-            visible_whiteboards(principal).where(
-                Whiteboard.id.in_(board_ids), Whiteboard.workspace_id == workspace_id
-            )
+            visible_whiteboards(principal)
+            .options(undefer(Whiteboard.icon))
+            .where(Whiteboard.id.in_(board_ids), Whiteboard.workspace_id == workspace_id)
         )
         for row in rows:
             board: Whiteboard = row.Whiteboard
@@ -133,7 +133,7 @@ async def resolve_cards(
                 "kind": "whiteboard",
                 "trashed": board.trashed_at is not None,
                 "title": board.title,
-                "icon": None,
+                "icon": board.icon if board.trashed_at is None else None,
                 "level_rank": board.level_rank,
                 "project_id": board.project_id,
                 "updated_at": board.updated_at,
@@ -230,6 +230,7 @@ async def boards_showing(
     )
     rows = await session.execute(
         visible_whiteboards(principal)
+        .options(undefer(Whiteboard.icon))
         .where(
             Whiteboard.id.in_(showing),
             Whiteboard.id != target.id,
@@ -248,7 +249,7 @@ def backlink(board: Whiteboard) -> PageBacklink:
         project_id=board.project_id,
         kind=PageKind.WHITEBOARD,
         title=board.title,
-        icon=None,
+        icon=board.icon,
         level_rank=board.level_rank,
         updated_at=board.updated_at,
     )

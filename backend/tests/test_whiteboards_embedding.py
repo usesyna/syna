@@ -120,7 +120,7 @@ async def test_references_resolve_an_embedded_whiteboard_for_who_may_read_it(
     world: World, api: Api
 ) -> None:
     host = await page(world.owner, world.general, "Host", level_rank=0)
-    open_board = await board(world.owner, world.general, "Open", level_rank=0)
+    open_board = await board(world.owner, world.general, "Open", level_rank=0, icon="🎨")
     hidden = await board(world.owner, world.general, "Hidden", level_rank=20)
     secret = await board(world.owner, world.secret, "Secret", level_rank=0)
     foreign = await board(world.outsider, world.other_general, "Foreign", level_rank=0)
@@ -140,6 +140,7 @@ async def test_references_resolve_an_embedded_whiteboard_for_who_may_read_it(
         "state": "available",
         "project_id": world.general,
         "title": "Open",
+        "icon": "🎨",
         "level_rank": 0,
         "version": 0,
         "has_preview": False,
@@ -154,7 +155,8 @@ async def test_references_resolve_an_embedded_whiteboard_for_who_may_read_it(
     ]
     # A trashed whiteboard reads as removed to who can see the trash; purged, as restricted.
     await world.owner.client.delete(f"/whiteboards/{open_board['id']}")
-    assert (await embedded(world.viewer, host["id"]))[0]["state"] == "removed"
+    removed = (await embedded(world.viewer, host["id"]))[0]
+    assert (removed["state"], removed["icon"]) == ("removed", None)
     await world.owner.client.post(f"/whiteboards/{open_board['id']}/purge")
     assert await embedded(world.viewer, host["id"]) == []
 

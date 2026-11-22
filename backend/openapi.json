@@ -13946,6 +13946,18 @@
             "description": "Overview only: visible edges of the node.",
             "title": "Degree"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The emoji of a whiteboard.",
+            "title": "Icon"
+          },
           "id": {
             "description": "`<type>:<uuid>`, the id used by edges and neighbourhoods.",
             "title": "Id",
@@ -14023,6 +14035,7 @@
           "item_type",
           "project_id",
           "level_rank",
+          "icon",
           "degree"
         ],
         "title": "GraphNode",
@@ -23046,6 +23059,17 @@
             ],
             "title": "Has Preview"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "level_rank": {
             "anyOf": [
               {
@@ -23107,6 +23131,7 @@
           "state",
           "project_id",
           "title",
+          "icon",
           "level_rank",
           "version",
           "has_preview"
@@ -28396,7 +28421,7 @@
                 "type": "null"
               }
             ],
-            "description": "The emoji of the page the item mirrors, when it has one.",
+            "description": "The emoji of the page or whiteboard the item mirrors, when it has one.",
             "title": "Icon"
           },
           "item_id": {
@@ -30856,7 +30881,7 @@
                 "type": "null"
               }
             ],
-            "description": "The emoji of the page the item mirrors, when it has one.",
+            "description": "The emoji of the page or whiteboard the item mirrors, when it has one.",
             "title": "Icon"
           },
           "item_id": {
@@ -32674,6 +32699,19 @@
       },
       "WhiteboardCreate": {
         "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "level_rank": {
             "anyOf": [
               {
@@ -32961,6 +32999,17 @@
             "title": "Has Preview",
             "type": "boolean"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -33065,6 +33114,7 @@
           "parent_page_id",
           "position",
           "title",
+          "icon",
           "level_rank",
           "version",
           "has_preview",
@@ -33094,6 +33144,17 @@
           "has_preview": {
             "title": "Has Preview",
             "type": "boolean"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "id": {
             "format": "uuid",
@@ -33143,6 +33204,7 @@
           "project_id",
           "parent_id",
           "title",
+          "icon",
           "level_rank",
           "has_children",
           "has_preview",
@@ -33182,6 +33244,17 @@
           "has_preview": {
             "title": "Has Preview",
             "type": "boolean"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "id": {
             "format": "uuid",
@@ -33276,6 +33349,7 @@
           "parent_page_id",
           "position",
           "title",
+          "icon",
           "level_rank",
           "version",
           "has_preview",
@@ -33363,6 +33437,17 @@
       },
       "WhiteboardTrashed": {
         "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -33397,6 +33482,7 @@
           "id",
           "project_id",
           "title",
+          "icon",
           "level_rank",
           "trashed_at",
           "purge_at"
@@ -33406,15 +33492,26 @@
       },
       "WhiteboardUpdate": {
         "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set to null to remove.",
+            "title": "Icon"
+          },
           "title": {
             "maxLength": 255,
             "title": "Title",
             "type": "string"
           }
         },
-        "required": [
-          "title"
-        ],
         "title": "WhiteboardUpdate",
         "type": "object"
       },
@@ -70977,7 +71074,7 @@
         ]
       },
       "patch": {
-        "description": "Rename the whiteboard.",
+        "description": "Rename the whiteboard or change its icon. Omitted fields are left as they are.",
         "operationId": "update_whiteboard",
         "parameters": [
           {

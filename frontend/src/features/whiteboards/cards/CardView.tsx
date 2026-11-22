@@ -27,8 +27,8 @@ export interface CardsValue {
 export const CardsContext = createContext<CardsValue | null>(null)
 
 function KindIcon({ card, className }: { card: BoardCard | CardTarget; className?: string }) {
-  if (card.kind === 'whiteboard') return <BoardIcon className={className} />
   const icon = 'icon' in card ? card.icon : null
+  if (card.kind === 'whiteboard') return <BoardIcon icon={icon} className={className} />
   return (
     <PageIcon
       kind={card.kind === 'database' ? 'database' : 'doc'}

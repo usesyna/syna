@@ -14,7 +14,6 @@ only with a token created with the conversations option.
 """
 
 import dataclasses
-import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -22,7 +21,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pycrdt import Doc
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import to_json
 from sqlalchemy import BigInteger, Select, String, case, event, func, or_, select, tuple_, update
 from sqlalchemy import text as sql_text
@@ -38,6 +37,7 @@ from syna.databases.compute import Used
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import Schema
 from syna.db import SessionLocal
+from syna.icons import StandardIcon
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
 from syna.memory import access as memory_access
@@ -596,21 +596,7 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=200_000)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
 
-def _standard_emoji(icon: str) -> str:
-    """An icon is a standard emoji: no letters, no ``:name:`` of a custom emoji."""
-    if not any(ord(char) > 0x7F for char in icon) or any(
-        unicodedata.category(char)[0] in "LZP" for char in icon
-    ):
-        raise ValueError("must be a standard emoji such as 📄")
-    return icon
-
-
-# What the API accepts as an icon (``syna.pages.schemas.Icon``), limited to standard emoji.
-PageIcon = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=64),
-    AfterValidator(_standard_emoji),
-]
+PageIcon = StandardIcon
 LevelRank = Annotated[
     int,
     Field(

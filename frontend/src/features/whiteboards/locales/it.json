@@ -39,6 +39,7 @@
     "raised": "La pagina di destinazione è {{level}}, quindi anche questa lavagna diventa {{level}}. Potrebbero aprirla meno persone."
   },
   "board": {
+    "iconFailed": "Impossibile aggiornare l’icona della lavagna",
     "titleLabel": "Titolo",
     "loading": "Caricamento della lavagna",
     "opening": "Apertura della lavagna",

@@ -1,5 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ellipsis, Eye, FileImage, FolderInput, Download, Link2, Trash2 } from 'lucide-react'
+import {
+  Ellipsis,
+  Eye,
+  FileImage,
+  FolderInput,
+  Download,
+  Link2,
+  SmilePlus,
+  Trash2,
+} from 'lucide-react'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { LazyLoadError, lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
@@ -19,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { iconXs } from '@/components/ui/icon'
+import { iconSm, iconXs } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Spinner } from '@/components/ui/Spinner'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -32,6 +41,7 @@ import {
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
 import { hasPendingWork, isStopped } from '@/features/pages/page/syncStatus'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
+import { IconPicker } from '@/features/pages/IconPicker'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { shortDate } from '@/features/pages/time'
@@ -43,8 +53,9 @@ import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { useRestoreWhiteboard, useWhiteboard, whiteboardKeys } from '../api'
+import { useRestoreWhiteboard, useSetWhiteboardIcon, useWhiteboard, whiteboardKeys } from '../api'
 import type { Whiteboard } from '../api'
+import { BoardIcon } from '../BoardIcon'
 import { MoveWhiteboardDialog } from '../MoveWhiteboardDialog'
 import { whiteboardPaths } from '../paths'
 import { useWhiteboardActions } from '../useWhiteboardActions'
@@ -60,7 +71,7 @@ const CardPeek = lazyWithRecovery(() =>
   import('../cards/CardPeek').then(({ CardPeek }) => ({ default: CardPeek })),
 )
 
-// Picks up renames, level changes and trashing by other people.
+// Picks up metadata changes and trashing by other people.
 const REFRESH_MS = 20_000
 const TRASH_DAYS = 30
 
@@ -95,7 +106,9 @@ export function WhiteboardRoute() {
       label: [crumb.icon, crumb.title || tPages('untitled')].filter(Boolean).join(' '),
       href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
     })) ?? []),
-    visibleBoard ? visibleBoard.title || t('untitled') : '',
+    visibleBoard
+      ? [visibleBoard.icon, visibleBoard.title || t('untitled')].filter(Boolean).join(' ')
+      : '',
   )
 
   if (projects.isPending) return <BoardSkeleton />
@@ -168,6 +181,9 @@ function BoardView({
   const me = useMe().data!
   const actions = useWhiteboardActions(workspace, project)
   const restore = useRestoreWhiteboard()
+  const changeIcon = useSetWhiteboardIcon(board.id)
+  const [iconOpen, setIconOpen] = useState(false)
+  const iconFromMenu = useRef(false)
   const controlsRef = useRef<BoardControls | null>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
@@ -185,6 +201,12 @@ function BoardView({
   const editable = canEdit && !stopped
   const created = (location.state as { created?: boolean } | null)?.created === true
   const title = board.title || t('untitled')
+  const iconLabel = tPages(board.icon ? 'icon.change' : 'icon.add')
+  const setIcon = (icon: string | null) =>
+    changeIcon.mutate(icon, {
+      onError: (error) =>
+        notify({ tone: 'error', title: t('board.iconFailed'), description: errorMessage(error) }),
+    })
 
   useEffect(() => onSignedOut(status.kind === 'unauthenticated'), [status.kind, onSignedOut])
 
@@ -309,6 +331,26 @@ function BoardView({
     <>
       {/* The title stands in for the last crumb; the level follows it. */}
       <TopBarSlot slot="level">
+        {editable ? (
+          <IconPicker
+            value={board.icon}
+            onChange={setIcon}
+            open={iconOpen}
+            onOpenChange={setIconOpen}
+          >
+            <IconButton
+              size="xs"
+              label={iconLabel}
+              icon={
+                board.icon ? (
+                  <BoardIcon icon={board.icon} className="text-base" />
+                ) : (
+                  <SmilePlus aria-hidden className={iconSm} />
+                )
+              }
+            />
+          </IconPicker>
+        ) : null}
         <BoardTitle
           board={board}
           editable={canEdit && !stopped}
@@ -340,7 +382,25 @@ function BoardView({
           <DropdownMenuTrigger asChild>
             <IconButton label={t('board.actions')} icon={<Ellipsis aria-hidden />} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent
+            align="end"
+            onCloseAutoFocus={(event) => {
+              if (!iconFromMenu.current) return
+              iconFromMenu.current = false
+              event.preventDefault()
+              setIconOpen(true)
+            }}
+          >
+            {editable ? (
+              <DropdownMenuItem
+                icon={<SmilePlus aria-hidden />}
+                onSelect={() => {
+                  iconFromMenu.current = true
+                }}
+              >
+                {iconLabel}
+              </DropdownMenuItem>
+            ) : null}
             <ShowInGraphItem type="whiteboard" id={board.id} />
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -395,7 +455,7 @@ function BoardView({
               whiteboardId={board.id}
               hasPreview={board.has_preview}
               snapshot={trashed}
-              autoFocus={!created}
+              autoFocus={!created && !iconOpen}
               user={{ id: me.user.id, name: me.user.name }}
               canEdit={canEdit}
               editable={editable}

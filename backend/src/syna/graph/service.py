@@ -95,6 +95,7 @@ class Node:
     project_id: uuid.UUID | None = None
     level_rank: int | None = None
     degree: int | None = None
+    icon: str | None = None
 
 
 @dataclass(slots=True)
@@ -679,13 +680,19 @@ async def _nodes(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> dict
     if by_type[NodeType.WHITEBOARD]:
         for row in await session.execute(
             select(
-                Whiteboard.id, Whiteboard.title, Whiteboard.project_id, Whiteboard.level_rank
+                Whiteboard.id,
+                Whiteboard.title,
+                Whiteboard.project_id,
+                Whiteboard.level_rank,
+                Whiteboard.icon,
             ).where(
                 Whiteboard.id.in_(by_type[NodeType.WHITEBOARD]), Whiteboard.id.in_(r.whiteboards())
             )
         ):
             key = (NodeType.WHITEBOARD, row.id)
-            nodes[key] = Node(key, row.title, "whiteboard", None, row.project_id, row.level_rank)
+            nodes[key] = Node(
+                key, row.title, "whiteboard", None, row.project_id, row.level_rank, icon=row.icon
+            )
     if by_type[NodeType.ITEM]:
         for row in await session.execute(
             select(

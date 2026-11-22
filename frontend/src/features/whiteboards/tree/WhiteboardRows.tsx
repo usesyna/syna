@@ -96,7 +96,10 @@ function BoardRow({
   const title = board.title || t('untitled')
   return (
     <div className={rowClasses} style={{ paddingLeft: INDENT }} onDragEnd={stopDragging}>
-      <BoardIcon className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-fg" />
+      <BoardIcon
+        icon={board.icon}
+        className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-fg"
+      />
       {renaming ? (
         <BoardRenameField board={board} onDone={() => setRenaming(false)} />
       ) : (

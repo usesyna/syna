@@ -1,7 +1,6 @@
-import { Presentation } from 'lucide-react'
-import { cn } from '@/lib/cn'
+import { PageIcon } from '@/features/pages/PageIcon'
 
-/** The icon of a whiteboard, the same in the tree, the lists, the trash and the palette. */
-export function BoardIcon({ className }: { className?: string }) {
-  return <Presentation aria-hidden className={cn('shrink-0', className)} />
+/** The chosen emoji, or the shared glyph for a whiteboard. */
+export function BoardIcon({ icon, className }: { icon?: string | null; className?: string }) {
+  return <PageIcon kind="whiteboard" icon={icon} className={className} />
 }

@@ -106,6 +106,7 @@ async def tree(
             Whiteboard.id,
             Whiteboard.parent_page_id.label("parent_id"),
             Whiteboard.title,
+            Whiteboard.icon,
             revision,
             Whiteboard.position,
         )
@@ -139,7 +140,7 @@ async def tree(
     for row in page_rows:
         add(row, row.kind, row.icon)
     for row in board_rows:
-        add(row, "whiteboard", None)
+        add(row, "whiteboard", row.icon)
 
     root = candidates.get(settings.root_id)
     if settings.root_id is not None and (root is None or root.node.kind not in ("doc", "database")):

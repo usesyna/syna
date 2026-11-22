@@ -209,7 +209,7 @@ function Available({
   return (
     <figure className="group/embed m-0 grid gap-1.5">
       <div className="flex min-h-7 items-center gap-2 pl-0.5">
-        <BoardIcon className="size-4 text-fg-subtle" />
+        <BoardIcon icon={board.icon} className="size-4 text-fg-subtle" />
         <span
           className={cn(
             'min-w-0 flex-1 truncate text-sm font-medium text-fg',

@@ -65,7 +65,7 @@ export function GraphList({
           className={cn(rowClasses, 'border-b-0 pt-1')}
           onClick={() => onPick(center)}
         >
-          <NodeGlyph shape={shapeOf(center)} size={34} />
+          <NodeGlyph shape={shapeOf(center)} icon={center.icon} size={34} />
           <span className="min-w-0 flex-1">
             <span className="block text-xs text-fg-subtle">{t('list.centre')}</span>
             <span className="block font-display text-lg leading-snug font-semibold [overflow-wrap:anywhere]">
@@ -83,7 +83,7 @@ export function GraphList({
         {(nodes ?? []).map((node) => (
           <li key={node.id}>
             <button type="button" className={rowClasses} onClick={() => onPick(node)}>
-              <NodeGlyph shape={shapeOf(node)} size={26} />
+              <NodeGlyph shape={shapeOf(node)} icon={node.icon} size={26} />
               <span className="min-w-0 flex-1 truncate font-medium text-fg">{node.label}</span>
               <span className="text-xs text-fg-subtle">{t(`shapes.${shapeOf(node)}`)}</span>
             </button>

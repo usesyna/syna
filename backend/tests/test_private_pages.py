@@ -707,9 +707,10 @@ async def test_sourced_note_board_and_message_follow_withdrawal(world, db):
 
     text = "Source dependent detail"
     note = (await apply("create_note", {"project_id": world.general, "text": text}))["item"]["id"]
-    board = (await apply("create_whiteboard", {"project_id": world.general, "title": text}))[
-        "whiteboard"
-    ]["id"]
+    board = (
+        await apply("create_whiteboard", {"project_id": world.general, "title": text, "icon": "🔐"})
+    )["whiteboard"]["id"]
+    assert (await actor.client.get(f"/whiteboards/{board}")).json()["icon"] == "🔐"
     await apply(
         "add_whiteboard_elements",
         {"whiteboard_id": board, "elements": [{"kind": "text", "text": text, "x": 0, "y": 0}]},
@@ -738,6 +739,7 @@ async def test_sourced_note_board_and_message_follow_withdrawal(world, db):
         response = await world.owner.client.get(url)
         assert response.status_code == 200, response.text
         assert text not in response.text
+    assert (await world.owner.client.get(f"/whiteboards/{board}")).json()["icon"] is None
 
 
 @pytest.mark.usefixtures("tree_sharing_clearance")
