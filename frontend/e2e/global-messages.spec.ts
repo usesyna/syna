@@ -10,6 +10,14 @@ async function data<T>(response: APIResponse): Promise<T> {
   return response.json() as Promise<T>
 }
 
+function gate() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
 type Workspace = { id: string; slug: string }
 type Conversation = { id: string }
 type Person = { user: { id: string } }
@@ -33,7 +41,7 @@ async function say(context: BrowserContext, conversation: Conversation, body: st
 test('global Messages keeps the selected workspace, merges history and respects guest access', async ({
   browser,
 }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(150_000)
   const owner = await browser.newContext()
   const member = await browser.newContext()
   const visitor = await browser.newContext()
@@ -197,6 +205,28 @@ test('global Messages keeps the selected workspace, merges history and respects 
     await list.getByRole('button', { name: 'Mark all as read' }).click()
     await expect(list.getByText('0 to read', { exact: true })).toBeVisible()
 
+    await test.step('mark all as read is available when the unread thread is on a later page', async () => {
+      await page.route('**/api/v1/global-messages/conversations?**', async (route) => {
+        const response = await route.fetch()
+        const result = await response.json()
+        await route.fulfill({
+          response,
+          json: {
+            ...result,
+            unread_total: 1,
+            next_cursor: 'older',
+            items: result.items.filter((row: { unread_count: number }) => !row.unread_count),
+          },
+        })
+      })
+      await page.goto('/messages')
+      await expect(list.getByText('1 to read', { exact: true })).toBeVisible()
+      await expect(list.getByRole('button', { name: 'Mark all as read' })).toBeVisible()
+      await page.unroute('**/api/v1/global-messages/conversations?**')
+      await page.goto(`/messages/${inAcme.id}?list=1`)
+      await expect(page.getByRole('log')).toContainText('Acme history')
+    })
+
     const editor = page.locator('.syna-composer [contenteditable="true"]')
     const waitForTarget = (id: string) =>
       page.waitForResponse(
@@ -262,6 +292,101 @@ test('global Messages keeps the selected workspace, merges history and respects 
     await expect(sentRow.getByText('From Studio', { exact: true })).toHaveCount(0)
     expect(requests).toEqual([inAcme.id, inStudio.id])
 
+    await test.step('escape in the composer leaves an in-flight paste upload alone', async () => {
+      const held = gate()
+      const started = gate()
+      const uploads = `**/api/v1/conversations/${inStudio.id}/attachments`
+      await page.route(uploads, async (route) => {
+        started.resolve()
+        await held.promise
+        await route.continue()
+      })
+      try {
+        await editor.focus()
+        await editor.evaluate((element) => {
+          const clipboardData = new DataTransfer()
+          clipboardData.items.add(new File(['draft'], 'pasted.txt', { type: 'text/plain' }))
+          element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }))
+        })
+        await started.promise
+        await editor.press('Escape')
+        await expect(page).toHaveURL(new RegExp(`/messages/${inAcme.id}\\?list=1$`))
+        held.resolve()
+        await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
+        await page.getByRole('button', { name: 'Remove pasted.txt' }).click()
+      } finally {
+        held.resolve()
+        await page.unroute(uploads)
+      }
+    })
+
+    await test.step('a successful send from a closed composer cannot erase the next draft', async () => {
+      const messages = '**/api/v1/global-messages/conversations/*/messages'
+      const posted = gate()
+      const held = gate()
+      await page.route(messages, async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        const response = await route.fetch()
+        expect(response.status()).toBe(201)
+        posted.resolve()
+        await held.promise
+        await route.fulfill({ response })
+      })
+      const savedDraft = (body: string, file: string) =>
+        page.evaluate(
+          ({ body, file }) =>
+            Object.entries(localStorage).some(
+              ([key, value]) =>
+                key.startsWith('syna.draft.') && value.includes(body) && value.includes(file),
+            ),
+          { body, file },
+        )
+      try {
+        await editor.fill('First outgoing draft')
+        await page.locator('.syna-composer input[type=file]').setInputFiles({
+          name: 'first-draft.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('the first pending upload'),
+        })
+        await expect.poll(() => savedDraft('First outgoing draft', 'first-draft.txt')).toBeTruthy()
+        await page.getByRole('button', { name: 'Send', exact: true }).click()
+        await posted.promise
+        await list.press('Escape')
+        await expect(page).toHaveURL(/\/messages$/)
+        await list.getByRole('link', { name: /Marco Rossi/ }).click()
+        await expect(editor).toHaveText('First outgoing draft')
+        const removeFirstFile = page.getByRole('button', { name: 'Remove first-draft.txt' })
+        await expect(removeFirstFile).toBeVisible()
+        await removeFirstFile.click()
+        await editor.fill('Replacement draft')
+        await page.locator('.syna-composer input[type=file]').setInputFiles({
+          name: 'replacement.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('a different pending upload'),
+        })
+        await expect.poll(() => savedDraft('Replacement draft', 'replacement.txt')).toBeTruthy()
+        const delivered = page.waitForResponse(
+          (response) =>
+            response.url().endsWith('/messages') && response.request().method() === 'POST',
+        )
+        held.resolve()
+        await (await delivered).finished()
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        )
+        await list.press('Escape')
+        await list.getByRole('link', { name: /Marco Rossi/ }).click()
+        await expect(editor).toHaveText('Replacement draft')
+        await expect(page.getByText('replacement.txt', { exact: true })).toBeVisible()
+      } finally {
+        held.resolve()
+        await page.unroute(messages)
+      }
+    })
+
     const projects = await data<{ id: string }[]>(
       await owner.request.get(`/api/v1/workspaces/${acme.id}/projects`),
     )
@@ -322,14 +447,131 @@ test('global Messages keeps the selected workspace, merges history and respects 
       `/api/v1/global-messages/conversations/${guestThread.id}`,
     )
     expect([401, 404]).toContain(forbidden.status())
-    expect(
-      (await owner.request.delete(`/api/v1/workspaces/${acme.id}/members/${marco.user.id}`)).ok(),
-    ).toBeTruthy()
-    const memberPage = await member.newPage()
-    await memberPage.goto(shareLink)
-    await expect(
-      memberPage.getByRole('log').getByText('Studio history', { exact: true }),
-    ).toBeVisible()
+    await test.step('schedule send creates the same fallback workspace source as immediate send', async () => {
+      const invite = await data<{ token: string }>(
+        await owner.request.post(`/api/v1/workspaces/${studio.id}/invites`, {
+          data: { email: guest.email, role: 'editor', clearance_rank: 10 },
+        }),
+      )
+      await data(
+        await visitor.request.post(`/api/v1/auth/invites/${invite.token}/accept`, { data: {} }),
+      )
+      await page.reload()
+      await editor.fill('Schedule to the shared workspace')
+      await page.getByRole('button', { name: 'Send later' }).click()
+      await page.getByRole('menuitem', { name: 'In 30 minutes' }).click()
+      await expect(page.getByText(/^Scheduled for /)).toBeVisible()
+      const scheduled = await data<{ body: string }[]>(
+        await owner.request.get(`/api/v1/workspaces/${studio.id}/scheduled-messages`),
+      )
+      expect(scheduled.map((row) => row.body)).toContain('Schedule to the shared workspace')
+    })
+
+    await test.step('a group keeps its text and file draft when someone is added', async () => {
+      const { user: selected } = await data<Person>(
+        await selectedPeer.request.get('/api/v1/auth/me'),
+      )
+      const group = await data<Conversation>(
+        await owner.request.post(`/api/v1/workspaces/${studio.id}/direct-conversations`, {
+          data: { user_ids: [marco.user.id, selected.id] },
+        }),
+      )
+      await page.goto(`/messages/${group.id}?list=1`)
+      await editor.fill('Group draft survives a participant change')
+      await page.locator('.syna-composer input[type=file]').setInputFiles({
+        name: 'group-draft.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('files belong to the group draft'),
+      })
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Object.entries(localStorage).some(
+              ([key, value]) => key.startsWith('syna.draft.') && value.includes('group-draft.txt'),
+            ),
+          ),
+        )
+        .toBeTruthy()
+      await data(
+        await owner.request.put(`/api/v1/conversations/${group.id}/members/${gina.user.id}`, {
+          data: { confirm_widening: true },
+        }),
+      )
+      await page.reload()
+      await expect(editor).toHaveText('Group draft survives a participant change')
+      await expect(page.getByText('group-draft.txt', { exact: true })).toBeVisible()
+    })
+
+    await test.step('a delayed send lookup cannot restore a revoked workspace or message count', async () => {
+      const memberPage = await member.newPage()
+      await memberPage.goto(shareLink)
+      const merge = memberPage.getByRole('region', { name: 'One thread with Ada Lovelace' })
+      await expect(merge).toContainText('Acme')
+      const memberComposer = memberPage.locator('.syna-composer')
+      await memberComposer.locator('input[type=file]').setInputFiles({
+        name: 'member-send.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('file uploaded in Studio'),
+      })
+      const send = memberComposer.getByRole('button', { name: 'Send', exact: true })
+      await expect(send).toBeEnabled()
+      const lookup = `**/api/v1/global-messages/conversations/${inStudio.id}`
+      const messages = `${lookup}/messages`
+      const held = gate()
+      const captured = gate()
+      const posting = gate()
+      const allowPost = gate()
+      let first = true
+      await memberPage.route(lookup, async (route) => {
+        if (!first) return route.continue()
+        first = false
+        const response = await route.fetch()
+        expect((await response.json()).sources).toHaveLength(2)
+        captured.resolve()
+        await held.promise
+        await route.fulfill({ response })
+      })
+      await memberPage.route(messages, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        posting.resolve()
+        await allowPost.promise
+        await route.continue()
+      })
+      try {
+        await send.click()
+        await captured.promise
+        const refreshed = memberPage.waitForResponse(
+          async (response) =>
+            response.url().endsWith(`/conversations/${inStudio.id}`) &&
+            response.ok() &&
+            (await response.json()).sources.length === 1,
+        )
+        expect(
+          (
+            await owner.request.delete(`/api/v1/workspaces/${acme.id}/members/${marco.user.id}`)
+          ).ok(),
+        ).toBeTruthy()
+        await refreshed
+        await expect(merge).toHaveCount(0)
+        held.resolve()
+        await posting.promise
+        await expect(merge).toHaveCount(0)
+        const sent = memberPage.waitForResponse(
+          (response) =>
+            response.url().endsWith(`/conversations/${inStudio.id}/messages`) &&
+            response.request().method() === 'POST',
+        )
+        allowPost.resolve()
+        expect((await sent).status()).toBe(201)
+        await expect(
+          memberPage.getByRole('log').getByText('Studio history', { exact: true }),
+        ).toBeVisible()
+      } finally {
+        held.resolve()
+        allowPost.resolve()
+      }
+    })
   } finally {
     await Promise.all([owner.close(), member.close(), visitor.close(), selectedPeer.close()])
   }

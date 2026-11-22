@@ -42,7 +42,7 @@ export function NewMessageDialog({
   const workspaces = useWorkspaces()
   const [directoryId, setDirectoryId] = useState(workspace.id)
   const directory = workspaces.find((entry) => entry.id === directoryId) ?? workspace
-  const open = useOpenDirect(directory.id)
+  const open = useOpenDirect(directory.id, true)
   const [picked, setPicked] = useState<string[]>([])
   const opener = useRef<HTMLElement | null>(null)
   const opened = useRef<string | null>(null)

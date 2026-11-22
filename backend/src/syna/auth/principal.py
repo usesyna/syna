@@ -166,6 +166,19 @@ def _session_principal_row() -> Select:
     )
 
 
+async def active_session_principals(session: AsyncSession, user_id: uuid.UUID) -> list[Principal]:
+    """The distinct access contexts of a person's active browser sessions."""
+    verified = {
+        row.two_step_verified
+        for row in await session.execute(
+            _session_principal_row().where(
+                UserSession.user_id == user_id, UserSession.expires_at > func.clock_timestamp()
+            )
+        )
+    }
+    return [Principal(user_id=user_id, two_step_verified=value) for value in sorted(verified)]
+
+
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
     row = (
         await session.execute(

@@ -8,6 +8,8 @@ import type { Attachment } from '../api'
 /** A message holds at most this many files (backend MessageCreate). */
 export const MAX_ATTACHMENTS = 10
 
+export type AttachmentCopy = { conversationId: string; attachment: Attachment }
+
 export interface PendingFile {
   localId: string
   name: string
@@ -19,10 +21,25 @@ export interface PendingFile {
   progress: number
   attachment: Attachment | null
   conversationId: string
+  copies: AttachmentCopy[]
   error: unknown
 }
 
 export type Refused = { name: string; reason: 'tooLarge' | 'tooMany' }
+
+async function downloadFile(entry: PendingFile, copies: AttachmentCopy[]): Promise<File> {
+  let error: unknown
+  for (const copy of copies) {
+    try {
+      const response = await fetch(attachmentUrl(copy.conversationId, copy.attachment.id))
+      if (!response.ok) throw new ApiError(response.status)
+      return new File([await response.blob()], entry.name, { type: entry.type })
+    } catch (cause) {
+      error = cause
+    }
+  }
+  throw error
+}
 
 let nextId = 1
 
@@ -36,6 +53,7 @@ export function useAttachments(
   initial: Attachment[] = [],
   owners: Record<string, string> = {},
   resolveDestination?: () => Promise<string>,
+  initialCopies: Record<string, AttachmentCopy[]> = {},
 ) {
   const [files, setFiles] = useState<PendingFile[]>(() =>
     initial.map((attachment) => ({
@@ -48,12 +66,13 @@ export function useAttachments(
       progress: 1,
       attachment,
       conversationId: owners[attachment.id] ?? conversationId,
+      copies: initialCopies[attachment.id] ?? [],
       error: null,
     })),
   )
   const controllers = useRef(new Map<string, AbortController>())
   const sources = useRef(new Map<string, File>())
-  const prepared = useRef(new Map<string, { attachment: Attachment; conversationId: string }>())
+  const prepared = useRef(new Map<string, AttachmentCopy[]>())
 
   const update = useCallback((localId: string, change: Partial<PendingFile>) => {
     setFiles((current) =>
@@ -104,6 +123,7 @@ export function useAttachments(
           progress: 0,
           attachment: null,
           conversationId,
+          copies: [],
           error: null,
         })
       })
@@ -147,22 +167,21 @@ export function useAttachments(
     const attachments: Attachment[] = []
     const previews: Record<string, string> = {}
     for (const entry of ready) {
-      const current = prepared.current.get(entry.localId) ?? {
-        attachment: entry.attachment!,
-        conversationId: entry.conversationId,
-      }
-      let { attachment } = current
-      if (current.conversationId !== destination) {
+      const original = { conversationId: entry.conversationId, attachment: entry.attachment! }
+      const copies = prepared.current.get(entry.localId) ?? entry.copies
+      let attachment = [original, ...copies].find(
+        (copy) => copy.conversationId === destination,
+      )?.attachment
+      if (!attachment) {
         let file = sources.current.get(entry.localId)
         if (!file) {
-          const response = await fetch(attachmentUrl(current.conversationId, attachment.id))
-          if (!response.ok) throw new ApiError(response.status)
-          file = new File([await response.blob()], entry.name, { type: entry.type })
+          file = await downloadFile(entry, [original, ...copies])
           sources.current.set(entry.localId, file)
         }
         attachment = await uploadAttachment(destination, file, {})
-        prepared.current.set(entry.localId, { attachment, conversationId: destination })
-        update(entry.localId, { attachment, conversationId: destination })
+        const next = [...copies, { conversationId: destination, attachment }]
+        prepared.current.set(entry.localId, next)
+        update(entry.localId, { copies: next })
       }
       attachments.push(attachment)
       if (entry.preview) previews[attachment.id] = entry.preview

@@ -24,7 +24,7 @@ import type { Conversation, Message } from '../api'
 import { audienceSentence, useReadable } from '../audience'
 import { EphemeralLines } from '../commands/EphemeralLines'
 import type { ComposerHandle } from '../composer/Composer'
-import { mergedDraftKey } from '../composer/drafts'
+import { legacyMergedDraftKey, mergedDraftKey } from '../composer/drafts'
 import { lastOwn, inTimeline } from '../timeline'
 import { applyMessage } from '../events'
 import { MessageReferencesProvider, targetsOf } from '../references'
@@ -40,9 +40,10 @@ import { useTimeline } from './useTimeline'
 import { LoadError } from '@/components/LoadError'
 import {
   globalKeys,
-  postGlobalWithAttachments,
+  postGlobalMessage,
   readGlobalMessages,
   resolveGlobalDestination,
+  withGlobalAttachments,
 } from '../global/api'
 import type { GlobalThread } from '../global/api'
 import { MergeExplanation, ThreadHeading } from '../global/ThreadHeading'
@@ -79,14 +80,7 @@ export function ConversationView({
   const workspaces = useWorkspaces()
   const directory = usePeopleDirectory()
   const { anchor, thread, split } = global
-  const updateThread = useCallback(
-    (updated: GlobalThread) => queryClient.setQueryData(globalKeys.thread(anchor), updated),
-    [anchor, queryClient],
-  )
-  const resolveAttachmentDestination = useCallback(
-    () => resolveGlobalDestination(anchor, updateThread),
-    [anchor, updateThread],
-  )
+  const resolveAttachmentDestination = useCallback(() => resolveGlobalDestination(anchor), [anchor])
   const sourceKey = thread.sources.map((source) => source.conversation_id).join(',')
   const people = useMemo(
     () => ({
@@ -564,6 +558,7 @@ export function ConversationView({
                   <Suspense fallback={<div className="h-16" aria-busy />}>
                     <Composer
                       conversation={conversation}
+                      globalAnchor={conversation.kind === 'channel' ? undefined : anchor}
                       resolveAttachmentDestination={
                         thread.needs_destination ? resolveAttachmentDestination : undefined
                       }
@@ -571,11 +566,19 @@ export function ConversationView({
                         conversation.kind === 'channel'
                           ? undefined
                           : {
-                              key: mergedDraftKey(
-                                people.me,
-                                thread.participants.map((person) => person.user_id),
-                              ),
+                              key: mergedDraftKey(people.me, thread.draft_identity),
                               sources: thread.sources.map((source) => source.conversation_id),
+                              legacyKeys: [
+                                legacyMergedDraftKey(
+                                  people.me,
+                                  thread.participants.map((person) => person.user_id),
+                                ),
+                                ...(conversation.kind === 'group'
+                                  ? thread.sources.map((source) =>
+                                      mergedDraftKey(people.me, source.conversation_id),
+                                    )
+                                  : []),
+                              ],
                             }
                       }
                       people={people}
@@ -596,13 +599,31 @@ export function ConversationView({
                       onSendWithAttachments={
                         conversation.kind === 'channel'
                           ? undefined
-                          : async ({ body }, prepare) => {
-                              const { message, previews } = await postGlobalWithAttachments(
+                          : async ({ body }, prepare, isCurrent) => {
+                              const { result: message, previews } = await withGlobalAttachments(
                                 anchor,
-                                body,
                                 prepare,
-                                updateThread,
+                                (destination, attachmentIds) =>
+                                  postGlobalMessage(anchor, {
+                                    body,
+                                    attachment_ids: attachmentIds,
+                                    attachment_conversation_id: destination,
+                                  }),
                               )
+                              if (!isCurrent()) return
+                              const current = queryClient.getQueryData<GlobalThread>(
+                                globalKeys.thread(anchor),
+                              )
+                              if (
+                                !current?.sources.some(
+                                  (source) => source.conversation_id === message.conversation_id,
+                                )
+                              ) {
+                                void queryClient.invalidateQueries({
+                                  queryKey: globalKeys.thread(anchor),
+                                })
+                                return
+                              }
                               for (const [id, url] of Object.entries(previews))
                                 localPreviews.set(id, url)
                               applyMessage(queryClient, message)

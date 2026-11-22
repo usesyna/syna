@@ -166,6 +166,25 @@ function MessagesList({
       rows: rows.filter((row) => !row.unread_count),
     },
   ]
+  const markAllButton = (stats?.unread_total ?? 0) > 0 && (
+    <Button
+      size="xs"
+      variant="ghost"
+      loading={markAll.isPending}
+      onClick={() =>
+        markAll.mutate(undefined, {
+          onError: (error) =>
+            toast({
+              tone: 'error',
+              title: t('global.markAllFailed'),
+              description: errorMessage(error),
+            }),
+        })
+      }
+    >
+      {t('global.markAllRead')}
+    </Button>
+  )
   const ids = groups.flatMap((group) => group.rows.map((row) => row.conversation.id))
   const active = ids.find((id) => id === conversationId || selectedSources?.includes(id))
   const dates = new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' })
@@ -179,7 +198,9 @@ function MessagesList({
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
-        element?.closest('[role="dialog"],[role="menu"]')
+        element?.closest(
+          '[role="dialog"],[role="menu"],input,textarea,select,[contenteditable],.syna-composer',
+        )
       )
         return
       if (key === 'escape' && conversationId) {
@@ -187,12 +208,7 @@ function MessagesList({
         void navigate(paths.allMessages())
         return
       }
-      if (
-        hidden ||
-        !(element instanceof HTMLElement) ||
-        element.closest('input,textarea,select,[contenteditable="true"]')
-      )
-        return
+      if (hidden || !(element instanceof HTMLElement)) return
       const focusedRow = element.closest<HTMLAnchorElement>('[data-message-list-row]')
       if (key === 'j' || key === 'k') {
         const next = moveMessageSelection(
@@ -346,18 +362,21 @@ function MessagesList({
             ))}
           </Select>
         </div>
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted">
-          <input
-            type="checkbox"
-            checked={unread}
-            onChange={(event) => {
-              setUnread(event.target.checked)
-              setHighlight(null)
-            }}
-          />
-          {t('global.unreadOnly')}
-          <Kbd>U</Kbd>
-        </label>
+        <div className="flex items-center justify-between gap-1">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted">
+            <input
+              type="checkbox"
+              checked={unread}
+              onChange={(event) => {
+                setUnread(event.target.checked)
+                setHighlight(null)
+              }}
+            />
+            {t('global.unreadOnly')}
+            <Kbd>U</Kbd>
+          </label>
+          {!groups[0]!.rows.length && markAllButton}
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2" aria-busy={list.isPending}>
         {list.isError ? (
@@ -389,25 +408,7 @@ function MessagesList({
               <section key={group.label} aria-label={group.label}>
                 <div className="flex items-center justify-between gap-2 px-2 pt-2 pb-1">
                   <h2 className="text-xs font-semibold text-fg-subtle">{group.label}</h2>
-                  {group === groups[0] && (
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      loading={markAll.isPending}
-                      onClick={() =>
-                        markAll.mutate(undefined, {
-                          onError: (error) =>
-                            toast({
-                              tone: 'error',
-                              title: t('global.markAllFailed'),
-                              description: errorMessage(error),
-                            }),
-                        })
-                      }
-                    >
-                      {t('global.markAllRead')}
-                    </Button>
-                  )}
+                  {group === groups[0] && markAllButton}
                 </div>
                 <ul className="grid gap-0.5">{group.rows.map(renderRow)}</ul>
               </section>

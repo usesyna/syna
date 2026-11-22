@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Attachment } from '../api'
+import type { AttachmentCopy } from './useAttachments'
 
 /*
  * What someone started writing and did not send, per conversation and per
@@ -12,6 +13,7 @@ export interface Draft {
   /** Files already uploaded to the conversation for this message. */
   attachments: Attachment[]
   attachmentOwners?: Record<string, string>
+  attachmentCopies?: Record<string, AttachmentCopy[]>
   savedAt: number
 }
 
@@ -23,20 +25,39 @@ export function draftKey(conversationId: string, rootId: string | null = null): 
   return rootId ? `${conversationId}:${rootId}` : conversationId
 }
 
-export function mergedDraftKey(me: string, participants: string[]): string {
+export function mergedDraftKey(me: string, identity: string): string {
+  return `thread:${me}:${identity}`
+}
+
+export function legacyMergedDraftKey(me: string, participants: string[]): string {
   return `direct:${me}:${[...participants].sort().join(',')}`
 }
 
-export function findDraft(key: string, sources: string[]) {
+type Restored = { draft: Draft; source: string }
+
+export function findDraft(key: string, sources: string[]): Restored | null {
   const saved = readDraft(key)
   if (saved) return { draft: saved, source: key }
-  if (stored(key) !== null) return null
-  let latest: { draft: Draft; source: string } | null = null
+  let latest: Restored | null = null
   for (const source of sources) {
     const draft = readDraft(source)
     if (draft && (!latest || draft.savedAt > latest.draft.savedAt)) latest = { draft, source }
   }
   return latest
+}
+
+export function migrateDraft(key: string, restored: Restored, attachmentOwner: string) {
+  if (restored.source === key || readDraft(key)) return
+  const { draft, source } = restored
+  const attachmentOwners =
+    draft.attachmentOwners ??
+    Object.fromEntries(draft.attachments.map(({ id }) => [id, attachmentOwner]))
+  if (
+    writeDraft(key, { ...draft, attachmentOwners }) &&
+    readDraft(source)?.savedAt === draft.savedAt
+  ) {
+    writeDraft(source, null)
+  }
 }
 
 const listeners = new Set<() => void>()
@@ -67,17 +88,16 @@ export function readDraft(key: string): Draft | null {
   }
 }
 
-export function writeDraft(key: string, draft: Omit<Draft, 'savedAt'> | null, keepEmpty = false) {
+export function writeDraft(key: string, draft: Omit<Draft, 'savedAt'> | null): boolean {
   const had = hasDraft(key)
   try {
     if (draft) localStorage.setItem(PREFIX + key, JSON.stringify({ ...draft, savedAt: Date.now() }))
-    // An emptied merged draft must not reopen an older workspace draft.
-    else if (keepEmpty) localStorage.setItem(PREFIX + key, 'null')
     else localStorage.removeItem(PREFIX + key)
   } catch {
-    // storage unavailable: the draft lives as long as the page
+    return false
   }
   if (had !== Boolean(draft)) changed()
+  return true
 }
 
 export function hasDraft(key: string): boolean {

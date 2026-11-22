@@ -1,29 +1,51 @@
-import { expect, it, vi } from 'vitest'
-import { findDraft, hasDraft, mergedDraftKey, writeDraft } from './drafts'
+import { afterEach, expect, it, vi } from 'vitest'
+import {
+  findDraft,
+  hasDraft,
+  legacyMergedDraftKey,
+  mergedDraftKey,
+  migrateDraft,
+  writeDraft,
+} from './drafts'
 
-it('keeps one draft for the participants and avoids reopening old workspace drafts after sending', () => {
+const file = (id: string) => ({
+  id,
+  file_name: 'draft.txt',
+  content_type: 'text/plain',
+  size_bytes: 5,
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  localStorage.clear()
+})
+
+it('migrates the newest legacy workspace draft and restores the older file after it is sent', () => {
   const now = vi.spyOn(Date, 'now').mockReturnValue(100)
-  try {
-    const key = mergedDraftKey('me', ['me', 'peer'])
-    expect(key).toBe(mergedDraftKey('me', ['peer', 'me']))
-    writeDraft('source-a', { blocks: ['older draft'], attachments: [] })
-    now.mockReturnValue(200)
-    writeDraft('source-b', { blocks: ['latest draft'], attachments: [] })
-    expect(findDraft(key, ['source-a', 'source-b'])).toMatchObject({
-      source: 'source-b',
-      draft: { blocks: ['latest draft'] },
-    })
-    writeDraft(key, { blocks: ['latest draft with edits'], attachments: [] }, true)
-    expect(findDraft(key, ['source-a', 'source-b'])?.draft.blocks).toEqual([
-      'latest draft with edits',
-    ])
-    writeDraft(key, null, true)
-    expect(hasDraft(key)).toBe(false)
-    expect(findDraft(key, ['source-a', 'source-b'])).toBeNull()
-    expect(hasDraft('source-a')).toBe(true)
-    expect(hasDraft('source-b')).toBe(true)
-  } finally {
-    now.mockRestore()
-    localStorage.clear()
-  }
+  const key = mergedDraftKey('me', 'thread')
+  const sources = ['source-a', 'source-b']
+  writeDraft('source-a', { blocks: ['older draft'], attachments: [file('a-file')] })
+  now.mockReturnValue(200)
+  writeDraft('source-b', { blocks: ['newer draft'], attachments: [file('b-file')] })
+
+  const newest = findDraft(key, sources)!
+  expect(newest.source).toBe('source-b')
+  migrateDraft(key, newest, newest.source)
+  expect(hasDraft('source-b')).toBe(false)
+  expect(findDraft(key, sources)?.draft.attachmentOwners).toEqual({ 'b-file': 'source-b' })
+
+  writeDraft(key, null)
+  expect(findDraft(key, sources)).toMatchObject({
+    source: 'source-a',
+    draft: { blocks: ['older draft'], attachments: [file('a-file')] },
+  })
+})
+
+it('ignores the old empty marker when an unsent workspace draft remains', () => {
+  const legacy = legacyMergedDraftKey('me', ['me', 'peer'])
+  localStorage.setItem(`syna.draft.${legacy}`, 'null')
+  writeDraft('source-a', { blocks: ['still unsent'], attachments: [file('a-file')] })
+  expect(findDraft(mergedDraftKey('me', 'thread'), [legacy, 'source-a'])?.draft.blocks).toEqual([
+    'still unsent',
+  ])
 })

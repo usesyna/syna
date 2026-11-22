@@ -586,6 +586,7 @@ class GlobalConversation(BaseModel):
 
 class GlobalThread(BaseModel):
     id: uuid.UUID
+    draft_identity: str
     target: ConversationOut
     sources: list[GlobalConversation]
     project_name: str | None
@@ -601,6 +602,7 @@ class GlobalThread(BaseModel):
 
 class GlobalDirectOpen(DirectOpen):
     current_workspace_id: uuid.UUID | None = None
+    require_current_workspace: bool = False
 
 
 class GlobalMessageCreate(MessageCreate):

@@ -3583,6 +3583,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/global-messages/conversations/{conversation_id}/scheduled-messages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Schedule Global Message */
+    post: operations['schedule_global_message']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/global-messages/conversations/{conversation_id}/search': {
     parameters: {
       query?: never
@@ -13713,6 +13730,8 @@ export interface components {
     GlobalDirectOpen: {
       /** Current Workspace Id */
       current_workspace_id?: string | null
+      /** Require Current Workspace */
+      require_current_workspace?: boolean
       /**
        * User Ids
        * @description The other people. One opens the direct conversation with that person, several a group conversation, none the caller's own notes.
@@ -13770,8 +13789,31 @@ export interface components {
         [key: string]: number
       }
     }
+    /** GlobalScheduledCreate */
+    GlobalScheduledCreate: {
+      /**
+       * Attachment Conversation Id
+       * @description Conversation in which these files were uploaded.
+       */
+      attachment_conversation_id?: string | null
+      /** Attachment Ids */
+      attachment_ids?: string[]
+      /** Body */
+      body?: string
+      /** Broadcast */
+      broadcast?: boolean
+      /**
+       * Send At
+       * Format: date-time
+       */
+      send_at: string
+      /** Thread Root Id */
+      thread_root_id?: string | null
+    }
     /** GlobalThread */
     GlobalThread: {
+      /** Draft Identity */
+      draft_identity: string
       /** Group Workspaces */
       group_workspaces: string[]
       /**
@@ -34037,6 +34079,77 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  schedule_global_message: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GlobalScheduledCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScheduledOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

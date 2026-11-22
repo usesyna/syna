@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { postGlobalWithAttachments } from './api'
+import { postGlobalMessage, withGlobalAttachments } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -29,8 +29,14 @@ it('refreshes and retries an attachment send when the server rejects a stale des
     ],
     previews: {},
   }))
-  const result = await postGlobalWithAttachments('anchor', 'keep the draft', prepare, () => {})
-  expect(result.message.conversation_id).toBe('studio')
+  const { result } = await withGlobalAttachments('anchor', prepare, (destination, attachmentIds) =>
+    postGlobalMessage('anchor', {
+      body: 'keep the draft',
+      attachment_ids: attachmentIds,
+      attachment_conversation_id: destination,
+    }),
+  )
+  expect(result.conversation_id).toBe('studio')
   expect(prepare.mock.calls).toEqual([['acme'], ['studio']])
   expect(submitted).toEqual(
     ['acme', 'studio'].map((destination) => ({

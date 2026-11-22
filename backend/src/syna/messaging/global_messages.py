@@ -14,10 +14,11 @@ from syna.auth.models import User
 from syna.auth.principal import user_two_step_verified
 from syna.errors import ApiError
 from syna.favourites.models import Favourite
-from syna.messaging import conversations, messages, reads
+from syna.messaging import conversations, messages, notifications, reads
 from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
+    get_access,
     lock_person,
     may_wake_assistant,
     reaches_direct,
@@ -31,7 +32,6 @@ from syna.messaging.models import (
     ConversationKind,
     ConversationMember,
     Message,
-    NotifyLevel,
     ScheduledMessage,
     ScheduledState,
 )
@@ -50,7 +50,6 @@ from syna.permissions import Principal
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 
 Filter = Literal["all", "direct", "channel"]
-NOTIFY_RANK = {NotifyLevel.NOTHING: 0, NotifyLevel.MENTIONS: 1, NotifyLevel.ALL: 2}
 
 
 def _verified_participants(principal: Principal):
@@ -131,6 +130,8 @@ async def open_direct(
     principal: Principal,
     user_ids: list[uuid.UUID],
     current_workspace_id: uuid.UUID | None,
+    *,
+    require_current_workspace: bool = False,
 ) -> ConversationAccess:
     ids = sorted({principal.user_id, *user_ids})
     if not reaches_direct(principal):
@@ -154,7 +155,13 @@ async def open_direct(
     ]
     if target := await write_target(session, principal, allowed):
         return target
-    if opened := await _open_in_shared(session, principal, ids, current_workspace_id):
+    if opened := await _open_in_shared(
+        session,
+        principal,
+        ids,
+        current_workspace_id,
+        require_current_workspace=require_current_workspace,
+    ):
         return opened
     raise ApiError(
         404,
@@ -173,10 +180,17 @@ def _shared_with_contacts(principal: Principal, ids: list[uuid.UUID]):
     guest = permissions.guest_scope(principal).subquery()
     contacts = _guest_contacts(principal)
     return eligible.where(
+        ~select(Conversation.id)
+        .where(
+            Conversation.workspace_id == Workspace.id,
+            Conversation.direct_key == conversations.direct_key(ids),
+            Conversation.archived_at.is_not(None),
+        )
+        .exists(),
         or_(
             Workspace.id.not_in(select(guest.c.workspace_id)),
             and_(true(), *(_contact_in_workspace(contacts, Workspace.id, uid) for uid in others)),
-        )
+        ),
     )
 
 
@@ -185,12 +199,19 @@ async def _open_in_shared(
     principal: Principal,
     ids: list[uuid.UUID],
     current_workspace_id: uuid.UUID | None = None,
+    *,
+    require_current_workspace: bool = False,
 ) -> ConversationAccess | None:
-    workspaces = await _shared_destinations(session, principal, ids)
+    eligible = _shared_with_contacts(principal, ids)
+    if require_current_workspace:
+        eligible = eligible.where(Workspace.id == current_workspace_id)
+    workspaces = list(await session.scalars(eligible))
     workspaces.sort(key=lambda workspace: workspace.id != current_workspace_id)
     for workspace in workspaces:
         for user_id in sorted(ids):
             await lock_person(session, user_id, workspace.id)
+        if (await session.scalar(eligible.where(Workspace.id == workspace.id))) is None:
+            continue
         access = await permissions.get_workspace_access(
             session, principal, workspace.id, guests=True
         )
@@ -215,6 +236,7 @@ async def sources(
         readable_conversations(principal)
         .where(ConversationMember.user_id == principal.user_id, Conversation.direct_key == key)
         .order_by(Conversation.id)
+        .execution_options(populate_existing=True)
     )
     if not (result := [access_from_row(principal, row) for row in rows]):
         raise ApiError(404, "conversation.not_found", "Conversation not found")
@@ -254,7 +276,22 @@ def _live_participants(principal: Principal):
         .correlate(Conversation)
         .scalar_subquery()
     )
-    return active == func.cardinality(Conversation.participant_ids)
+    members = (
+        select(func.count())
+        .select_from(ConversationMember)
+        .where(ConversationMember.conversation_id == Conversation.id)
+        .correlate(Conversation)
+        .scalar_subquery()
+    )
+    # Workspace departure removes the membership. Groups can continue with the
+    # remaining members, while a direct conversation still needs both people.
+    return or_(
+        and_(Conversation.kind == ConversationKind.GROUP, members >= 2, active == members),
+        and_(
+            Conversation.kind == ConversationKind.DIRECT,
+            active == func.cardinality(Conversation.participant_ids),
+        ),
+    )
 
 
 async def write_target(
@@ -343,18 +380,12 @@ async def thread_info(
             )
             or 0
         )
-    muted = next(
-        (
-            labels[a.conversation.workspace_id]
-            for a in allowed
-            if a.member
-            and (
-                a.member.muted
-                or a.member.notify is NotifyLevel.NOTHING
-                or (a.member.muted_until and a.member.muted_until > datetime.now(UTC))
-            )
-        ),
-        None,
+    members = [a.member for a in allowed if a.member]
+    muted, notify = notifications.thread_preferences(members)
+    muted_in = (
+        next((labels[a.conversation.workspace_id] for a in allowed if a.member is muted), None)
+        if muted
+        else None
     )
     writable = not principal.read_only and (
         destination.conversation.archived_at is None
@@ -387,9 +418,13 @@ async def thread_info(
             )
         )
         group_workspaces = list(await session.scalars(shared.with_only_columns(Workspace.name)))
-    members = [a.member for a in allowed if a.member]
     return GlobalThread(
         id=ids[0],
+        draft_identity=(
+            anchor.conversation.direct_key
+            if anchor.conversation.kind is ConversationKind.DIRECT
+            else str(anchor.conversation.id)
+        ),
         target=await conversations.describe(session, target),
         sources=[
             GlobalConversation(
@@ -410,8 +445,8 @@ async def thread_info(
         participants=await _people(session, target.conversation.participant_ids or []),
         writable=writable,
         needs_destination=writable and destination is None,
-        muted_in=muted,
-        notify=min((m.notify for m in members), key=NOTIFY_RANK.__getitem__, default=None),
+        muted_in=muted_in,
+        notify=notify,
     )
 
 
@@ -824,8 +859,91 @@ async def history(
     else:
         rows, older = await window(limit)
         newer = before is not None and (await window(0, newer=True, include=True))[1]
-    return MessagePage(
-        items=await messages.serialize(session, rows, principal), has_older=older, has_newer=newer
+    items = await messages.serialize(session, rows, principal)
+    if len(allowed) > 1:
+        merged_since = sorted(source.conversation.created_at for source in allowed)[1]
+        for item in items:
+            if item.created_at < merged_since:
+                item.from_global = False
+    return MessagePage(items=items, has_older=older, has_newer=newer)
+
+
+class _DestinationUnavailable(Exception):
+    """A destination lost a grant before its transaction could lock it."""
+
+
+async def lock_write_target(
+    session: AsyncSession,
+    principal: Principal,
+    anchor: ConversationAccess,
+    *,
+    thread_root_id: uuid.UUID | None,
+    attachment_conversation_id: uuid.UUID | None,
+) -> ConversationAccess:
+    key = anchor.conversation.direct_key
+    anchor_id = anchor.conversation.id
+    while True:
+        anchor = await require_access(session, principal, anchor_id)
+        if anchor.conversation.direct_key != key:
+            raise _participants_changed()
+        allowed = await sources(session, principal, anchor)
+        if thread_root_id:
+            _, target = await messages.require_message(session, principal, thread_root_id)
+            if target.conversation.id not in {item.conversation.id for item in allowed}:
+                raise ApiError(404, "message.not_found", "Message not found")
+        else:
+            target = await write_target(session, principal, allowed)
+            if target is None:
+                try:
+                    target = await open_direct(
+                        session, principal, anchor.conversation.participant_ids or [], None
+                    )
+                except ApiError as error:
+                    if error.code == "conversation.participant_not_found":
+                        raise _read_only() from error
+                    raise
+        try:
+            # Release a rejected destination's locks before trying another workspace.
+            async with session.begin_nested():
+                conversation = target.conversation
+                for user_id in sorted(conversation.participant_ids or [principal.user_id]):
+                    await lock_person(session, user_id, conversation.workspace_id)
+                await session.refresh(conversation, with_for_update=conversations.ROW_LOCK)
+                if conversation.direct_key != key and (
+                    thread_root_id or conversation.id == anchor_id
+                ):
+                    raise _participants_changed()
+                access = await get_access(session, principal, conversation.id)
+                if access is None or (
+                    key is not None
+                    and (
+                        conversation.direct_key != key
+                        or not await session.scalar(
+                            select(Conversation.id).where(
+                                Conversation.id == conversation.id, _live_participants(principal)
+                            )
+                        )
+                    )
+                ):
+                    raise _DestinationUnavailable()
+                if not thread_root_id and key is not None and conversation.archived_at is not None:
+                    raise _DestinationUnavailable()
+        except _DestinationUnavailable:
+            if thread_root_id:
+                raise _read_only() from None
+            continue
+        if attachment_conversation_id is not None and attachment_conversation_id != conversation.id:
+            raise ApiError(
+                409, "conversation.write_target_changed", "This conversation's destination changed"
+            )
+        return access
+
+
+def _participants_changed() -> ApiError:
+    return ApiError(
+        409,
+        "conversation.participants_changed",
+        "The participants of this conversation changed",
     )
 
 
@@ -835,47 +953,15 @@ async def post(
     anchor: ConversationAccess,
     payload: GlobalMessageCreate,
 ) -> Message:
-    allowed = await sources(session, principal, anchor)
-    if payload.thread_root_id:
-        _, target = await messages.require_message(session, principal, payload.thread_root_id)
-        if target.conversation.id not in {item.conversation.id for item in allowed}:
-            raise ApiError(404, "message.not_found", "Message not found")
-    else:
-        target = await write_target(session, principal, allowed)
-        if target is None:
-            try:
-                target = await open_direct(
-                    session, principal, anchor.conversation.participant_ids or [], None
-                )
-            except ApiError as error:
-                if error.code == "conversation.participant_not_found":
-                    raise _read_only() from error
-                raise
-    key = anchor.conversation.direct_key
-    for user_id in sorted(target.conversation.participant_ids or [principal.user_id]):
-        await lock_person(session, user_id, target.conversation.workspace_id)
-    await session.refresh(target.conversation, with_for_update=conversations.ROW_LOCK)
-    target = await require_access(session, principal, target.conversation.id)
-    if target.conversation.direct_key != key:
-        raise ApiError(
-            409,
-            "conversation.participants_changed",
-            "The participants of this conversation changed",
-        )
-    if key is not None and not await session.scalar(
-        select(Conversation.id).where(
-            Conversation.id == target.conversation.id, _live_participants(principal)
-        )
-    ):
-        raise _read_only()
-    if (
-        payload.attachment_ids
-        and payload.attachment_conversation_id is not None
-        and payload.attachment_conversation_id != target.conversation.id
-    ):
-        raise ApiError(
-            409, "conversation.write_target_changed", "This conversation's destination changed"
-        )
+    target = await lock_write_target(
+        session,
+        principal,
+        anchor,
+        thread_root_id=payload.thread_root_id,
+        attachment_conversation_id=payload.attachment_conversation_id
+        if payload.attachment_ids
+        else None,
+    )
     return await messages.post_message(
         session,
         target,
@@ -884,7 +970,8 @@ async def post(
         broadcast=payload.broadcast,
         attachment_ids=payload.attachment_ids,
         wakes_assistant=may_wake_assistant(principal),
-        from_global=key is not None and payload.thread_root_id is None,
+        from_global=payload.thread_root_id is None
+        and len(await sources(session, principal, target)) > 1,
     )
 
 

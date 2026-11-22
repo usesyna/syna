@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, realtime, weblinks
 from syna.auth.models import User
-from syna.auth.principal import principal_of_user
+from syna.auth.principal import active_session_principals, principal_of_user
 from syna.messaging.access import readable_conversations, readers
 from syna.messaging.models import (
     Conversation,
@@ -48,6 +48,7 @@ from syna.workspaces.models import Workspace
 
 # Characters of a message kept in the excerpt of a notification.
 EXCERPT_LENGTH = 280
+NOTIFY_RANK = {NotifyLevel.NOTHING: 0, NotifyLevel.MENTIONS: 1, NotifyLevel.ALL: 2}
 
 
 def _muted(member: ConversationMember) -> bool:
@@ -58,6 +59,16 @@ def _muted(member: ConversationMember) -> bool:
 
 def _wants(member: ConversationMember) -> bool:
     return not _muted(member) and member.notify is not NotifyLevel.NOTHING
+
+
+def thread_preferences(
+    members: Collection[ConversationMember],
+) -> tuple[ConversationMember | None, NotifyLevel | None]:
+    """The quietest preference among a principal's readable sources."""
+    return (
+        next((member for member in members if not _wants(member)), None),
+        min((member.notify for member in members), key=NOTIFY_RANK.__getitem__, default=None),
+    )
 
 
 async def _quietest(
@@ -80,19 +91,26 @@ async def _quietest(
     if others is None:
         return settings
     for member in members:
-        muted, all_messages = settings[member.user_id]
-        if muted:
+        if settings[member.user_id][0]:
             continue
-        principal = await principal_of_user(session, member.user_id, include_active_sessions=True)
-        readable = readable_conversations(principal).where(
-            Conversation.direct_key == conversation.direct_key,
-            Conversation.id != conversation.id,
-            ConversationMember.user_id == member.user_id,
-        )
-        for _, peer, _, _ in await session.execute(readable):
-            muted = muted or not _wants(peer)
-            all_messages = all_messages and peer.notify is NotifyLevel.ALL
-        settings[member.user_id] = muted, all_messages
+        principals = await active_session_principals(session, member.user_id)
+        if not principals:
+            principals = [await principal_of_user(session, member.user_id)]
+        levels = []
+        for principal in principals:
+            readable = readable_conversations(principal).where(
+                Conversation.direct_key == conversation.direct_key,
+                ConversationMember.user_id == member.user_id,
+            )
+            rows = (await session.execute(readable)).all()
+            if not any(source.id == conversation.id for source, _, _, _ in rows):
+                continue
+            muted, level = thread_preferences([source_member for _, source_member, _, _ in rows])
+            if muted is None:
+                levels.append(level)
+        # There is one account notification. Create it if a context that can read
+        # this message allows the delivery, without carrying preferences across contexts.
+        settings[member.user_id] = not levels, NotifyLevel.ALL in levels
     return settings
 
 

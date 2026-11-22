@@ -13042,6 +13042,10 @@
             ],
             "title": "Current Workspace Id"
           },
+          "require_current_workspace": {
+            "title": "Require Current Workspace",
+            "type": "boolean"
+          },
           "user_ids": {
             "description": "The other people. One opens the direct conversation with that person, several a group conversation, none the caller's own notes.",
             "items": {
@@ -13167,8 +13171,69 @@
         "title": "GlobalReadPosition",
         "type": "object"
       },
+      "GlobalScheduledCreate": {
+        "properties": {
+          "attachment_conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Conversation in which these files were uploaded.",
+            "title": "Attachment Conversation Id"
+          },
+          "attachment_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Attachment Ids",
+            "type": "array"
+          },
+          "body": {
+            "maxLength": 40000,
+            "title": "Body",
+            "type": "string"
+          },
+          "broadcast": {
+            "title": "Broadcast",
+            "type": "boolean"
+          },
+          "send_at": {
+            "format": "date-time",
+            "title": "Send At",
+            "type": "string"
+          },
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Root Id"
+          }
+        },
+        "required": [
+          "send_at"
+        ],
+        "title": "GlobalScheduledCreate",
+        "type": "object"
+      },
       "GlobalThread": {
         "properties": {
+          "draft_identity": {
+            "title": "Draft Identity",
+            "type": "string"
+          },
           "group_workspaces": {
             "items": {
               "type": "string"
@@ -13251,6 +13316,7 @@
         },
         "required": [
           "id",
+          "draft_identity",
           "target",
           "sources",
           "project_name",
@@ -50567,6 +50633,107 @@
           }
         ],
         "summary": "Mark Global Thread Read",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/global-messages/conversations/{conversation_id}/scheduled-messages": {
+      "post": {
+        "operationId": "schedule_global_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlobalScheduledCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Schedule Global Message",
         "tags": [
           "messaging"
         ]

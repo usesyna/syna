@@ -9,7 +9,7 @@ from sqlalchemy import select
 from syna.auth.principal import PrincipalDep, allow_guests, endpoints_of
 from syna.db import SessionDep
 from syna.errors import responses
-from syna.messaging import conversations, global_messages, messages, reads, search
+from syna.messaging import conversations, global_messages, messages, reads, scheduled, search
 from syna.messaging.access import ConversationDep, readable_ids
 from syna.messaging.models import Conversation, Message, NotifyLevel
 from syna.messaging.routes.messages import PageSize, _one_anchor
@@ -61,7 +61,11 @@ async def open_global_direct(
     session: SessionDep,
 ) -> GlobalThread:
     opened = await global_messages.open_direct(
-        session, principal, payload.user_ids, payload.current_workspace_id
+        session,
+        principal,
+        payload.user_ids,
+        payload.current_workspace_id,
+        require_current_workspace=payload.require_current_workspace,
     )
     result = await global_messages.thread_info(session, principal, opened)
     await session.commit()
@@ -144,6 +148,31 @@ async def post_global_message(
     message = await global_messages.post(session, principal, access, payload)
     await session.commit()
     return await messages.serialize_one(session, message, principal)
+
+
+@router.post(
+    "/conversations/{conversation_id}/scheduled-messages",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(404, 409, 422),
+)
+async def schedule_global_message(
+    payload: scheduled.GlobalScheduledCreate,
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> scheduled.ScheduledOut:
+    target = await global_messages.lock_write_target(
+        session,
+        principal,
+        access,
+        thread_root_id=payload.thread_root_id,
+        attachment_conversation_id=payload.attachment_conversation_id
+        if payload.attachment_ids
+        else None,
+    )
+    row = await scheduled.create(session, principal, target, payload)
+    await session.commit()
+    return scheduled.out(row)
 
 
 @router.get("/conversations/{conversation_id}/search")

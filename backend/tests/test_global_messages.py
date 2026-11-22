@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.models import SessionMethod
 from syna.auth.service import create_session
 from syna.messaging import global_messages
+from syna.messaging.models import Message
 from syna.workspaces.models import Workspace
 
 from .conftest import SESSION_COOKIE, Api, Streams, World
@@ -24,7 +25,7 @@ from .test_messaging_messages import (
 from .test_messaging_realtime import bodies, received
 from .test_messaging_realtime import connect as connect_streams
 from .test_pages import create as create_page
-from .test_scheduled_messages import schedule
+from .test_scheduled_messages import later, schedule
 
 BASE = "/global-messages"
 LIST = f"{BASE}/conversations"
@@ -481,9 +482,8 @@ async def test_active_sso_session_includes_two_step_workspace_in_mute(db, world,
     workspace.settings = {**workspace.settings, "require_two_step": True}
     token = await create_session(db, world.editor.id, method=SessionMethod.OIDC)
     await db.commit()
-    password_client.cookies.clear()
+    assert (await password_client.post("/auth/logout")).status_code == 204
     password_client.cookies.set(SESSION_COOKIE, token)
-    # A fresh client would have the same verified SSO session as a browser.
     await data(
         await password_client.patch(
             f"/conversations/{studio['id']}/preferences", json={"muted": True}
@@ -606,3 +606,165 @@ async def test_merge_summary_counts_history_and_pins_and_only_own_scheduled_mess
     }
     assert info["pinned_count"] == 1
     assert info["scheduled_count"] == 1
+
+
+async def test_password_delivery_uses_its_readable_sources_with_sso_also_active(
+    api, db, world, pair
+):
+    other, acme, studio = pair
+    workspace = await db.get_one(Workspace, uuid.UUID(other))
+    workspace.settings = {**workspace.settings, "require_two_step": True}
+    token = await create_session(db, world.editor.id, method=SessionMethod.OIDC)
+    await db.commit()
+    sso = api.client()
+    sso.cookies.set(SESSION_COOKIE, token)
+    await data(await sso.patch(f"/conversations/{studio['id']}/preferences", json={"muted": True}))
+    assert (await data(await sso.get(thread(acme))))["muted_in"] == "Studio"
+
+    password = world.editor.client
+    assert (await data(await password.get(thread(acme))))["muted_in"] is None
+    await post(world.owner, acme, "Notify the password session")
+    [notice] = (await data(await password.get("/notifications")))["items"]
+    assert notice["excerpt"] == "Notify the password session"
+
+
+async def test_remaining_group_members_can_send_after_workspace_departure(world):
+    group = await open_direct(world.owner, world.acme, world.admin, world.editor)
+    client = world.owner.client
+    assert (
+        await client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    ).status_code == 204
+
+    for remaining in (world.owner, world.admin):
+        result = await data(await remaining.client.get(thread(group)))
+        assert result["writable"]
+        assert not result["needs_destination"]
+    result = await data(
+        await world.admin.client.post(f"{thread(group)}/messages", json={"body": "Still a group"}),
+        201,
+    )
+    assert result["conversation_id"] == group["id"]
+    assert (await world.editor.client.get(thread(group))).status_code in (401, 404)
+
+
+async def test_attachment_target_is_resolved_again_if_peer_leaves_before_lock(
+    world, pair, monkeypatch
+):
+    studio_id, acme, studio = pair
+    await post(world.owner, acme, "First source")
+    await post(world.owner, studio, "Current destination")
+    file = await data(await upload(world.owner, studio), 201)
+    client = world.owner.client
+    path = f"{thread(acme)}/messages"
+    reached, resume = asyncio.Event(), asyncio.Event()
+    original_lock = global_messages.lock_person
+
+    async def pause_before_lock(session, user_id, workspace_id):
+        if str(workspace_id) == studio_id:
+            reached.set()
+            await resume.wait()
+        await original_lock(session, user_id, workspace_id)
+
+    monkeypatch.setattr(global_messages, "lock_person", pause_before_lock)
+    async with asyncio.TaskGroup() as tasks:
+        pending = tasks.create_task(
+            client.post(
+                path,
+                json={
+                    "body": "With a file",
+                    "attachment_ids": [file["id"]],
+                    "attachment_conversation_id": studio["id"],
+                },
+            )
+        )
+        try:
+            await asyncio.wait_for(reached.wait(), 5)
+            assert (
+                await client.delete(f"/workspaces/{studio_id}/members/{world.editor.id}")
+            ).status_code == 204
+        finally:
+            resume.set()
+
+    assert (await data(pending.result(), 409))["code"] == "conversation.write_target_changed"
+    replacement = await data(await upload(world.owner, acme), 201)
+    sent = await data(
+        await client.post(
+            path,
+            json={
+                "body": "With a file",
+                "attachment_ids": [replacement["id"]],
+                "attachment_conversation_id": acme["id"],
+            },
+        ),
+        201,
+    )
+    assert sent["conversation_id"] == acme["id"]
+
+
+async def test_global_schedule_creates_a_writable_source_after_guest_departure(api, world):
+    studio = (await api.create_workspace(world.owner, "Studio"))["id"]
+    channel = await create_channel(world.owner, world.general, "welcome schedule", level_rank=0)
+    guest = await invite_guest(api, world.owner, world.acme, "scheduledguest@example.com", channel)
+    await api.add(world.owner, studio, guest)
+    direct = await open_direct(world.owner, world.acme, guest)
+    client = world.owner.client
+    assert (await client.delete(f"/workspaces/{world.acme}/members/{guest.id}")).status_code == 204
+
+    scheduled = await data(
+        await client.post(
+            f"{thread(direct)}/scheduled-messages", json={"body": "Later", "send_at": later()}
+        ),
+        201,
+    )
+    assert scheduled["workspace_id"] == studio
+    assert scheduled["conversation_id"] != direct["id"]
+    assert (await data(await client.get(thread(direct))))["target"]["id"] == scheduled[
+        "conversation_id"
+    ]
+
+
+async def test_new_message_requires_the_selected_workspace_when_creating(api, db, world):
+    studio = (await api.create_workspace(world.owner, "Studio"))["id"]
+    await api.add(world.owner, studio, world.editor)
+    workspace = await db.get_one(Workspace, uuid.UUID(studio))
+    workspace.settings = {**workspace.settings, "require_two_step": True}
+    token = await create_session(db, world.owner.id, method=SessionMethod.OIDC)
+    await db.commit()
+    verified = api.client()
+    verified.cookies.set(SESSION_COOKIE, token)
+    payload = {
+        "user_ids": [str(world.editor.id)],
+        "current_workspace_id": studio,
+        "require_current_workspace": True,
+    }
+    await data(await verified.post(f"{BASE}/direct", json=payload), 404)
+    assert (await data(await verified.get(LIST)))["items"] == []
+
+    existing = await open_direct(world.owner, world.acme, world.editor)
+    assert (await data(await verified.post(f"{BASE}/direct", json=payload)))["target"][
+        "id"
+    ] == existing["id"]
+
+
+async def test_global_history_keeps_provenance_for_messages_from_before_merge(api, db, world):
+    first = await open_direct(world.owner, world.acme, world.editor)
+    client = world.owner.client
+    early = await data(
+        await client.post(f"{thread(first)}/messages", json={"body": "Before merge"}), 201
+    )
+    assert not early["from_global"]
+    old_message = await db.get_one(Message, uuid.UUID(early["id"]))
+    old_message.integration = {"from_global": True}
+    await db.commit()
+
+    studio = (await api.create_workspace(world.owner, "Studio"))["id"]
+    await api.add(world.owner, studio, world.editor)
+    await open_direct(world.owner, studio, world.editor)
+    merged = await data(
+        await client.post(f"{thread(first)}/messages", json={"body": "After merge"}), 201
+    )
+    page = await data(await client.get(f"{thread(first)}/messages"))
+    assert {item["id"]: item["from_global"] for item in page["items"]} == {
+        early["id"]: False,
+        merged["id"]: True,
+    }

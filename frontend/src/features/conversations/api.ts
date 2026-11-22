@@ -275,11 +275,11 @@ export function useCreateChannel(workspaceId: string) {
   })
 }
 
-export function useOpenDirect(workspaceId: string) {
+export function useOpenDirect(workspaceId: string, requireCurrentWorkspace = false) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (userIds: string[]) => {
-      const thread = await openGlobalDirect(workspaceId, userIds)
+      const thread = await openGlobalDirect(workspaceId, userIds, requireCurrentWorkspace)
       queryClient.setQueryData(globalKeys.thread(thread.id), thread)
       void queryClient.invalidateQueries({ queryKey: globalKeys.lists })
       return thread.target

@@ -75,10 +75,18 @@ export function useCommonWorkspaces(personId: string | undefined, enabled = true
   })
 }
 
-export function openGlobalDirect(workspaceId: string, userIds: string[]) {
+export function openGlobalDirect(
+  workspaceId: string,
+  userIds: string[],
+  requireCurrentWorkspace = false,
+) {
   return unwrap(
     api.POST('/api/v1/global-messages/direct', {
-      body: { user_ids: userIds, current_workspace_id: workspaceId },
+      body: {
+        user_ids: userIds,
+        current_workspace_id: workspaceId,
+        require_current_workspace: requireCurrentWorkspace,
+      },
     }),
   )
 }
@@ -103,10 +111,16 @@ export function postGlobalMessage(id: string, body: Schemas['GlobalMessageCreate
   )
 }
 
-export async function resolveGlobalDestination(
-  id: string,
-  onThread: (thread: GlobalThread) => void,
-) {
+export function scheduleGlobalMessage(id: string, body: Schemas['GlobalScheduledCreate']) {
+  return unwrap(
+    api.POST('/api/v1/global-messages/conversations/{conversation_id}/scheduled-messages', {
+      params: { path: { conversation_id: id } },
+      body,
+    }),
+  )
+}
+
+export async function resolveGlobalDestination(id: string) {
   let thread = await fetchGlobalThread(id)
   if (thread.needs_destination) {
     thread = await openGlobalDirect(
@@ -114,29 +128,28 @@ export async function resolveGlobalDestination(
       thread.participants.map((person) => person.user_id),
     )
   }
-  onThread(thread)
   if (!thread.writable) throw new ApiError(409, { code: 'conversation.read_only' })
   return thread.target.id
 }
 
-export async function postGlobalWithAttachments(
+export type PrepareAttachments = (destination: string) => Promise<{
+  attachments: Attachment[]
+  previews: Record<string, string>
+}>
+
+export async function withGlobalAttachments<T>(
   id: string,
-  body: string,
-  prepare: (destination: string) => Promise<{
-    attachments: Attachment[]
-    previews: Record<string, string>
-  }>,
-  onThread: (thread: GlobalThread) => void,
+  prepare: PrepareAttachments,
+  deliver: (destination: string, attachmentIds: string[]) => Promise<T>,
 ) {
   async function attempt() {
-    const destination = await resolveGlobalDestination(id, onThread)
+    const destination = await resolveGlobalDestination(id)
     const { attachments, previews } = await prepare(destination)
-    const message = await postGlobalMessage(id, {
-      body,
-      attachment_ids: attachments.map((item) => item.id),
-      attachment_conversation_id: destination,
-    })
-    return { message, previews }
+    const result = await deliver(
+      destination,
+      attachments.map((item) => item.id),
+    )
+    return { result, previews }
   }
   try {
     return await attempt()

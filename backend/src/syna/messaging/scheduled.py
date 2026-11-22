@@ -72,6 +72,12 @@ class ScheduledCreate(BaseModel):
     send_at: AwareDatetime
 
 
+class GlobalScheduledCreate(ScheduledCreate):
+    attachment_conversation_id: uuid.UUID | None = Field(
+        default=None, description="Conversation in which these files were uploaded."
+    )
+
+
 class ScheduledUpdate(BaseModel):
     """The fields present change. A failed message scheduled again is pending again."""
 
