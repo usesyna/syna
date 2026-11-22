@@ -6,10 +6,14 @@ Create Date: 2026-11-22 11:42:52.213100
 
 """
 
-from collections.abc import Sequence
+import random
+import time
+from collections.abc import Callable, Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from psycopg.errors import LockNotAvailable
+from sqlalchemy.exc import DBAPIError
 
 revision: str = "b14988f9832e"
 down_revision: str | Sequence[str] | None = "293f75cd8af6"
@@ -17,6 +21,26 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 INDEX_NAME = "ix_automation_page_blocks_page_id_text"
+LOCK_ATTEMPTS = 20
+
+
+def _replace_definitions(replace: Callable[[], None]) -> None:
+    if op.get_context().as_sql:
+        op.execute("SET LOCAL lock_timeout = '1s'")
+        replace()
+        return
+
+    connection = op.get_bind()
+    for attempt in range(1, LOCK_ATTEMPTS + 1):
+        try:
+            with connection.begin_nested():
+                op.execute("SET LOCAL lock_timeout = '1s'")
+                replace()
+            return
+        except DBAPIError as exc:
+            if not isinstance(exc.orig, LockNotAvailable) or attempt == LOCK_ATTEMPTS:
+                raise
+            time.sleep(random.uniform(0.5, 2.0))
 
 
 def upgrade() -> None:
@@ -38,7 +62,18 @@ def upgrade() -> None:
         )
 
     # Acquire the exclusive view lock only for the definition change and version update.
-    op.execute("SET LOCAL lock_timeout = '1s'")
+    _replace_definitions(_upgrade_definitions)
+
+
+def downgrade() -> None:
+    # Finish the index change before taking the exclusive view lock.
+    with op.get_context().autocommit_block():
+        op.drop_index(INDEX_NAME, if_exists=True, postgresql_concurrently=True)
+
+    _replace_definitions(_downgrade_definitions)
+
+
+def _upgrade_definitions() -> None:
     # Keep the text comparison for legacy mirror IDs, including IDs that are not UUIDs.
     # Scalar lookups keep the recursive step keyed by the current item and its page.
     op.execute("""
@@ -90,12 +125,7 @@ def upgrade() -> None:
     """)
 
 
-def downgrade() -> None:
-    # Finish the index change before taking the exclusive view lock.
-    with op.get_context().autocommit_block():
-        op.drop_index(INDEX_NAME, if_exists=True, postgresql_concurrently=True)
-
-    op.execute("SET LOCAL lock_timeout = '1s'")
+def _downgrade_definitions() -> None:
     op.execute("""
         CREATE OR REPLACE FUNCTION memory_inputs_of(root uuid)
         RETURNS TABLE(input_id uuid, project_id uuid) LANGUAGE sql STABLE STRICT ROWS 8 AS $$

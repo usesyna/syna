@@ -82,12 +82,7 @@ async def test_dependency_migration_during_living_block_write(
                 await worker.commit()
             finally:
                 await worker.rollback()
-                try:
-                    await migration
-                except DBAPIError as exc:
-                    if exc.orig.sqlstate != "55P03":  # lock timeout
-                        raise
-                    await asyncio.to_thread(migrate, config, target)
+                await migration
 
         async with engine.connect() as connection:
             assert (
@@ -100,6 +95,30 @@ async def test_dependency_migration_during_living_block_write(
             """)
             )
             assert index_valid is (None if downgrade else True)
+    finally:
+        await asyncio.to_thread(command.upgrade, config, revision)
+
+
+async def test_dependency_upgrade_retries_view_lock_timeout() -> None:
+    revision, parent = "b14988f9832e", "293f75cd8af6"
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, parent)
+
+    try:
+        async with engine.connect() as reader:
+            await reader.execute(text("SELECT 1 FROM block_input_dependencies LIMIT 0"))
+            migration = asyncio.create_task(asyncio.to_thread(command.upgrade, config, revision))
+            try:
+                await wait_for_waiters(1)
+                await asyncio.sleep(3)
+            finally:
+                await reader.rollback()
+                await migration
+
+        async with engine.connect() as connection:
+            assert (
+                await connection.scalar(text("SELECT version_num FROM alembic_version")) == revision
+            )
     finally:
         await asyncio.to_thread(command.upgrade, config, revision)
 
