@@ -3,7 +3,7 @@ import { ArrowUpRight, Layers, MessageSquareOff, PanelLeft, Pencil, SquarePen } 
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMatch, useNavigate, useSearchParams } from 'react-router'
+import { useLocation, useMatch, useNavigate, useNavigation, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import {
   isAdminRole,
@@ -63,6 +63,8 @@ export function AskPage() {
   const workspaces = useWorkspaces()
   const defaultProject = useDefaultProject(workspace.id)
   const [params, setParams] = useSearchParams()
+  const { pathname } = useLocation()
+  const destination = useNavigation().location?.pathname ?? pathname
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const preferences = usePreferences().data
@@ -170,6 +172,11 @@ export function AskPage() {
   })
   const { reset } = live
 
+  // Stop following the turn even while a different page is still loading.
+  useLayoutEffect(() => {
+    if (!ownNavigation.current) reset()
+  }, [pathname, destination, reset])
+
   // Follows the answer while it is written, unless the person scrolled up to read.
   const savedTurns = conversationId ? (conversation.data?.turns.length ?? 0) : 0
   const followingRef = useFollowAnswer(
@@ -199,10 +206,9 @@ export function AskPage() {
       keptScroll.current = null
       return
     }
-    reset()
     followingRef.current = true
     element?.scrollTo({ top: element.scrollHeight })
-  }, [conversationId, reset, followingRef])
+  }, [conversationId, followingRef])
 
   const ask = (text: string, options: { scope?: Scope; fresh?: boolean } = {}) => {
     const question = text.trim()
@@ -293,6 +299,7 @@ export function AskPage() {
   }
 
   const startNew = (keepHistory = false) => {
+    reset()
     if (!keepHistory) setHistoryOpen(false)
     setDraft('')
     const savedProjectId = conversation.data?.project_id

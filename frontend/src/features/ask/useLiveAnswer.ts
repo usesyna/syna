@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isApiError } from '@/api/client'
 import { getConversation } from './api'
 import type { AskProposal, AskRequest, AskSource, AskTurn } from './api'
@@ -160,7 +160,7 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
     setLive((turn) => (turn && turn.key === key ? change(turn) : turn))
   }, [])
 
-  useEffect(
+  useLayoutEffect(
     () => () => {
       const running = current.current
       current.current = null
