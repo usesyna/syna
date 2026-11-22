@@ -26,6 +26,18 @@
 		file_server
 	}
 
+	# Public site URLs have a real 404, including on a direct load after withdrawal.
+	handle /s/* {
+		forward_auth api:8000 {
+			uri /api/v1/public/sites/check{uri}
+		}
+		root * /srv
+		encode zstd gzip
+		header Cache-Control "no-store"
+		rewrite * /index.html
+		file_server
+	}
+
 	# Everything else is the single-page app: unknown paths get index.html.
 	handle {
 		root * /srv

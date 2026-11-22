@@ -1,0 +1,124 @@
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, StringConstraints
+
+type SiteTheme = Literal["light", "dark"]
+type SiteLayout = Literal["table", "board", "list"]
+type NodeKind = Literal["doc", "database", "row", "whiteboard"]
+
+
+class SiteSettings(BaseModel):
+    slug: Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=63)]
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    icon: str | None = Field(default=None, max_length=64)
+    theme: SiteTheme = "light"
+    root_id: uuid.UUID | None = None
+    level_rank: int = Field(ge=0)
+    excluded_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+
+
+class SiteConfirmation(BaseModel):
+    settings: SiteSettings
+    preview: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirm: Literal[True]
+
+
+class SiteNode(BaseModel):
+    id: uuid.UUID
+    parent_id: uuid.UUID | None
+    title: str
+    icon: str | None
+    kind: NodeKind
+
+
+class SitePreviewNode(SiteNode):
+    included: bool
+    confirmed: bool
+
+
+class SiteState(BaseModel):
+    settings: SiteSettings | None
+    url: str | None
+    published_at: datetime | None
+    visits: int = 0
+    can_publish: bool
+    can_unpublish: bool
+    clearance_rank: int
+    base_url: str
+
+
+class SiteCell(BaseModel):
+    text: str | None = None
+    target: uuid.UUID | None = None
+    placeholder: bool = False
+
+
+class SiteColumn(BaseModel):
+    id: str
+    name: str
+
+
+class SiteRow(BaseModel):
+    id: uuid.UUID
+    cells: dict[str, list[SiteCell]]
+
+
+class SiteGroup(BaseModel):
+    name: str | None
+    rows: list[SiteRow]
+
+
+class SiteViewDefinition(BaseModel):
+    id: uuid.UUID | None
+    name: str | None
+    layout: SiteLayout
+    columns: list[SiteColumn]
+
+
+class SitePreviewDatabase(BaseModel):
+    id: uuid.UUID
+    title: str
+    views: list[SiteViewDefinition]
+
+
+class SitePreview(BaseModel):
+    url: str
+    preview: str
+    nodes: list[SitePreviewNode]
+    attachments: int
+    databases: list[SitePreviewDatabase]
+
+
+class SiteView(SiteViewDefinition):
+    groups: list[SiteGroup]
+
+
+class SiteBoardElement(BaseModel):
+    shape: dict[str, Any]
+    target: uuid.UUID | None = None
+    attachment: str | None = None
+    placeholder: bool = False
+
+
+class SiteItem(BaseModel):
+    id: uuid.UUID
+    content: dict[str, Any] | None = None
+    views: list[SiteView] | None = None
+    board: list[SiteBoardElement] | None = None
+
+
+class SiteRead(BaseModel):
+    title: str
+    icon: str | None
+    theme: SiteTheme
+    root_id: uuid.UUID | None
+    nodes: list[SiteNode]
+    item: SiteItem | None
+
+
+class SiteSearchResult(BaseModel):
+    id: uuid.UUID
+    title: str
+    excerpt: str

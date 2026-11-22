@@ -74,7 +74,7 @@ export type SettingsSection =
   | 'emoji'
   | 'bots'
 export type ProjectTab =
-  'review' | 'memories' | 'automations' | 'sources' | 'health' | 'graph' | 'settings'
+  'review' | 'memories' | 'automations' | 'sources' | 'health' | 'graph' | 'site' | 'settings'
 export type AdminSection =
   | 'users'
   | 'sign-in'

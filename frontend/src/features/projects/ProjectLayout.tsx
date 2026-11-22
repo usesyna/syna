@@ -20,6 +20,8 @@ import { paths } from '@/lib/paths'
 import { ProjectScopeContext } from './scope'
 import { ScopeFrame } from './ScopeFrame'
 import { projectTabs } from './tabs'
+import { useProjectSite } from '@/features/sites/api'
+import { canEdit } from '@/features/pages/roles'
 
 /** `p/:project`: the project's header and tabs, above its overview or one of its tools. */
 export function ProjectLayout() {
@@ -32,6 +34,7 @@ export function ProjectLayout() {
   const onGraph = Boolean(useMatch('/w/:workspace/p/:project/graph'))
   const project = projects.data?.find((item) => item.slug === slug)
   const sources = useSourcesTab(workspace, project)
+  const site = useProjectSite(canEdit(project?.role) ? project?.id : undefined)
   // Settings lists the projects used last first.
   useEffect(() => {
     if (project) rememberRecentProject(workspace.slug, project.slug)
@@ -93,7 +96,11 @@ export function ProjectLayout() {
           ) : undefined
         }
         meta={meta}
-        tabs={projectTabs(project, sources.shown)}
+        tabs={projectTabs(
+          project,
+          sources.shown,
+          !!(site.data?.can_publish || site.data?.settings),
+        )}
         sourcesAttention={sources.attention}
         project={project}
         fill={onGraph}

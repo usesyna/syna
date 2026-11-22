@@ -89,8 +89,13 @@ class RowData:
     public_form_submission: bool = False
 
 
-def rows_select() -> Select:
+def rows_select(property_id: str | None = None) -> Select:
     """Rows (pages of kind ``row``) with their values; filter on ``Page.parent_id``."""
+    values = (
+        func.coalesce(DatabaseRow.values, literal({}, JSONB))
+        if property_id is None
+        else func.jsonb_build_object(property_id, DatabaseRow.values[property_id])
+    )
     return (
         select(
             Page.id,
@@ -99,7 +104,7 @@ def rows_select() -> Select:
             Page.title,
             Page.icon,
             Page.level_rank,
-            func.coalesce(DatabaseRow.values, literal({}, JSONB)).label("values"),
+            values.label("values"),
             func.coalesce(DatabaseRow.version, 0).label("version"),
             DatabaseRow.position,
             DatabaseRow.number,

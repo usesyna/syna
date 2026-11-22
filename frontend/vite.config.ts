@@ -38,6 +38,35 @@ function excalidrawFonts(): Plugin {
   }
 }
 
+function publicSitePaths(target: string): Plugin {
+  const guard: import('vite').Connect.NextHandleFunction = (req, res, next) => {
+    if (!req.url?.startsWith('/s/') || !['GET', 'HEAD'].includes(req.method ?? '')) return next()
+    const pathname = req.url.split('?')[0]
+    res.setHeader('Cache-Control', 'no-store')
+    void fetch(`${target}/api/v1/public/sites/check${pathname}`, {
+      redirect: 'manual',
+      headers: { 'Accept-Language': req.headers['accept-language'] ?? 'en' },
+    })
+      .then(async (response) => {
+        if (response.ok) return next()
+        const contentType = response.headers.get('content-type')
+        if (contentType) res.setHeader('Content-Type', contentType)
+        res.statusCode = response.status
+        res.end(req.method === 'HEAD' ? undefined : await response.text())
+      })
+      .catch(next)
+  }
+  return {
+    name: 'syna-public-site-paths',
+    configureServer: (server) => {
+      server.middlewares.use(guard)
+    },
+    configurePreviewServer: (server) => {
+      server.middlewares.use(guard)
+    },
+  }
+}
+
 // The HTML response is shared across routes. Select the initial route in the
 // browser so direct links can fetch its code while the entry is still downloading.
 const workspaceRoute = '/w/[^/]+'
@@ -47,6 +76,7 @@ const startupRoutes = [
   [`${workspaceRoute}/tasks`, 'tasks/TasksPage.tsx'],
   [`${workspaceRoute}/p/[^/]+/pages/[^/]+`, 'pages/page/PageRoute.tsx'],
   [`${workspaceRoute}/p/[^/]+/whiteboards/[^/]+`, 'whiteboards/board/WhiteboardRoute.tsx'],
+  ['/s/[^/]+(?:/[^/]+)?', 'sites/SiteShell.tsx'],
   ['/messages(?:/[^/]+)?', 'conversations/global/MessagesPage.tsx'],
   [
     `${workspaceRoute}/c/(?!(?:unread|threads|scheduled|saved)$)[^/]+(?:/t/[^/]+)?`,
@@ -90,6 +120,7 @@ function startupPreloads(): Plugin {
               module.crossOrigin = 'anonymous'
               module.href = route[1]
               document.head.append(module)
+              if (path.startsWith('/s/')) return
               const session = document.createElement('link')
               session.rel = 'preload'
               session.as = 'fetch'
@@ -110,7 +141,7 @@ const backend = process.env.SYNA_API_URL ?? 'http://localhost:8010'
 const port = Number(process.env.SYNA_WEB_PORT ?? 5180)
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), excalidrawFonts(), startupPreloads()],
+  plugins: [react(), tailwindcss(), excalidrawFonts(), startupPreloads(), publicSitePaths(backend)],
   build: {
     rolldownOptions: {
       output: {

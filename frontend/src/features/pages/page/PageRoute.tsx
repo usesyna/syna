@@ -41,6 +41,7 @@ import { PageReviewLine } from '@/features/health/PageReviewLine'
 import { useMembers } from '@/features/people/api'
 import { PagePrivacy, PrivateStrip } from './PagePrivacy'
 import { ShareControl } from '@/features/sharing/ShareControl'
+import { PagePublishButton } from '@/features/sites/PagePublishButton'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
@@ -395,7 +396,12 @@ function PageView({
             {t('privacy.share')}
           </Button>
         ) : (
-          <ShareControl workspace={workspace} page={page} />
+          <>
+            <ShareControl workspace={workspace} page={page} />
+            {canEdit && !closed && page.kind === 'doc' && (
+              <PagePublishButton project={project} workspace={workspace.slug} pageId={page.id} />
+            )}
+          </>
         )}
         <CommentsButton />
         {/* On a phone the history is in the menu: the title needs the room. */}

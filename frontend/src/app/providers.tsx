@@ -69,11 +69,13 @@ export function Providers({
 
 /**
  * Follows the palette and font pair of the instance; the inline script of index.html already
- * set the last ones. A public page (/share/...) asks nothing but the public endpoints, so it
- * does not ask for them: the page it reads carries them (see PublicPage).
+ * set the last ones. Public links and sites load their reader without fetching instance settings.
  */
 function AppearanceSync() {
-  const instance = useInstance({ enabled: !window.location.pathname.startsWith('/share/') }).data
+  const path = window.location.pathname
+  const instance = useInstance({
+    enabled: !path.startsWith('/share/') && !path.startsWith('/s/'),
+  }).data
   const palette = instance?.palette
   const fontPair = instance?.font_pair
   useEffect(() => {

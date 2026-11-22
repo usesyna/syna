@@ -13,7 +13,7 @@ from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from psycopg.errors import LockNotAvailable
 from sqlalchemy import Connection, Engine, event, select, text, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.models import AutomationPageBlock, AutomationRule
@@ -28,6 +28,77 @@ from .test_sharing import allow, page, publish
 
 DEPENDENCY_REVISION = "b14988f9832e"
 DEPENDENCY_PARENT = "293f75cd8af6"
+PUBLIC_SITES = "6ef935ec145b"
+
+INSERT_SITE = text("""
+    INSERT INTO public_sites (
+        project_id, slug, title, theme, level_rank, excluded_ids, published_at
+    )
+    VALUES (:project, :slug, 'Handbook', 'light', 0, '[]', now())
+""")
+RENAME_SITE = text("UPDATE public_sites SET slug = 'new-handbook' WHERE slug = 'handbook'")
+
+
+async def test_first_site_migration_reserves_addresses_before_upgrade(
+    world: World, db: AsyncSession
+) -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, PUBLIC_SITES)
+    try:
+        await db.execute(INSERT_SITE, {"project": world.general, "slug": "handbook"})
+        await db.execute(RENAME_SITE)
+        await db.commit()
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    with pytest.raises(IntegrityError, match="This site address is already in use"):
+        await db.execute(INSERT_SITE, {"project": world.other_general, "slug": "handbook"})
+    await db.rollback()
+
+
+async def test_site_migration_upgrades_legacy_first_revision(
+    world: World, db: AsyncSession
+) -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, PUBLIC_SITES)
+    try:
+        # Reproduce the schema originally shipped under this revision ID.
+        await db.execute(text("DROP TRIGGER public_site_reserve_slug ON public_sites"))
+        await db.execute(text("DROP FUNCTION reserve_public_site_slug()"))
+        await db.execute(text("DROP TABLE site_slug_reservations"))
+        await db.execute(INSERT_SITE, {"project": world.general, "slug": "handbook"})
+        await db.commit()
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    await db.execute(RENAME_SITE)
+    for slug in ("handbook", "new-handbook"):
+        with pytest.raises(IntegrityError, match="This site address is already in use"):
+            async with db.begin_nested():
+                await db.execute(INSERT_SITE, {"project": world.other_general, "slug": slug})
+    await db.rollback()
+
+
+async def test_site_migration_downgrade_preserves_old_addresses(
+    world: World, db: AsyncSession
+) -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await db.execute(INSERT_SITE, {"project": world.general, "slug": "handbook"})
+    await db.execute(RENAME_SITE)
+    await db.commit()
+    try:
+        await asyncio.to_thread(command.downgrade, config, PUBLIC_SITES)
+        reservations = await db.scalars(text("SELECT slug FROM site_slug_reservations"))
+        assert set(reservations.all()) == {"handbook", "new-handbook"}
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    with pytest.raises(IntegrityError, match="This site address is already in use"):
+        await db.execute(INSERT_SITE, {"project": world.other_general, "slug": "handbook"})
+    await db.rollback()
 
 
 @contextmanager

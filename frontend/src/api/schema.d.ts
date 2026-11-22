@@ -6593,6 +6593,42 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/site': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Project Site */
+    get: operations['get_project_site']
+    /** Publish Project Site */
+    put: operations['publish_project_site']
+    post?: never
+    /** Unpublish Project Site */
+    delete: operations['unpublish_project_site']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/site/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Preview Project Site */
+    post: operations['preview_project_site']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/trash': {
     parameters: {
       query?: never
@@ -6751,6 +6787,91 @@ export interface paths {
     get: operations['read_public_subpage']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/public/sites/{slug}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Public Site */
+    get: operations['get_public_site']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/public/sites/{slug}/attachments/{attachment_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Public Site Attachment */
+    get: operations['get_public_site_attachment']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/public/sites/{slug}/items/{item_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Public Site Item */
+    get: operations['get_public_site_item']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/public/sites/{slug}/search': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Search Public Site */
+    get: operations['search_public_site']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/public/sites/{slug}/visits': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Record Public Site Visit */
+    post: operations['record_public_site_visit']
     delete?: never
     options?: never
     head?: never
@@ -16710,6 +16831,8 @@ export interface components {
       notifications_paused_until: string | null
       status: components['schemas']['StatusOut'] | null
     }
+    /** @enum {string} */
+    NodeKind: 'doc' | 'database' | 'row' | 'whiteboard'
     /**
      * NodeType
      * @enum {string}
@@ -20661,6 +20784,251 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** SiteBoardElement */
+    SiteBoardElement: {
+      /** Attachment */
+      attachment: string | null
+      /**
+       * Placeholder
+       * @default false
+       */
+      placeholder: boolean
+      /** Shape */
+      shape: {
+        [key: string]: unknown
+      }
+      /** Target */
+      target: string | null
+    }
+    /** SiteCell */
+    SiteCell: {
+      /**
+       * Placeholder
+       * @default false
+       */
+      placeholder: boolean
+      /** Target */
+      target: string | null
+      /** Text */
+      text: string | null
+    }
+    /** SiteColumn */
+    SiteColumn: {
+      /** Id */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** SiteConfirmation */
+    SiteConfirmation: {
+      /**
+       * Confirm
+       * @constant
+       */
+      confirm: true
+      /** Preview */
+      preview: string
+      settings: components['schemas']['SiteSettingsInput']
+    }
+    /** SiteGroup */
+    SiteGroup: {
+      /** Name */
+      name: string | null
+      /** Rows */
+      rows: components['schemas']['SiteRow'][]
+    }
+    /** SiteItem */
+    SiteItem: {
+      /** Board */
+      board: components['schemas']['SiteBoardElement'][] | null
+      /** Content */
+      content: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Views */
+      views: components['schemas']['SiteView'][] | null
+    }
+    /** @enum {string} */
+    SiteLayout: 'table' | 'board' | 'list'
+    /** SiteNode */
+    SiteNode: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['NodeKind']
+      /** Parent Id */
+      parent_id: string | null
+      /** Title */
+      title: string
+    }
+    /** SitePreview */
+    SitePreview: {
+      /** Attachments */
+      attachments: number
+      /** Databases */
+      databases: components['schemas']['SitePreviewDatabase'][]
+      /** Nodes */
+      nodes: components['schemas']['SitePreviewNode'][]
+      /** Preview */
+      preview: string
+      /** Url */
+      url: string
+    }
+    /** SitePreviewDatabase */
+    SitePreviewDatabase: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
+      /** Views */
+      views: components['schemas']['SiteViewDefinition'][]
+    }
+    /** SitePreviewNode */
+    SitePreviewNode: {
+      /** Confirmed */
+      confirmed: boolean
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Included */
+      included: boolean
+      kind: components['schemas']['NodeKind']
+      /** Parent Id */
+      parent_id: string | null
+      /** Title */
+      title: string
+    }
+    /** SiteRead */
+    SiteRead: {
+      /** Icon */
+      icon: string | null
+      item: components['schemas']['SiteItem'] | null
+      /** Nodes */
+      nodes: components['schemas']['SiteNode'][]
+      /** Root Id */
+      root_id: string | null
+      theme: components['schemas']['SiteTheme']
+      /** Title */
+      title: string
+    }
+    /** SiteRow */
+    SiteRow: {
+      /** Cells */
+      cells: {
+        [key: string]: components['schemas']['SiteCell'][]
+      }
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+    }
+    /** SiteSearchResult */
+    SiteSearchResult: {
+      /** Excerpt */
+      excerpt: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
+    }
+    /** SiteSettings */
+    SiteSettings: {
+      /** Excluded Ids */
+      excluded_ids: string[]
+      /** Icon */
+      icon: string | null
+      /** Level Rank */
+      level_rank: number
+      /** Root Id */
+      root_id: string | null
+      /** Slug */
+      slug: string
+      /** @default light */
+      theme: components['schemas']['SiteTheme']
+      /** Title */
+      title: string
+    }
+    /** SiteSettings */
+    SiteSettingsInput: {
+      /** Excluded Ids */
+      excluded_ids?: string[]
+      /** Icon */
+      icon?: string | null
+      /** Level Rank */
+      level_rank: number
+      /** Root Id */
+      root_id?: string | null
+      /** Slug */
+      slug: string
+      theme?: components['schemas']['SiteTheme']
+      /** Title */
+      title: string
+    }
+    /** SiteState */
+    SiteState: {
+      /** Base Url */
+      base_url: string
+      /** Can Publish */
+      can_publish: boolean
+      /** Can Unpublish */
+      can_unpublish: boolean
+      /** Clearance Rank */
+      clearance_rank: number
+      /** Published At */
+      published_at: string | null
+      settings: components['schemas']['SiteSettings'] | null
+      /** Url */
+      url: string | null
+      /**
+       * Visits
+       * @default 0
+       */
+      visits: number
+    }
+    /** @enum {string} */
+    SiteTheme: 'light' | 'dark'
+    /** SiteView */
+    SiteView: {
+      /** Columns */
+      columns: components['schemas']['SiteColumn'][]
+      /** Groups */
+      groups: components['schemas']['SiteGroup'][]
+      /** Id */
+      id: string | null
+      layout: components['schemas']['SiteLayout']
+      /** Name */
+      name: string | null
+    }
+    /** SiteViewDefinition */
+    SiteViewDefinition: {
+      /** Columns */
+      columns: components['schemas']['SiteColumn'][]
+      /** Id */
+      id: string | null
+      layout: components['schemas']['SiteLayout']
+      /** Name */
+      name: string | null
     }
     /**
      * SnippetPartOut
@@ -44335,6 +44703,264 @@ export interface operations {
       }
     }
   }
+  get_project_site: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SiteState']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  publish_project_site: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SiteConfirmation']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SiteState']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  unpublish_project_site: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SiteState']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_project_site: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SiteSettingsInput']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SitePreview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_trashed_pages: {
     parameters: {
       query?: never
@@ -44801,6 +45427,253 @@ export interface operations {
         content: {
           'application/json': components['schemas']['PublicPage']
         }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_public_site: {
+    parameters: {
+      query?: {
+        item?: string | null
+      }
+      header?: never
+      path: {
+        slug: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SiteRead']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_public_site_attachment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slug: string
+        attachment_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_public_site_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slug: string
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SiteItem']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  search_public_site: {
+    parameters: {
+      query: {
+        q: string
+      }
+      header?: never
+      path: {
+        slug: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SiteSearchResult'][]
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  record_public_site_visit: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slug: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Not found, or out of the caller's reach. */
       404: {

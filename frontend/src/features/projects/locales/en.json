@@ -32,6 +32,7 @@
     "askAbout": "Ask about this project"
   },
   "tabs": {
+    "site": "Site",
     "projectLabel": "Sections of {{name}}",
     "allLabel": "Sections of all projects",
     "overview": "Overview",

@@ -42,7 +42,7 @@ what is served.
 import math
 import re
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -220,6 +220,33 @@ def mentioned_users(snapshot: Any) -> set[uuid.UUID]:
 
 
 @dataclass(frozen=True, slots=True)
+class SiteReferences:
+    target: Callable[[Any], uuid.UUID | None]
+    attachment_path: Callable[[uuid.UUID], str]
+    boards: set[uuid.UUID]
+    databases: dict[uuid.UUID, frozenset[uuid.UUID]]
+
+
+_SITE_ATTRS = frozenset(
+    {
+        "level",
+        "checked",
+        "language",
+        "tone",
+        "width",
+        "colspan",
+        "rowspan",
+        "colwidth",
+        "textAlignment",
+        "textColor",
+        "backgroundColor",
+        "showPreview",
+        "previewWidth",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
 class _Context:
     token: str
     pages: set[uuid.UUID]
@@ -227,6 +254,7 @@ class _Context:
     names: dict[uuid.UUID, str]
     text: str
     charts: dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart]
+    site: SiteReferences | None
 
 
 def sanitize(
@@ -237,12 +265,13 @@ def sanitize(
     attachments: set[uuid.UUID],
     names: dict[uuid.UUID, str],
     charts: dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart] | None = None,
+    site: SiteReferences | None = None,
 ) -> Json | None:
     """The snapshot of a page as the public may read it (see the module docstring)."""
     if not isinstance(snapshot, dict):
         return None
     context = _Context(
-        token, pages, attachments, names, _written_text(snapshot).casefold(), charts or {}
+        token, pages, attachments, names, _written_text(snapshot).casefold(), charts or {}, site
     )
     return _node(snapshot, context)
 
@@ -258,7 +287,32 @@ def _written_text(node: Any) -> str:
     return joiner.join(_written_text(child) for child in children)
 
 
+def site_attachment_id(value: Any) -> uuid.UUID | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return None
+    base = urlsplit(get_settings().public_base_url)
+    if parts.netloc and parts.netloc != base.netloc:
+        return None
+    if parts.scheme and parts.scheme != base.scheme:
+        return None
+    match = _ATTACHMENT_URL.fullmatch(parts.path)
+    return _uuid(match[1]) if match else None
+
+
 def _attr(value: Any, context: _Context) -> Any:
+    if context.site is not None:
+        attachment = site_attachment_id(value)
+        if attachment is not None:
+            return (
+                context.site.attachment_path(attachment)
+                if attachment in context.attachments
+                else ""
+            )
+        return value
     if not isinstance(value, str) or not _ATTACHMENT_URL.search(value):
         return value
     ids = [_uuid(found) for found in _ATTACHMENT_URL.findall(value)]
@@ -308,21 +362,99 @@ def _mark(mark: Any, context: _Context) -> Json | None:
         href = _url(attrs.get("href"), context)
         return {"type": "link", "attrs": {"href": href}} if href else None
     result: Json = {"type": mark["type"]}
+    if context.site is not None:
+        attrs = (
+            {"stringValue": attrs["stringValue"]}
+            if isinstance(attrs.get("stringValue"), str)
+            else {}
+        )
     if attrs:
         result["attrs"] = _attrs(attrs, context)
     return result
 
 
+def _site_mention(target: uuid.UUID | None) -> Json:
+    if target is None:
+        return {"type": MENTION_PLACEHOLDER}
+    return {"type": document.PAGE_MENTION, "attrs": {"pageId": str(target)}}
+
+
+def _site_reference(node: Json, attrs: Json, context: _Context) -> Json | None:
+    site = context.site
+    assert site is not None
+    kind = node.get("type")
+    if kind in (document.WHITEBOARD_BLOCK, document.DATABASE_VIEW_BLOCK):
+        board = kind == document.WHITEBOARD_BLOCK
+        target = _uuid(
+            attrs.get(document.WHITEBOARD_ATTRIBUTE if board else document.DATABASE_ATTRIBUTE)
+        )
+        if target in (site.boards if board else site.databases):
+            view = _uuid(attrs.get(document.VIEW_ATTRIBUTE)) if not board else None
+            if view is not None and view not in site.databases[target]:
+                return {"type": "siteEmbed"}
+            return {
+                "type": "siteEmbed",
+                "attrs": {"pageId": str(target), "viewId": str(view) if view else None},
+            }
+        return {"type": "siteEmbed"}
+    if kind in ("embed", "externalEmbed", "iframe", "bookmark"):
+        return {"type": "siteEmbed"}
+    if kind == "whiteboardMention":
+        target = _uuid(attrs.get(document.WHITEBOARD_ATTRIBUTE))
+        return _site_mention(target if target in site.boards else None)
+    if kind == "link":
+        href = attrs.get("href")
+        file = site_attachment_id(href)
+        if file in context.attachments:
+            return {"type": "siteFileLink", "attrs": {"href": site.attachment_path(file)}}
+        return _site_mention(site.target(href))
+    if kind == "text":
+        for mark in node.get("marks") or []:
+            if isinstance(mark, dict) and mark.get("type") == "link":
+                raw = mark.get("attrs")
+                href = raw.get("href") if isinstance(raw, dict) else None
+                linked = _attr(href, context)
+                if (
+                    isinstance(linked, str)
+                    and linked.startswith("/api/v1/public/sites/")
+                    and linked != href
+                ):
+                    return {
+                        "type": "siteFileLink",
+                        "attrs": {"href": linked},
+                        "text": node.get("text", ""),
+                    }
+                return _site_mention(site.target(href))
+    if kind in ("image", "video", "audio", "file"):
+        url = _attr(attrs.get("url"), context)
+        if not isinstance(url, str) or url == attrs.get("url") or not url:
+            return {"type": "siteEmbed"}
+        return {
+            "type": kind,
+            "attrs": {
+                "url": url,
+                **{
+                    key: value
+                    for key, value in attrs.items()
+                    if key in _SITE_ATTRS and _plain(value)
+                },
+            },
+        }
+    return None
+
+
 def _node(node: Json, context: _Context) -> Json | None:
     node_type = node.get("type")
     attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
+    if context.site is not None and (reference := _site_reference(node, attrs, context)):
+        return reference
     if node_type == document.MEMORY_CITATION:
-        return None
+        return {"type": CITATION_PLACEHOLDER} if context.site is not None else None
     if node_type == document.PAGE_MENTION:
         page_id = _uuid(attrs.get(document.MENTION_ATTRIBUTE))
         if page_id is not None and page_id in context.pages:
             return {"type": document.PAGE_MENTION, "attrs": {"pageId": str(page_id)}}
-        return None
+        return _site_mention(None) if context.site is not None else None
     if node_type == document.USER_MENTION:
         name = context.names.get(_uuid(attrs.get(document.USER_ATTRIBUTE)))
         if name and name.casefold() in context.text:
@@ -332,7 +464,16 @@ def _node(node: Json, context: _Context) -> Json | None:
         key = _chart_ref(node)
         chart = context.charts.get(key) if key is not None else None
         return {"type": PUBLIC_CHART, "attrs": chart.model_dump(mode="json")} if chart else None
-    if node_type not in NODE_TYPES or _holds_left_out_block(node, context.charts):
+    if context.site is not None:
+        if node_type == LIVING_BLOCK or any(
+            isinstance(child, dict) and child.get("type") == LIVING_BLOCK
+            for child in node.get("content") or []
+        ):
+            return {"type": "blockContainer", "content": [{"type": "siteEmbed"}]}
+        attrs = {key: value for key, value in attrs.items() if key in _SITE_ATTRS}
+    elif _holds_left_out_block(node, context.charts):
+        return None
+    if node_type not in NODE_TYPES:
         return None
     result: Json = {"type": node_type}
     if node_type == "text":
@@ -516,7 +657,16 @@ def placeholders(content: Json | None) -> dict[str, int]:
 def publisher_eligible(link: PublicLink | None):
     """The confirmer's live project access and publishing policy, including two-step."""
     nobody = uuid.UUID(int=0)
-    workspace_id = link.workspace_id if link else nobody
+    return publishing_access(
+        link.workspace_id if link else nobody,
+        link.project_id if link else nobody,
+        link.confirmed_by_id if link else nobody,
+        link.level_rank if link else 0,
+    )
+
+
+def publishing_access(workspace_id, project_id, user_id, level_rank):
+    """Current anonymous publishing eligibility of a project's confirmer."""
     scope = permissions.workspace_access_overview(workspace_id).subquery()
     mode = func.coalesce(
         Workspace.settings["public_links"].as_string(),
@@ -528,9 +678,9 @@ def publisher_eligible(link: PublicLink | None):
         .join(Workspace, Workspace.id == workspace_id)
         .where(
             get_settings().public_links_enabled,
-            scope.c.project_id == (link.project_id if link else nobody),
-            scope.c.user_id == (link.confirmed_by_id if link else nobody),
-            scope.c.clearance_rank >= (link.level_rank if link else 0),
+            scope.c.project_id == project_id,
+            scope.c.user_id == user_id,
+            scope.c.clearance_rank >= level_rank,
             or_(
                 Workspace.settings["require_two_step"].as_boolean().is_not(True),
                 User.two_step_enabled_at.is_not(None),

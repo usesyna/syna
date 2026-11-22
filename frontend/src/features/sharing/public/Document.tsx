@@ -23,6 +23,7 @@ interface RenderContext {
   pageTitle: (pageId: string) => string | null
   /** The sub-pages of this page that the link serves, for the block that lists them. */
   subpages: string[]
+  embed?: (pageId: string, viewId: string) => ReactNode
 }
 
 const LIST_TYPES = new Set(['bulletListItem', 'numberedListItem', 'checkListItem'])
@@ -70,12 +71,15 @@ export function PublicDocument({
   pageHref,
   pageTitle,
   subpages = [],
+  embed,
 }: { doc: DocNode | null } & Omit<RenderContext, 'subpages'> &
   Partial<Pick<RenderContext, 'subpages'>>) {
   const group = doc?.content?.find((node) => node.type === 'blockGroup')
   if (!group) return null
   return (
-    <div className="syna-public-doc">{renderGroup(group, { pageHref, pageTitle, subpages })}</div>
+    <div className="syna-public-doc">
+      {renderGroup(group, { pageHref, pageTitle, subpages, embed })}
+    </div>
   )
 }
 
@@ -290,6 +294,11 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
       }
       break
     }
+    case 'siteEmbed':
+      element = context.embed?.(str(attrs?.pageId), str(attrs?.viewId)) ?? (
+        <Placeholder icon={<Lock aria-hidden />}>{t('public.privatePage')}</Placeholder>
+      )
+      break
     case 'publicDatabaseChart':
       element = attrs?.chart ? (
         <PublicChartBlock
@@ -415,6 +424,12 @@ function Inline({ node, context }: { node: DocNode; context: RenderContext }) {
         }
       }
       return <>{content}</>
+    }
+    case 'siteFileLink': {
+      const href = str(node.attrs?.href)
+      return href.startsWith('/api/v1/public/sites/') ? (
+        <a href={href}>{node.text || t('public.file')}</a>
+      ) : null
     }
     case 'link': {
       // BlockNote's own link node, should a snapshot carry one.

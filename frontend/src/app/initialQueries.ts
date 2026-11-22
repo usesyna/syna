@@ -13,9 +13,16 @@ import { pageQueryOptions } from '@/features/pages/api'
 import { readSoloSidebar } from '@/features/shell/sidebarPreference'
 import { sidebarSectionQuery } from '@/features/sidebar/navigation'
 import { taskCountsQuery, taskFeed } from '@/features/tasks/api'
+import { publicSiteQuery } from '@/features/sites/api'
 import { whiteboardQueryOptions } from '@/features/whiteboards/api'
 
 export function preloadInitialQueries(client: QueryClient, pathname: string, signedIn: boolean) {
+  const site = matchPath('/s/:slug/:item?', pathname)?.params
+  if (site?.slug) {
+    // Let the anonymous data and route code load together on a direct visit.
+    void client.prefetchQuery(publicSiteQuery(site.slug, site.item))
+    return
+  }
   if (!pathname.startsWith('/share/')) void client.prefetchQuery(instanceQuery)
   if (!signedIn && pathname !== '/') return
   void client

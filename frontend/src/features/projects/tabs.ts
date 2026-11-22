@@ -5,7 +5,15 @@ import { paths } from '@/lib/paths'
 
 /** The tabs of a project's page and of "All projects", in the order they are shown. */
 export type ScopeTab =
-  'overview' | 'review' | 'memories' | 'automations' | 'sources' | 'health' | 'graph' | 'settings'
+  | 'overview'
+  | 'review'
+  | 'memories'
+  | 'automations'
+  | 'sources'
+  | 'health'
+  | 'graph'
+  | 'site'
+  | 'settings'
 
 type WorkspaceRole = Pick<Workspace, 'kind' | 'role'>
 type ProjectRole = Pick<Project, 'role'>
@@ -17,7 +25,7 @@ type ProjectRole = Pick<Project, 'role'>
  * when `sources` says so: for whoever sees one of the project's sources or may
  * add one (see `sourcesTab`).
  */
-export function projectTabs(project: ProjectRole, sources = false): ScopeTab[] {
+export function projectTabs(project: ProjectRole, sources = false, site = false): ScopeTab[] {
   const writer = canEditIn(project)
   return [
     'overview',
@@ -27,6 +35,7 @@ export function projectTabs(project: ProjectRole, sources = false): ScopeTab[] {
     ...(sources ? (['sources'] as const) : []),
     ...(writer ? (['health'] as const) : []),
     'graph',
+    ...(site ? (['site'] as const) : []),
     ...(isAdminRole(project.role) ? (['settings'] as const) : []),
   ]
 }

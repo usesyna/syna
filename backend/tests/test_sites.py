@@ -1,0 +1,787 @@
+"""Anonymous public sites only serve confirmed content and sanitized references."""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import event, update
+
+from syna.config import get_settings
+from syna.db import SessionLocal, engine
+from syna.pages.models import Page
+from syna.sharing.limits import public_limiter
+from syna.sites import databases as site_databases
+from syna.sites import render
+
+from .conftest import Actor, Api, World
+from .database_support import add_property, create_database, create_row, update_row
+from .test_page_covers import set_image
+from .test_sharing import (
+    allow,
+    attachment_url,
+    cite,
+    image,
+    link_to,
+    page,
+    paragraph,
+    store,
+    t,
+    upload,
+)
+from .test_whiteboards import create as create_board
+from .test_whiteboards import label, put_scene, rectangle, upload_image
+
+PUBLIC = "/public/sites/handbook"
+SETTINGS = {"title": "Team handbook", "slug": "handbook", "level_rank": 0, "theme": "dark"}
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+
+    public_limiter.clear()
+    yield
+    public_limiter.clear()
+
+
+async def publish(
+    world: World, *, actor: Actor | None = None, project: str | None = None, **options
+):
+    client = (actor or world.editor).client
+    url = f"/projects/{project or world.general}/site"
+    settings = SETTINGS | options
+    shown = await client.post(f"{url}/preview", json=settings)
+    assert shown.status_code == 200, shown.text
+    response = await client.put(
+        url, json={"settings": settings, "preview": shown.json()["preview"], "confirm": True}
+    )
+    assert response.status_code == 200, response.text
+    return shown.json()
+
+
+async def test_making_a_project_private_revokes_its_site(world: World, api: Api):
+    await allow(world)
+    owner = world.owner
+    project = await api.create_project(owner, world.acme, "Guide")
+    home = await page(owner, project["id"], level_rank=0)
+    attachment = await upload(owner, project["id"])
+    await store(home["id"], image(attachment_url(attachment)))
+    await publish(world, actor=owner, project=project["id"], root_id=home["id"])
+    anon = api.client()
+    assert (await anon.get(PUBLIC)).status_code == 200
+
+    project_url = f"/projects/{project['id']}"
+    narrowed = await owner.client.patch(project_url, json={"visibility": "private"})
+    assert narrowed.status_code == 200, narrowed.text
+    await store(home["id"], paragraph(t("Written after the project became private")))
+    for suffix in (
+        "",
+        f"/items/{home['id']}",
+        "/search?q=Written",
+        f"/attachments/{attachment}",
+    ):
+        assert (await anon.get(f"{PUBLIC}{suffix}")).status_code == 404
+    assert (await anon.post(f"{PUBLIC}/visits")).status_code == 404
+    preview = await owner.client.post(f"{project_url}/site/preview", json=SETTINGS)
+    assert preview.status_code == 403
+
+    widened = await owner.client.patch(
+        project_url, json={"visibility": "workspace", "confirm_widening": True}
+    )
+    assert widened.status_code == 200, widened.text
+    assert (await anon.get(PUBLIC)).status_code == 404
+    await publish(world, actor=owner, project=project["id"], root_id=home["id"])
+    assert (await anon.get(PUBLIC)).status_code == 200
+
+
+async def test_reenabling_workspace_publishing_requires_new_confirmation(world: World, api: Api):
+    await allow(world)
+    await page(world.editor, world.general, level_rank=0)
+    await publish(world)
+    url = f"/projects/{world.general}/site"
+    preview = await world.editor.client.post(f"{url}/preview", json=SETTINGS)
+    assert preview.status_code == 200, preview.text
+    anon = api.client()
+    assert (await anon.get(PUBLIC)).status_code == 200
+
+    await allow(world, "off")
+    assert (await anon.get(PUBLIC)).status_code == 404
+    await allow(world)
+    assert (await anon.get(PUBLIC)).status_code == 404
+    replay = await world.editor.client.put(
+        url, json={"settings": SETTINGS, "preview": preview.json()["preview"], "confirm": True}
+    )
+    assert replay.status_code == 409, replay.text
+    assert replay.json()["code"] == "site.preview_stale"
+    state = await world.editor.client.get(url)
+    assert state.json()["settings"]["slug"] == "handbook"
+    assert state.json()["published_at"] is None
+    await publish(world)
+    assert (await anon.get(PUBLIC)).status_code == 200
+
+
+async def test_redacted_whiteboard_frame_withdraws_its_image(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    board = await create_board(editor, world.general, level_rank=0)
+    outside = await page(editor, world.general, level_rank=10)
+    uploaded = await upload_image(editor, board)
+    file = uploaded["attachment_id"]
+    doc = await page(editor, world.general, level_rank=0)
+    await store(doc["id"], image(attachment_url(file)))
+    files = {"picture": uploaded["file"]}
+    frame = {"id": "frame", "type": "frame", "x": 0, "y": 0, "width": 100, "height": 100}
+    drawing = {
+        "id": "drawing",
+        "type": "image",
+        "x": 0,
+        "y": 0,
+        "fileId": "picture",
+        "frameId": "frame",
+    }
+    response = await put_scene(editor, board, [frame, drawing], files)
+    assert response.status_code == 200, response.text
+    await publish(world)
+    anon = api.client()
+    item = f"{PUBLIC}/items/{board['id']}"
+    download = f"{PUBLIC}/attachments/{file}"
+    assert any(
+        element["attachment"] == f"/api/v1{download}"
+        for element in (await anon.get(item)).json()["board"]
+    )
+    assert (await anon.get(download)).status_code == 200
+
+    saved = await put_scene(
+        editor, board, [frame | {"link": f"/pages/{outside['id']}"}, drawing], files
+    )
+    assert saved.status_code == 200, saved.text
+    assert all(element["attachment"] is None for element in (await anon.get(item)).json()["board"])
+    assert download not in (await anon.get(f"{PUBLIC}/items/{doc['id']}")).text
+    assert (await anon.get(download)).status_code == 404
+
+
+async def test_moved_cover_owner_withdraws_the_image_from_published_references(
+    world: World, api: Api
+):
+    await allow(world)
+    editor = world.editor
+    root = await page(editor, world.general, level_rank=0)
+    owner = await page(editor, world.general, parent_id=root["id"])
+    outside = await page(editor, world.general, level_rank=0)
+    cover = (await set_image(editor, owner["id"]))["cover"]["attachment_id"]
+    await store(root["id"], image(attachment_url(cover)))
+    await publish(world, root_id=root["id"])
+    anon = api.client()
+    download = f"{PUBLIC}/attachments/{cover}"
+    assert download in (await anon.get(PUBLIC)).text
+    assert (await anon.get(download)).status_code == 200
+
+    moved = await editor.client.post(
+        f"/pages/{owner['id']}/move", json={"parent_id": outside["id"]}
+    )
+    assert moved.status_code == 200, moved.text
+    assert (await anon.get(f"{PUBLIC}/items/{owner['id']}")).status_code == 404
+    assert download not in (await anon.get(PUBLIC)).text
+    assert (await anon.get(download)).status_code == 404
+
+
+async def test_rollup_does_not_reveal_a_hidden_assignment(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    orders = await create_database(editor, world.general, "Orders", level_rank=0)
+    suppliers = await create_database(editor, world.general, "Suppliers", level_rank=0)
+    supplier = await create_row(editor, suppliers, "Published supplier name")
+    relation = await add_property(
+        editor, orders, "Assigned supplier", "relation", database_id=suppliers["id"]
+    )
+    rollup = await add_property(
+        editor,
+        orders,
+        "Supplier name",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id="title",
+        function="show_original",
+    )
+    await create_row(editor, orders, "Order", values={relation["id"]: [supplier["id"]]})
+    views = (await editor.client.get(f"/databases/{orders['id']}/views")).json()
+    view = f"/database-views/{views[0]['id']}"
+    await publish(world)
+    anon = api.client()
+    order_item = f"{PUBLIC}/items/{orders['id']}"
+    assert supplier["title"] in (await anon.get(order_item)).text
+
+    configured = await editor.client.patch(
+        view, json={"config": {"visible_properties": ["title", rollup["id"]]}}
+    )
+    assert configured.status_code == 200, configured.text
+    shown = await anon.get(order_item)
+    cells = shown.json()["views"][0]["groups"][0]["rows"][0]["cells"]
+    assert cells[rollup["id"]][0]["placeholder"]
+    assert supplier["title"] not in shown.text
+    found = await anon.get(f"{PUBLIC}/search", params={"q": supplier["title"]})
+    assert found.status_code == 200, found.text
+    assert supplier["id"] in {result["id"] for result in found.json()}
+    assert orders["id"] not in {result["id"] for result in found.json()}
+
+
+async def test_search_stops_reading_snapshots_at_the_result_limit(
+    world: World, api: Api, monkeypatch
+):
+    await allow(world)
+    for index in range(32):
+        await page(world.editor, world.general, f"Checklist {index}", level_rank=0)
+    await publish(world)
+
+    requested = []
+    load = render.page_snapshots
+
+    async def snapshots(session, ids):
+        requested.append(ids)
+        return await load(session, ids)
+
+    monkeypatch.setattr(render, "page_snapshots", snapshots)
+    found = await api.client().get(f"{PUBLIC}/search", params={"q": "checklist"})
+    assert found.status_code == 200, found.text
+    assert len(found.json()) == 30
+    assert len(requested) == 30
+    assert all(len(batch) == 1 for batch in requested)
+
+
+async def test_search_loads_a_shared_image_owner_scene_once(world: World, api: Api, monkeypatch):
+    await allow(world)
+    editor = world.editor
+    docs = [await page(editor, world.general, level_rank=0) for _ in range(6)]
+    board = await create_board(editor, world.general, level_rank=0)
+    uploaded = await upload_image(editor, board)
+    url = attachment_url(uploaded["attachment_id"])
+    saved = await put_scene(
+        editor,
+        board,
+        [{"id": "drawing", "type": "image", "x": 0, "y": 0, "fileId": "picture"}],
+        {"picture": uploaded["file"]},
+    )
+    assert saved.status_code == 200, saved.text
+    for doc in docs:
+        await store(doc["id"], image(url))
+    await publish(world)
+    requested = []
+    load = render.board_snapshots
+
+    async def snapshots(session, ids):
+        requested.extend(ids)
+        return await load(session, ids)
+
+    monkeypatch.setattr(render, "board_snapshots", snapshots)
+    found = await api.client().get(f"{PUBLIC}/search", params={"q": "no matching text"})
+    assert found.status_code == 200, found.text
+    assert found.json() == []
+    assert requested == [uuid.UUID(board["id"])]
+
+
+async def test_rollups_share_target_queries_across_rows(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    orders = await create_database(editor, world.general, "Orders", level_rank=0)
+    inputs = await create_database(editor, world.general, "Items", level_rank=0)
+    details = await add_property(editor, inputs, "Details", "text")
+    targets = [
+        (await create_row(editor, inputs, f"Item {i}", values={details["id"]: "x" * 9_999 + tail}))[
+            "id"
+        ]
+        for i, tail in enumerate(("x", "x", "y"))
+    ]
+    relation = await add_property(editor, orders, "Items", "relation", database_id=inputs["id"])
+    rollups = {
+        function: await add_property(
+            editor,
+            orders,
+            function,
+            "rollup",
+            relation_property_id=relation["id"],
+            target_property_id=details["id"],
+            function=function,
+        )
+        for function in ("count", "count_values", "count_unique")
+    }
+    for i in range(5):
+        await create_row(editor, orders, f"Order {i}", values={relation["id"]: targets})
+    await publish(world)
+    queries = []
+
+    def count_projections(_connection, _cursor, statement, *_):
+        if "jsonb_build_object(" in statement and "JOIN database_rows" in statement:
+            queries.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", count_projections)
+    try:
+        response = await api.client().get(f"{PUBLIC}/items/{orders['id']}")
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", count_projections)
+    assert response.status_code == 200, response.text
+    assert len(queries) == 2
+    for row in response.json()["views"][0]["groups"][0]["rows"]:
+        assert row["cells"][rollups["count"]["id"]][0]["text"] == "3"
+        assert row["cells"][rollups["count_values"]["id"]][0]["text"] == "3"
+        assert row["cells"][rollups["count_unique"]["id"]][0]["text"] == "2"
+
+
+async def test_rollup_cache_evicts_old_targets_and_keeps_only_short_display_values(
+    world: World, api: Api, monkeypatch
+):
+    await allow(world)
+    editor = world.editor
+    orders = await create_database(editor, world.general, "Orders", level_rank=0)
+    inputs = await create_database(editor, world.general, "Items", level_rank=0)
+    details = await add_property(editor, inputs, "Details", "text")
+    prefix = "x" * (site_databases.ROLLUP_DISPLAY_LENGTH - 1)
+    targets = [
+        (await create_row(editor, inputs, values={details["id"]: prefix + f" private tail {i}"}))[
+            "id"
+        ]
+        for i in range(site_databases.ROLLUP_DISPLAY_VALUES + 1)
+    ]
+    relation = await add_property(editor, orders, "Items", "relation", database_id=inputs["id"])
+    shown = await add_property(
+        editor,
+        orders,
+        "Shown",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=details["id"],
+        function="show_original",
+    )
+    await create_row(editor, orders, values={relation["id"]: targets})
+    await publish(world)
+
+    monkeypatch.setattr(site_databases, "ROLLUP_CACHE_SIZE", 2)
+    target_values = site_databases.Cells._target_values
+
+    async def inspect_cache(self, *args):
+        values = await target_values(self, *args)
+        assert [str(key[-1]) for key in self.rollup_cache] == targets[-2:]
+        assert list(self.rollup_cache.values()) == [[prefix + "…"], [prefix + "…"]]
+        return values
+
+    monkeypatch.setattr(site_databases.Cells, "_target_values", inspect_cache)
+    response = await api.client().get(f"{PUBLIC}/items/{orders['id']}")
+    assert response.status_code == 200, response.text
+    cell = response.json()["views"][0]["groups"][0]["rows"][0]["cells"][shown["id"]][0]
+    assert cell["text"] == ", ".join([prefix + "…"] * site_databases.ROLLUP_DISPLAY_VALUES + ["…"])
+
+
+async def test_site_does_not_expose_edits_to_unpublished_fields(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    database = await create_database(editor, world.general, "Inventory", level_rank=0)
+    stock = await add_property(editor, database, "Stock", "number")
+    hidden = await add_property(editor, database, "Internal notes", "text")
+    row = await create_row(editor, database, values={stock["id"]: 1, hidden["id"]: "Before"})
+    views = (await editor.client.get(f"/databases/{database['id']}/views")).json()
+    saved = await editor.client.patch(
+        f"/database-views/{views[0]['id']}",
+        json={"config": {"visible_properties": ["title", stock["id"]]}},
+    )
+    assert saved.status_code == 200, saved.text
+    await publish(world, root_id=database["id"])
+    anon = api.client()
+    before = await anon.get(PUBLIC)
+    assert before.status_code == 200, before.text
+    assert "version" not in before.json()
+    assert (await anon.get(f"{PUBLIC}/version")).status_code == 404
+
+    await update_row(editor, row, {stock["id"]: 1, hidden["id"]: "After"})
+    assert (await anon.get(PUBLIC)).content == before.content
+    await update_row(editor, row, {stock["id"]: 2, hidden["id"]: "After"})
+    assert (await anon.get(PUBLIC)).content != before.content
+
+
+async def test_search_stops_rendering_database_rows_after_a_complete_excerpt(
+    world: World,
+    api: Api,
+    monkeypatch,
+):
+    await allow(world)
+    editor = world.editor
+    database = await create_database(editor, world.general, "Inventory", level_rank=0)
+    first = await create_row(editor, database, f"A needle {'x' * 100}")
+    await create_row(editor, database, "B later")
+    views = (await editor.client.get(f"/databases/{database['id']}/views")).json()
+    sorted_view = await editor.client.patch(
+        f"/database-views/{views[0]['id']}",
+        json={"config": {"sorts": [{"property": "title", "direction": "ascending"}]}},
+    )
+    assert sorted_view.status_code == 200, sorted_view.text
+    await publish(world)
+    visited = []
+    cell = site_databases.Cells.cell
+
+    async def render_cell(self, row, *args):
+        visited.append(str(row.id))
+        return await cell(self, row, *args)
+
+    monkeypatch.setattr(site_databases.Cells, "cell", render_cell)
+    found = await api.client().get(f"{PUBLIC}/search", params={"q": "needle"})
+    assert found.status_code == 200, found.text
+    assert database["id"] in {result["id"] for result in found.json()}
+    assert visited == [first["id"]]
+
+
+async def test_attachment_download_only_reads_matching_snapshots(
+    world: World, api: Api, monkeypatch
+):
+    await allow(world)
+    editor = world.editor
+    nearby = await page(editor, world.general, "Unrelated", level_rank=0)
+    await store(nearby["id"], paragraph(t("Unrelated snapshot")))
+    source = await page(editor, world.general, "Origin", level_rank=0)
+    file = await upload(editor, world.general)
+    await store(source["id"], image(attachment_url(file.upper())))
+    await publish(world)
+
+    inspected = []
+    refs = render._attachment_refs
+
+    def attachment_refs(snapshot):
+        inspected.append(snapshot)
+        return refs(snapshot)
+
+    monkeypatch.setattr(render, "_attachment_refs", attachment_refs)
+    download = await api.client().get(f"{PUBLIC}/attachments/{file}")
+    assert download.status_code == 200, download.text
+    assert len(inspected) == 1
+    assert file.upper() in str(inspected[0])
+
+
+async def test_renaming_a_site_keeps_its_old_address_reserved(world: World, api: Api):
+    await allow(world)
+    await page(world.editor, world.general, level_rank=0)
+    await publish(world)
+    await publish(world, slug="new-handbook")
+    anon = api.client()
+    assert (await anon.get(PUBLIC)).status_code == 404
+    assert (await anon.get("/public/sites/new-handbook")).status_code == 200
+
+    enabled = await world.owner.client.patch(
+        f"/workspaces/{world.other}/settings", json={"public_links": "editors"}
+    )
+    assert enabled.status_code == 200, enabled.text
+    await page(world.outsider, world.other_general, level_rank=0)
+    claim = await world.outsider.client.post(
+        f"/projects/{world.other_general}/site/preview", json=SETTINGS
+    )
+    assert claim.status_code == 409, claim.text
+    assert claim.json()["code"] == "site.address_taken"
+    await publish(world)
+    assert (await anon.get(PUBLIC)).status_code == 200
+
+
+async def test_publish_project_reads_only_sanitized_confirmed_content(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    home = await page(editor, world.general, "Start here", level_rank=0)
+    child = await page(editor, world.general, "Published child", parent_id=home["id"])
+    excluded = await page(editor, world.general, "ExcludedTitle", level_rank=0)
+    confidential = await page(world.owner, world.general, "ConfidentialTitle", level_rank=20)
+    database = await create_database(editor, world.general, "Public stock", level_rank=0)
+    outside_db = await create_database(editor, world.general, "OutsideInventory", level_rank=0)
+    outside_value = await add_property(editor, outside_db, "OutsideCost", "number")
+    outside = await create_row(
+        editor, outside_db, "OutsideRow", values={outside_value["id"]: 98765}
+    )
+    relation = await add_property(
+        editor, database, "Inventory", "relation", database_id=outside_db["id"]
+    )
+    rollup = await add_property(
+        editor,
+        database,
+        "Total",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=outside_value["id"],
+        function="sum",
+    )
+    hidden = await add_property(editor, database, "HiddenColumn", "text")
+    shown = await add_property(editor, database, "Description", "text")
+    row = await create_row(
+        editor,
+        database,
+        "Public row",
+        values={
+            relation["id"]: [outside["id"]],
+            hidden["id"]: "HiddenCell",
+            shown["id"]: "PublishedCell",
+        },
+    )
+    await create_row(editor, database, "HighRow", level_rank=10)
+    views = (await editor.client.get(f"/databases/{database['id']}/views")).json()
+    assert (
+        await editor.client.patch(
+            f"/database-views/{views[0]['id']}",
+            json={
+                "config": {
+                    "visible_properties": ["title", relation["id"], rollup["id"], shown["id"]]
+                }
+            },
+        )
+    ).status_code == 200
+    board = await create_board(
+        editor, world.general, "Whiteboard", level_rank=0, parent_page_id=home["id"]
+    )
+    outside_board = await create_board(editor, world.general, "OutsideBoard", level_rank=0)
+    saved = await put_scene(
+        editor,
+        board,
+        [
+            label("text", "PublishedBoardText"),
+            label("private", "HiddenBoardText", link=f"/pages/{excluded['id']}"),
+            rectangle("linked", link=f"/pages/{child['id']}"),
+            {
+                "id": "outside",
+                "type": "embeddable",
+                "x": 20,
+                "y": 30,
+                "link": f"/whiteboards/{outside_board['id']}",
+                "customData": {"syna": {"kind": "whiteboard", "id": outside_board["id"]}},
+            },
+        ],
+    )
+    assert saved.status_code == 200, saved.text
+    inside_attachment = await upload(editor, world.general)
+    hidden_attachment = await upload(editor, world.general, name="HiddenFile.png")
+    await store(
+        home["id"],
+        paragraph(
+            t("PublishedPageText"),
+            link_to(child["id"]),
+            link_to(excluded["id"]),
+            cite(str(uuid.uuid4())),
+            t(
+                "HiddenLinkText",
+                {"type": "link", "attrs": {"href": f"/pages/{confidential['id']}"}},
+            ),
+        ),
+        {
+            "type": "blockContainer",
+            "content": [
+                {
+                    "type": "databaseView",
+                    "attrs": {"databaseId": outside_db["id"], "title": "OutsideInventory"},
+                }
+            ],
+        },
+        {
+            "type": "blockContainer",
+            "content": [{"type": "whiteboard", "attrs": {"whiteboardId": board["id"]}}],
+        },
+        image(attachment_url(inside_attachment)),
+    )
+    await store(
+        excluded["id"], image(attachment_url(hidden_attachment)), paragraph(t("ExcludedBody"))
+    )
+
+    preview = await publish(
+        world, excluded_ids=[excluded["id"], outside_db["id"], outside_board["id"]]
+    )
+    assert preview["attachments"] == 1
+    assert confidential["title"] not in str(preview)
+    assert "HighRow" not in str(preview)
+    anon = api.client()
+    index = await anon.get(PUBLIC, params={"item": home["id"]})
+    assert index.status_code == 200, index.text
+    assert index.headers["cache-control"] == "no-store"
+    assert {"mentionPlaceholder", "citationPlaceholder", "siteEmbed"} <= {
+        node["type"] for node in _nodes(index.json()["item"]["content"])
+    }
+    db_response = await anon.get(f"{PUBLIC}/items/{database['id']}")
+    assert db_response.status_code == 200, db_response.text
+    cells = db_response.json()["views"][0]["groups"][0]["rows"][0]["cells"]
+    assert cells["title"][0]["target"] == row["id"]
+    assert cells[relation["id"]][0]["placeholder"]
+    assert cells[rollup["id"]][0]["placeholder"]
+    assert hidden["id"] not in cells
+    board_response = await anon.get(f"{PUBLIC}/items/{board['id']}")
+    assert board_response.status_code == 200, board_response.text
+    assert sum(item["placeholder"] for item in board_response.json()["board"]) == 2
+    assert any(item["target"] == child["id"] for item in board_response.json()["board"])
+    for forbidden in (
+        "HiddenLinkText",
+        "OutsideInventory",
+        "OutsideRow",
+        "OutsideCost",
+        "98765",
+        "HighRow",
+        "ExcludedBody",
+        "ConfidentialTitle",
+        "HiddenCell",
+        "HiddenColumn",
+        "HiddenBoardText",
+    ):
+        assert forbidden not in index.text + db_response.text + board_response.text
+        searched = await anon.get(f"{PUBLIC}/search", params={"q": forbidden})
+        assert searched.status_code == 200, searched.text
+        assert searched.json() == []
+    for term, item in (
+        ("PublishedPageText", home),
+        ("PublishedBoardText", board),
+        ("PublishedCell", database),
+    ):
+        found = await anon.get(f"{PUBLIC}/search", params={"q": term})
+        assert found.json()[0]["id"] == item["id"]
+    assert (await anon.get(f"{PUBLIC}/attachments/{inside_attachment}")).status_code == 200
+    assert (await anon.get(f"{PUBLIC}/attachments/{hidden_attachment}")).status_code == 404
+
+    state = await editor.client.delete(f"/projects/{world.general}/site")
+    assert state.status_code == 200, state.text
+    assert state.json()["settings"]["slug"] == "handbook"
+    replay = await editor.client.put(
+        f"/projects/{world.general}/site",
+        json={"settings": state.json()["settings"], "preview": preview["preview"], "confirm": True},
+    )
+    assert replay.status_code == 409, replay.text
+    assert replay.json()["code"] == "site.preview_stale"
+
+    for suffix in (
+        "",
+        f"/items/{home['id']}",
+        "/search?q=Public",
+        f"/attachments/{inside_attachment}",
+    ):
+        assert (await anon.get(f"{PUBLIC}{suffix}")).status_code == 404
+    audit = [
+        entry
+        for entry in await api.audit(world.owner, world.acme)
+        if entry["action"].startswith("site.")
+    ]
+    assert {entry["action"] for entry in audit} == {"site.publish", "site.unpublish"}
+    assert all(not entry["metadata"] for entry in audit)
+
+
+def _nodes(node: dict):
+    yield node
+    for child in node.get("content", []):
+        yield from _nodes(child)
+
+
+async def test_new_moved_private_and_raised_pages_need_new_confirmation(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    home = await page(editor, world.general, "Root", level_rank=0)
+    first = await page(editor, world.general, "First", parent_id=home["id"])
+    second = await page(editor, world.general, "Second", parent_id=home["id"])
+    private = await page(editor, world.general, "Private tree", parent_id=home["id"])
+    await publish(world, root_id=home["id"])
+    fresh = await page(editor, world.general, "New arrival", parent_id=home["id"])
+    for parent in (second["id"], home["id"]):
+        moved = await editor.client.post(f"/pages/{first['id']}/move", json={"parent_id": parent})
+        assert moved.status_code == 200, moved.text
+    made_private = await world.owner.client.put(
+        f"/pages/{private['id']}/privacy", json={"mode": "self", "confirm": True}
+    )
+    assert made_private.status_code == 200, made_private.text
+    async with SessionLocal() as session:
+        await session.execute(
+            update(Page).where(Page.id == uuid.UUID(second["id"])).values(level_rank=10)
+        )
+        await session.commit()
+    anon = api.client()
+    assert (await anon.get(PUBLIC)).json()["root_id"] == home["id"]
+    for blocked in (first, second, fresh, private):
+        assert (await anon.get(f"{PUBLIC}/items/{blocked['id']}")).status_code == 404
+        assert (await anon.get(f"{PUBLIC}/search", params={"q": blocked["title"]})).json() == []
+
+    await publish(world, root_id=home["id"])
+    assert (await anon.get(f"{PUBLIC}/items/{first['id']}")).status_code == 200
+    assert (await anon.get(f"{PUBLIC}/items/{fresh['id']}")).status_code == 200
+    assert (await anon.get(f"{PUBLIC}/items/{private['id']}")).status_code == 404
+
+
+async def test_stale_preview_requires_a_person_to_review_new_scope(world: World, api: Api):
+    await allow(world)
+    url = f"/projects/{world.general}/site"
+    await page(world.editor, world.general, "Original", level_rank=0)
+    denied = await world.viewer.client.post(f"{url}/preview", json=SETTINGS)
+    assert denied.status_code == 403
+    preview = await world.editor.client.post(f"{url}/preview", json=SETTINGS)
+    assert preview.status_code == 200, preview.text
+    await page(world.editor, world.general, "Unreviewed", level_rank=0)
+    stale = await world.editor.client.put(
+        url,
+        json={
+            "settings": SETTINGS,
+            "preview": preview.json()["preview"],
+            "confirm": True,
+        },
+    )
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["code"] == "site.preview_stale"
+    assert (await api.client().get(PUBLIC)).status_code == 404
+
+
+async def test_relations_and_rollups_stay_within_confirmed_rows_and_visible_columns(
+    world: World,
+    api: Api,
+):
+    await allow(world)
+    editor = world.editor
+    totals = await create_database(editor, world.general, "Totals", level_rank=0)
+    inputs = await create_database(editor, world.general, "Inputs", level_rank=0)
+    amount = await add_property(editor, inputs, "Amount", "number")
+    confidential = await add_property(editor, inputs, "Hidden amount", "number")
+    relation = await add_property(editor, totals, "Inputs", "relation", database_id=inputs["id"])
+    rollup = await add_property(
+        editor,
+        totals,
+        "Subtotal",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=amount["id"],
+        function="sum",
+    )
+    hidden_rollup = await add_property(
+        editor,
+        totals,
+        "Hidden subtotal",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=confidential["id"],
+        function="sum",
+    )
+    item = await create_row(
+        editor,
+        inputs,
+        "Published input",
+        values={amount["id"]: 42, confidential["id"]: 87645},
+    )
+    await create_row(editor, totals, "Summary", values={relation["id"]: [item["id"]]})
+    views = (await editor.client.get(f"/databases/{inputs['id']}/views")).json()
+    view_path = f"/database-views/{views[0]['id']}"
+    filtered = await editor.client.patch(
+        view_path,
+        json={"config": {"visible_properties": ["title", amount["id"]]}},
+    )
+    assert filtered.status_code == 200, filtered.text
+    await publish(world)
+    anon = api.client()
+
+    def cells(response):
+        assert response.status_code == 200, response.text
+        return response.json()["views"][0]["groups"][0]["rows"][0]["cells"]
+
+    summary = cells(await anon.get(f"{PUBLIC}/items/{totals['id']}"))
+    assert summary[relation["id"]][0]["target"] == item["id"]
+    assert summary[rollup["id"]][0]["text"] == "42"
+    assert summary[hidden_rollup["id"]][0]["placeholder"]
+
+    expanded = await editor.client.patch(
+        view_path,
+        json={"config": {"visible_properties": ["title", amount["id"], confidential["id"]]}},
+    )
+    assert expanded.status_code == 200, expanded.text
+    assert confidential["id"] not in cells(await anon.get(f"{PUBLIC}/items/{inputs['id']}"))
+    assert (await anon.get(f"{PUBLIC}/search", params={"q": "87645"})).json() == []
+    await publish(world)
+    assert (
+        cells(await anon.get(f"{PUBLIC}/items/{inputs['id']}"))[confidential["id"]][0]["text"]
+        == "87645"
+    )

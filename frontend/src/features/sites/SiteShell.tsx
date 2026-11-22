@@ -1,0 +1,444 @@
+import { ChevronRight, Globe, Menu, Moon, Search, Sun, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useParams } from 'react-router'
+import { ListLoading } from '@/components/ListLoading'
+import { LoadError } from '@/components/LoadError'
+import { Button, IconButton } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { PageIcon } from '@/features/pages/PageIcon'
+import { PublicDocument, listsSubpages } from '@/features/sharing/public/Document'
+import type { DocNode } from '@/features/sharing/public/Document'
+import '@/features/sharing/public/public.css'
+import { isApiError } from '@/api/client'
+import { cn } from '@/lib/cn'
+import {
+  recordVisit,
+  sitePath,
+  usePublicSite,
+  usePublicSiteItem,
+  usePublicSiteRefresh,
+  useSiteSearch,
+} from './api'
+import type { SiteItem, SiteNode, SiteRead } from './api'
+import { PrivateContent, SiteDatabase } from './SiteDatabase'
+
+const Whiteboard = lazy(() =>
+  import('./SiteWhiteboard').then((mod) => ({ default: mod.SiteWhiteboard })),
+)
+
+export function SiteShell() {
+  const { slug = '', item } = useParams()
+  return <Reader key={slug} slug={slug} selected={item} />
+}
+
+function Reader({ slug, selected }: { slug: string; selected: string | undefined }) {
+  const { t } = useTranslation('sites')
+  const query = usePublicSite(slug, selected)
+  usePublicSiteRefresh(slug)
+  const available = !!query.data && !query.isError
+  const title = available ? query.data?.title : undefined
+  const visited = useRef(false)
+  const [chosenTheme, setTheme] = useState<'light' | 'dark' | null>(null)
+  useEffect(() => {
+    if (available && !visited.current) {
+      visited.current = true
+      recordVisit(slug)
+    }
+  }, [available, slug])
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [selected])
+  useEffect(() => {
+    if (!title) return
+    const previous = document.title
+    document.title = title
+    return () => {
+      document.title = previous
+    }
+  }, [title])
+  if (query.isError) {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-12">
+        {isApiError(query.error, 404) ? (
+          <h1 className="font-display text-2xl">{t('unavailable')}</h1>
+        ) : (
+          <LoadError error={query.error} onRetry={query.refetch} />
+        )}
+      </main>
+    )
+  }
+  if (!query.data) return <ListLoading className="p-5" />
+  return (
+    <SiteContent
+      data={query.data}
+      slug={slug}
+      selected={selected}
+      pending={query.isPlaceholderData}
+      theme={chosenTheme ?? query.data.theme}
+      setTheme={setTheme}
+    />
+  )
+}
+
+function SiteContent({
+  data,
+  slug,
+  selected,
+  pending,
+  theme,
+  setTheme,
+}: {
+  data: SiteRead
+  slug: string
+  selected?: string
+  pending: boolean
+  theme: 'light' | 'dark'
+  setTheme: (value: 'light' | 'dark') => void
+}) {
+  const { t } = useTranslation('sites')
+  const current = selected ?? data.root_id
+  const nodes = new Map(data.nodes.map((node) => [node.id, node]))
+  const children = new Map<string | null, SiteNode[]>()
+  for (const node of data.nodes) {
+    if (node.kind === 'row') continue
+    const siblings = children.get(node.parent_id) ?? []
+    siblings.push(node)
+    children.set(node.parent_id, siblings)
+  }
+  const byId = (id: string) => nodes.get(id)
+  const href = (id: string) =>
+    byId(id) ? sitePath(slug, id === data.root_id ? undefined : id) : null
+  const label = (id: string) => (nodes.has(id) ? byId(id)?.title || t('untitled') : null)
+  const entry = current ? byId(current) : null
+  const crumbs = []
+  for (let node = entry; node; node = node.parent_id ? byId(node.parent_id) : undefined) {
+    if (node.id !== data.root_id) crumbs.unshift(node)
+  }
+  const roots = data.root_id ? children.get(data.root_id) : children.get(null)
+
+  return (
+    <div data-theme={theme} className="min-h-dvh bg-surface text-fg">
+      <header className="sticky top-0 z-10 border-b border-border bg-surface">
+        <div className="mx-auto flex min-h-14 max-w-330 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
+          <Link
+            to={sitePath(slug)}
+            className="mr-auto flex min-w-0 items-center gap-2 font-display text-lg font-semibold"
+          >
+            {data.icon ? (
+              <span aria-hidden>{data.icon}</span>
+            ) : (
+              <Globe aria-hidden className="size-5 shrink-0 text-accent-text" />
+            )}
+            <span className="truncate">{data.title}</span>
+          </Link>
+          <SearchSite key={current ?? 'home'} slug={slug} />
+          <IconButton
+            variant="ghost"
+            tooltip={false}
+            label={theme === 'light' ? t('dark') : t('light')}
+            icon={theme === 'light' ? <Moon aria-hidden /> : <Sun aria-hidden />}
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+          />
+        </div>
+      </header>
+      <div className="mx-auto grid max-w-330 md:grid-cols-[16rem_minmax(0,1fr)]">
+        <aside className="border-b border-border bg-surface md:sticky md:top-14 md:max-h-[calc(100dvh-3.5rem)] md:self-start md:overflow-y-auto md:border-r md:border-b-0">
+          <details key={current ?? 'home'} className="group md:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              <Menu aria-hidden className="size-4" />
+              {t('menu')}
+              <ChevronRight aria-hidden className="ml-auto size-4 group-open:rotate-90" />
+            </summary>
+            <nav aria-label={t('menu')} className="px-3 pb-3">
+              <Navigation nodes={roots ?? []} children={children} current={current} href={href} />
+            </nav>
+          </details>
+          <nav aria-label={t('menu')} className="hidden px-3 py-5 md:block">
+            <Navigation nodes={roots ?? []} children={children} current={current} href={href} />
+          </nav>
+        </aside>
+        <main className="min-w-0 px-4 pt-6 sm:px-8 md:px-10 lg:px-14">
+          {pending ? (
+            <ListLoading className="mx-auto max-w-[72ch]" />
+          ) : (
+            <article
+              className={cn(
+                'mx-auto min-w-0',
+                entry?.kind === 'database' || entry?.kind === 'whiteboard'
+                  ? 'max-w-240'
+                  : 'max-w-[72ch]',
+              )}
+            >
+              {crumbs.length > 0 && (
+                <nav aria-label={t('breadcrumb')} className="mb-5 text-sm text-fg-muted">
+                  <ol className="flex flex-wrap items-center gap-1.5">
+                    <li>
+                      <Link to={sitePath(slug)} className="hover:underline">
+                        {t('home')}
+                      </Link>
+                    </li>
+                    {crumbs.map((node) => (
+                      <li key={node.id} className="flex items-center gap-1.5">
+                        <ChevronRight aria-hidden className="size-3.5" />
+                        {node.id === current ? (
+                          <span aria-current="page">{label(node.id)}</span>
+                        ) : (
+                          <Link to={href(node.id)!} className="hover:underline">
+                            {label(node.id)}
+                          </Link>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+              )}
+              <h1 className="mb-6 font-display text-3xl leading-tight font-bold tracking-display text-balance sm:text-4xl">
+                {entry ? entry.title || t('untitled') : data.title}
+              </h1>
+              {data.item && (
+                <Item
+                  item={data.item}
+                  slug={slug}
+                  theme={theme}
+                  href={href}
+                  label={label}
+                  children={children.get(data.item.id) ?? []}
+                />
+              )}
+              {!(data.item?.content && listsSubpages(data.item.content as unknown as DocNode)) && (
+                <ul className="mt-5 divide-y divide-border">
+                  {(children.get(current ?? null) ?? []).map((node) => (
+                    <li key={node.id}>
+                      <Link
+                        to={href(node.id)!}
+                        className="group flex min-h-11 items-center gap-2 py-2 text-sm font-medium hover:text-accent-text"
+                      >
+                        <PageIcon
+                          kind={node.kind}
+                          icon={node.icon}
+                          className="size-4 text-fg-muted"
+                        />
+                        <span>{label(node.id)}</span>
+                        <ChevronRight aria-hidden className="ml-auto size-4 text-fg-muted" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <footer className="mt-12 border-t border-border py-4 text-xs text-fg-muted">
+                {t('publishedWith')}
+              </footer>
+            </article>
+          )}
+        </main>
+      </div>
+    </div>
+  )
+}
+
+function Navigation({
+  nodes,
+  children,
+  current,
+  href,
+}: {
+  nodes: SiteNode[]
+  children: Map<string | null, SiteNode[]>
+  current: string | null | undefined
+  href: (id: string) => string | null
+}) {
+  const { t } = useTranslation('sites')
+  return (
+    <ul className="grid gap-0.5">
+      {nodes.map((node) => {
+        const branch = children.get(node.id)
+        const active = node.id === current
+        return (
+          <li key={node.id}>
+            <Link
+              to={href(node.id)!}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'flex min-h-9 items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-muted',
+                active ? 'bg-accent-soft font-semibold text-accent-text' : 'text-fg-muted',
+              )}
+            >
+              <PageIcon kind={node.kind} icon={node.icon} className="size-4" />
+              <span className="min-w-0 wrap-break-word">{node.title || t('untitled')}</span>
+            </Link>
+            {branch && (
+              <div className="ml-3 border-l border-border pl-2">
+                <Navigation nodes={branch} children={children} current={current} href={href} />
+              </div>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function Item({
+  item,
+  slug,
+  theme,
+  href,
+  label,
+  children,
+  embedded = false,
+  viewId,
+}: {
+  item: SiteItem
+  slug: string
+  theme: 'light' | 'dark'
+  href: (id: string) => string | null
+  label: (id: string) => string | null
+  children: SiteNode[]
+  embedded?: boolean
+  viewId?: string
+}) {
+  if (item.views)
+    return <SiteDatabase key={item.id} views={item.views} slug={slug} initialView={viewId} />
+  if (item.board)
+    return (
+      <Suspense fallback={<ListLoading />}>
+        <Whiteboard key={item.id} scene={item.board} theme={theme} href={href} label={label} />
+      </Suspense>
+    )
+  if (embedded) return <PrivateContent />
+  return (
+    <PublicDocument
+      doc={item.content as unknown as DocNode | null}
+      pageHref={href}
+      pageTitle={label}
+      subpages={children.map((child) => child.id)}
+      embed={(id, view) =>
+        href(id) ? (
+          <div className="my-3 min-w-0 rounded-md border border-border p-3">
+            <Link to={href(id)!} className="mb-2 inline-block font-semibold text-accent-text">
+              {label(id)}
+            </Link>
+            <EmbeddedItem
+              slug={slug}
+              id={id}
+              viewId={view}
+              theme={theme}
+              href={href}
+              label={label}
+            />
+          </div>
+        ) : (
+          <PrivateContent />
+        )
+      }
+    />
+  )
+}
+
+function EmbeddedItem({
+  slug,
+  id,
+  viewId,
+  theme,
+  href,
+  label,
+}: {
+  slug: string
+  id: string
+  viewId: string
+  theme: 'light' | 'dark'
+  href: (id: string) => string | null
+  label: (id: string) => string | null
+}) {
+  const query = usePublicSiteItem(slug, id)
+  if (query.isError) return <PrivateContent />
+  if (!query.data) return <ListLoading />
+  return (
+    <Item
+      item={query.data}
+      slug={slug}
+      theme={theme}
+      href={href}
+      label={label}
+      children={[]}
+      viewId={viewId}
+      embedded
+    />
+  )
+}
+
+function SearchSite({ slug }: { slug: string }) {
+  const { t } = useTranslation('sites')
+  const [input, setInput] = useState('')
+  const [search, setSearch] = useState('')
+  const result = useSiteSearch(slug, search)
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSearch(input.trim())
+  }
+  return (
+    <div className="relative order-last w-full max-w-88 sm:order-none sm:w-72">
+      <form onSubmit={submit} role="search" className="flex gap-1.5">
+        <Input
+          aria-label={t('search')}
+          placeholder={t('search')}
+          value={input}
+          maxLength={200}
+          type="search"
+          className="min-w-0 flex-1"
+          onChange={(event) => {
+            setInput(event.currentTarget.value)
+            if (!event.currentTarget.value) setSearch('')
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setSearch('')
+          }}
+        />
+        <Button size="sm" type="submit" variant="secondary" aria-label={t('search')}>
+          <Search aria-hidden />
+        </Button>
+      </form>
+      {search && (
+        <div className="absolute inset-x-0 top-full z-20 mt-2 max-h-80 overflow-y-auto rounded-md border border-border bg-surface p-2 shadow-md">
+          <div className="flex justify-end">
+            <IconButton
+              tooltip={false}
+              label={t('closeSearch')}
+              variant="ghost"
+              icon={<X aria-hidden />}
+              onClick={() => setSearch('')}
+            />
+          </div>
+          {result.isPending ? (
+            <ListLoading />
+          ) : result.isError ? (
+            <LoadError error={result.error} onRetry={result.refetch} />
+          ) : result.data.length ? (
+            <ul className="divide-y divide-border">
+              {result.data.map((entry) => (
+                <li key={entry.id}>
+                  <Link
+                    to={sitePath(slug, entry.id)}
+                    onClick={() => setSearch('')}
+                    className="block rounded-sm px-2 py-2 hover:bg-subtle"
+                  >
+                    <span className="block text-sm font-medium">
+                      {entry.title || t('untitled')}
+                    </span>
+                    <span className="line-clamp-2 text-xs text-fg-muted">{entry.excerpt}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p role="status" className="p-2 text-sm text-fg-muted">
+              {t('noResults')}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -267,7 +267,7 @@ def _cover(shown: dict | None) -> PublicCover | None:
     return PublicCover(**shown) if shown is not None else None
 
 
-async def _public_snapshot[T](session: AsyncSession, read: Callable[[], Awaitable[T]]) -> T:
+async def public_snapshot[T](session: AsyncSession, read: Callable[[], Awaitable[T]]) -> T:
     """Read and settle a publication in one snapshot, retrying concurrent settlements."""
     for attempt in range(1, 4):
         try:
@@ -320,7 +320,7 @@ async def _read_snapshot(
 
 
 async def _read(session: AsyncSession, token: str, page_id: str | None) -> PublicPage:
-    result = await _public_snapshot(session, lambda: _read_snapshot(session, token, page_id))
+    result = await public_snapshot(session, lambda: _read_snapshot(session, token, page_id))
     if result is None:
         raise _gone()
     shown, link_id = result
@@ -372,13 +372,19 @@ async def download_public_attachment(
             return None
         return await session.get(Attachment, wanted)
 
-    attachment = await _public_snapshot(session, read)
+    attachment = await public_snapshot(session, read)
     if attachment is None:
         raise _gone()
+    return await stream_public_attachment(attachment, _gone)
+
+
+async def stream_public_attachment(
+    attachment: Attachment, missing: Callable[[], ApiError]
+) -> StreamingResponse:
     try:
         chunks = await get_storage().open(attachment.storage_key)
     except BlobNotFound:
-        raise _gone() from None
+        raise missing() from None
     inline = attachment.content_type in INLINE_TYPES
     return StreamingResponse(
         chunks,
