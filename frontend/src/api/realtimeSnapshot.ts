@@ -1,9 +1,21 @@
 import type { Query, QueryClient, QueryFunctionContext, QueryKey } from '@tanstack/react-query'
 import type { RealtimeFrame } from './realtime'
+import { unwrap } from './client'
 
 const snapshots = new WeakMap<Query, string>()
 
 export const snapshotHeader = 'Syna-Realtime-Snapshot'
+
+export async function withSnapshot<T>(
+  request: Parameters<typeof unwrap<T>>[0],
+  stamp: (data: T, snapshot: string) => T,
+) {
+  let snapshot: string | null = null
+  const data = await unwrap(request, (response) => {
+    snapshot = response.headers.get(snapshotHeader)
+  })
+  return snapshot ? stamp(data, snapshot) : data
+}
 
 export function recordSnapshot({ client, queryKey }: QueryFunctionContext, signal?: AbortSignal) {
   return (response: Response) => {

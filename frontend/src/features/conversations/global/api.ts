@@ -1,10 +1,19 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { QueryFunctionContext } from '@tanstack/react-query'
 import { api, ApiError, isApiError, unwrap } from '@/api/client'
-import type { Attachment } from '../api'
+import { recordSnapshot, withSnapshot } from '@/api/realtimeSnapshot'
+import type { Attachment, Message } from '../api'
 import type { Schemas } from '@/api/client'
 
 export type GlobalThread = Schemas['GlobalThread']
 export type GlobalRow = Schemas['GlobalConversationRow']
+export type GlobalConversationPage = Schemas['GlobalConversationPage'] & {
+  realtimeSnapshot?: string
+}
+type GlobalMessagePage = Schemas['GlobalMessagePage'] & {
+  items: Message[]
+  realtimeSnapshot?: string
+}
 export type CommonWorkspace = Schemas['CommonWorkspace']
 export type MessageKind = 'all' | 'direct' | 'channel'
 
@@ -33,31 +42,40 @@ export function useGlobalConversations(filters: Filters) {
     initialPageParam: undefined as string | undefined,
     // Keep an in-flight page available while the shell remounts its sidebar.
     queryFn: (context) =>
-      unwrap(
+      withSnapshot<GlobalConversationPage>(
         api.GET('/api/v1/global-messages/conversations', {
           params: { query: { ...filters, cursor: context.pageParam } },
           signal: filters.sidebar ? undefined : context.signal,
         }),
+        (page, realtimeSnapshot) => ({ ...page, realtimeSnapshot }),
       ),
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     staleTime: 60_000,
   })
 }
 
-export function fetchGlobalThread(id: string, signal?: AbortSignal) {
+export function fetchGlobalThread(
+  id: string,
+  signal?: AbortSignal,
+  onResponse?: (response: Response) => void,
+) {
   return unwrap(
     api.GET('/api/v1/global-messages/conversations/{conversation_id}', {
       params: { path: { conversation_id: id } },
       signal,
     }),
+    onResponse,
   )
 }
 
 export function globalThreadQuery(id: string, { prefetch = false } = {}) {
+  const queryKey = globalKeys.thread(id)
   return {
-    queryKey: globalKeys.thread(id),
-    queryFn: (context: { signal: AbortSignal }) =>
-      fetchGlobalThread(id, prefetch ? undefined : context.signal),
+    queryKey,
+    queryFn: (context: QueryFunctionContext<typeof queryKey>) => {
+      const signal = prefetch ? undefined : context.signal
+      return fetchGlobalThread(id, signal, recordSnapshot(context, signal))
+    },
     staleTime: 60_000,
   }
 }
@@ -100,10 +118,17 @@ export function openGlobalDirect(
 export function fetchGlobalMessages(
   id: string,
   anchor: { before?: string; after?: string; around?: string } = {},
+  signal?: AbortSignal,
 ) {
-  return unwrap(
+  return withSnapshot<GlobalMessagePage>(
     api.GET('/api/v1/global-messages/conversations/{conversation_id}/messages', {
       params: { path: { conversation_id: id }, query: anchor },
+      signal,
+    }),
+    (page, realtimeSnapshot) => ({
+      ...page,
+      realtimeSnapshot,
+      items: page.items.map((message) => ({ ...message, realtimeSnapshot })),
     }),
   )
 }

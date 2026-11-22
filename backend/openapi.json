@@ -50059,7 +50059,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Syna-Realtime-Snapshot": {
+                "description": "Stream position of the HTTP snapshot, comparable to a durable frame's at.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -50120,7 +50128,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Syna-Realtime-Snapshot": {
+                "description": "Stream position of the HTTP snapshot, comparable to a durable frame's at.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -50254,7 +50270,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Syna-Realtime-Snapshot": {
+                "description": "Stream position of the HTTP snapshot, comparable to a durable frame's at.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {

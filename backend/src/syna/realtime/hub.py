@@ -282,6 +282,11 @@ SNAPSHOT_RESPONSE = {
 async def read_snapshot(response: Response, session: SessionDep) -> None:
     """Read the watermark and the HTTP data in the same database snapshot."""
     await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+    await read_snapshot_watermark(response, session)
+
+
+async def read_snapshot_watermark(response: Response, session: SessionDep) -> None:
+    """Record the stream watermark before reading HTTP data at the current isolation level."""
     watermark = await session.scalar(
         select(RealtimeEvent.created_at).order_by(RealtimeEvent.seq.desc()).limit(1)
     )

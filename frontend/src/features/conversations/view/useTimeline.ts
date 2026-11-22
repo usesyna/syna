@@ -1,8 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { api, unwrap } from '@/api/client'
-import { snapshotHeader } from '@/api/realtimeSnapshot'
 import { conversationKeys, fetchMessages, fetchThread } from '../api'
 import {
   appendNewer,
@@ -13,27 +11,7 @@ import {
   threadFrom,
 } from '../timeline'
 import type { ThreadState, Timeline } from '../timeline'
-import { globalKeys, globalThreadQuery } from '../global/api'
-
-async function fetchGlobalMessages(
-  conversationId: string,
-  anchor: { before?: string; after?: string; around?: string } = {},
-  signal?: AbortSignal,
-) {
-  let realtimeSnapshot: string | undefined
-  const page = await unwrap(
-    api.GET('/api/v1/global-messages/conversations/{conversation_id}/messages', {
-      params: { path: { conversation_id: conversationId }, query: anchor },
-      signal,
-    }),
-    (response) => {
-      realtimeSnapshot = response.headers.get(snapshotHeader) ?? undefined
-    },
-  )
-  return realtimeSnapshot
-    ? { ...page, items: page.items.map((message) => ({ ...message, realtimeSnapshot })) }
-    : page
-}
+import { fetchGlobalMessages, globalKeys, globalThreadQuery } from '../global/api'
 
 /** Loads the newest messages and fills any gap back to the cached history. */
 export function loadTimeline(queryClient: QueryClient, conversationId: string, sourceKey?: string) {

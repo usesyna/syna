@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 
 from syna.auth.principal import PrincipalDep, allow_guests, endpoints_of
@@ -25,11 +25,17 @@ from syna.messaging.schemas import (
     MessageSearchPage,
     PreferencesUpdate,
 )
+from syna.realtime.hub import SNAPSHOT_RESPONSE, read_snapshot_watermark
 
 router = APIRouter(prefix="/global-messages")
 
 
-@router.get("/conversations", responses=responses(422))
+# Capture the watermark before reading while letting later access checks see revocations.
+@router.get(
+    "/conversations",
+    dependencies=[Depends(read_snapshot_watermark)],
+    responses={**SNAPSHOT_RESPONSE, **responses(422)},
+)
 async def list_global_conversations(
     principal: PrincipalDep,
     session: SessionDep,
@@ -87,7 +93,11 @@ async def workspaces_in_common(
     return await global_messages.common_workspaces(session, principal, person_id)
 
 
-@router.get("/conversations/{conversation_id}")
+@router.get(
+    "/conversations/{conversation_id}",
+    dependencies=[Depends(read_snapshot_watermark)],
+    responses=SNAPSHOT_RESPONSE,
+)
 async def get_global_thread(
     access: ConversationDep,
     principal: PrincipalDep,
@@ -98,7 +108,11 @@ async def get_global_thread(
     return result
 
 
-@router.get("/conversations/{conversation_id}/messages", responses=responses(404, 422))
+@router.get(
+    "/conversations/{conversation_id}/messages",
+    dependencies=[Depends(read_snapshot_watermark)],
+    responses={**SNAPSHOT_RESPONSE, **responses(404, 422)},
+)
 async def list_global_messages(
     access: ConversationDep,
     principal: PrincipalDep,

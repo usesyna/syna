@@ -6,6 +6,7 @@ import type { RealtimeFrame } from '@/api/realtime'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { useConversations } from './api'
 import { useMessagingEvents } from './events'
+import { useGlobalConversations } from './global/api'
 
 vi.mock('@/api/RealtimeProvider', () => ({ useRealtime: vi.fn() }))
 
@@ -66,6 +67,66 @@ it('keeps newer HTTP unread counts during startup replay and refreshes counts af
     expect(fetch).toHaveBeenCalledTimes(3)
   } finally {
     unmount()
+    fetch.mockRestore()
+    vi.mocked(useRealtime).mockClear()
+  }
+})
+
+it('keeps a deleted DM out of the global unread list during startup replay', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const filters = { unread_only: true }
+  const at = (position: number) => `2026-11-22T10:00:00.00000${position}+00:00`
+  let items: { conversation: { id: string }; unread_count: number }[] = []
+  let snapshot = at(3)
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () =>
+      Response.json(
+        { items, next_cursor: null },
+        { headers: { 'Syna-Realtime-Snapshot': snapshot } },
+      ),
+    )
+  const receiveUnread = (position: number) => {
+    const data = { conversation_id: 'dm', unread_count: 1, last_read_seq: 0, mention_count: 0 }
+    const frame: RealtimeFrame = {
+      type: 'read.updated',
+      seq: `cursor-${position}`,
+      at: at(position),
+      workspace_id: null,
+      data,
+    }
+    act(() => {
+      vi.mocked(useRealtime).mock.calls.findLast(([type]) => type === frame.type)![1](data, frame)
+    })
+  }
+  const { result, unmount } = renderHook(
+    () => {
+      useMessagingEvents('workspace', 'recipient')
+      return useGlobalConversations(filters).data?.pages[0]?.items
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  )
+  try {
+    await waitFor(() => expect(result.current).toEqual([]))
+    vi.useFakeTimers()
+    receiveUnread(2)
+    await act(() => vi.advanceTimersByTimeAsync(120))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(result.current).toEqual([])
+    vi.useRealTimers()
+
+    items = [{ conversation: { id: 'dm' }, unread_count: 1 }]
+    snapshot = at(4)
+    receiveUnread(4)
+    await waitFor(() => expect(result.current).toEqual(items))
+    expect(fetch).toHaveBeenCalledTimes(2)
+  } finally {
+    unmount()
+    vi.useRealTimers()
     fetch.mockRestore()
     vi.mocked(useRealtime).mockClear()
   }

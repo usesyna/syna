@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { Query, QueryClient } from '@tanstack/react-query'
+import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { RESYNC } from '@/api/realtime'
 import type { RealtimeFrame } from '@/api/realtime'
@@ -10,7 +10,7 @@ import type { MyStatus } from '@/features/account/status/api'
 import type { Contact } from '@/features/guests/api'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { globalKeys } from './global/api'
-import type { GlobalThread } from './global/api'
+import type { GlobalConversationPage, GlobalThread } from './global/api'
 import { addLine, settleInvocation } from './commands/ephemeral'
 import {
   conversationKeys,
@@ -129,10 +129,12 @@ function changeThread(
 export function applyMessage(queryClient: QueryClient, message: Message, frame?: RealtimeFrame) {
   const isNewer = (current: Message | undefined) =>
     followsSnapshot(frame, current?.realtimeSnapshot)
-  const insert = (timeline: Timeline) =>
-    isNewer(timeline.items.find((item) => item.id === message.id))
-      ? upsert(timeline, message)
-      : timeline
+  const insert = (timeline: Timeline) => {
+    const current = timeline.items.find((item) => item.id === message.id)
+    // A snapshot can also account for an absent message, such as one already deleted.
+    const snapshot = current ? current.realtimeSnapshot : timeline.realtimeSnapshot
+    return followsSnapshot(frame, snapshot) ? upsert(timeline, message) : timeline
+  }
   if (inTimeline(message)) {
     changeTimelines(queryClient, message.conversation_id, insert)
   }
@@ -311,34 +313,53 @@ export function useMessagingEvents(workspaceId: string, me: string) {
       ?.some((conversation) => conversation.id === conversationId)
 
   const listRefresh = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const listFrames = useRef<RealtimeFrame[]>([])
   useEffect(() => () => clearTimeout(listRefresh.current), [])
-  const refreshGlobalList = () => {
+  const refreshGlobalList = (frame: RealtimeFrame) => {
+    listFrames.current.push(frame)
     if (listRefresh.current) return
     listRefresh.current = setTimeout(() => {
       listRefresh.current = undefined
-      void queryClient.invalidateQueries({ queryKey: globalKeys.lists })
+      const frames = listFrames.current
+      listFrames.current = []
+      void queryClient.invalidateQueries({
+        queryKey: globalKeys.lists,
+        predicate: ({ state }) => {
+          const list = state.data as InfiniteData<GlobalConversationPage> | undefined
+          return (
+            !list ||
+            list.pages.some((page) =>
+              frames.some((event) => followsSnapshot(event, page.realtimeSnapshot)),
+            )
+          )
+        },
+      })
     }, 120)
   }
-  const refreshGlobalThread = (id: string) => {
-    for (const [key, data] of queryClient.getQueriesData<GlobalThread>({
+  const refreshGlobalThreads = (frame: RealtimeFrame, id?: string) => {
+    void queryClient.invalidateQueries({
       queryKey: globalKeys.threads,
-    })) {
-      if (data?.sources.some((source) => source.conversation_id === id))
-        void queryClient.invalidateQueries({ queryKey: key })
-    }
+      predicate: ({ queryKey, state }) => {
+        if (!followsQuerySnapshot(queryClient, queryKey, frame)) return false
+        const thread = state.data as GlobalThread | undefined
+        return (
+          id === undefined ||
+          thread?.sources.some((source) => source.conversation_id === id) === true
+        )
+      },
+    })
   }
-  useRealtime('read.updated', refreshGlobalList)
-  useRealtime('conversation.created', () => {
-    refreshGlobalList()
-    void queryClient.invalidateQueries({ queryKey: globalKeys.threads })
+  useRealtime('conversation.created', (_, frame) => {
+    refreshGlobalList(frame)
+    refreshGlobalThreads(frame)
   })
-  useRealtime('conversation.updated', () => {
-    refreshGlobalList()
-    void queryClient.invalidateQueries({ queryKey: globalKeys.threads })
+  useRealtime('conversation.updated', (_, frame) => {
+    refreshGlobalList(frame)
+    refreshGlobalThreads(frame)
     void queryClient.invalidateQueries({ queryKey: globalKeys.timelines })
   })
-  useRealtime<{ conversation_id: string }>('preferences.updated', (data) =>
-    refreshGlobalThread(data.conversation_id),
+  useRealtime<{ conversation_id: string }>('preferences.updated', (data, frame) =>
+    refreshGlobalThreads(frame, data.conversation_id),
   )
   useRealtime('access.changed', () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
   useRealtime('membership.added', () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
@@ -350,7 +371,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
 
   useRealtime<{ message: Message }>('message.created', ({ message }, frame) => {
     applyMessage(queryClient, message, frame)
-    refreshGlobalList()
+    refreshGlobalList(frame)
     for (const [key, data] of queryClient.getQueriesData<GlobalThread>({
       queryKey: globalKeys.threads,
     })) {
@@ -422,8 +443,8 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     message_id: string
     thread_root_id: string | null
   }>('message.deleted', (data, frame) => {
-    refreshGlobalList()
-    refreshGlobalThread(data.conversation_id)
+    refreshGlobalList(frame)
+    refreshGlobalThreads(frame, data.conversation_id)
     void queryClient.invalidateQueries({ queryKey: ['global-messages', 'pins'] })
     const at = frame.at ?? new Date().toISOString()
     const remove = (timeline: Timeline) => {
@@ -486,6 +507,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     unread_count: number
     mention_count: number
   }>('read.updated', (state, frame) => {
+    refreshGlobalList(frame)
     applyReadState(queryClient, state, frame)
     void queryClient.invalidateQueries({ queryKey: conversationKeys.notifications(workspaceId) })
   })

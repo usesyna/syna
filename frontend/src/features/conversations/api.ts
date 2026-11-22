@@ -9,7 +9,7 @@ import type { QueryClient, QueryFunctionContext } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import type { RealtimeFrame } from '@/api/realtime'
-import { followsQuerySnapshot, recordSnapshot, snapshotHeader } from '@/api/realtimeSnapshot'
+import { followsQuerySnapshot, recordSnapshot, withSnapshot } from '@/api/realtimeSnapshot'
 import { postForm } from '@/api/upload'
 import { useMembers as useWorkspaceMembers } from '@/features/people/api'
 import { globalKeys, openGlobalDirect } from './global/api'
@@ -435,24 +435,13 @@ export function useSetPreferences(conversationId: string) {
 
 export const PAGE_SIZE = 50
 
-async function withMessageSnapshot<T>(
-  request: Parameters<typeof unwrap<T>>[0],
-  stamp: (data: T, snapshot: string) => T,
-) {
-  let snapshot: string | null = null
-  const data = await unwrap(request, (response) => {
-    snapshot = response.headers.get(snapshotHeader)
-  })
-  return snapshot ? stamp(data, snapshot) : data
-}
-
 export function fetchMessages(
   conversationId: string,
   anchor: { before?: string; after?: string; around?: string } = {},
   limit = PAGE_SIZE,
   signal?: AbortSignal,
 ): Promise<MessagePage> {
-  return withMessageSnapshot<MessagePage>(
+  return withSnapshot<MessagePage>(
     api.GET('/api/v1/conversations/{conversation_id}/messages', {
       params: { path: { conversation_id: conversationId }, query: { ...anchor, limit } },
       signal,
@@ -468,7 +457,7 @@ export function fetchThread(
   rootId: string,
   anchor: { before?: string; after?: string } = {},
 ): Promise<Thread> {
-  return withMessageSnapshot<Thread>(
+  return withSnapshot<Thread>(
     api.GET('/api/v1/messages/{message_id}/thread', {
       params: { path: { message_id: rootId }, query: { ...anchor, limit: PAGE_SIZE } },
     }),
@@ -589,7 +578,7 @@ export function useMessage(messageId: string | undefined) {
   return useQuery({
     queryKey: conversationKeys.message(messageId ?? ''),
     queryFn: () =>
-      withMessageSnapshot<Message>(
+      withSnapshot<Message>(
         api.GET('/api/v1/messages/{message_id}', {
           params: { path: { message_id: messageId! } },
         }),

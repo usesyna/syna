@@ -31,6 +31,7 @@ export interface Timeline {
   hasNewer: boolean
   sourceIds?: readonly string[]
   positions?: Record<string, number>
+  realtimeSnapshot?: string
 }
 
 export interface ThreadSummary {
@@ -47,7 +48,7 @@ export function inTimeline(message: Pick<Message, 'thread_root_id' | 'broadcast'
   return message.thread_root_id === null || message.broadcast
 }
 
-type HistoryPage = MessagePage & { positions?: Record<string, number> }
+type HistoryPage = MessagePage & { positions?: Record<string, number>; realtimeSnapshot?: string }
 
 export function fromPage(page: HistoryPage): Timeline {
   return {
@@ -55,6 +56,7 @@ export function fromPage(page: HistoryPage): Timeline {
     hasOlder: page.has_older,
     hasNewer: page.has_newer,
     positions: page.positions,
+    realtimeSnapshot: page.realtimeSnapshot,
   }
 }
 
@@ -95,6 +97,7 @@ export function appendNewer(timeline: Timeline, page: HistoryPage): Timeline {
     items: inOrder(timeline, unique([...timeline.items, ...page.items])),
     hasNewer: page.has_newer,
     positions: page.positions,
+    realtimeSnapshot: page.realtimeSnapshot,
   }
 }
 
