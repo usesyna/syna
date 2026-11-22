@@ -11,6 +11,7 @@ import {
   Hash,
   Link,
   List,
+  MousePointerClick,
   Paperclip,
   Phone,
   Sigma,
@@ -29,6 +30,7 @@ import type { OptionColor, PropertyType, SelectOption, StatusGroup } from '../mo
 
 export const TYPE_ICONS: Record<PropertyType, LucideIcon> = {
   title: Type,
+  button: MousePointerClick,
   text: TextAlignStart,
   number: Hash,
   select: CircleChevronDown,

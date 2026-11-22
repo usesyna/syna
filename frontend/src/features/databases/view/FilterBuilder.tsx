@@ -35,14 +35,18 @@ const inputClasses =
 export function FilterBuilder({
   filter,
   onChange,
+  allowedProperties,
 }: {
+  allowedProperties?: Property[]
   filter: FilterNode | null
   onChange: (filter: FilterNode | null) => void
 }) {
   const { t } = useTranslation('databases')
   const { database } = useDatabaseContext()
   const root = asRootGroup(filter)
-  const properties = database.properties
+  const properties = (allowedProperties ?? database.properties).filter(
+    (prop) => OPERATORS[prop.type].length,
+  )
   const first = properties[0]!
 
   const setChildren = (children: FilterNode[], join = root.join) =>

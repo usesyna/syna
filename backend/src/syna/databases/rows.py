@@ -48,6 +48,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, limits, permissions, realtime
+from syna.audiences.service import list_audience_members
 from syna.databases import formula
 from syna.databases.access import (
     DatabaseAccess,
@@ -563,7 +564,7 @@ async def _row_readers(
     wanted = set(recipients.ids)
     rows = (
         await session.execute(
-            select(Page.id, Page.project_id, Page.level_rank).where(
+            select(Page.id, Page.project_id, Page.level_rank, Page.audience_id).where(
                 Page.id.in_(wanted),
                 Page.kind == PageKind.ROW,
                 Page.parent_id == recipients.id,
@@ -574,24 +575,25 @@ async def _row_readers(
     # A purged row no longer has a scope to check.
     if len(rows) != len(wanted):
         return ()
-    scopes = {(row.project_id, row.level_rank) for row in rows}
-    if not wanted:
-        database = (
-            await session.execute(
-                select(Page.project_id, Page.level_rank).where(
-                    Page.id == recipients.id,
-                    Page.kind == PageKind.DATABASE,
-                    Page.workspace_id == recipients.workspace_id,
-                )
+    scopes = {(row.project_id, row.level_rank, row.audience_id) for row in rows}
+    database = (
+        await session.execute(
+            select(Page.project_id, Page.level_rank, Page.audience_id).where(
+                Page.id == recipients.id,
+                Page.kind == PageKind.DATABASE,
+                Page.workspace_id == recipients.workspace_id,
             )
-        ).one_or_none()
-        if database is None:
-            return ()
-        scopes.add((database.project_id, database.level_rank))
+        )
+    ).one_or_none()
+    if database is None:
+        return ()
+    scopes.add((database.project_id, database.level_rank, database.audience_id))
     allowed = set(user_ids)
-    for project_id, level_rank in scopes:
+    for project_id, level_rank, audience_id in scopes:
         if not allowed:
             break
+        if audience_id is not None:
+            allowed &= await list_audience_members(session, audience_id)
         allowed = await permissions.readers_of(
             session, recipients.workspace_id, project_id, level_rank, allowed
         )
@@ -639,6 +641,10 @@ async def _announce(session: AsyncSession, type: str, row_ids: Sequence[uuid.UUI
             {"database_id": record.parent_id, "row_id": record.id, "version": record.version},
             _to_rows(record.workspace_id, record.parent_id, [record.id]),
         )
+
+
+async def announce_automation_change(session: AsyncSession, row_id: uuid.UUID) -> None:
+    await _announce(session, "database_row.automation_changed", [row_id])
 
 
 async def announce_batch(
@@ -907,6 +913,7 @@ async def update_row(
     after = merge(schema, before, cleaned, readable)
 
     previous = await _lock_revision(session, row)
+    previous_title = found.page.title
     page_changes: dict[str, Any] = {}
     if title is not None:
         title = clean_value(schema.require(TITLE_ID), title)
@@ -937,6 +944,8 @@ async def update_row(
             "database_id": found.database_id,
             "version": version,
             "values": {key: after.get(key) for key in changed},
+            "before": {key: before.get(key) for key in changed}
+            | ({"title": previous_title} if "title" in page_changes else {}),
             **page_changes,
         },
         audit=False,
@@ -1107,6 +1116,8 @@ async def bulk_update(
     )
     changed = []
     changed_properties: dict[str, list[str]] = {}
+    previous_values: dict[str, dict[str, Any]] = {}
+    next_values: dict[str, dict[str, Any]] = {}
     for row in locked:
         # A two-way relation inside the database may have changed it meanwhile.
         await session.refresh(row)
@@ -1117,6 +1128,10 @@ async def bulk_update(
         changed_properties[str(row.id)] = [
             key for key in cleaned if before.get(key) != after.get(key)
         ]
+        previous_values[str(row.id)] = {
+            key: before.get(key) for key in changed_properties[str(row.id)]
+        }
+        next_values[str(row.id)] = {key: after.get(key) for key in changed_properties[str(row.id)]}
         row.values = after
         row.version += 1
         await session.flush()
@@ -1136,6 +1151,8 @@ async def bulk_update(
             "row_ids": changed,
             "values": cleaned,
             "changed_properties": changed_properties,
+            "previous_values": previous_values,
+            "next_values": next_values,
         },
     )
     await _announce(session, "database_row.updated", changed)

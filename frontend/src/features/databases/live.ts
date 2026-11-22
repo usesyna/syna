@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { RESYNC } from '@/api/realtime'
+import { rowAutomationHistoryKey } from './automation/api'
 import { databaseKeys, hasPendingWrites, invalidateRows, knownRowVersion } from './api'
 
 /** What a burst of events asks for: these rows, or the whole open view. */
@@ -88,6 +89,7 @@ export function isTypingInRows(): boolean {
 export function refreshBatch(queryClient: QueryClient, databaseId: string, batch: Batch) {
   for (const id of batch.rows) {
     void queryClient.invalidateQueries({ queryKey: databaseKeys.row(id) })
+    void queryClient.invalidateQueries({ queryKey: rowAutomationHistoryKey(id) })
   }
   void invalidateRows(queryClient, databaseId)
   void queryClient.invalidateQueries({ queryKey: databaseKeys.detail(databaseId) })
@@ -156,6 +158,7 @@ export function useLiveRows(databaseId: string) {
   }
   useRealtime<RowEvent>('database_row.created', (event) => touched(event, true))
   useRealtime<RowEvent>('database_row.updated', (event) => touched(event, true))
+  useRealtime<RowEvent>('database_row.automation_changed', (event) => touched(event, false))
   // A reorder changes the lists even when the row's values have the same version.
   useRealtime<RowEvent>('database_row.moved', (event) => touched(event, false))
   useRealtime<RowEvent>('database_row.trashed', (event) => touched(event, false))

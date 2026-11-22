@@ -21,9 +21,11 @@ A run
    :data:`PAUSE_AFTER_FAILURES` failures in a row pause the rule.
 """
 
+import base64
 import dataclasses
 import logging
 import uuid
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -49,6 +51,7 @@ from syna.automations.origin import imported_echo
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
+    ROW_EVENT_TYPES,
     AutomationDryRun,
     AutomationDryRunFact,
     AutomationDryRunStatement,
@@ -75,6 +78,7 @@ WORKSPACE_RUNS_PER_MINUTE = 120
 DAILY_MODEL_CALLS = 1000
 PAUSE_AFTER_FAILURES = 5
 RATE_LIMIT_DELAY = timedelta(minutes=5)
+INACTIVE_RETRY_DELAY = timedelta(days=30)
 BATCH_LIMIT = 50
 # Items looked at in one batch, matching the conditions or not.
 BATCH_SCAN = 500
@@ -83,6 +87,8 @@ BATCH_WINDOW = timedelta(days=7)
 # past it, the worker died: a redelivery takes it over, or the sweeper runs it again.
 RUN_LEASE = timedelta(minutes=15)
 ABANDONED_BATCH = 100
+# At most this many chunks per deadline tick, with the usual run limits checked at claim.
+DEADLINE_CHUNKS_PER_TICK = 30
 
 RUN_TASK = "automations.run_rule"
 
@@ -91,6 +97,7 @@ PAUSE_FAILURES = "repeated_failures"
 PAUSE_BLOCK = "block_removed"
 PAUSE_TWO_STEP = "two_step_required"
 PAUSE_DATABASE_MOVED = "database_moved"
+PROVIDER_FAILED = "The model provider failed. Details are in the server log."
 
 
 def definition_of(rule: AutomationRule) -> RuleDefinition:
@@ -192,6 +199,14 @@ async def pause(
 
 
 async def _rate_limited(session: AsyncSession, rule: AutomationRule) -> bool:
+    # Serialize admission with other runs in the workspace until the claim commits.
+    await session.execute(
+        select(
+            func.pg_advisory_xact_lock(
+                func.hashtextextended(f"automations.rate:{rule.workspace_id}", 0)
+            )
+        )
+    )
     per_rule = await session.scalar(
         select(func.count()).where(
             AutomationRun.rule_id == rule.id,
@@ -391,17 +406,46 @@ def job_key(
     if trigger == "memory_item":
         per_item = rule.action["type"] in ITEM_ACTIONS
         return f"automation:{rule.id}:" + (f"item:{item_id}" if per_item else "refresh")
-    if trigger == "property_changed":
+    if trigger in ROW_EVENT_TYPES:
         return f"automation:{rule.id}:row:{page_id}:{key}"
     if trigger == "page":
-        return f"automation:{rule.id}:page:{page_id}"
+        return f"automation:{rule.id}:page:{page_id}:{rule.definition_revision}"
     if trigger == "schedule":
+        if rule.trigger["type"] == "date_reached" and rule.action.get("operation") == "steps":
+            return f"automation:{rule.id}:deadline:{rule.definition_revision}"
         return f"automation:{rule.id}:schedule:{key}"
     return f"automation:{rule.id}:manual"
 
 
 def deferred_key_prefix(workspace_id: uuid.UUID, project_id: uuid.UUID | str | None) -> str:
     return f"automation:trash:{workspace_id}:{project_id or 'workspace'}:"
+
+
+async def enqueue_run(
+    session: AsyncSession,
+    rule: AutomationRule,
+    trigger: str,
+    *,
+    item_id: uuid.UUID | None = None,
+    page_id: uuid.UUID | None = None,
+    key: str | None = None,
+    idempotency_key: str | None = None,
+    delay: timedelta | None = None,
+    revision: int | None = None,
+) -> int | None:
+    return await jobs.enqueue(
+        session,
+        RUN_TASK,
+        idempotency_key=idempotency_key
+        or job_key(rule, trigger, item_id=item_id, page_id=page_id, key=key),
+        delay=delay,
+        rule_id=rule.id,
+        trigger=trigger,
+        item_id=item_id,
+        page_id=page_id,
+        key=key,
+        revision=revision if revision is not None else rule.definition_revision,
+    )
 
 
 async def _claim(
@@ -412,18 +456,21 @@ async def _claim(
     dedupe_key: str,
     target_type: str | None,
     target_id: uuid.UUID | None,
+    input_ids: list[uuid.UUID] | None = None,
 ) -> AutomationRun | None:
     """The run to carry out, committed as running; None when it already happened."""
     inserted = await session.scalar(
         insert(AutomationRun)
         .values(
             rule_id=rule.id,
+            definition_revision=rule.definition_revision,
             workspace_id=rule.workspace_id,
             trigger=trigger,
             dedupe_key=dedupe_key[:200],
             status=RunStatus.RUNNING,
             target_type=target_type,
             target_id=target_id,
+            input_ids=input_ids,
             lease_until=func.now() + RUN_LEASE,
         )
         .on_conflict_do_nothing(index_elements=["rule_id", "dedupe_key"])
@@ -442,6 +489,9 @@ async def _claim(
         if existing.status is not RunStatus.FAILED and not stale:
             return None
         existing.status = RunStatus.RUNNING
+        existing.definition_revision = rule.definition_revision
+        if input_ids is not None:
+            existing.input_ids = sorted(set(existing.input_ids or ()) | set(input_ids))
         existing.attempts += 1
         existing.error = None
         existing.lease_until = datetime.now(UTC) + RUN_LEASE
@@ -455,7 +505,7 @@ async def _claim(
 def _describe(exc: BaseException) -> tuple[str, bool]:
     """A plain reason for the run history, and whether to try again later."""
     if isinstance(exc, llm.ProviderError):
-        return f"The model provider failed: {exc}", exc.retryable
+        return PROVIDER_FAILED, exc.retryable
     if isinstance(exc, llm.CeilingExceeded):
         return "The content is above what may be sent to the model provider.", False
     if isinstance(exc, llm.NotConfigured):
@@ -486,6 +536,7 @@ async def _finish(
         workspace_id=run.workspace_id,
         target_type="automation_rule",
         target_id=run.rule_id,
+        actor_user_id=ctx.principal.user_id,
         outcome="failure" if status is RunStatus.FAILED else "success",
         metadata={
             "run_id": run.id,
@@ -615,28 +666,95 @@ async def run_rule(
     item_id: uuid.UUID | None = None,
     page_id: uuid.UUID | None = None,
     key: str | None = None,
+    revision: int | None = None,
 ) -> None:
-    """The job: run a rule once for an event, a scheduled time or a request."""
-    # Project trash and restore lock the workspace first. Keep its share lock across
-    # the run's internal commits (claim, model budget, and document writes).
-    async with SessionLocal() as tenancy, SessionLocal() as session:
+    """Run a rule for an event or scan a bounded number of chunks for a deadline tick."""
+    for _ in range(DEADLINE_CHUNKS_PER_TICK):
+        more = await _run_chunk(
+            rule_id=rule_id,
+            trigger=trigger,
+            item_id=item_id,
+            page_id=page_id,
+            key=key,
+            revision=revision,
+        )
+        if not more:
+            return
+
+
+async def _run_chunk(
+    *,
+    rule_id: uuid.UUID,
+    trigger: str,
+    item_id: uuid.UUID | None,
+    page_id: uuid.UUID | None,
+    key: str | None,
+    revision: int | None,
+) -> bool | None:
+    from syna.automations import row_steps
+
+    async with SessionLocal() as guard, SessionLocal() as session:
         rule = await session.get(AutomationRule, rule_id)
         if rule is None or not rule.enabled or rule.paused_at is not None:
             return
+        current_revision = rule.definition_revision
+        if revision is not None and current_revision != revision:
+            return
+        definition = definition_of(rule)
+        kind = definition.trigger.type
+        if kind == "button_clicked" and (trigger != kind or page_id is None):
+            return
+        modern = getattr(definition.action, "operation", None) == "steps"
+        parts = (key or "").split("~")
+        row_job = trigger in ROW_EVENT_TYPES or (trigger == "schedule" and len(parts) == 3)
+        if revision is None and row_job and current_revision != 1:
+            return
+        if modern:
+            if len(parts) != 3:
+                return
+            if kind == "date_reached":
+                if trigger != "schedule" or page_id is not None:
+                    return
+            elif trigger != kind or page_id is None:
+                return
+        deadline = modern and kind == "date_reached"
+        # Row steps and outbound runs keep their work in one transaction. Its workspace
+        # lock leaves one connection available for independently committed side effects.
+        # Legacy document writes commit their work during the run and need a separate lock.
+        guard_work = modern or definition.action.type == "connection_action"
+        tenancy = session if guard_work else guard
+        if deadline:
+            acquired = await tenancy.scalar(
+                select(
+                    func.pg_try_advisory_xact_lock(
+                        func.hashtextextended(f"automations.deadline:{rule_id}", 0)
+                    )
+                )
+            )
+            if not acquired:
+                return
+            await session.refresh(rule)
+            if (
+                rule.definition_revision != current_revision
+                or not rule.enabled
+                or rule.paused_at is not None
+            ):
+                return
         active = await permissions.lock_active_tenancy(tenancy, rule.workspace_id, None)
         blocked = None
         if active:
             blocked = await _inactive_project(session, rule, item_id, page_id)
         if not active or blocked is not None:
-            await jobs.enqueue(
+            if deadline:
+                return  # The scheduler will pick it up when the tenancy is active.
+            await enqueue_run(
                 session,
-                RUN_TASK,
+                rule,
+                trigger,
                 idempotency_key=deferred_key_prefix(rule.workspace_id, blocked or rule.project_id)
                 + job_key(rule, trigger, item_id=item_id, page_id=page_id, key=key),
                 # Restore makes it due immediately. A job left after purge sees no rule.
-                delay=timedelta(days=30),
-                rule_id=rule.id,
-                trigger=trigger,
+                delay=INACTIVE_RETRY_DELAY,
                 item_id=item_id,
                 page_id=page_id,
                 key=key,
@@ -650,8 +768,8 @@ async def run_rule(
             return
         workspace = await session.get(Workspace, rule.workspace_id)
         assert workspace is not None
-        definition = definition_of(rule)
         action = definition.action.type
+        row_event_parts: list[str] = []
         ready = await model_ready(session, workspace)
         if action in MODEL_ACTIONS and not ready:
             return  # Waiting for a model: shown on the rule, nothing recorded.
@@ -666,9 +784,11 @@ async def run_rule(
                 return
             dedupe_key = f"item:{item.id}:{item.content_hash}"
             target_type, target_id = "memory_item", item.id
-        elif trigger == "property_changed":
+        elif trigger in ROW_EVENT_TYPES:
             if page_id is None or definition.trigger.type != trigger:
                 return
+            if modern:
+                row_event_parts = parts
             dedupe_key = f"row:{page_id}:{key}"
             target_type, target_id = "page", page_id
         elif trigger == "page":
@@ -701,52 +821,113 @@ async def run_rule(
                 )
             )
 
-        if await _rate_limited(session, rule):
-            await jobs.enqueue(
-                session,
-                RUN_TASK,
-                idempotency_key=job_key(rule, trigger, item_id=item_id, page_id=page_id, key=key),
-                delay=RATE_LIMIT_DELAY,
-                rule_id=rule.id,
-                trigger=trigger,
-                item_id=item_id,
-                page_id=page_id,
-                key=key,
-            )
-            await session.commit()
-            return
-
-        run = await _claim(
-            session,
-            rule,
-            trigger=trigger,
-            dedupe_key=dedupe_key,
-            target_type=target_type,
-            target_id=target_id,
-        )
-        if run is None:
-            return
+        prepared = None
+        if deadline:
+            slot, since, _ = parts
+            tick_at = datetime.fromisoformat(slot)
+            checked_at = rule.deadline_checked_at or datetime.fromisoformat(since)
+            if tick_at <= checked_at:
+                return
+            ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+            ctx.row_window = rule.deadline_window_at or tick_at
+            ctx.row_window_start = checked_at
+            ctx.row_cursor = rule.deadline_cursor_id
+            try:
+                prepared = await row_steps.prepare_steps(ctx, None)
+            except ActionFailed:
+                await _count_failure(session, rule)
+                await session.commit()
+                return
+            if prepared is None:
+                await session.commit()
+                return
+            if not prepared.rows:
+                _save_deadline_scan(ctx, advance=True)
+                await session.commit()
+                return ctx.next_row_cursor is not None
+            ctx.inputs.update(selected.item.id for selected in prepared.rows)
+            async with SessionLocal() as admission:
+                limited = await _rate_limited(admission, rule)
+                run = None
+                if not limited:
+                    run = await _claim(
+                        admission,
+                        rule,
+                        trigger=trigger,
+                        dedupe_key=f"schedule:{slot}~{since}~{ctx.row_cursor or ''}",
+                        target_type=None,
+                        target_id=None,
+                        input_ids=sorted(ctx.inputs),
+                    )
+            if limited:
+                _save_deadline_scan(ctx, advance=False)
+                await session.commit()
+            if run is None:
+                return
+            ctx.inputs.update(run.input_ids or ())
+        else:
+            async with SessionLocal() if guard_work else nullcontext(session) as admission:
+                if await _rate_limited(admission, rule):
+                    await enqueue_run(
+                        admission,
+                        rule,
+                        trigger,
+                        delay=RATE_LIMIT_DELAY,
+                        item_id=item_id,
+                        page_id=page_id,
+                        key=key,
+                    )
+                    await admission.commit()
+                    return
+                run = await _claim(
+                    admission,
+                    rule,
+                    trigger=trigger,
+                    dedupe_key=dedupe_key,
+                    target_type=target_type,
+                    target_id=target_id,
+                )
+            if run is None:
+                return
+            rule = await session.get(AutomationRule, rule_id, populate_existing=True)
+            if rule is None:
+                return
+            ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
         run_id = run.id
-        rule = await session.get(AutomationRule, rule_id, populate_existing=True)
-        assert rule is not None
-        ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
         ctx.run_id, ctx.lease = run_id, RUN_LEASE
+        if row_event_parts:
+            ctx.row_event = True
+            raw = base64.urlsafe_b64decode(row_event_parts[2])
+            actor = uuid.UUID(bytes=raw[:16])
+            ctx.row_actor = actor if actor.int else None
+            ctx.row_chain = tuple(
+                uuid.UUID(bytes=raw[offset : offset + 16]) for offset in range(16, len(raw), 16)
+            )
         workspace_id, project_id = rule.workspace_id, rule.project_id
         batch, exhausted = False, False
+        work = await session.begin_nested() if guard_work else None
         try:
-            if action in MODEL_ACTIONS and ctx.budget_left <= 0:
-                raise BudgetExhausted()
-            if action in ITEM_ACTIONS:
-                batch = item is None
-                items = [item] if item is not None else await _batch(ctx)
-            else:
-                items = None
-            await _act(ctx, items, batch, row_id=page_id)
-        except BudgetExhausted:
-            ctx.skip("budget")
-            exhausted = True
+            try:
+                if run.definition_revision != rule.definition_revision:
+                    ctx.skip("no_access")
+                elif action in MODEL_ACTIONS and ctx.budget_left <= 0:
+                    raise BudgetExhausted()
+                if not ctx.skipped:
+                    if prepared is not None:
+                        await row_steps.apply_steps(ctx, prepared)
+                    else:
+                        batch = action in ITEM_ACTIONS and item is None
+                        items = (
+                            await _batch(ctx) if batch else ([item] if item is not None else None)
+                        )
+                        await _act(ctx, items, batch, row_id=page_id)
+            except BudgetExhausted:
+                ctx.skip("budget")
+                exhausted = True
+            if work is not None:
+                await work.commit()
         except BlockRemoved:
-            await session.rollback()
+            await (work or session).rollback()
             if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
                 return
             await _failed(
@@ -764,12 +945,16 @@ async def run_rule(
             return
         except Exception as exc:
             message, retry = _describe(exc)
-            if not isinstance(exc, ActionFailed | llm.LlmError):
+            if isinstance(exc, llm.ProviderError):
+                logger.warning("Model provider failed for rule %s: %s", rule_id, exc)
+            elif not isinstance(exc, ActionFailed | llm.LlmError):
                 logger.exception("Rule %s failed", rule_id)
-            await session.rollback()
+            await (work or session).rollback()
             if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
                 return
             paused = await _failed(session, run_id, rule_id, ctx, message)
+            if deadline and rule.definition_revision == current_revision:
+                _save_deadline_scan(ctx, advance=False)
             await session.commit()
             if retry and not paused:
                 raise RetryLater(message) from exc
@@ -779,7 +964,7 @@ async def run_rule(
             return
         status = (
             RunStatus.SKIPPED
-            if ctx.skipped and not ctx.written and not ctx.read
+            if ctx.skipped and not ctx.written and (not ctx.read or modern)
             else RunStatus.SUCCEEDED
         )
         run = await session.get(AutomationRun, run_id, populate_existing=True)
@@ -817,16 +1002,30 @@ async def run_rule(
         if batch and ctx.more and not exhausted:
             # The rest of the items, in a batch of its own.
             follow = f"continue:{uuid.uuid4()}"
-            await jobs.enqueue(
+            await enqueue_run(
                 session,
-                RUN_TASK,
+                rule,
+                trigger,
                 idempotency_key=job_key(rule, "schedule", key=follow),
-                rule_id=rule.id,
-                trigger=trigger,
                 key=follow,
             )
+        if deadline:
+            _save_deadline_scan(ctx, advance=not exhausted)
         await _finish(session, run, ctx, status, None)
         await session.commit()
+        return deadline and not exhausted and ctx.next_row_cursor is not None
+
+
+def _save_deadline_scan(ctx: RunContext, *, advance: bool) -> None:
+    assert ctx.row_window is not None
+    if advance:
+        ctx.rule.deadline_cursor_id = ctx.next_row_cursor
+    if advance and ctx.next_row_cursor is None:
+        ctx.rule.deadline_checked_at = ctx.row_window
+        ctx.rule.deadline_window_at = None
+    else:
+        ctx.rule.deadline_checked_at = ctx.row_window_start
+        ctx.rule.deadline_window_at = ctx.row_window
 
 
 async def _mark_blocks_failed(session: AsyncSession, rule_id: uuid.UUID) -> None:
@@ -847,13 +1046,19 @@ async def _failed(
     assert run is not None
     assert rule is not None
     await _finish(session, run, ctx, RunStatus.FAILED, message)
+    if run.definition_revision != rule.definition_revision:
+        return False
+    return await _count_failure(session, rule)
+
+
+async def _count_failure(session: AsyncSession, rule: AutomationRule) -> bool:
     rule.consecutive_failures += 1
     if rule.consecutive_failures >= PAUSE_AFTER_FAILURES and rule.paused_at is None:
         await pause(
             session,
             rule,
             PAUSE_FAILURES,
-            f"Paused after {rule.consecutive_failures} failed runs in a row. Last error: {message}",
+            f"Paused after {rule.consecutive_failures} failed runs in a row.",
         )
         return True
     return False
@@ -901,16 +1106,25 @@ async def recover_abandoned(session: AsyncSession) -> int:
         run.status = RunStatus.FAILED
         run.error = ABANDONED
         run.finished_at = datetime.now(UTC)
-        if run.trigger == "property_changed":
-            key = run.dedupe_key.rsplit(":", 1)[1]
+        if (
+            run.trigger == "schedule"
+            and rule.trigger["type"] == "date_reached"
+            and rule.action.get("operation") == "steps"
+        ):
+            continue  # The next tick resumes from the committed cursor.
+        if run.trigger in ROW_EVENT_TYPES:
+            key = run.dedupe_key.split(":", 2)[-1]
         if run.trigger in ("schedule", "manual"):
             key = run.dedupe_key.split(":", 1)[1]
-        await jobs.enqueue(
+        if (
+            run.definition_revision is not None
+            and run.definition_revision != rule.definition_revision
+        ):
+            continue
+        await enqueue_run(
             session,
-            RUN_TASK,
-            idempotency_key=job_key(rule, run.trigger, item_id=item_id, page_id=page_id, key=key),
-            rule_id=rule.id,
-            trigger=run.trigger,
+            rule,
+            run.trigger,
             item_id=item_id,
             page_id=page_id,
             key=key,
@@ -1014,6 +1228,7 @@ async def dry_run(
         )
     ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=True)
     ctx.caller = caller
+    ctx.row_actor = caller.user_id
     if action in ITEM_ACTIONS:
         if item_id is None:
             raise ApiError(
@@ -1053,6 +1268,7 @@ async def dry_run(
             for text, ids in preview.get("statements", [])
         ],
         model_calls=ctx.model_calls,
+        rows=preview.get("rows", []),
     )
 
 
@@ -1062,8 +1278,7 @@ async def _run_dry(ctx: RunContext, items: list[MemoryItem] | None) -> None:
     except BudgetExhausted:
         ctx.skip("budget")
     except llm.ProviderError as exc:
-        raise ApiError(
-            502, "automation_rule.provider_error", f"The model provider failed: {exc}"
-        ) from None
+        logger.warning("Model provider failed for rule %s: %s", ctx.rule.id, exc)
+        raise ApiError(502, "automation_rule.provider_error", PROVIDER_FAILED) from None
     except ActionFailed as exc:
         raise ApiError(409, "automation_rule.action_failed", str(exc)) from None

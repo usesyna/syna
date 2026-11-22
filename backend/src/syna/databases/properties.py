@@ -39,6 +39,7 @@ from syna.errors import ApiError
 
 
 class PropertyType(enum.StrEnum):
+    BUTTON = "button"
     TITLE = "title"
     TEXT = "text"
     NUMBER = "number"
@@ -276,6 +277,11 @@ def clean_config(
     """
     config = dict(config or {})
     before = previous.config if previous is not None and previous.type is kind else {}
+    if kind is T.BUTTON:
+        label = config.get("label", before.get("label", ""))
+        if not isinstance(label, str) or len(label) > 60:
+            raise invalid("A button label can have at most 60 characters")
+        return {"label": label.strip()}
     if kind is T.NUMBER:
         number_format = config.get("format", before.get("format", "number"))
         if number_format not in NUMBER_FORMATS:
@@ -427,7 +433,7 @@ def clean_value(prop: Property, value: Any) -> Any:
     Raises 422 with the name of the property when the value does not fit.
     """
     kind = prop.type
-    if kind in COMPUTED or kind in AUTOMATIC or kind is T.SUB_PAGES:
+    if kind in COMPUTED or kind in AUTOMATIC or kind in (T.SUB_PAGES, T.BUTTON):
         raise invalid(f"{prop.name} is computed and cannot be written")
     if value is None:
         return [] if kind in LIST_TYPES else None

@@ -124,6 +124,7 @@ PRESETS: dict[DatabasePreset, Preset] = {
                 ),
             ),
             Column("due", ("Due date", "Scadenza"), T.DATE),
+            Column("completed", ("Completed on", "Completata il"), T.DATE),
             Column("parent", ("Parent issue", "Segnalazione padre"), T.RELATION),
             Column("related", ("Related issues", "Collegata a"), T.RELATION),
         ),

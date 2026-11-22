@@ -1,4 +1,4 @@
-import { Download, Ellipsis, FolderInput, SmilePlus, Trash2, Upload } from 'lucide-react'
+import { Download, Ellipsis, FolderInput, SmilePlus, Trash2, Upload, Zap } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
@@ -32,6 +32,9 @@ import { TopBarSlot } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useDatabase } from './api'
+import { useDatabaseRules } from './automation/api'
+import { AutomationPreviewContext, EMPTY_AUTOMATION_PREVIEW } from './automation/preview'
+import type { PreviewRow } from './automation/rules'
 import { Announcer } from './components/Announcer'
 import { DatabaseContext, useDatabaseContext } from './context'
 import type { DatabaseContextValue } from './context'
@@ -72,6 +75,11 @@ import { AdhocBar } from './view/AdhocBar'
 import { LayoutBody } from './view/LayoutBody'
 
 const ImportDialog = lazyWithRecovery(() => import('./csv/ImportDialog'))
+const DatabaseAutomations = lazyWithRecovery(() =>
+  import('./automation/DatabaseAutomations').then(({ DatabaseAutomations }) => ({
+    default: DatabaseAutomations,
+  })),
+)
 /** A database page: its title, its views, and the rows of the open view. */
 export function DatabaseScreen({
   workspace,
@@ -120,6 +128,33 @@ function DatabaseView({
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const trashed = database.trashed_at !== null
   const canEdit = roleCanEdit(database.role) && !trashed
+  const automationRules = useDatabaseRules(database.id, !trashed && database.role !== 'guest')
+  const activeAutomations = automationRules.data?.filter((rule) => rule.state === 'active').length
+  const automationParam = params.get('automations')
+  const automationMode =
+    !trashed &&
+    database.role !== 'guest' &&
+    (automationParam === 'rules' || automationParam === 'history' || automationParam === 'panel')
+      ? automationParam
+      : null
+  const [previewRows, setPreviewRows] = useState<PreviewRow[]>([])
+  const previewByRow = useMemo(
+    () => new Map(previewRows.map((row) => [row.row_id, row])),
+    [previewRows],
+  )
+  function setAutomationMode(mode: 'panel' | 'rules' | 'history' | null, ruleId?: string) {
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous)
+        if (mode) next.set('automations', mode)
+        else next.delete('automations')
+        if (ruleId) next.set('automationRule', ruleId)
+        else next.delete('automationRule')
+        return next
+      },
+      { replace: !mode || mode === 'panel' },
+    )
+  }
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const [moving, setMoving] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -501,6 +536,14 @@ function DatabaseView({
                     </DropdownMenuItem>
                   </>
                 ) : null}
+                {!trashed && database.role !== 'guest' && (
+                  <DropdownMenuItem
+                    icon={<Zap aria-hidden />}
+                    onSelect={() => setAutomationMode('panel')}
+                  >
+                    {t('automation.title')}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   icon={<Download aria-hidden />}
                   onSelect={() => {
@@ -540,46 +583,98 @@ function DatabaseView({
             className="relative h-full overflow-auto overscroll-x-contain"
             data-database-scroller=""
           >
-            <div className={cn('sticky left-0 mx-auto w-full', column)}>
-              <Header
-                database={database}
-                canEdit={canEdit}
-                iconOpen={iconOpen}
-                onIconOpenChange={setIconOpen}
-              />
-              <div className="px-4 sm:px-12">
-                <ViewTabs view={view} onSelect={selectView} />
-                {view.layout !== 'form' && (
-                  <>
-                    <Toolbar
-                      chartSettings={{
-                        open: chartSettingsOpen,
-                        onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
-                      }}
-                    />
-                    <ViewRepairNotice key={view.id} />
-                    <AdhocBar />
-                    <IndexingNote databaseId={database.id} />
-                  </>
-                )}
-              </div>
-            </div>
-            <div className={cn('mx-auto pb-24 sm:px-12', column)}>
-              <RowNavigationContext.Provider value={reportRows}>
-                <RevealRowContext.Provider value={revealRequest}>
-                  <OpenRowContext.Provider value={rowMode === 'side' ? openRowId : null}>
-                    <LayoutBody
-                      scroller={scroller}
-                      layout={view.layout}
-                      chartSettings={{ open: chartSettingsOpen, onClose: closeChartSettings }}
-                    />
-                  </OpenRowContext.Provider>
-                </RevealRowContext.Provider>
-              </RowNavigationContext.Provider>
-              <div className="sticky left-0 px-4 sm:px-0">
-                <PageSections workspace={workspace} page={page} />
-              </div>
-            </div>
+            {automationMode === 'history' || automationMode === 'rules' ? (
+              <Suspense fallback={<Skeleton className="mx-auto mt-6 w-1/2" />}>
+                <DatabaseAutomations
+                  workspace={workspace}
+                  database={database}
+                  rules={automationRules}
+                  mode={automationMode}
+                  initialRuleId={params.get('automationRule')}
+                  onMode={setAutomationMode}
+                  onPreview={setPreviewRows}
+                />
+              </Suspense>
+            ) : (
+              <>
+                <div className={cn('sticky left-0 mx-auto w-full', column)}>
+                  <Header
+                    database={database}
+                    canEdit={canEdit}
+                    iconOpen={iconOpen}
+                    onIconOpenChange={setIconOpen}
+                  />
+                  <div className="px-4 sm:px-12">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <ViewTabs view={view} onSelect={selectView} />
+                      </div>
+                      {activeAutomations !== undefined && (activeAutomations > 0 || canEdit) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-pressed={automationMode === 'panel'}
+                          onClick={() => {
+                            if (automationMode) setPreviewRows([])
+                            setAutomationMode(automationMode ? null : 'panel')
+                          }}
+                        >
+                          <Zap aria-hidden className="size-4" />
+                          {t('automation.count', { count: activeAutomations })}
+                        </Button>
+                      )}
+                    </div>
+                    {automationMode === 'panel' && (
+                      <Suspense fallback={<Skeleton className="my-3 w-1/2" />}>
+                        <DatabaseAutomations
+                          workspace={workspace}
+                          database={database}
+                          rules={automationRules}
+                          mode={automationMode}
+                          initialRuleId={params.get('automationRule')}
+                          onMode={setAutomationMode}
+                          onPreview={setPreviewRows}
+                        />
+                      </Suspense>
+                    )}
+                    {view.layout !== 'form' && (
+                      <>
+                        <Toolbar
+                          chartSettings={{
+                            open: chartSettingsOpen,
+                            onToggle: () =>
+                              setChartSettingsView(chartSettingsOpen ? null : view.id),
+                          }}
+                        />
+                        <ViewRepairNotice key={view.id} />
+                        <AdhocBar />
+                        <IndexingNote databaseId={database.id} />
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className={cn('mx-auto pb-24 sm:px-12', column)}>
+                  <RowNavigationContext.Provider value={reportRows}>
+                    <RevealRowContext.Provider value={revealRequest}>
+                      <OpenRowContext.Provider value={rowMode === 'side' ? openRowId : null}>
+                        <AutomationPreviewContext.Provider
+                          value={automationMode ? previewByRow : EMPTY_AUTOMATION_PREVIEW}
+                        >
+                          <LayoutBody
+                            scroller={scroller}
+                            layout={view.layout}
+                            chartSettings={{ open: chartSettingsOpen, onClose: closeChartSettings }}
+                          />
+                        </AutomationPreviewContext.Provider>
+                      </OpenRowContext.Provider>
+                    </RevealRowContext.Provider>
+                  </RowNavigationContext.Provider>
+                  <div className="sticky left-0 px-4 sm:px-0">
+                    <PageSections workspace={workspace} page={page} />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {openRowId && rowMode !== 'full' && leavingPreview !== location.key ? (

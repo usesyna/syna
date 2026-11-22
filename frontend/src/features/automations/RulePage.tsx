@@ -147,27 +147,29 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
     >
       {rule.can_edit ? (
         <TopBarSlot slot="actions">
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!canRun}
-            loading={run.isPending}
-            onClick={() =>
-              run.mutate(rule.id, {
-                onSuccess: (queued) =>
-                  notify({ title: queued.queued ? t('run.queued') : t('run.alreadyQueued') }),
-                onError: (error) =>
-                  notify({
-                    tone: 'error',
-                    title: t('run.failed'),
-                    description: errorMessage(error),
-                  }),
-              })
-            }
-          >
-            <Play aria-hidden />
-            {t('menu.runNow')}
-          </Button>
+          {!(rule.action.type === 'database_action' && rule.action.operation === 'steps') && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!canRun}
+              loading={run.isPending}
+              onClick={() =>
+                run.mutate(rule.id, {
+                  onSuccess: (queued) =>
+                    notify({ title: queued.queued ? t('run.queued') : t('run.alreadyQueued') }),
+                  onError: (error) =>
+                    notify({
+                      tone: 'error',
+                      title: t('run.failed'),
+                      description: errorMessage(error),
+                    }),
+                })
+              }
+            >
+              <Play aria-hidden />
+              {t('menu.runNow')}
+            </Button>
+          )}
           <Button asChild size="sm" variant="primary">
             <Link to={automationPaths.edit(workspace.slug, rule.id)}>
               <Pencil aria-hidden />
@@ -317,7 +319,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
   )
 }
 
-function RunHistory({ rule }: { rule: Rule }) {
+export function RunHistory({ rule }: { rule: Rule }) {
   const { t } = useTranslation('automations')
   const [outcome, setOutcome] = useState<Outcome>('all')
   // The server filters by how a run ended, so every page of the history is of that kind.
@@ -364,7 +366,11 @@ function RunHistory({ rule }: { rule: Rule }) {
               key={run.id}
               run={run}
               now={now}
-              delivers={rule.action.type === 'connection_action'}
+              delivers={
+                rule.action.type === 'connection_action' ||
+                (rule.action.type === 'database_action' &&
+                  rule.action.steps.some((step) => step.type === 'connection_action'))
+              }
             />
           ))}
         </ol>
@@ -456,6 +462,19 @@ function RunRow({ run, now, delivers }: { run: Run; now: number; delivers: boole
             </>
           ) : null}
         </p>
+        {run.model_calls > 0 && (
+          <details className="text-xs text-fg-subtle">
+            <summary className="w-fit cursor-pointer rounded-xs font-medium focus-visible:outline-focus">
+              {t('history.modelUsage')}
+            </summary>
+            <p className="mt-1">
+              {t('history.tokenUsage', {
+                input: formatNumber(run.input_tokens, i18n.language),
+                output: formatNumber(run.output_tokens, i18n.language),
+              })}
+            </p>
+          </details>
+        )}
         {skipped.length ? (
           <ul className="grid gap-0.5 text-xs text-fg-subtle">
             {skipped.map(([reason, count]) => (

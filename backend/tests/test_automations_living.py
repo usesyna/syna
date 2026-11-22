@@ -905,11 +905,40 @@ async def test_changes_written_by_rules_do_not_trigger_page_rules(
 
     await write(world.editor, page, "Intro, edited by a person")
     [job] = await waiting_jobs()
-    assert job["queueing_lock"] == f"automation:{watcher['id']}:page:{page['id']}"
+    assert job["queueing_lock"] == f"automation:{watcher['id']}:page:{page['id']}:1"
     await run_due()
     runs = await runs_of(watcher["id"])
     assert len(runs) == len(first_runs) + 1
     assert (runs[-1].trigger, runs[-1].target_id) == ("page", uuid.UUID(page["id"]))
+
+
+async def test_page_edit_after_rule_change_queues_a_fresh_debounced_run(world, model):
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Summarise edited pages",
+        project_id=world.general,
+        trigger={"type": "page", "page_id": page["id"], "debounce_seconds": 60},
+        action={"type": "summarise", "min_chars": 1},
+    )
+    await write(world.editor, page, "Initial update")
+    [stale] = await waiting_jobs()
+    result = await world.editor.client.patch(
+        f"/automation-rules/{rule['id']}", json={"action": {"type": "summarise", "min_chars": 2}}
+    )
+    assert result.status_code == 200, result.text
+    await write(world.editor, page, "Revised update")
+    _, fresh = await waiting_jobs()
+    assert fresh["queueing_lock"] != stale["queueing_lock"]
+    assert fresh["args"]["revision"] == stale["args"]["revision"] + 1
+
+    await run_due()
+
+    [run] = await runs_of(rule["id"])
+    assert run.definition_revision == fresh["args"]["revision"]
+    assert run.written_count == 1
 
 
 async def test_a_digest_page_never_cites_what_its_readers_cannot_read(

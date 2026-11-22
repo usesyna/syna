@@ -39,6 +39,7 @@ import { FormulaEditor } from './FormulaEditor'
 /** Types with settings beyond their name. */
 export const CONFIGURABLE: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'number',
+  'button',
   'select',
   'multi_select',
   'status',
@@ -165,6 +166,16 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
                   value={String(config.expression ?? '')}
                   onChange={(expression) => set({ expression })}
                   onValidity={setFormulaValid}
+                />
+              </FormField>
+            ) : null}
+            {type === 'button' ? (
+              <FormField label={t('automation.buttonLabel')} optional>
+                <Input
+                  value={String(config.label ?? '')}
+                  maxLength={60}
+                  placeholder={name}
+                  onChange={(event) => set({ label: event.target.value })}
                 />
               </FormField>
             ) : null}

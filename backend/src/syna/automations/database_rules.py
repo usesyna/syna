@@ -47,7 +47,11 @@ async def validate(
     if action.type == "database_action" and action.date_property:
         prop = schema.get(action.date_property)
         valid &= prop is not None and prop.type is PropertyType.DATE
-    if definition.trigger.type == "property_changed":
+    if action.type == "database_action" and action.operation == "steps":
+        from syna.automations.row_steps import validate_steps
+
+        await validate_steps(session, principal, database, definition)
+    elif definition.trigger.type == "property_changed":
         prop = schema.get(definition.trigger.property)
         valid &= prop is not None and prop.type in (PropertyType.STATUS, PropertyType.SELECT)
     for condition in bound.filters:
@@ -72,7 +76,10 @@ def matching_rows(
         select(Page, DatabaseRow.values)
         .join(DatabaseRow, DatabaseRow.id == Page.id)
         .join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .where(
             Page.parent_id == bound.database_id,
@@ -83,7 +90,7 @@ def matching_rows(
     for condition in bound.filters:
         values = condition.value if isinstance(condition.value, list) else [condition.value]
         query = query.where(DatabaseRow.values[condition.property].astext.in_(values))
-    if trigger and trigger.type == "property_changed":
+    if trigger and trigger.type == "property_changed" and trigger.to is not None:
         query = query.where(DatabaseRow.values[trigger.property].astext == trigger.to)
     return query
 
@@ -91,6 +98,11 @@ def matching_rows(
 async def execute(ctx: actions.RunContext, row_id: uuid.UUID | None) -> None:
     action = ctx.definition.action
     assert action.type == "database_action"
+    if action.operation == "steps":
+        from syna.automations.row_steps import execute_steps
+
+        await execute_steps(ctx, row_id)
+        return
     # Row changes take this same lock before changing a property or the page tree.
     await pages.lock_tree(ctx.session, ctx.rule.project_id)
     database = await validate(
@@ -137,9 +149,16 @@ async def execute(ctx: actions.RunContext, row_id: uuid.UUID | None) -> None:
 
 
 async def _notify(
-    ctx: actions.RunContext, page: Page, item: MemoryItem, recipients: list[str]
+    ctx: actions.RunContext,
+    page: Page,
+    item: MemoryItem,
+    recipients: list[str | uuid.UUID],
+    *,
+    channel_id: uuid.UUID | None = None,
 ) -> None:
-    readers = await actions.notify(ctx, item, row=(page.id, [uuid.UUID(id) for id in recipients]))
+    readers = await actions.notify(
+        ctx, item, row=(page.id, [uuid.UUID(str(id)) for id in recipients]), row_channel=channel_id
+    )
     if not ctx.dry_run and readers:
         notice = registry.Notice(
             kind="database_reminder",

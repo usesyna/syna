@@ -20,6 +20,7 @@ import { useDatabaseActions } from '../useDatabaseActions'
 import { AddProperty, usePlaceInView } from '../properties/AddProperty'
 import type { PropertySetup } from '../properties/AddProperty'
 import { PropertyDialog } from '../properties/PropertyDialog'
+import { RowAutomationHistory } from '../automation/RowAutomationHistory'
 import { PropertyField } from './PropertyField'
 
 // Past this many, empty properties fold away behind a toggle.
@@ -40,6 +41,7 @@ export function RowProperties({
   const [showEmpty, setShowEmpty] = useState(false)
   const properties = database.properties.filter((prop) => prop.type !== 'title')
   const empty = (prop: Property) => {
+    if (prop.type === 'button') return false
     const value = cellValue(row, prop)
     return (
       value === null ||
@@ -92,6 +94,7 @@ export function RowProperties({
         </button>
       ) : null}
       {showAddProperty && editable && canEdit ? <AddRowProperty /> : null}
+      {row.trashed_at === null && <RowAutomationHistory rowId={row.id} />}
     </section>
   )
 }

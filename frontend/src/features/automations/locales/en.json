@@ -316,12 +316,17 @@
       "memory_item": "after a change in memory",
       "page": "after a page changed",
       "schedule": "on schedule",
-      "manual": "run by hand"
+      "manual": "run by hand",
+      "row_created": "Row created",
+      "button_clicked": "Row button",
+      "property_changed": "Property changed"
     },
     "counts": "Read {{read}} · wrote {{written}}",
     "modelCalls_one": "{{count}} model call",
     "modelCalls_other": "{{count}} model calls",
-    "unchanged": "Unchanged"
+    "unchanged": "Unchanged",
+    "modelUsage": "Model usage",
+    "tokenUsage": "{{input}} input tokens · {{output}} output tokens"
   },
   "skipped": {
     "confidentiality_one": "{{count}} item is above what may be sent to a model provider",
@@ -355,7 +360,9 @@
     "connection_paused_one": "The connection is paused",
     "connection_paused_other": "The connection is paused ({{count}})",
     "channel_unavailable_one": "The channel is archived, gone or out of reach",
-    "channel_unavailable_other": "The channel is archived, gone or out of reach ({{count}})"
+    "channel_unavailable_other": "The channel is archived, gone or out of reach ({{count}})",
+    "chain_limit_one": "{{count}} row hit the three-rule chain limit.",
+    "chain_limit_other": "{{count}} rows hit the three-rule chain limit."
   },
   "editor": {
     "newTitle": "New rule",
@@ -717,6 +724,10 @@
     "propertyChanged": "a row changes to the selected value",
     "notify": "notify the people in the recipient property",
     "create_tasks_from_actions": "create tasks for assigned actions",
-    "create_onboarding_project": "create a private onboarding project"
+    "create_onboarding_project": "create a private onboarding project",
+    "rowCreated": "a row is created",
+    "dateReached": "a date is reached",
+    "buttonClicked": "a row button is clicked",
+    "steps": "run actions on the row"
   }
 }

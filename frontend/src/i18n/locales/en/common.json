@@ -267,7 +267,12 @@
     "pagePreviewChanged": "The audience changed. Preview it again before confirming.",
     "pageTreeClearance": "Changing a whole database tree requires clearance for every level.",
     "pageMoveClearance": "Moving a page tree between projects requires clearance for every level.",
-    "pagePrivateEvidence": "A fact has evidence from another private audience."
+    "pagePrivateEvidence": "A fact has evidence from another private audience.",
+    "databaseRuleScope": "Check the database and properties this rule uses.",
+    "databaseRuleAudience": "Some destination readers cannot open the source database. Choose a more restricted destination.",
+    "databaseRuleEvent": "Use the row trigger to run this rule, or try a dry run.",
+    "databaseRuleStale": "This row has changed since the rule ran.",
+    "databaseRulePublished": "This value cannot be confirmed while the row is published."
   },
   "load": {
     "chunk": "This part of the app couldn’t load.",

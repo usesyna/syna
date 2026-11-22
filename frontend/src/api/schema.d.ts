@@ -2908,6 +2908,57 @@ export interface paths {
     patch: operations['update_database_row']
     trace?: never
   }
+  '/api/v1/database-rows/{row_id}/automation-history': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Database Row Automation History */
+    get: operations['list_database_row_automation_history']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/database-rows/{row_id}/automation-history/{change_id}/{decision}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Review Database Row Automation Change */
+    post: operations['review_database_row_automation_change']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/database-rows/{row_id}/buttons/{property_id}/click': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Click Database Row Button */
+    post: operations['click_database_row_button']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/database-rows/{row_id}/duplicate': {
     parameters: {
       query?: never
@@ -3094,6 +3145,23 @@ export interface paths {
     head?: never
     /** Update Database */
     patch: operations['update_database']
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/automation-rules': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Database Automation Rules */
+    get: operations['list_database_automation_rules']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/databases/{database_id}/calculations': {
@@ -9956,6 +10024,8 @@ export interface components {
       model_calls: number
       /** Recipient Ids */
       recipient_ids: string[]
+      /** Rows */
+      rows: components['schemas']['AutomationRowPreview'][]
       /** Skipped */
       skipped: {
         [key: string]: number
@@ -10032,6 +10102,9 @@ export interface components {
         | components['schemas']['RuleScheduleTrigger']
         | components['schemas']['RuleManualTrigger']
         | components['schemas']['RulePropertyTrigger']
+        | components['schemas']['RuleRowCreatedTrigger']
+        | components['schemas']['RuleDateReachedTrigger']
+        | components['schemas']['RuleButtonTrigger']
     }
     /** AutomationLivingBlockOut */
     AutomationLivingBlockOut: {
@@ -10131,6 +10204,22 @@ export interface components {
       /** Trigger */
       trigger: string
     }
+    /** AutomationRowPreview */
+    AutomationRowPreview: {
+      /** Actions */
+      actions: string[]
+      /**
+       * Row Id
+       * Format: uuid
+       */
+      row_id: string
+      /** Title */
+      title: string
+      /** Values */
+      values: {
+        [key: string]: unknown
+      }
+    }
     /** AutomationRuleCreate */
     AutomationRuleCreate: {
       /** Action */
@@ -10160,6 +10249,9 @@ export interface components {
         | components['schemas']['RuleScheduleTrigger']
         | components['schemas']['RuleManualTrigger']
         | components['schemas']['RulePropertyTrigger']
+        | components['schemas']['RuleRowCreatedTrigger']
+        | components['schemas']['RuleDateReachedTrigger']
+        | components['schemas']['RuleButtonTrigger']
     }
     /**
      * AutomationRuleDraft
@@ -10189,6 +10281,9 @@ export interface components {
         | components['schemas']['RuleScheduleTrigger']
         | components['schemas']['RuleManualTrigger']
         | components['schemas']['RulePropertyTrigger']
+        | components['schemas']['RuleRowCreatedTrigger']
+        | components['schemas']['RuleDateReachedTrigger']
+        | components['schemas']['RuleButtonTrigger']
     }
     /** AutomationRuleDryRunRequest */
     AutomationRuleDryRunRequest: {
@@ -10220,6 +10315,9 @@ export interface components {
         | components['schemas']['RuleScheduleTrigger']
         | components['schemas']['RuleManualTrigger']
         | components['schemas']['RulePropertyTrigger']
+        | components['schemas']['RuleRowCreatedTrigger']
+        | components['schemas']['RuleDateReachedTrigger']
+        | components['schemas']['RuleButtonTrigger']
     }
     /** AutomationRuleOut */
     AutomationRuleOut: {
@@ -10293,6 +10391,9 @@ export interface components {
         | components['schemas']['RuleScheduleTriggerOut']
         | components['schemas']['RuleManualTriggerOut']
         | components['schemas']['RulePropertyTriggerOut']
+        | components['schemas']['RuleRowCreatedTriggerOut']
+        | components['schemas']['RuleDateReachedTriggerOut']
+        | components['schemas']['RuleButtonTriggerOut']
       /**
        * Updated At
        * Format: date-time
@@ -10335,6 +10436,9 @@ export interface components {
             | components['schemas']['RuleScheduleTrigger']
             | components['schemas']['RuleManualTrigger']
             | components['schemas']['RulePropertyTrigger']
+            | components['schemas']['RuleRowCreatedTrigger']
+            | components['schemas']['RuleDateReachedTrigger']
+            | components['schemas']['RuleButtonTrigger']
           )
         | null
     }
@@ -12991,6 +13095,10 @@ export interface components {
     }
     /** DatabaseRowDetail */
     DatabaseRowDetail: {
+      /** Automation Suggestions */
+      automation_suggestions: {
+        [key: string]: unknown
+      }
       /**
        * Created At
        * Format: date-time
@@ -13078,6 +13186,10 @@ export interface components {
      *     read counts as absent.
      */
     DatabaseRowOut: {
+      /** Automation Suggestions */
+      automation_suggestions: {
+        [key: string]: unknown
+      }
       /**
        * Created At
        * Format: date-time
@@ -13179,6 +13291,10 @@ export interface components {
     }
     /** DatabaseRowUpdateResult */
     DatabaseRowUpdateResult: {
+      /** Automation Suggestions */
+      automation_suggestions: {
+        [key: string]: unknown
+      }
       /**
        * Created At
        * Format: date-time
@@ -18736,6 +18852,7 @@ export interface components {
      * @enum {string}
      */
     PropertyType:
+      | 'button'
       | 'title'
       | 'text'
       | 'number'
@@ -19651,6 +19768,130 @@ export interface components {
      * @enum {string}
      */
     Role: 'owner' | 'admin' | 'editor' | 'viewer' | 'guest'
+    /** RowAutomationChangeOut */
+    RowAutomationChangeOut: {
+      /** Can Change */
+      can_change: boolean
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created Row */
+      created_row: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Owner Id */
+      owner_id: string | null
+      /** Pending */
+      pending: {
+        [key: string]: unknown
+      }
+      /** Property Ids */
+      property_ids: string[]
+      /** Rule Name */
+      rule_name: string | null
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'applied' | 'pending' | 'undone' | 'dismissed'
+    }
+    /** RowConnectionStep */
+    RowConnectionStep: {
+      /** Action */
+      action: string
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /** Inputs */
+      inputs: {
+        [key: string]: string
+      }
+      /** Model Text Inputs */
+      model_text_inputs?: string[]
+      /** Property Inputs */
+      property_inputs?: {
+        [key: string]: string
+      }
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'connection_action'
+    }
+    /** RowConnectionStepOut */
+    RowConnectionStepOut: {
+      /** Action */
+      action: string
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /** Inputs */
+      inputs: {
+        [key: string]: string
+      }
+      /** Model Text Inputs */
+      model_text_inputs: string[]
+      /** Property Inputs */
+      property_inputs: {
+        [key: string]: string
+      }
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'connection_action'
+    }
+    /** RowCreateStep */
+    RowCreateStep: {
+      /** Relation Property */
+      relation_property: string
+      /**
+       * Target Database Id
+       * Format: uuid
+       */
+      target_database_id: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'create_row'
+      /** Values */
+      values?: components['schemas']['RowValue'][]
+    }
+    /** RowCreateStepOut */
+    RowCreateStepOut: {
+      /** Relation Property */
+      relation_property: string
+      /**
+       * Target Database Id
+       * Format: uuid
+       */
+      target_database_id: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'create_row'
+      /** Values */
+      values: components['schemas']['RowValueOut'][]
+    }
+    /** RowDuplicateStep */
+    RowDuplicateStep: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'duplicate_row'
+    }
     /** RowFilter */
     RowFilter: {
       /**
@@ -19662,6 +19903,117 @@ export interface components {
       property: string
       /** Value */
       value: string | string[]
+    }
+    /** RowModelStep */
+    RowModelStep: {
+      /** Instruction */
+      instruction: string
+      /** Property */
+      property: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'fill_property'
+    }
+    /** RowNotifyStep */
+    RowNotifyStep: {
+      /**
+       * Conversation Id
+       * @description Also post in this channel.
+       */
+      conversation_id?: string | null
+      /** Recipient Property */
+      recipient_property?: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'notify'
+      /** User Ids */
+      user_ids?: string[]
+    }
+    /** RowNotifyStepOut */
+    RowNotifyStepOut: {
+      /**
+       * Conversation Id
+       * @description Also post in this channel.
+       */
+      conversation_id: string | null
+      /** Recipient Property */
+      recipient_property: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'notify'
+      /** User Ids */
+      user_ids: string[]
+    }
+    /** RowSetStep */
+    RowSetStep: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'set_properties'
+      /** Values */
+      values: components['schemas']['RowValue'][]
+    }
+    /** RowSetStepOut */
+    RowSetStepOut: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'set_properties'
+      /** Values */
+      values: components['schemas']['RowValueOut'][]
+    }
+    /** RowValue */
+    RowValue: {
+      /** Property */
+      property: string
+      /**
+       * Source
+       * @enum {string}
+       */
+      source?: 'value' | 'today' | 'actor' | 'creator' | 'property' | 'formula'
+      /** Value */
+      value?: unknown
+    }
+    /** RowValueOut */
+    RowValueOut: {
+      /** Property */
+      property: string
+      /**
+       * Source
+       * @default value
+       * @enum {string}
+       */
+      source: 'value' | 'today' | 'actor' | 'creator' | 'property' | 'formula'
+      /** Value */
+      value: unknown
+    }
+    /** RuleButtonTrigger */
+    RuleButtonTrigger: {
+      /** Property */
+      property: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'button_clicked'
+    }
+    /** RuleButtonTriggerOut */
+    RuleButtonTriggerOut: {
+      /** Property */
+      property: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'button_clicked'
     }
     /**
      * RuleClassifyAction
@@ -19812,6 +20164,10 @@ export interface components {
       database_id: string
       /** Date Property */
       date_property?: string | null
+      /** Filter */
+      filter?: {
+        [key: string]: unknown
+      } | null
       /** Filters */
       filters?: components['schemas']['RowFilter'][]
       /** Offset Days */
@@ -19820,9 +20176,18 @@ export interface components {
        * Operation
        * @enum {string}
        */
-      operation: 'notify' | 'create_tasks_from_actions' | 'create_onboarding_project'
+      operation: 'notify' | 'create_tasks_from_actions' | 'create_onboarding_project' | 'steps'
       /** Recipient Property */
       recipient_property?: string | null
+      /** Steps */
+      steps?: (
+        | components['schemas']['RowSetStep']
+        | components['schemas']['RowCreateStep']
+        | components['schemas']['RowDuplicateStep']
+        | components['schemas']['RowNotifyStep']
+        | components['schemas']['RowModelStep']
+        | components['schemas']['RowConnectionStep']
+      )[]
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
@@ -19838,6 +20203,10 @@ export interface components {
       database_id: string
       /** Date Property */
       date_property: string | null
+      /** Filter */
+      filter: {
+        [key: string]: unknown
+      } | null
       /** Filters */
       filters: components['schemas']['RowFilter'][]
       /**
@@ -19849,14 +20218,57 @@ export interface components {
        * Operation
        * @enum {string}
        */
-      operation: 'notify' | 'create_tasks_from_actions' | 'create_onboarding_project'
+      operation: 'notify' | 'create_tasks_from_actions' | 'create_onboarding_project' | 'steps'
       /** Recipient Property */
       recipient_property: string | null
+      /** Steps */
+      steps: (
+        | components['schemas']['RowSetStepOut']
+        | components['schemas']['RowCreateStepOut']
+        | components['schemas']['RowDuplicateStep']
+        | components['schemas']['RowNotifyStepOut']
+        | components['schemas']['RowModelStep']
+        | components['schemas']['RowConnectionStepOut']
+      )[]
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
       type: 'database_action'
+    }
+    /** RuleDateReachedTrigger */
+    RuleDateReachedTrigger: {
+      /** Offset Days */
+      offset_days?: number
+      /** Overdue */
+      overdue?: boolean
+      /** Property */
+      property: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'date_reached'
+    }
+    /** RuleDateReachedTriggerOut */
+    RuleDateReachedTriggerOut: {
+      /**
+       * Offset Days
+       * @default 0
+       */
+      offset_days: number
+      /**
+       * Overdue
+       * @default false
+       */
+      overdue: boolean
+      /** Property */
+      property: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'date_reached'
     }
     /**
      * RuleDigestAction
@@ -20163,10 +20575,16 @@ export interface components {
     }
     /** RulePropertyTrigger */
     RulePropertyTrigger: {
+      /** From Value */
+      from_value?: unknown
+      /** Match Empty From */
+      match_empty_from?: boolean
+      /** Match Empty To */
+      match_empty_to?: boolean
       /** Property */
       property: string
       /** To */
-      to: string
+      to?: unknown
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
@@ -20175,15 +20593,43 @@ export interface components {
     }
     /** RulePropertyTriggerOut */
     RulePropertyTriggerOut: {
+      /** From Value */
+      from_value: unknown
+      /**
+       * Match Empty From
+       * @default false
+       */
+      match_empty_from: boolean
+      /**
+       * Match Empty To
+       * @default false
+       */
+      match_empty_to: boolean
       /** Property */
       property: string
       /** To */
-      to: string
+      to: unknown
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
       type: 'property_changed'
+    }
+    /** RuleRowCreatedTrigger */
+    RuleRowCreatedTrigger: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'row_created'
+    }
+    /** RuleRowCreatedTriggerOut */
+    RuleRowCreatedTriggerOut: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'row_created'
     }
     /** RuleRowScope */
     RuleRowScope: {
@@ -32706,6 +33152,188 @@ export interface operations {
       }
     }
   }
+  list_database_row_automation_history: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        row_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RowAutomationChangeOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  review_database_row_automation_change: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        row_id: string
+        change_id: string
+        decision: 'confirm' | 'dismiss' | 'undo'
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  click_database_row_button: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        row_id: string
+        property_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   duplicate_database_row: {
     parameters: {
       query?: never
@@ -33336,6 +33964,55 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_database_automation_rules: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

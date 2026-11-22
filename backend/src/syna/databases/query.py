@@ -159,6 +159,7 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.FORMULA: _COMPUTED_OPS,
     T.ROLLUP: _COMPUTED_OPS,
     T.SUB_PAGES: ("is_not_empty", "is_empty"),
+    T.BUTTON: (),
 }
 NOT_SORTABLE = frozenset({T.RELATION, T.FILES})
 GROUPABLE = frozenset({T.SELECT, T.STATUS, T.MULTI_SELECT, T.PERSON})

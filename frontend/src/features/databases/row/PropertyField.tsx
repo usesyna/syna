@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
+import { RowButton } from '../automation/RowButton'
 import { CellDisplay } from '../components/CellDisplay'
 import { CellEditor } from '../components/CellEditor'
 import { TypeIcon } from '../components/look'
@@ -72,7 +73,9 @@ export function PropertyField({
             'cursor-pointer transition-colors duration-(--duration-fast) hover:bg-subtle',
         )}
       >
-        {prop.type === 'sub_pages' && row ? (
+        {prop.type === 'button' && row ? (
+          <RowButton rowId={row.id} property={prop} enabled={editable} />
+        ) : prop.type === 'sub_pages' && row ? (
           <SubpagesCell row={row} value={value} editable={editable} />
         ) : isEmptyValue(value) && prop.type !== 'checkbox' ? (
           <span id={`${labelId}-empty`} className="text-fg-disabled">

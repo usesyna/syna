@@ -60,6 +60,7 @@ const COMPUTED_OPS = [
 /** The operators the API accepts for each type, the most useful first. */
 export const OPERATORS: Record<PropertyType, string[]> = {
   title: TEXT_OPS,
+  button: [],
   text: TEXT_OPS,
   url: TEXT_OPS,
   email: TEXT_OPS,

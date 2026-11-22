@@ -87,6 +87,11 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'database_property.mapping_too_many_values': 'mappingTooManyValues',
   'database_property.conversion_undo_conflict': 'conversionUndoConflict',
   'database_view.filter_revision_conflict': 'filterRevisionConflict',
+  'automation_rule.database_scope': 'databaseRuleScope',
+  'automation_rule.destination_audience': 'databaseRuleAudience',
+  'automation_rule.event_required': 'databaseRuleEvent',
+  'database_row.change_stale': 'databaseRuleStale',
+  'database_row.change_published': 'databaseRulePublished',
   'automation_rule.admin_owner_required': 'adminRuleOwner',
   'public_link.answer_blocks': 'publicLinkAnswerBlocks',
   'database.conflict': 'databaseConflict',
@@ -180,6 +185,11 @@ type ErrorKey =
   | 'mappingTooManyValues'
   | 'conversionUndoConflict'
   | 'filterRevisionConflict'
+  | 'databaseRuleScope'
+  | 'databaseRuleAudience'
+  | 'databaseRuleEvent'
+  | 'databaseRuleStale'
+  | 'databaseRulePublished'
   | 'adminRuleOwner'
   | 'publicLinkAnswerBlocks'
   | 'databaseConflict'

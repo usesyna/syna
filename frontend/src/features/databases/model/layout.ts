@@ -2,6 +2,7 @@ import type { PropertyType } from './types'
 
 const DEFAULT_WIDTHS: Record<PropertyType, number> = {
   title: 280,
+  button: 150,
   text: 240,
   number: 120,
   checkbox: 100,

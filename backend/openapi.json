@@ -2780,6 +2780,13 @@
             "title": "Recipient Ids",
             "type": "array"
           },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationRowPreview"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
           "skipped": {
             "additionalProperties": {
               "type": "integer"
@@ -2832,7 +2839,8 @@
           "recipient_ids",
           "connection_inputs",
           "statements",
-          "model_calls"
+          "model_calls",
+          "rows"
         ],
         "title": "AutomationDryRun",
         "type": "object"
@@ -2954,10 +2962,13 @@
             "description": "A schedule, `memory_item` (when sources change) or `manual`.",
             "discriminator": {
               "mapping": {
+                "button_clicked": "#/components/schemas/RuleButtonTrigger",
+                "date_reached": "#/components/schemas/RuleDateReachedTrigger",
                 "manual": "#/components/schemas/RuleManualTrigger",
                 "memory_item": "#/components/schemas/RuleMemoryTrigger",
                 "page": "#/components/schemas/RulePageTrigger",
                 "property_changed": "#/components/schemas/RulePropertyTrigger",
+                "row_created": "#/components/schemas/RuleRowCreatedTrigger",
                 "schedule": "#/components/schemas/RuleScheduleTrigger"
               },
               "propertyName": "type"
@@ -2977,6 +2988,15 @@
               },
               {
                 "$ref": "#/components/schemas/RulePropertyTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleRowCreatedTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDateReachedTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleButtonTrigger"
               }
             ],
             "title": "Trigger"
@@ -3256,6 +3276,39 @@
         "title": "AutomationOverviewRule",
         "type": "object"
       },
+      "AutomationRowPreview": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "row_id",
+          "title",
+          "values",
+          "actions"
+        ],
+        "title": "AutomationRowPreview",
+        "type": "object"
+      },
       "AutomationRuleCreate": {
         "properties": {
           "action": {
@@ -3329,10 +3382,13 @@
           "trigger": {
             "discriminator": {
               "mapping": {
+                "button_clicked": "#/components/schemas/RuleButtonTrigger",
+                "date_reached": "#/components/schemas/RuleDateReachedTrigger",
                 "manual": "#/components/schemas/RuleManualTrigger",
                 "memory_item": "#/components/schemas/RuleMemoryTrigger",
                 "page": "#/components/schemas/RulePageTrigger",
                 "property_changed": "#/components/schemas/RulePropertyTrigger",
+                "row_created": "#/components/schemas/RuleRowCreatedTrigger",
                 "schedule": "#/components/schemas/RuleScheduleTrigger"
               },
               "propertyName": "type"
@@ -3352,6 +3408,15 @@
               },
               {
                 "$ref": "#/components/schemas/RulePropertyTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleRowCreatedTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDateReachedTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleButtonTrigger"
               }
             ],
             "title": "Trigger"
@@ -3429,10 +3494,13 @@
           "trigger": {
             "discriminator": {
               "mapping": {
+                "button_clicked": "#/components/schemas/RuleButtonTrigger",
+                "date_reached": "#/components/schemas/RuleDateReachedTrigger",
                 "manual": "#/components/schemas/RuleManualTrigger",
                 "memory_item": "#/components/schemas/RuleMemoryTrigger",
                 "page": "#/components/schemas/RulePageTrigger",
                 "property_changed": "#/components/schemas/RulePropertyTrigger",
+                "row_created": "#/components/schemas/RuleRowCreatedTrigger",
                 "schedule": "#/components/schemas/RuleScheduleTrigger"
               },
               "propertyName": "type"
@@ -3452,6 +3520,15 @@
               },
               {
                 "$ref": "#/components/schemas/RulePropertyTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleRowCreatedTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDateReachedTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleButtonTrigger"
               }
             ],
             "title": "Trigger"
@@ -3540,10 +3617,13 @@
           "trigger": {
             "discriminator": {
               "mapping": {
+                "button_clicked": "#/components/schemas/RuleButtonTrigger",
+                "date_reached": "#/components/schemas/RuleDateReachedTrigger",
                 "manual": "#/components/schemas/RuleManualTrigger",
                 "memory_item": "#/components/schemas/RuleMemoryTrigger",
                 "page": "#/components/schemas/RulePageTrigger",
                 "property_changed": "#/components/schemas/RulePropertyTrigger",
+                "row_created": "#/components/schemas/RuleRowCreatedTrigger",
                 "schedule": "#/components/schemas/RuleScheduleTrigger"
               },
               "propertyName": "type"
@@ -3563,6 +3643,15 @@
               },
               {
                 "$ref": "#/components/schemas/RulePropertyTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleRowCreatedTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDateReachedTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleButtonTrigger"
               }
             ],
             "title": "Trigger"
@@ -3751,10 +3840,13 @@
           "trigger": {
             "discriminator": {
               "mapping": {
+                "button_clicked": "#/components/schemas/RuleButtonTriggerOut",
+                "date_reached": "#/components/schemas/RuleDateReachedTriggerOut",
                 "manual": "#/components/schemas/RuleManualTriggerOut",
                 "memory_item": "#/components/schemas/RuleMemoryTriggerOut",
                 "page": "#/components/schemas/RulePageTriggerOut",
                 "property_changed": "#/components/schemas/RulePropertyTriggerOut",
+                "row_created": "#/components/schemas/RuleRowCreatedTriggerOut",
                 "schedule": "#/components/schemas/RuleScheduleTriggerOut"
               },
               "propertyName": "type"
@@ -3774,6 +3866,15 @@
               },
               {
                 "$ref": "#/components/schemas/RulePropertyTriggerOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleRowCreatedTriggerOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDateReachedTriggerOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleButtonTriggerOut"
               }
             ],
             "title": "Trigger"
@@ -3905,10 +4006,13 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "button_clicked": "#/components/schemas/RuleButtonTrigger",
+                    "date_reached": "#/components/schemas/RuleDateReachedTrigger",
                     "manual": "#/components/schemas/RuleManualTrigger",
                     "memory_item": "#/components/schemas/RuleMemoryTrigger",
                     "page": "#/components/schemas/RulePageTrigger",
                     "property_changed": "#/components/schemas/RulePropertyTrigger",
+                    "row_created": "#/components/schemas/RuleRowCreatedTrigger",
                     "schedule": "#/components/schemas/RuleScheduleTrigger"
                   },
                   "propertyName": "type"
@@ -3928,6 +4032,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/RulePropertyTrigger"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleRowCreatedTrigger"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleDateReachedTrigger"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleButtonTrigger"
                   }
                 ]
               },
@@ -10412,6 +10525,11 @@
       },
       "DatabaseRowDetail": {
         "properties": {
+          "automation_suggestions": {
+            "additionalProperties": true,
+            "title": "Automation Suggestions",
+            "type": "object"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -10557,6 +10675,7 @@
           "updated_by_id",
           "trashed_at",
           "public_form_submission",
+          "automation_suggestions",
           "values",
           "role",
           "users"
@@ -10597,6 +10716,11 @@
       "DatabaseRowOut": {
         "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;\n``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with\n``code: \"too_large\"`` when computing it would take too much; ``created_time``,\n``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user\nid; ``unique_id``: number; ``sub_pages``: ``[{id, title, icon, kind}]`` for\nreadable direct child pages. Relation and files cells only list what the\ncaller can read, and rollups only use it: a related row the caller cannot\nread counts as absent.",
         "properties": {
+          "automation_suggestions": {
+            "additionalProperties": true,
+            "title": "Automation Suggestions",
+            "type": "object"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -10731,6 +10855,7 @@
           "updated_by_id",
           "trashed_at",
           "public_form_submission",
+          "automation_suggestions",
           "values"
         ],
         "title": "DatabaseRowOut",
@@ -10844,6 +10969,11 @@
       },
       "DatabaseRowUpdateResult": {
         "properties": {
+          "automation_suggestions": {
+            "additionalProperties": true,
+            "title": "Automation Suggestions",
+            "type": "object"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -10992,6 +11122,7 @@
           "updated_by_id",
           "trashed_at",
           "public_form_submission",
+          "automation_suggestions",
           "values",
           "role",
           "users",
@@ -24391,6 +24522,7 @@
       },
       "PropertyType": {
         "enum": [
+          "button",
           "title",
           "text",
           "number",
@@ -26600,6 +26732,281 @@
         "title": "Role",
         "type": "string"
       },
+      "RowAutomationChangeOut": {
+        "properties": {
+          "can_change": {
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_row": {
+            "title": "Created Row",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "pending": {
+            "additionalProperties": true,
+            "title": "Pending",
+            "type": "object"
+          },
+          "property_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Property Ids",
+            "type": "array"
+          },
+          "rule_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Name"
+          },
+          "state": {
+            "enum": [
+              "applied",
+              "pending",
+              "undone",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_name",
+          "owner_id",
+          "created_at",
+          "property_ids",
+          "pending",
+          "state",
+          "can_change",
+          "created_row"
+        ],
+        "title": "RowAutomationChangeOut",
+        "type": "object"
+      },
+      "RowConnectionStep": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "model_text_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Text Inputs",
+            "type": "array"
+          },
+          "property_inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Property Inputs",
+            "type": "object"
+          },
+          "type": {
+            "const": "connection_action",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "action",
+          "inputs"
+        ],
+        "title": "RowConnectionStep",
+        "type": "object"
+      },
+      "RowConnectionStepOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "model_text_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Text Inputs",
+            "type": "array"
+          },
+          "property_inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Property Inputs",
+            "type": "object"
+          },
+          "type": {
+            "const": "connection_action",
+            "default": "connection_action",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "connection_id",
+          "action",
+          "inputs",
+          "model_text_inputs",
+          "property_inputs"
+        ],
+        "title": "RowConnectionStepOut",
+        "type": "object"
+      },
+      "RowCreateStep": {
+        "additionalProperties": false,
+        "properties": {
+          "relation_property": {
+            "title": "Relation Property",
+            "type": "string"
+          },
+          "target_database_id": {
+            "format": "uuid",
+            "title": "Target Database Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "create_row",
+            "title": "Type",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/RowValue"
+            },
+            "maxItems": 20,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "target_database_id",
+          "relation_property"
+        ],
+        "title": "RowCreateStep",
+        "type": "object"
+      },
+      "RowCreateStepOut": {
+        "additionalProperties": false,
+        "properties": {
+          "relation_property": {
+            "title": "Relation Property",
+            "type": "string"
+          },
+          "target_database_id": {
+            "format": "uuid",
+            "title": "Target Database Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "create_row",
+            "title": "Type",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/RowValueOut"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "target_database_id",
+          "relation_property",
+          "values"
+        ],
+        "title": "RowCreateStepOut",
+        "type": "object"
+      },
+      "RowDuplicateStep": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "duplicate_row",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "RowDuplicateStep",
+        "type": "object"
+      },
       "RowFilter": {
         "additionalProperties": false,
         "properties": {
@@ -26636,6 +27043,279 @@
           "value"
         ],
         "title": "RowFilter",
+        "type": "object"
+      },
+      "RowModelStep": {
+        "additionalProperties": false,
+        "properties": {
+          "instruction": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "type": {
+            "const": "fill_property",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "property",
+          "instruction"
+        ],
+        "title": "RowModelStep",
+        "type": "object"
+      },
+      "RowNotifyStep": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also post in this channel.",
+            "title": "Conversation Id"
+          },
+          "recipient_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Property"
+          },
+          "type": {
+            "const": "notify",
+            "title": "Type",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "title": "RowNotifyStep",
+        "type": "object"
+      },
+      "RowNotifyStepOut": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also post in this channel.",
+            "title": "Conversation Id"
+          },
+          "recipient_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Property"
+          },
+          "type": {
+            "const": "notify",
+            "default": "notify",
+            "title": "Type",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "user_ids",
+          "conversation_id",
+          "recipient_property"
+        ],
+        "title": "RowNotifyStepOut",
+        "type": "object"
+      },
+      "RowSetStep": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "set_properties",
+            "title": "Type",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/RowValue"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "values"
+        ],
+        "title": "RowSetStep",
+        "type": "object"
+      },
+      "RowSetStepOut": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "set_properties",
+            "title": "Type",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/RowValueOut"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "values"
+        ],
+        "title": "RowSetStepOut",
+        "type": "object"
+      },
+      "RowValue": {
+        "additionalProperties": false,
+        "properties": {
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "value",
+              "today",
+              "actor",
+              "creator",
+              "property",
+              "formula"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "property"
+        ],
+        "title": "RowValue",
+        "type": "object"
+      },
+      "RowValueOut": {
+        "additionalProperties": false,
+        "properties": {
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "source": {
+            "default": "value",
+            "enum": [
+              "value",
+              "today",
+              "actor",
+              "creator",
+              "property",
+              "formula"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "property",
+          "source",
+          "value"
+        ],
+        "title": "RowValueOut",
+        "type": "object"
+      },
+      "RuleButtonTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "type": {
+            "const": "button_clicked",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property"
+        ],
+        "title": "RuleButtonTrigger",
+        "type": "object"
+      },
+      "RuleButtonTriggerOut": {
+        "additionalProperties": false,
+        "properties": {
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "type": {
+            "const": "button_clicked",
+            "default": "button_clicked",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "property"
+        ],
+        "title": "RuleButtonTriggerOut",
         "type": "object"
       },
       "RuleClassifyAction": {
@@ -27028,6 +27708,18 @@
             ],
             "title": "Date Property"
           },
+          "filter": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter"
+          },
           "filters": {
             "items": {
               "$ref": "#/components/schemas/RowFilter"
@@ -27043,7 +27735,8 @@
             "enum": [
               "notify",
               "create_tasks_from_actions",
-              "create_onboarding_project"
+              "create_onboarding_project",
+              "steps"
             ],
             "title": "Operation",
             "type": "string"
@@ -27058,6 +27751,44 @@
               }
             ],
             "title": "Recipient Property"
+          },
+          "steps": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "connection_action": "#/components/schemas/RowConnectionStep",
+                  "create_row": "#/components/schemas/RowCreateStep",
+                  "duplicate_row": "#/components/schemas/RowDuplicateStep",
+                  "fill_property": "#/components/schemas/RowModelStep",
+                  "notify": "#/components/schemas/RowNotifyStep",
+                  "set_properties": "#/components/schemas/RowSetStep"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RowSetStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RowCreateStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RowDuplicateStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RowNotifyStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RowModelStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RowConnectionStep"
+                }
+              ]
+            },
+            "maxItems": 12,
+            "title": "Steps",
+            "type": "array"
           },
           "type": {
             "const": "database_action",
@@ -27091,6 +27822,18 @@
             ],
             "title": "Date Property"
           },
+          "filter": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter"
+          },
           "filters": {
             "items": {
               "$ref": "#/components/schemas/RowFilter"
@@ -27107,7 +27850,8 @@
             "enum": [
               "notify",
               "create_tasks_from_actions",
-              "create_onboarding_project"
+              "create_onboarding_project",
+              "steps"
             ],
             "title": "Operation",
             "type": "string"
@@ -27123,6 +27867,43 @@
             ],
             "title": "Recipient Property"
           },
+          "steps": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "connection_action": "#/components/schemas/RowConnectionStepOut",
+                  "create_row": "#/components/schemas/RowCreateStepOut",
+                  "duplicate_row": "#/components/schemas/RowDuplicateStep",
+                  "fill_property": "#/components/schemas/RowModelStep",
+                  "notify": "#/components/schemas/RowNotifyStepOut",
+                  "set_properties": "#/components/schemas/RowSetStepOut"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RowSetStepOut"
+                },
+                {
+                  "$ref": "#/components/schemas/RowCreateStepOut"
+                },
+                {
+                  "$ref": "#/components/schemas/RowDuplicateStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RowNotifyStepOut"
+                },
+                {
+                  "$ref": "#/components/schemas/RowModelStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RowConnectionStepOut"
+                }
+              ]
+            },
+            "title": "Steps",
+            "type": "array"
+          },
           "type": {
             "const": "database_action",
             "default": "database_action",
@@ -27137,9 +27918,75 @@
           "operation",
           "recipient_property",
           "date_property",
-          "offset_days"
+          "offset_days",
+          "filter",
+          "steps"
         ],
         "title": "RuleDatabaseActionOut",
+        "type": "object"
+      },
+      "RuleDateReachedTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "offset_days": {
+            "maximum": 365.0,
+            "minimum": -365.0,
+            "title": "Offset Days",
+            "type": "integer"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "type": {
+            "const": "date_reached",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property"
+        ],
+        "title": "RuleDateReachedTrigger",
+        "type": "object"
+      },
+      "RuleDateReachedTriggerOut": {
+        "additionalProperties": false,
+        "properties": {
+          "offset_days": {
+            "default": 0,
+            "maximum": 365.0,
+            "minimum": -365.0,
+            "title": "Offset Days",
+            "type": "integer"
+          },
+          "overdue": {
+            "default": false,
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "type": {
+            "const": "date_reached",
+            "default": "date_reached",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "property",
+          "offset_days",
+          "overdue"
+        ],
+        "title": "RuleDateReachedTriggerOut",
         "type": "object"
       },
       "RuleDigestAction": {
@@ -27762,13 +28609,23 @@
       "RulePropertyTrigger": {
         "additionalProperties": false,
         "properties": {
+          "from_value": {
+            "title": "From Value"
+          },
+          "match_empty_from": {
+            "title": "Match Empty From",
+            "type": "boolean"
+          },
+          "match_empty_to": {
+            "title": "Match Empty To",
+            "type": "boolean"
+          },
           "property": {
             "title": "Property",
             "type": "string"
           },
           "to": {
-            "title": "To",
-            "type": "string"
+            "title": "To"
           },
           "type": {
             "const": "property_changed",
@@ -27777,8 +28634,7 @@
           }
         },
         "required": [
-          "property",
-          "to"
+          "property"
         ],
         "title": "RulePropertyTrigger",
         "type": "object"
@@ -27786,13 +28642,25 @@
       "RulePropertyTriggerOut": {
         "additionalProperties": false,
         "properties": {
+          "from_value": {
+            "title": "From Value"
+          },
+          "match_empty_from": {
+            "default": false,
+            "title": "Match Empty From",
+            "type": "boolean"
+          },
+          "match_empty_to": {
+            "default": false,
+            "title": "Match Empty To",
+            "type": "boolean"
+          },
           "property": {
             "title": "Property",
             "type": "string"
           },
           "to": {
-            "title": "To",
-            "type": "string"
+            "title": "To"
           },
           "type": {
             "const": "property_changed",
@@ -27804,9 +28672,40 @@
         "required": [
           "type",
           "property",
-          "to"
+          "from_value",
+          "to",
+          "match_empty_from",
+          "match_empty_to"
         ],
         "title": "RulePropertyTriggerOut",
+        "type": "object"
+      },
+      "RuleRowCreatedTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "row_created",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleRowCreatedTrigger",
+        "type": "object"
+      },
+      "RuleRowCreatedTriggerOut": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "row_created",
+            "default": "row_created",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "RuleRowCreatedTriggerOut",
         "type": "object"
       },
       "RuleRowScope": {
@@ -48708,6 +49607,282 @@
         ]
       }
     },
+    "/api/v1/database-rows/{row_id}/automation-history": {
+      "get": {
+        "operationId": "list_database_row_automation_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RowAutomationChangeOut"
+                  },
+                  "title": "Response List Database Row Automation History",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Database Row Automation History",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/database-rows/{row_id}/automation-history/{change_id}/{decision}": {
+      "post": {
+        "operationId": "review_database_row_automation_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "decision",
+            "required": true,
+            "schema": {
+              "enum": [
+                "confirm",
+                "dismiss",
+                "undo"
+              ],
+              "title": "Decision",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Review Database Row Automation Change",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/database-rows/{row_id}/buttons/{property_id}/click": {
+      "post": {
+        "operationId": "click_database_row_button",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Click Database Row Button",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
     "/api/v1/database-rows/{row_id}/duplicate": {
       "post": {
         "description": "Copy the row, as the caller sees it, right after it: title, values and body.",
@@ -49677,6 +50852,81 @@
         "summary": "Update Database",
         "tags": [
           "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/automation-rules": {
+      "get": {
+        "operationId": "list_database_automation_rules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AutomationRuleOut"
+                  },
+                  "title": "Response List Database Automation Rules",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Database Automation Rules",
+        "tags": [
+          "automations"
         ]
       }
     },

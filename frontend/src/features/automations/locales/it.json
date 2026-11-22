@@ -316,12 +316,17 @@
       "memory_item": "dopo un cambiamento in memoria",
       "page": "dopo la modifica di una pagina",
       "schedule": "da programma",
-      "manual": "avviata a mano"
+      "manual": "avviata a mano",
+      "row_created": "Riga creata",
+      "button_clicked": "Pulsante sulla riga",
+      "property_changed": "Proprietà modificata"
     },
     "counts": "Letti {{read}} · scritti {{written}}",
     "modelCalls_one": "{{count}} chiamata al modello",
     "modelCalls_other": "{{count}} chiamate al modello",
-    "unchanged": "Invariata"
+    "unchanged": "Invariata",
+    "modelUsage": "Uso del modello",
+    "tokenUsage": "{{input}} token in ingresso · {{output}} token in uscita"
   },
   "skipped": {
     "confidentiality_one": "{{count}} elemento è sopra il livello che si può inviare a un fornitore di modelli",
@@ -355,7 +360,9 @@
     "connection_paused_one": "La connessione è in pausa",
     "connection_paused_other": "La connessione è in pausa ({{count}})",
     "channel_unavailable_one": "Il canale è archiviato, non esiste più o è fuori dalla tua portata",
-    "channel_unavailable_other": "Il canale è archiviato, non esiste più o è fuori dalla tua portata ({{count}})"
+    "channel_unavailable_other": "Il canale è archiviato, non esiste più o è fuori dalla tua portata ({{count}})",
+    "chain_limit_one": "{{count}} riga ha raggiunto il limite di tre regole in catena.",
+    "chain_limit_other": "{{count}} righe hanno raggiunto il limite di tre regole in catena."
   },
   "editor": {
     "newTitle": "Nuova regola",
@@ -717,6 +724,10 @@
     "propertyChanged": "una riga passa al valore scelto",
     "notify": "avvisa le persone indicate nella proprietà destinatario",
     "create_tasks_from_actions": "crea attività per le azioni assegnate",
-    "create_onboarding_project": "crea un progetto privato di onboarding"
+    "create_onboarding_project": "crea un progetto privato di onboarding",
+    "rowCreated": "viene creata una riga",
+    "dateReached": "arriva una data",
+    "buttonClicked": "si preme un pulsante sulla riga",
+    "steps": "esegui le azioni sulla riga"
   }
 }

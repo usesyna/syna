@@ -463,11 +463,16 @@ export function knownRowVersion(
   databaseId: string,
   rowId: string,
 ): number {
-  return cachedVersion(queryClient, databaseId, rowId)
+  return cachedVersion(queryClient, databaseId, rowId, -1)
 }
 
-function cachedVersion(queryClient: QueryClient, databaseId: string, rowId: string): number {
-  let version = versions.get(rowId) ?? 0
+function cachedVersion(
+  queryClient: QueryClient,
+  databaseId: string,
+  rowId: string,
+  unknownVersion = 0,
+): number {
+  let version = versions.get(rowId) ?? unknownVersion
   for (const [, data] of rowLists(queryClient, databaseId)) {
     for (const page of data?.pages ?? []) {
       const row = page.rows.find((item) => item.id === rowId)

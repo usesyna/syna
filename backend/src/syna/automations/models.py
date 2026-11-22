@@ -7,9 +7,11 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -38,6 +40,7 @@ class AutomationRule(UpdatedAtMixin, Base):
     """
 
     __tablename__ = "automation_rules"
+    __mapper_args__ = {"eager_defaults": True}
     __table_args__ = (
         ForeignKeyConstraint(
             ["workspace_id", "project_id"],
@@ -63,6 +66,9 @@ class AutomationRule(UpdatedAtMixin, Base):
     trigger: Mapped[dict[str, Any]] = mapped_column(JSONB)
     conditions: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     action: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    definition_revision: Mapped[int] = mapped_column(
+        BigInteger, server_default=text("1"), server_onupdate=FetchedValue()
+    )
     # Whose access the rule runs with, checked again on every run.
     owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     default_key: Mapped[str | None] = mapped_column(String(64))
@@ -75,6 +81,11 @@ class AutomationRule(UpdatedAtMixin, Base):
     # Where the batches of an item rule stopped: the last item looked at, by (updated_at, id).
     batch_cursor_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     batch_cursor_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Deadline scans walk row ids inside a fixed time window across ticks.
+    # The last completed window's end becomes the next window's start.
+    deadline_cursor_id: Mapped[uuid.UUID | None] = mapped_column()
+    deadline_window_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deadline_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AutomationBatchCursor(Base):
@@ -127,6 +138,7 @@ class AutomationRun(Base):
     rule_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("automation_rules.id", ondelete="CASCADE")
     )
+    definition_revision: Mapped[int | None] = mapped_column(BigInteger)
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     trigger: Mapped[str] = mapped_column(String(16))
     dedupe_key: Mapped[str] = mapped_column(String(200))
@@ -259,3 +271,45 @@ class AutomationPreviewCount(Base):
     key: Mapped[str] = mapped_column(String(120))
     window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class AutomationRowChange(Base):
+    """A row edit by a rule, available to review or undo at its original version."""
+
+    __tablename__ = "automation_row_changes"
+
+    row_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("database_rows.id", ondelete="CASCADE"), index=True
+    )
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="SET NULL")
+    )
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    source_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pages.id", ondelete="SET NULL"))
+    row_version: Mapped[int]
+    page_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    schema_version: Mapped[int]
+    previous: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    proposed: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_row: Mapped[bool] = mapped_column(server_default=text("false"))
+    state: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+
+
+class AutomationRowDeadline(Base):
+    """A deadline runs once per row and configured date, even when a check runs again."""
+
+    __tablename__ = "automation_row_deadlines"
+    __table_args__ = (
+        UniqueConstraint(
+            "rule_id", "row_id", "occurrence", name="uq_automation_row_deadlines_rule_id"
+        ),
+    )
+
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="CASCADE")
+    )
+    row_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("database_rows.id", ondelete="CASCADE"))
+    occurrence: Mapped[str] = mapped_column(String(100))

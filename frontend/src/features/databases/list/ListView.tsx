@@ -2,6 +2,7 @@ import { FileText } from 'lucide-react'
 import { memo } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { RowButton } from '../automation/RowButton'
 import { CellDisplay } from '../components/CellDisplay'
 import { ListSkeleton, Sections } from '../components/Sections'
 import { SubpagesCell } from '../components/SubpagesCell'
@@ -86,6 +87,8 @@ const ListItem = memo(function ListItem({ row, properties }: { row: Row; propert
         <span className="flex min-w-0 shrink items-center justify-end gap-3 overflow-hidden">
           {properties.map((prop) => {
             const value = cellValue(row, prop)
+            if (prop.type === 'button' && canEdit)
+              return <RowButton key={prop.id} rowId={row.id} property={prop} enabled />
             if (prop.type === 'sub_pages') {
               return canEdit || !isEmptyValue(value) ? (
                 <span key={prop.id} className="flex max-w-64 min-w-0 items-center">

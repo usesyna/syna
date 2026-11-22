@@ -2244,3 +2244,72 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
     except PageGone:
         raise ToolError("page.not_found", "Page not found") from None
     return result if result is not None else call.committed[-1]
+
+
+class ListAutomations(Arguments):
+    workspace_id: Id | None = None
+    project_id: Id | None = None
+    database_id: Id | None = None
+
+
+@tool(
+    "list_automations",
+    ListAutomations,
+    target="automation_rule",
+    description="List readable automation rules for a workspace, project or database.",
+)
+async def list_automations(call: Call, args: ListAutomations) -> Outcome:
+    from syna.automations import service
+    from syna.databases.access import get_database
+    from syna.errors import ApiError
+
+    workspace_id, project_id = args.workspace_id, args.project_id
+    if args.database_id is not None:
+        found = await get_database(call.session, call.principal, args.database_id)
+        if workspace_id not in (None, found.page.workspace_id) or project_id not in (
+            None,
+            found.page.project_id,
+        ):
+            raise ApiError(404, "database.not_found", "Database not found.")
+        workspace_id, project_id = found.page.workspace_id, found.page.project_id
+    if project_id is not None:
+        project = await permissions.require_project_access(call.session, call.principal, project_id)
+        if workspace_id not in (None, project.workspace_id):
+            raise ApiError(404, "project.not_found", "Project not found.")
+        workspace_id = project.workspace_id
+    workspaces = (
+        [workspace_id]
+        if workspace_id is not None
+        else [
+            access.workspace_id
+            for access in await permissions.list_workspace_access(
+                call.session,
+                call.principal,
+            )
+        ]
+    )
+    listed = []
+    for workspace in workspaces:
+        rules = await service.list_rules(
+            call.session,
+            call.principal,
+            workspace,
+            project_id=project_id,
+            database_id=args.database_id,
+        )
+        ready = await service.model_configured(call.session, workspace)
+        for entry in rules:
+            rule = service.rule_out(entry, ready)
+            listed.append(
+                {
+                    "id": rule.id,
+                    "name": rule.name,
+                    "workspace_id": rule.workspace_id,
+                    "project_id": rule.project_id,
+                    "database_id": service._database_of(entry.rule),
+                    "trigger": rule.trigger.type,
+                    "action": rule.action.type,
+                    "state": rule.state,
+                }
+            )
+    return Outcome({"automations": listed}, f"{len(listed)} automation rules.")

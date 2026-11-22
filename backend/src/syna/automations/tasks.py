@@ -3,10 +3,14 @@
 import logging
 import uuid
 
+from sqlalchemy import select
+
 from syna import jobs
 from syna.automations import engine, triggers
 from syna.automations.models import AutomationRule
 from syna.db import SessionLocal
+from syna.pages import mirror
+from syna.pages.models import Page
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +23,7 @@ async def run_rule(
     item_id: str | None = None,
     page_id: str | None = None,
     key: str | None = None,
+    revision: int | None = None,
 ) -> None:
     """Run a rule once. Retried with backoff only after a provider error that may pass.
 
@@ -34,12 +39,42 @@ async def run_rule(
             item_id=uuid.UUID(item_id) if item_id else None,
             page_id=uuid.UUID(page_id) if page_id else None,
             key=key,
+            revision=revision,
         )
     except Exception:
         async with SessionLocal() as session:
             if await session.get(AutomationRule, uuid.UUID(rule_id)) is not None:
                 raise
         logger.info("Rule %s was deleted while it ran", rule_id)
+
+
+@jobs.task(triggers.REPLAY_IMPORT_TASK, retries=4)
+async def replay_imported_row(*, page_id: str, runs: list[tuple[str, int, str, str]]) -> None:
+    """Queue the creation event's matched rules in the transaction that mirrors the row."""
+    row_id = uuid.UUID(page_id)
+    async with SessionLocal() as session:
+        if not await mirror.sync_page(session, row_id):
+            tenancy = (
+                await session.execute(
+                    select(Page.workspace_id, Page.project_id).where(Page.id == row_id)
+                )
+            ).one_or_none()
+            if tenancy is not None:
+                await jobs.enqueue(
+                    session,
+                    triggers.REPLAY_IMPORT_TASK,
+                    idempotency_key=engine.deferred_key_prefix(*tenancy) + f"import:{row_id}",
+                    delay=engine.INACTIVE_RETRY_DELAY,
+                    page_id=row_id,
+                    runs=runs,
+                )
+                await session.commit()
+            return
+        for rule_id, revision, trigger, key in runs:
+            rule = await session.get(AutomationRule, uuid.UUID(rule_id))
+            if rule is not None and rule.definition_revision == revision:
+                await engine.enqueue_run(session, rule, trigger, page_id=row_id, key=key)
+        await session.commit()
 
 
 @jobs.periodic("automations.tick", cron="* * * * *")

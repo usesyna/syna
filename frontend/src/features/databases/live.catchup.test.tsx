@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { databaseKeys } from './api'
+import { databaseKeys, knownRowVersion } from './api'
 import { useLiveRows } from './live'
 
 vi.mock('@/api/RealtimeProvider', () => ({ useRealtime: () => {} }))
@@ -40,4 +40,14 @@ describe('rows cached while nobody listened', () => {
     expect(invalidate).toHaveBeenCalledTimes(2)
     again.unmount()
   })
+})
+
+it('distinguishes an unseen row from a cached row at version zero', () => {
+  const client = new QueryClient()
+  expect(knownRowVersion(client, 'db', 'new')).toBe(-1)
+  client.setQueryData([...databaseKeys.rows('db'), 'view'], {
+    pages: [{ rows: [{ id: 'new', version: 0 }] }],
+    pageParams: [null],
+  })
+  expect(knownRowVersion(client, 'db', 'new')).toBe(0)
 })

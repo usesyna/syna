@@ -8,6 +8,7 @@ stored where the rule says; it never picks an action, a recipient or a target.
 """
 
 import json
+import logging
 import re
 import uuid
 from collections import Counter
@@ -107,6 +108,9 @@ class SourcesChanged(ActionFailed):
         super().__init__("What this rule read changed while it ran, so nothing was written.")
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass
 class RunContext:
     session: AsyncSession
@@ -123,9 +127,18 @@ class RunContext:
     dry_run: bool = False
     # Who asked for a dry run: they see its preview, so it holds only what they can read too.
     caller: Principal | None = None
+    row_chain: tuple[uuid.UUID, ...] = ()
+    row_actor: uuid.UUID | None = None
+    row_event: bool = False
+    row_window: datetime | None = None
+    row_window_start: datetime | None = None
+    row_cursor: uuid.UUID | None = None
+    next_row_cursor: uuid.UUID | None = None
+    row_deadline: str | None = None
     read: int = 0
     written: int = 0
     skipped: Counter[str] = field(default_factory=Counter)
+    nonblocking_skips: Counter[str] = field(default_factory=Counter)
     model_calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
@@ -150,9 +163,11 @@ class RunContext:
         self.checkpoints[project_id] = position
         self.completed.add(position[1])
 
-    def skip(self, reason: str, count: int = 1) -> None:
+    def skip(self, reason: str, count: int = 1, *, blocking: bool = True) -> None:
         if count:
             self.skipped[reason] += count
+            if not blocking:
+                self.nonblocking_skips[reason] += count
 
     def within_ceiling(self, level_rank: int) -> bool:
         return self.ceiling is None or level_rank <= self.ceiling
@@ -647,7 +662,11 @@ async def classify(ctx: RunContext, item: MemoryItem) -> None:
 
 
 async def notify(
-    ctx: RunContext, item: MemoryItem, *, row: tuple[uuid.UUID, list[uuid.UUID]] | None = None
+    ctx: RunContext,
+    item: MemoryItem,
+    *,
+    row: tuple[uuid.UUID, list[uuid.UUID]] | None = None,
+    row_channel: uuid.UUID | None = None,
 ) -> list[uuid.UUID]:
     """A notification event with ids only, for the chosen people who can read the item, and
     a message with the item's id in the chosen channel when all its readers can read it."""
@@ -655,12 +674,13 @@ async def notify(
     recipients = []
     conversation_id = None
     if row is not None:
+        conversation_id = row_channel
         page_id, user_ids = row
         source = registry.get_source("page")
         assert source is not None
         readers = await source.readers(ctx.session, ctx.workspace.id, page_id, user_ids)
         recipients = [user_id for user_id in user_ids if user_id in readers]
-        ctx.skip("no_access", len(user_ids) - len(recipients))
+        ctx.skip("no_access", len(user_ids) - len(recipients), blocking=not recipients)
     else:
         conversation_id = ctx.action.conversation_id
         for user_id in ctx.action.user_ids:
@@ -884,36 +904,101 @@ async def within_connection_audience(
     return visibility is ProjectVisibility.WORKSPACE
 
 
-async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
-    action: RuleConnectionAction = ctx.action
-    connection = await ctx.session.get(Connection, action.connection_id)
-    if connection is None or connection.workspace_id != ctx.workspace.id:
-        raise ActionFailed("The connection this rule calls no longer exists")
+async def connection_action(
+    ctx: RunContext,
+    item: MemoryItem,
+    *,
+    row_action: RuleConnectionAction | None = None,
+    row_inputs: dict[str, str] | None = None,
+    step: int | None = None,
+) -> None:
+    if ctx.dry_run:
+        await _connection_action(ctx, ctx.session, item, row_action, row_inputs, step)
+        return
+    # Each external action releases its connection and target locks before the next step.
+    async with SessionLocal() as session:
+        await _connection_action(ctx, session, item, row_action, row_inputs, step)
+
+
+async def _outbound_connection(
+    ctx: RunContext, session: AsyncSession, connection_id: uuid.UUID, *, lock: bool
+) -> Connection | None:
+    try:
+        connection = await connections.get_connection(
+            session, ctx.principal, connection_id, lock=lock
+        )
+    except HTTPException:
+        # The locking lookup can refuse access after a connection was paused
+        # because its owner lost access. Keep reporting that state on its rule.
+        state = await session.scalar(
+            select(Connection.state).where(
+                Connection.id == connection_id, Connection.workspace_id == ctx.workspace.id
+            )
+        )
+        if state is None:
+            raise ActionFailed("The connection this rule calls no longer exists") from None
+        if state not in (ConnectionState.ACTIVE, ConnectionState.ERROR):
+            return ctx.skip("connection_paused")
+        return ctx.skip("no_access")
+    if connection.workspace_id != ctx.workspace.id:
+        return ctx.skip("no_access")
     if connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR):
         # Paused by a person or because its owner lost access: nothing to call until resumed.
         return ctx.skip("connection_paused")
-    try:
-        await connections.get_connection(ctx.session, ctx.principal, connection.id)
-    except HTTPException:
-        # The owner no longer sees the connection (its level, project or owner).
-        return ctx.skip("no_access")
-    ctx.read += 1
+    return connection
+
+
+async def _outbound_inputs(
+    ctx: RunContext,
+    session: AsyncSession,
+    connection: Connection,
+    item: MemoryItem,
+    action: RuleConnectionAction,
+    row_inputs: dict[str, str] | None,
+) -> dict[str, str] | None:
     # As the item is now, not as the run loaded it.
     await ctx.session.refresh(item)
     # What reaches the other system must not be more confidential than what the connection holds.
     if (
         item.level_rank > connection.level_rank
         or item.audience_id not in (None, connection.audience_id)
-        or not await within_connection_audience(ctx.session, connection.project_id, item.project_id)
+        or not await within_connection_audience(session, connection.project_id, item.project_id)
     ):
         return ctx.skip("confidentiality")
-    inputs = render_inputs(action, item)
+    return render_inputs(action, item) | (row_inputs or {})
+
+
+async def _connection_action(
+    ctx: RunContext,
+    session: AsyncSession,
+    item: MemoryItem,
+    row_action: RuleConnectionAction | None,
+    row_inputs: dict[str, str] | None,
+    step: int | None,
+) -> None:
+    action: RuleConnectionAction = row_action or ctx.action
+    connection = await _outbound_connection(
+        ctx, session, action.connection_id, lock=not ctx.dry_run
+    )
+    if connection is None:
+        return
+    ctx.read += 1
+    inputs = await _outbound_inputs(ctx, session, connection, item, action, row_inputs)
+    if inputs is None:
+        return
     ctx.preview["connection_inputs"] = inputs
     if ctx.dry_run:
         ctx.written += 1
         return
-    key = f"{ctx.run_id}:{item.id}"
-    earlier = await _start_outward(ctx, connection.id, key)
+    occurrence = ctx.run_id
+    source_id = str(item.id)
+    if ctx.row_deadline is not None:
+        # Keep the same receipt across scan runs, rule revisions and mirror rebuilds.
+        occurrence = uuid.uuid5(ctx.rule.id, f"{ctx.row_deadline}:{connection.id}:{action.action}")
+        assert item.external_id is not None
+        source_id = item.external_id
+    key = f"{occurrence}:{source_id}" + (f":{step}" if step is not None else "")
+    earlier = await _start_outward(ctx, session, connection.id, key)
     if earlier == "done":
         return ctx.skip("duplicate")
     if earlier == "started":
@@ -921,28 +1006,49 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
             "An earlier attempt sent this action and stopped before the source answered: it may "
             "have been delivered, so it is not sent again. Check the source."
         )
-    await renew_lease(ctx)
     try:
+        # Recording the receipt committed this session. Recheck access under the
+        # locks used for the send and keep them through receipt settlement.
+        connection = await _outbound_connection(ctx, session, action.connection_id, lock=True)
+        if connection is not None:
+            inputs = await _outbound_inputs(ctx, session, connection, item, action, row_inputs)
+        if connection is None or inputs is None:
+            await _settle_outward(session, key, None)
+            await session.commit()
+            return
         with rule_writes():
             output = await connections.run_action(
-                ctx.session, ctx.principal, connection.id, action.action, inputs
+                session, ctx.principal, connection.id, action.action, inputs
             )
     except ConnectionFailure as failure:
+        logger.warning("Connection %s action failed: %s", connection.id, failure.detail)
         if failure.problem.code in NOT_DELIVERED:
-            await _settle_outward(key, None)
+            await _settle_outward(session, key, None)
         # The failure was audited by the connection: keep that record.
-        await ctx.session.commit()
-        raise ActionFailed(f"The connection refused the action: {failure.detail}") from None
+        await session.commit()
+        if failure.problem.message_code == "connection.source_timeout":
+            raise ActionFailed(
+                "The connection refused the action: The source did not answer in time. "
+                "Check in the source whether the change was made before trying again."
+            ) from None
+        raise ActionFailed(
+            "The connection refused the action. Details are in the server log."
+        ) from None
     except HTTPException as refused:
         # Refused before it reached the source: nothing was sent.
-        await _settle_outward(key, None)
+        await _settle_outward(session, key, None)
+        await session.commit()
         if isinstance(refused, ApiError) and refused.code == TARGET_NOT_FOUND:
             # The owner cannot read what the action would change (or it was never imported).
             return ctx.skip("no_access")
-        raise ActionFailed(f"The action could not run: {refused.detail}") from None
+        logger.warning("Connection %s action refused: %s", connection.id, refused.detail)
+        raise ActionFailed(
+            "The connection action could not run. Details are in the server log."
+        ) from None
     url = output.get("url")
     # Its address there: when the source sends it back, it triggers no rule (``origin``).
-    await _settle_outward(key, url if isinstance(url, str) and url else "")
+    await _settle_outward(session, key, url if isinstance(url, str) and url else "")
+    await session.commit()
     ctx.written += 1
 
 
@@ -962,48 +1068,47 @@ NOT_DELIVERED = frozenset(
 )
 
 
-async def _start_outward(ctx: RunContext, connection_id: uuid.UUID, key: str) -> str | None:
+async def _start_outward(
+    ctx: RunContext, session: AsyncSession, connection_id: uuid.UUID, key: str
+) -> str | None:
     """Record an action as sent before sending it, in a transaction of its own.
 
     Returns None when it is new; else the status of the earlier attempt of the
     same run on the same item: ``done``, or ``started`` (it may have been delivered).
     """
-    async with SessionLocal() as session:
-        started = await session.scalar(
-            insert(AutomationOutboundWrite)
-            .values(
-                workspace_id=ctx.workspace.id,
-                rule_id=ctx.rule.id,
-                connection_id=connection_id,
-                key=key,
-                status="started",
-            )
-            .on_conflict_do_nothing(index_elements=["key"])
-            .returning(AutomationOutboundWrite.id)
+    started = await session.scalar(
+        insert(AutomationOutboundWrite)
+        .values(
+            workspace_id=ctx.workspace.id,
+            rule_id=ctx.rule.id,
+            connection_id=connection_id,
+            key=key,
+            status="started",
         )
-        earlier = None
-        if started is None:
-            earlier = await session.scalar(
-                select(AutomationOutboundWrite.status).where(AutomationOutboundWrite.key == key)
-            )
-        await session.commit()
-    return earlier
+        .on_conflict_do_nothing(index_elements=["key"])
+        .returning(AutomationOutboundWrite.id)
+    )
+    if started is None:
+        return await session.scalar(
+            select(AutomationOutboundWrite.status).where(AutomationOutboundWrite.key == key)
+        )
+    await _extend_lease(ctx, session)
+    await session.commit()
+    return None
 
 
-async def _settle_outward(key: str, url: str | None) -> None:
+async def _settle_outward(session: AsyncSession, key: str, url: str | None) -> None:
     """The source answered: done (with its address there), or None: nothing was sent."""
-    async with SessionLocal() as session:
-        if url is None:
-            await session.execute(
-                delete(AutomationOutboundWrite).where(AutomationOutboundWrite.key == key)
-            )
-        else:
-            await session.execute(
-                update(AutomationOutboundWrite)
-                .where(AutomationOutboundWrite.key == key)
-                .values(status="done", url=url or None)
-            )
-        await session.commit()
+    if url is None:
+        await session.execute(
+            delete(AutomationOutboundWrite).where(AutomationOutboundWrite.key == key)
+        )
+    else:
+        await session.execute(
+            update(AutomationOutboundWrite)
+            .where(AutomationOutboundWrite.key == key)
+            .values(status="done", url=url or None)
+        )
 
 
 async def renew_lease(ctx: RunContext) -> None:
@@ -1011,12 +1116,16 @@ async def renew_lease(ctx: RunContext) -> None:
     if ctx.run_id is None:
         return
     async with SessionLocal() as session:
-        await session.execute(
-            update(AutomationRun)
-            .where(AutomationRun.id == ctx.run_id)
-            .values(lease_until=func.now() + ctx.lease)
-        )
+        await _extend_lease(ctx, session)
         await session.commit()
+
+
+async def _extend_lease(ctx: RunContext, session: AsyncSession) -> None:
+    await session.execute(
+        update(AutomationRun)
+        .where(AutomationRun.id == ctx.run_id)
+        .values(lease_until=func.now() + ctx.lease)
+    )
 
 
 ITEM_ACTIONS = {

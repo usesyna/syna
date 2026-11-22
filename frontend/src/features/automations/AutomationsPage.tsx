@@ -590,7 +590,11 @@ function RuleMenu({ rule, name, pageId }: { rule: Rule; name: string; pageId: st
           </DropdownMenuItem>
           <DropdownMenuItem
             icon={<Play aria-hidden />}
-            disabled={rule.state === 'disabled' || rule.state === 'paused'}
+            disabled={
+              rule.state === 'disabled' ||
+              rule.state === 'paused' ||
+              (rule.action.type === 'database_action' && rule.action.operation === 'steps')
+            }
             onSelect={() =>
               run.mutate(rule.id, {
                 onSuccess: (queued) =>

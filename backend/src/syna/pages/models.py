@@ -115,6 +115,13 @@ class Page(ChangeSequence, Base):
         ),
         CheckConstraint("cover_offset BETWEEN 0 AND 100", name="cover_offset_range"),
         Index(None, "project_id", "parent_id", "position"),
+        Index(
+            "ix_pages_deadline_scan",
+            "project_id",
+            "parent_id",
+            "id",
+            postgresql_where=text("kind = 'row' AND trashed_at IS NULL"),
+        ),
         Index(None, "project_id", "change_seq"),
         Index(
             "ix_pages_project_activity",

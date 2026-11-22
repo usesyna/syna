@@ -20,10 +20,11 @@ from typing import Any
 
 from fastapi import status
 from pydantic import ValidationError
-from sqlalchemy import Text, and_, cast, func, or_, select, tuple_
+from sqlalchemy import Text, and_, cast, func, literal, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import derived, events, jobs, permissions
+from syna import derived, events, permissions
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.principal import principal_of_user
@@ -132,6 +133,20 @@ class _Reach:
             found = await pages.find_page(session, principal, uuid.UUID(database_id))
             if not found or found.page.trashed_at or found.page.project_id != rule.project_id:
                 return False
+        for step in rule.action.get("steps", []):
+            if target := step.get("target_database_id"):
+                found = await pages.find_page(session, principal, uuid.UUID(target))
+                if not found or found.page.trashed_at:
+                    return False
+            if channel := step.get("conversation_id"):
+                found = await conversation_access.get_access(session, principal, uuid.UUID(channel))
+                if not found or found.conversation.archived_at:
+                    return False
+            if connection := step.get("connection_id"):
+                try:
+                    await connections.get_connection(session, principal, uuid.UUID(connection))
+                except ApiError:
+                    return False
         for part in (rule.trigger, rule.action):
             page_id = part.get("page_id")
             if page_id and await pages.find_page(session, principal, uuid.UUID(page_id)) is None:
@@ -172,11 +187,15 @@ async def get_rule(
 
 async def _audited_rule(session, principal, workspace_id, _include_deleted=False):
     scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
-    page_ids = select(Page.id).join(
-        scope,
-        permissions.content_visible(
-            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
-        ),
+    page_ids = (
+        select(Page.id)
+        .where(Page.trashed_at.is_(None))
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
+        )
     )
     channels = conversation_access.readable_conversations(
         principal, workspace_id=workspace_id, scope=scope
@@ -195,6 +214,49 @@ async def _audited_rule(session, principal, workspace_id, _include_deleted=False
         ),
     ]:
         rule_visible.append(or_(ref.is_(None), ref.in_(readable)))
+    database_id = func.coalesce(
+        rule.action["database_id"].astext,
+        rule.action["rows"]["database_id"].astext,
+        AuditEvent.details["database_id"].astext,
+    )
+    rule_visible.append(
+        or_(database_id.is_(None), database_id.in_(page_ids.with_only_columns(cast(Page.id, Text))))
+    )
+    steps = func.jsonb_array_elements(
+        func.coalesce(rule.action["steps"], literal([], JSONB))
+    ).column_valued(joins_implicitly=True)
+    steps = cast(steps, JSONB)
+    connections_read = [
+        str(item.id)
+        for item in await connections.list_connections(
+            session, principal, workspace_id=workspace_id
+        )
+    ]
+    rule_visible.append(
+        ~select(1)
+        .where(
+            or_(
+                and_(
+                    steps["target_database_id"].astext.is_not(None),
+                    steps["target_database_id"].astext.not_in(
+                        page_ids.with_only_columns(cast(Page.id, Text))
+                    ),
+                ),
+                and_(
+                    steps["conversation_id"].astext.is_not(None),
+                    steps["conversation_id"].astext.not_in(
+                        channels.with_only_columns(cast(Conversation.id, Text))
+                    ),
+                ),
+                and_(
+                    steps["connection_id"].astext.is_not(None),
+                    steps["connection_id"].astext.not_in(connections_read),
+                ),
+            )
+        )
+        .correlate(rule)
+        .exists()
+    )
     item_ids = select(MemoryItem.id).join(scope, memory_access.readable(principal, scope))
     run = AutomationRun
     inputs = func.unnest(run.input_ids).table_valued("id").render_derived()
@@ -267,6 +329,7 @@ async def list_rules(
     workspace_id: uuid.UUID,
     *,
     project_id: uuid.UUID | None = None,
+    database_id: uuid.UUID | None = None,
 ) -> list[RuleAccess]:
     """The rules the caller can see; with ``project_id``, those that act in that project.
 
@@ -275,10 +338,16 @@ async def list_rules(
     reach = await _Reach.of(session, principal, workspace_id)
     if project_id is not None and project_id not in reach.projects:
         raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
+    stmt = select(AutomationRule).where(AutomationRule.workspace_id == workspace_id)
+    if database_id is not None:
+        stmt = stmt.where(
+            or_(
+                AutomationRule.action["database_id"].astext == str(database_id),
+                AutomationRule.action["rows"]["database_id"].astext == str(database_id),
+            )
+        )
     rules = await session.scalars(
-        select(AutomationRule)
-        .where(AutomationRule.workspace_id == workspace_id)
-        .order_by(AutomationRule.default_key.is_(None), AutomationRule.created_at)
+        stmt.order_by(AutomationRule.default_key.is_(None), AutomationRule.created_at)
     )
     return [
         RuleAccess(rule, reach.edits(rule))
@@ -300,7 +369,13 @@ def state_of(rule: AutomationRule, model_ready: bool) -> str:
         return "disabled"
     if rule.paused_at is not None:
         return "paused"
-    if rule.action.get("type") in MODEL_ACTIONS and not model_ready:
+    if not model_ready and (
+        rule.action.get("type") in MODEL_ACTIONS
+        or (
+            (steps := rule.action.get("steps"))
+            and all(step["type"] == "fill_property" for step in steps)
+        )
+    ):
         return "waiting_for_model"
     return "active"
 
@@ -393,29 +468,35 @@ async def _check_references(
         if members != set(action.user_ids):
             raise _invalid("unknown_recipient", "Every recipient must be a member of the workspace")
     if action.type == "connection_action":
-        connection = await connections.get_connection(session, principal, action.connection_id)
-        if connection.workspace_id != workspace_id:
-            raise _invalid("unknown_connection", "The connection must belong to this workspace")
-        await permissions.require_project_access(
-            session, principal, connection.project_id, Role.EDITOR
-        )
-        sources = {project_id} if project_id else set()
-        sources.update(definition.conditions.project_ids)
-        for source in sources:
-            if not await actions.within_connection_audience(session, connection.project_id, source):
-                raise _invalid(
-                    "connection_audience",
-                    "The connection is read by people who cannot read this project: choose a "
-                    "connection of the same project",
-                )
-        names = {
-            spec["name"]
-            for spec in await connections.list_actions(session, principal, connection.id)
-        }
-        if action.action not in names:
+        await _check_connection(session, principal, workspace_id, project_id, definition)
+
+
+async def _check_connection(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    definition: RuleDefinition,
+) -> None:
+    action = definition.action
+    connection = await connections.get_connection(session, principal, action.connection_id)
+    if connection.workspace_id != workspace_id:
+        raise _invalid("unknown_connection", "The connection must belong to this workspace")
+    await permissions.require_project_access(session, principal, connection.project_id, Role.EDITOR)
+    sources = {project_id} if project_id else set()
+    sources.update(definition.conditions.project_ids)
+    for source in sources:
+        if not await actions.within_connection_audience(session, connection.project_id, source):
             raise _invalid(
-                "unknown_action", "This connection has no such action", action=action.action
+                "connection_audience",
+                "The connection is read by people who cannot read this project: choose a "
+                "connection of the same project",
             )
+    names = {
+        spec["name"] for spec in await connections.list_actions(session, principal, connection.id)
+    }
+    if action.action not in names:
+        raise _invalid("unknown_action", "This connection has no such action", action=action.action)
 
 
 async def _check_channel(
@@ -497,9 +578,14 @@ async def _check_enabled_owner(
 async def _schedule(
     session: AsyncSession, rule: AutomationRule, definition: RuleDefinition
 ) -> None:
-    if isinstance(definition.trigger, RuleScheduleTrigger) and rule.enabled:
+    from syna.automations.triggers import date_schedule
+
+    trigger = definition.trigger
+    if trigger.type == "date_reached":
+        trigger = date_schedule()
+    if isinstance(trigger, RuleScheduleTrigger) and rule.enabled:
         time_zone = await _time_zone(session, rule.workspace_id)
-        rule.next_run_at = next_run_at(definition.trigger, time_zone, datetime.now(UTC))
+        rule.next_run_at = next_run_at(trigger, time_zone, datetime.now(UTC))
     else:
         rule.next_run_at = None
 
@@ -700,6 +786,11 @@ async def update_rule(
     if behaviour or changes.keys() & {"trigger", "conditions", "action"}:
         permissions.ensure_browser_session(principal)
     if behaviour:
+        before = _database_of(rule)
+        new_action = definition.action.model_dump(mode="json")
+        after = new_action.get("database_id") or (new_action.get("rows") or {}).get("database_id")
+        if before and before != after:
+            raise _invalid("database_scope", "A database rule stays with its database.")
         if current.action.type == "living_block":
             if (
                 definition.action.type != "living_block"
@@ -849,16 +940,16 @@ async def resume(session: AsyncSession, principal: Principal, rule_id: uuid.UUID
 async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> bool:
     """Queue a manual run; False when one is already waiting."""
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if rule.action.get("operation") == "steps":
+        raise _conflict("event_required", "Use the row trigger or try a dry run.")
     if not rule.enabled:
         raise _conflict("disabled", "This rule is disabled: enable it first")
     if rule.paused_at is not None:
         raise _conflict("paused", rule.pause_reason or "This rule is paused")
-    job = await jobs.enqueue(
+    job = await engine.enqueue_run(
         session,
-        engine.RUN_TASK,
-        idempotency_key=engine.job_key(rule, "manual"),
-        rule_id=rule.id,
-        trigger="manual",
+        rule,
+        "manual",
         key=str(uuid.uuid4()),
     )
     return job is not None
@@ -899,7 +990,7 @@ async def _runs_visible(
         if run.target_type == "page" and run.target_id is not None:
             if run.target_id not in pages_read:
                 found = await pages.find_page(session, principal, run.target_id)
-                pages_read[run.target_id] = found is not None
+                pages_read[run.target_id] = found is not None and found.page.trashed_at is None
             if not pages_read[run.target_id]:
                 continue
         elif run.target_id is not None and run.target_id not in readable:
@@ -1114,12 +1205,10 @@ async def create_living_block(
 
 
 async def first_run(session: AsyncSession, rule: AutomationRule) -> None:
-    await jobs.enqueue(
+    await engine.enqueue_run(
         session,
-        engine.RUN_TASK,
-        idempotency_key=engine.job_key(rule, "manual"),
-        rule_id=rule.id,
-        trigger="manual",
+        rule,
+        "manual",
         key=str(uuid.uuid4()),
     )
 

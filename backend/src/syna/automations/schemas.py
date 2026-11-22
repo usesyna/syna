@@ -79,7 +79,29 @@ class RuleScheduleTrigger(_Shape):
 class RulePropertyTrigger(_Shape):
     type: Literal["property_changed"] = "property_changed"
     property: str
-    to: str
+    from_value: Any = None
+    to: Any = None
+    match_empty_from: bool = False
+    match_empty_to: bool = False
+
+
+class RuleRowCreatedTrigger(_Shape):
+    type: Literal["row_created"] = "row_created"
+
+
+class RuleDateReachedTrigger(_Shape):
+    type: Literal["date_reached"] = "date_reached"
+    property: str
+    offset_days: int = Field(default=0, ge=-365, le=365)
+    overdue: bool = False
+
+
+class RuleButtonTrigger(_Shape):
+    type: Literal["button_clicked"] = "button_clicked"
+    property: str
+
+
+ROW_EVENT_TYPES = frozenset({"property_changed", "row_created", "button_clicked"})
 
 
 class RuleManualTrigger(_Shape):
@@ -93,7 +115,10 @@ RuleTrigger = Annotated[
     | RulePageTrigger
     | RuleScheduleTrigger
     | RuleManualTrigger
-    | RulePropertyTrigger,
+    | RulePropertyTrigger
+    | RuleRowCreatedTrigger
+    | RuleDateReachedTrigger
+    | RuleButtonTrigger,
     Field(discriminator="type"),
 ]
 
@@ -288,12 +313,79 @@ class RuleLivingBlockAction(_Shape):
     max_statements: int = Field(default=8, ge=1, le=30)
 
 
+class RowValue(_Shape):
+    property: str
+    source: Literal["value", "today", "actor", "creator", "property", "formula"] = "value"
+    value: Any = None
+
+
+class RowSetStep(_Shape):
+    type: Literal["set_properties"]
+    values: list[RowValue] = Field(min_length=1, max_length=20)
+
+
+class RowCreateStep(_Shape):
+    type: Literal["create_row"]
+    target_database_id: uuid.UUID
+    relation_property: str
+    values: list[RowValue] = Field(default_factory=list, max_length=20)
+
+
+class RowDuplicateStep(_Shape):
+    type: Literal["duplicate_row"]
+
+
+class RowNotifyStep(RuleNotifyAction):
+    recipient_property: str | None = None
+
+    @model_validator(mode="after")
+    def _someone(self) -> "RowNotifyStep":
+        if not (self.recipient_property or self.user_ids or self.conversation_id):
+            raise ValueError("A notification needs recipients or a channel")
+        return self
+
+
+class RowModelStep(_Shape):
+    type: Literal["fill_property"]
+    property: str
+    instruction: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
+
+
+class RowConnectionStep(RuleConnectionAction):
+    property_inputs: dict[str, str] = Field(default_factory=dict, max_length=20)
+
+
+RowStep = Annotated[
+    RowSetStep
+    | RowCreateStep
+    | RowDuplicateStep
+    | RowNotifyStep
+    | RowModelStep
+    | RowConnectionStep,
+    Field(discriminator="type"),
+]
+
+
 class RuleDatabaseAction(RuleRowScope):
     type: Literal["database_action"] = "database_action"
-    operation: Literal["notify", "create_tasks_from_actions", "create_onboarding_project"]
+    operation: Literal["notify", "create_tasks_from_actions", "create_onboarding_project", "steps"]
     recipient_property: str | None = None
     date_property: str | None = None
     offset_days: int = 0
+    filter: dict[str, Any] | None = None
+    steps: list[RowStep] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def _steps(self) -> "RuleDatabaseAction":
+        if (self.operation == "steps") != bool(self.steps):
+            raise ValueError("Choose at least one row action")
+        if self.operation == "steps" and (
+            self.filters or self.date_property or self.recipient_property
+        ):
+            raise ValueError("Use the view filter and row steps for this rule")
+        return self
 
 
 RuleAction = Annotated[
@@ -329,13 +421,23 @@ class RuleDefinition(_Shape):
             "page",
         ):
             raise ValueError("Notifications and connection actions react to a memory or page event")
-        if self.trigger.type == "property_changed" and self.action.type != "database_action":
-            raise ValueError("A property change requires a database action")
+        if (
+            self.trigger.type in {*ROW_EVENT_TYPES, "date_reached"}
+            and self.action.type != "database_action"
+        ):
+            raise ValueError("A row trigger requires a database action")
         if self.action.type == "database_action" and self.trigger.type not in (
-            "property_changed",
+            *ROW_EVENT_TYPES,
+            "date_reached",
             "schedule",
         ):
-            raise ValueError("A database action requires a property change or a schedule")
+            raise ValueError("A database action requires a row trigger or a schedule")
+        if (
+            self.action.type == "database_action"
+            and self.action.operation == "steps"
+            and self.trigger.type == "schedule"
+        ):
+            raise ValueError("A row rule requires a row trigger")
         low, high = self.conditions.min_level_rank, self.conditions.max_level_rank
         if low is not None and high is not None and low > high:
             raise ValueError("min_level_rank is above max_level_rank")
@@ -404,8 +506,51 @@ class RulePropertyTriggerOut(RulePropertyTrigger, _Complete):
     pass
 
 
-class RuleDatabaseActionOut(RuleDatabaseAction, _Complete):
+class RuleRowCreatedTriggerOut(RuleRowCreatedTrigger, _Complete):
     pass
+
+
+class RuleDateReachedTriggerOut(RuleDateReachedTrigger, _Complete):
+    pass
+
+
+class RuleButtonTriggerOut(RuleButtonTrigger, _Complete):
+    pass
+
+
+class RowValueOut(RowValue, _Complete):
+    pass
+
+
+class RowSetStepOut(RowSetStep, _Complete):
+    values: list[RowValueOut]
+
+
+class RowCreateStepOut(RowCreateStep, _Complete):
+    values: list[RowValueOut] = Field(default_factory=list)
+
+
+class RowNotifyStepOut(RowNotifyStep, _Complete):
+    pass
+
+
+class RowConnectionStepOut(RowConnectionStep, _Complete):
+    pass
+
+
+RowStepOut = Annotated[
+    RowSetStepOut
+    | RowCreateStepOut
+    | RowDuplicateStep
+    | RowNotifyStepOut
+    | RowModelStep
+    | RowConnectionStepOut,
+    Field(discriminator="type"),
+]
+
+
+class RuleDatabaseActionOut(RuleDatabaseAction, _Complete):
+    steps: list[RowStepOut] = Field(default_factory=list)
 
 
 RuleTriggerOut = Annotated[
@@ -413,7 +558,10 @@ RuleTriggerOut = Annotated[
     | RulePageTriggerOut
     | RuleScheduleTriggerOut
     | RuleManualTriggerOut
-    | RulePropertyTriggerOut,
+    | RulePropertyTriggerOut
+    | RuleRowCreatedTriggerOut
+    | RuleDateReachedTriggerOut
+    | RuleButtonTriggerOut,
     Field(discriminator="type"),
 ]
 RuleActionOut = Annotated[
@@ -562,6 +710,13 @@ class AutomationDryRunStatement(BaseModel):
     source_ids: list[uuid.UUID]
 
 
+class AutomationRowPreview(BaseModel):
+    row_id: uuid.UUID
+    title: str
+    values: dict[str, Any] = Field(default_factory=dict)
+    actions: list[str] = Field(default_factory=list)
+
+
 class AutomationDryRun(BaseModel):
     """What the rule would do, without saving anything."""
 
@@ -579,6 +734,7 @@ class AutomationDryRun(BaseModel):
     connection_inputs: dict[str, Any] | None = None
     statements: list[AutomationDryRunStatement] = Field(default_factory=list)
     model_calls: int = 0
+    rows: list[AutomationRowPreview] = Field(default_factory=list)
 
 
 class AutomationMatches(BaseModel):
@@ -666,3 +822,15 @@ class AutomationLivingBlockOut(BaseModel):
     )
     generated_at: datetime | None
     sources: list[AutomationBlockSource]
+
+
+class RowAutomationChangeOut(BaseModel):
+    id: uuid.UUID
+    rule_name: str | None
+    owner_id: uuid.UUID | None
+    created_at: datetime
+    property_ids: list[str]
+    pending: dict[str, Any] = Field(default_factory=dict)
+    state: Literal["applied", "pending", "undone", "dismissed"]
+    can_change: bool
+    created_row: bool

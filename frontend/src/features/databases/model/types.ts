@@ -244,7 +244,11 @@ export const DATE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'last_edited_time',
 ])
 
-export const NOT_SORTABLE: ReadonlySet<PropertyType> = new Set<PropertyType>(['relation', 'files'])
+export const NOT_SORTABLE: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'relation',
+  'files',
+  'button',
+])
 
 /** The order the type picker lists them in. */
 export const PICKABLE_TYPES: PropertyType[] = [
@@ -256,6 +260,7 @@ export const PICKABLE_TYPES: PropertyType[] = [
   'date',
   'person',
   'checkbox',
+  'button',
   'url',
   'email',
   'phone',

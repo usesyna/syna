@@ -196,7 +196,9 @@ def _automation(
         project_id=found.page.project_id,
         name=suggestion.name[lang],
         enabled=False,
-        trigger=definition.trigger.model_dump(mode="json"),
+        trigger=definition.trigger.model_dump(
+            mode="json", exclude_unset=definition.trigger.type == "property_changed"
+        ),
         action=definition.action.model_dump(mode="json"),
         owner_id=found.access.user_id,
     )

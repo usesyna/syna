@@ -635,6 +635,12 @@ async def _run_query(
             chart_bucket=payload.chart_bucket,
         ),
     )
+    from syna.automations.row_history import pending_for_rows
+
+    pending = await pending_for_rows(session, principal, found, [row["id"] for row in result.rows])
+    for row in result.rows:
+        if row["id"] in pending:
+            row["automation_suggestions"] = pending[row["id"]]
     return DatabaseQueryResult(
         rows=result.rows,
         users=[{"id": user, "name": name} for user, name in result.users.items()],

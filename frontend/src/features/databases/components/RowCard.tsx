@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
 import { cellValue, isEmptyValue } from '../model/values'
+import { RowButton } from '../automation/RowButton'
 import { CellDisplay } from './CellDisplay'
 import { SubpagesCell } from './SubpagesCell'
 
@@ -33,7 +34,7 @@ export const RowCard = memo(
     const shown = properties.filter(
       (prop) =>
         prop.type !== 'title' &&
-        ((prop.type === 'sub_pages' && canEdit) ||
+        (((prop.type === 'sub_pages' || prop.type === 'button') && canEdit) ||
           (!isEmptyValue(cellValue(row, prop)) && cellValue(row, prop) !== false)),
     )
     return (
@@ -69,7 +70,9 @@ export const RowCard = memo(
               {NAMED.has(prop.type) ? (
                 <span className="mr-1.5 shrink-0 text-xs text-fg-subtle">{prop.name}</span>
               ) : null}
-              {prop.type === 'sub_pages' ? (
+              {prop.type === 'button' ? (
+                <RowButton rowId={row.id} property={prop} enabled={canEdit} />
+              ) : prop.type === 'sub_pages' ? (
                 <SubpagesCell row={row} value={cellValue(row, prop)} />
               ) : (
                 <CellDisplay

@@ -308,6 +308,7 @@ INTERNAL_TOOLS = {
     "list_my_tasks",
     "get_database",
     "list_database_forms",
+    "list_automations",
     "get_database_form",
     "query_database",
     "get_row",

@@ -13,6 +13,9 @@ caught by the run's key: a page run is keyed by what people wrote, without the
 living blocks, so a change of a living block alone finds its run done.
 """
 
+import base64
+import hashlib
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -21,11 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
 from syna.automations.defaults import ensure_defaults
-from syna.automations.engine import RUN_TASK, deferred_key_prefix, definition_of, job_key
+from syna.automations.engine import RUN_TASK, deferred_key_prefix, definition_of, enqueue_run
 from syna.automations.models import AutomationDeferredItem, AutomationRule
-from syna.automations.origin import imported_echo, written_by_rule
+from syna.automations.origin import imported_echo, row_actor, row_chain, written_by_rule
 from syna.automations.schedule import next_run_at
 from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
+from syna.databases.properties import is_empty
 from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
 from syna.messaging import mirror as conversations
@@ -36,21 +40,25 @@ from syna.workspaces.settings import get_settings
 MEMORY_ACTIONS = ("memory_item.create", "memory_item.update")
 SCHEDULE_BATCH = 200
 DEFAULTS_BATCH = 50
+DATE_INTERVAL = timedelta(minutes=15)
+REPLAY_IMPORT_TASK = "automations.replay_imported_row"
 
 
 async def _rules(
-    session: AsyncSession, workspace_id: uuid.UUID, trigger: str
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    *trigger_types: str,
+    database_id: str | None = None,
 ) -> list[AutomationRule]:
-    return list(
-        await session.scalars(
-            select(AutomationRule).where(
-                AutomationRule.workspace_id == workspace_id,
-                AutomationRule.enabled,
-                AutomationRule.paused_at.is_(None),
-                AutomationRule.trigger["type"].astext == trigger,
-            )
-        )
+    query = select(AutomationRule).where(
+        AutomationRule.workspace_id == workspace_id,
+        AutomationRule.enabled,
+        AutomationRule.paused_at.is_(None),
+        AutomationRule.trigger["type"].astext.in_(trigger_types),
     )
+    if database_id is not None:
+        query = query.where(AutomationRule.action["database_id"].astext == database_id)
+    return list(await session.scalars(query))
 
 
 def _may_match(rule: AutomationRule, metadata: dict) -> bool:
@@ -96,13 +104,11 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
         trigger = RuleMemoryTrigger.model_validate(rule.trigger)
         if happened not in trigger.events or not _may_match(rule, metadata):
             continue
-        await jobs.enqueue(
+        await enqueue_run(
             session,
-            RUN_TASK,
-            idempotency_key=job_key(rule, "memory_item", item_id=item_id),
+            rule,
+            "memory_item",
             delay=timedelta(seconds=trigger.debounce_seconds),
-            rule_id=rule.id,
-            trigger="memory_item",
             item_id=item_id,
         )
 
@@ -127,47 +133,103 @@ async def on_page_event(session: AsyncSession, event: events.Event) -> None:
             continue
         if rule.project_id is not None and rule.project_id != project_id:
             continue
-        await jobs.enqueue(
+        await enqueue_run(
             session,
-            RUN_TASK,
-            idempotency_key=job_key(rule, "page", page_id=page_id),
+            rule,
+            "page",
             delay=timedelta(seconds=trigger.debounce_seconds),
-            rule_id=rule.id,
-            trigger="page",
             page_id=page_id,
         )
 
 
+def row_rule_signature(rule: AutomationRule) -> str:
+    definition = [rule.trigger, rule.action, rule.conditions, str(rule.owner_id)]
+    return hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def date_schedule():
+    from syna.automations.schemas import RuleScheduleTrigger
+
+    return RuleScheduleTrigger(
+        every="interval", interval_minutes=int(DATE_INTERVAL.total_seconds() // 60)
+    )
+
+
 async def on_row_update(session: AsyncSession, event: events.Event) -> None:
-    if written_by_rule() or not event.workspace_id or not event.target_id:
+    chain = row_chain.get()
+    if (written_by_rule() and not chain) or not event.workspace_id or not event.target_id:
         return
-    values = event.payload["values"]
-    rules = await _rules(session, event.workspace_id, "property_changed")
-    for rule in rules:
-        if rule.action.get("database_id") != str(event.payload["database_id"]):
+    payload = event.payload
+    database_id = str(payload["database_id"])
+    created = event.action == "database_row.create"
+    clicked = event.action == "database_row.click_button"
+    types = (
+        ("button_clicked",)
+        if clicked
+        else (("row_created", "property_changed") if created else ("property_changed",))
+    )
+    actor = row_actor.get() if chain else event.actor_user_id
+    replay = []
+    for rule in await _rules(session, event.workspace_id, *types, database_id=database_id):
+        kind = rule.trigger["type"]
+        if rule.id in chain:
             continue
-        if (
-            rule.trigger["property"] not in values
-            or values[rule.trigger["property"]] != rule.trigger["to"]
-        ):
+        modern = rule.action.get("operation") == "steps"
+        if not modern and chain:
             continue
-        for row_id in event.payload.get("row_ids", [event.target_id]):
-            if (
-                event.action == "database_row.bulk_update"
-                and rule.trigger["property"] not in event.payload["changed_properties"][str(row_id)]
-            ):
-                continue
-            row_id = uuid.UUID(str(row_id))
-            key = str(event.payload.get("version", event.occurred_at.timestamp()))
-            await jobs.enqueue(
-                session,
-                RUN_TASK,
-                idempotency_key=job_key(rule, "property_changed", page_id=row_id, key=key),
-                rule_id=rule.id,
-                trigger="property_changed",
-                page_id=row_id,
-                key=key,
+        trigger = definition_of(rule).trigger
+        if clicked and trigger.property != payload["property"]:
+            continue
+        if created and modern and kind == "property_changed":
+            continue
+        for row_id in payload.get("row_ids", [event.target_id]):
+            row_id = str(row_id)
+            if kind == "property_changed":
+                after = payload.get("next_values", {}).get(row_id, payload.get("values", {}))
+                if "title" in payload:
+                    after = after | {"title": payload["title"]}
+                before = payload.get("previous_values", {}).get(row_id, payload.get("before", {}))
+                prop = trigger.property
+                if prop not in after:
+                    continue
+                if trigger.match_empty_to:
+                    if not is_empty(after[prop]):
+                        continue
+                elif trigger.to is not None and after[prop] != trigger.to:
+                    continue
+                if trigger.match_empty_from:
+                    if not is_empty(before.get(prop)):
+                        continue
+                elif trigger.from_value is not None and before.get(prop) != trigger.from_value:
+                    continue
+            row_uuid = uuid.UUID(row_id)
+            version = str(payload.get("version", event.occurred_at.timestamp()))
+            key = (
+                "~".join(
+                    (
+                        version,
+                        row_rule_signature(rule),
+                        base64.urlsafe_b64encode(
+                            (actor or uuid.UUID(int=0)).bytes
+                            + b"".join(entry.bytes for entry in chain)
+                        ).decode(),
+                    )
+                )
+                if modern
+                else version
             )
+            if created and payload.get("defer_mirror"):
+                replay.append((rule.id, rule.definition_revision, kind, key))
+            else:
+                await enqueue_run(session, rule, kind, page_id=row_uuid, key=key)
+    if replay:
+        await jobs.enqueue(
+            session,
+            REPLAY_IMPORT_TASK,
+            idempotency_key=f"automation:import:{event.target_id}",
+            page_id=event.target_id,
+            runs=replay,
+        )
 
 
 async def on_workspace_create(session: AsyncSession, event: events.Event) -> None:
@@ -179,7 +241,12 @@ events.subscribe(on_memory_event, actions=MEMORY_ACTIONS)
 events.subscribe(on_page_event, actions=["page.change_content"])
 events.subscribe(
     on_row_update,
-    actions=["database_row.create", "database_row.update", "database_row.bulk_update"],
+    actions=[
+        "database_row.create",
+        "database_row.update",
+        "database_row.bulk_update",
+        "database_row.click_button",
+    ],
 )
 events.subscribe(on_workspace_create, actions=["workspace.create"])
 
@@ -209,21 +276,24 @@ async def enqueue_due(
     )
     for rule in due:
         definition = definition_of(rule)
-        if definition.trigger.type != "schedule":
+        if definition.trigger.type not in ("schedule", "date_reached"):
             rule.next_run_at = None
             continue
-        slot = rule.next_run_at.isoformat() if rule.next_run_at else now.isoformat()
-        await jobs.enqueue(
+        clock = definition.trigger if definition.trigger.type == "schedule" else date_schedule()
+        slot = rule.next_run_at or now
+        key = slot.isoformat()
+        if definition.trigger.type == "date_reached":
+            since = slot - DATE_INTERVAL
+            key = f"{now.isoformat()}~{since.isoformat()}~"
+        await enqueue_run(
             session,
-            RUN_TASK,
-            idempotency_key=job_key(rule, "schedule", key=slot),
-            rule_id=rule.id,
-            trigger="schedule",
-            key=slot,
+            rule,
+            "schedule",
+            key=key,
         )
         workspace = await session.get(Workspace, rule.workspace_id)
         assert workspace is not None
-        rule.next_run_at = next_run_at(definition.trigger, get_settings(workspace).time_zone, now)
+        rule.next_run_at = next_run_at(clock, get_settings(workspace).time_zone, now)
     await session.flush()
     return len(due)
 
@@ -244,7 +314,9 @@ async def _resume_schedule(session: AsyncSession, event: events.Event) -> None:
             ),
         ]
     for project_id in project_ids:
-        await jobs.resume_deferred(session, RUN_TASK, deferred_key_prefix(workspace_id, project_id))
+        prefix = deferred_key_prefix(workspace_id, project_id)
+        await jobs.resume_deferred(session, RUN_TASK, prefix)
+        await jobs.resume_deferred(session, REPLAY_IMPORT_TASK, prefix)
     pending = (
         select(AutomationDeferredItem.rule_id)
         .join(MemoryItem, AutomationDeferredItem.item_id == MemoryItem.id)
@@ -264,13 +336,14 @@ async def _resume_schedule(session: AsyncSession, event: events.Event) -> None:
                 ),
             )
         )
-    for rule_id in await session.scalars(pending.distinct()):
-        await jobs.enqueue(
+    for rule in await session.scalars(
+        select(AutomationRule).where(AutomationRule.id.in_(pending.distinct()))
+    ):
+        await enqueue_run(
             session,
-            RUN_TASK,
-            idempotency_key=f"automation:{rule_id}:restore",
-            rule_id=rule_id,
-            trigger="manual",
+            rule,
+            "manual",
+            idempotency_key=f"automation:{rule.id}:restore",
             key=str(uuid.uuid4()),
         )
     await enqueue_due(session, workspace_id=workspace_id)

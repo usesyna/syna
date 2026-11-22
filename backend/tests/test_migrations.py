@@ -16,13 +16,15 @@ from sqlalchemy import Connection, Engine, event, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.automations import triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.databases.models import DatabaseRow
 from syna.db import Base, engine
 from syna.models import include_name
 
+from .automation_support import create_rule, only_defaults, waiting_jobs
 from .conftest import BACKEND_DIR, World, wait_for_waiters
-from .database_support import create_database, create_row
+from .database_support import add_property, create_database, create_row
 from .messaging import create_channel, post
 from .migration_support import FORMS_REVISION, historical_downgrade, run_migration
 from .test_sharing import allow, page, publish
@@ -42,6 +44,9 @@ def head_revision() -> str:
     assert head is not None
     return head
 
+
+BEFORE_ROW_AUTOMATIONS = "0232a25af531"
+ROW_AUTOMATIONS = "9bb0b37eac17"
 
 INSERT_SITE = text("""
     INSERT INTO public_sites (
@@ -175,6 +180,141 @@ def _diff(connection: Connection) -> list:
 
 
 async def test_migrations_match_the_models() -> None:
+    async with engine.connect() as connection:
+        assert await connection.run_sync(_diff) == []
+
+
+async def test_row_automation_upgrade_scrubs_legacy_pause_reasons(world, db):
+    config = Config(BACKEND_DIR / "alembic.ini")
+    workspace = uuid.UUID(world.acme)
+    failures = AutomationRule(
+        workspace_id=workspace,
+        name="Summarise notes",
+        trigger={"type": "memory_item"},
+        action={"type": "summarise"},
+        pause_code="repeated_failures",
+        pause_reason=(
+            "Paused after 2 failed runs. Last error: The model provider failed: private text"
+        ),
+    )
+    owner = AutomationRule(
+        workspace_id=workspace,
+        name="Refresh a page",
+        trigger={"type": "page"},
+        action={"type": "summarise"},
+        pause_code="owner_lost_access",
+        pause_reason="The rule owner no longer has access.",
+    )
+    db.add_all([failures, owner])
+    await db.commit()
+
+    await asyncio.to_thread(command.downgrade, config, BEFORE_ROW_AUTOMATIONS)
+    await asyncio.to_thread(command.upgrade, config, ROW_AUTOMATIONS)
+
+    reasons = dict(
+        (
+            await db.execute(
+                select(AutomationRule.id, AutomationRule.pause_reason).where(
+                    AutomationRule.id.in_([failures.id, owner.id])
+                )
+            )
+        ).all()
+    )
+    assert reasons == {
+        failures.id: "Paused after repeated failures.",
+        owner.id: owner.pause_reason,
+    }
+
+
+async def test_row_automation_rollback_leaves_previous_scheduler_runnable(world, db):
+    await only_defaults(world.acme)
+    database = await create_database(world.owner, world.general)
+    due = (await add_property(world.owner, database, "Due", "date"))["id"]
+    modern = await create_rule(
+        world.owner,
+        world.acme,
+        name="Duplicate overdue rows",
+        project_id=world.general,
+        trigger={"type": "date_reached", "property": due},
+        action={
+            "type": "database_action",
+            "operation": "steps",
+            "database_id": database["id"],
+            "steps": [{"type": "duplicate_row"}],
+        },
+    )
+    legacy = await create_rule(
+        world.owner,
+        world.acme,
+        name="Create meeting tasks each hour",
+        project_id=world.general,
+        trigger={"type": "schedule", "every": "interval", "interval_minutes": 60},
+        action={
+            "type": "database_action",
+            "operation": "create_tasks_from_actions",
+            "database_id": database["id"],
+        },
+    )
+    workspace = uuid.UUID(world.acme)
+    mark_due = text("""
+        UPDATE automation_rules SET next_run_at = now() WHERE enabled AND workspace_id = :workspace
+    """)
+    await db.execute(mark_due, {"workspace": workspace})
+    assert await triggers.enqueue_due(db, workspace_id=workspace) == 2
+    await db.execute(mark_due, {"workspace": workspace})
+    await db.commit()
+
+    config = Config(BACKEND_DIR / "alembic.ini")
+    script = ScriptDirectory.from_config(config)
+    assert script.get_current_head() == ROW_AUTOMATIONS
+    assert script.get_revision(ROW_AUTOMATIONS).down_revision == BEFORE_ROW_AUTOMATIONS
+    await asyncio.to_thread(command.downgrade, config, "-1")
+    try:
+        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == (
+            BEFORE_ROW_AUTOMATIONS
+        )
+        due_rules = await db.execute(
+            text("""
+                SELECT id, action FROM automation_rules
+                WHERE workspace_id = :workspace AND enabled
+                      AND paused_at IS NULL AND next_run_at <= now()
+            """),
+            {"workspace": workspace},
+        )
+        [(rule_id, action)] = due_rules.all()
+        assert str(rule_id) == legacy["id"]
+        assert "steps" not in action
+        assert "filter" not in action
+        assert (
+            await db.scalar(
+                text("SELECT id FROM automation_rules WHERE id = :id"), {"id": modern["id"]}
+            )
+            is None
+        )
+        for relation in (
+            "automation_row_changes",
+            "automation_row_deadlines",
+            "ix_pages_deadline_scan",
+        ):
+            assert (
+                await db.scalar(text("SELECT to_regclass(:relation)"), {"relation": relation})
+                is None
+            )
+        columns = await db.scalars(
+            text("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_name IN ('automation_rules', 'automation_runs')
+                  AND (column_name = 'definition_revision' OR column_name LIKE 'deadline_%')
+            """)
+        )
+        assert columns.all() == []
+        jobs = await waiting_jobs()
+        assert {job["args"]["rule_id"] for job in jobs} == {modern["id"], legacy["id"]}
+        assert all("revision" not in job["args"] for job in jobs)
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
     async with engine.connect() as connection:
         assert await connection.run_sync(_diff) == []
 

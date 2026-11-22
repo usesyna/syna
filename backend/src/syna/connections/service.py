@@ -191,7 +191,11 @@ async def get_connection(
 ) -> Connection:
     """A connection the caller can see, or can manage with ``manage``; 404 otherwise."""
     connection = await session.get(
-        Connection, connection_id, with_for_update=lock, populate_existing=lock
+        Connection,
+        connection_id,
+        # Allow an automation's separate receipt transaction to reference the connection.
+        with_for_update={"key_share": True} if lock else None,
+        populate_existing=lock,
     )
     if connection is None:
         raise _not_found()
@@ -911,7 +915,7 @@ async def run_action(
     raises ``ConnectionFailure`` carrying the problem, after the failure event is
     emitted, so the caller commits before letting it through.
     """
-    connection = await get_connection(session, principal, connection_id)
+    connection = await get_connection(session, principal, connection_id, lock=True)
     await permissions.require_project_access(session, principal, connection.project_id, Role.EDITOR)
     if connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR):
         raise _conflict("Actions are available once the connection is active")

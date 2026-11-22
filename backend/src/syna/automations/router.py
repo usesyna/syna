@@ -24,6 +24,7 @@ from syna.automations.schemas import (
     AutomationRunOut,
     AutomationRunPage,
     AutomationRunQueued,
+    RowAutomationChangeOut,
 )
 from syna.db import SessionDep
 from syna.memory.schemas import MemoryItemOut, rule_ids_of
@@ -325,3 +326,85 @@ async def detach_living_block(
     await service.detach_living_block(session, principal, page_id, rule_id)
     await session.commit()
     await living.detach_block(page_id, rule_id)
+
+
+@router.get("/databases/{database_id}/automation-rules", responses=errors.responses(404))
+async def list_database_automation_rules(
+    database_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[AutomationRuleOut]:
+    from syna.databases.access import get_database
+
+    found = await get_database(session, principal, database_id)
+    ready = await service.model_configured(session, found.page.workspace_id)
+    return [
+        service.rule_out(rule, ready)
+        for rule in await service.list_rules(
+            session, principal, found.page.workspace_id, database_id=database_id
+        )
+    ]
+
+
+@router.post(
+    "/database-rows/{row_id}/buttons/{property_id}/click",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=errors.responses(404, 409),
+)
+async def click_database_row_button(
+    row_id: uuid.UUID, property_id: str, principal: PrincipalDep, session: SessionDep
+) -> None:
+    from syna import events
+    from syna.databases.access import get_database, get_row
+    from syna.databases.properties import PropertyType, Schema
+    from syna.errors import ApiError
+    from syna.pages.service import lock_tree
+
+    permissions.ensure_browser_session(principal)
+    row = await get_row(session, principal, row_id, permissions.Role.EDITOR)
+    await lock_tree(session, row.page.project_id)
+    row = await get_row(session, principal, row_id, permissions.Role.EDITOR)
+    found = await get_database(session, principal, row.database_id, permissions.Role.EDITOR)
+    prop = Schema(found.database.properties).get(property_id)
+    if prop is None or prop.type is not PropertyType.BUTTON:
+        raise ApiError(404, "database_property.not_found", "Button property not found.")
+    await events.emit(
+        session,
+        "database_row.click_button",
+        workspace_id=row.page.workspace_id,
+        target_type="database_row",
+        target_id=row_id,
+        actor_user_id=principal.user_id,
+        metadata={"database_id": found.id, "property_id": property_id},
+        payload={
+            "database_id": found.id,
+            "property": property_id,
+            "version": uuid.uuid4().hex[:16],
+        },
+    )
+    await session.commit()
+
+
+@router.get("/database-rows/{row_id}/automation-history", responses=errors.responses(404))
+async def list_database_row_automation_history(
+    row_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[RowAutomationChangeOut]:
+    from syna.automations.row_history import history
+
+    return await history(session, principal, row_id)
+
+
+@router.post(
+    "/database-rows/{row_id}/automation-history/{change_id}/{decision}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=errors.responses(404, 409),
+)
+async def review_database_row_automation_change(
+    row_id: uuid.UUID,
+    change_id: uuid.UUID,
+    decision: Literal["confirm", "dismiss", "undo"],
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> None:
+    from syna.automations.row_history import review
+
+    await review(session, principal, row_id, change_id, decision)
+    await session.commit()

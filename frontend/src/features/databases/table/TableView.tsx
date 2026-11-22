@@ -52,6 +52,8 @@ import { cn } from '@/lib/cn'
 import { useToastHandle } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { fetchRow, flattenRows, useCalculations, useRows } from '../api'
+import { RowButton } from '../automation/RowButton'
+import { AutomationPreviewContext } from '../automation/preview'
 import { CellDisplay } from '../components/CellDisplay'
 import { SubpagesCell } from '../components/SubpagesCell'
 import { CellEditor, isInlineType } from '../components/CellEditor'
@@ -2044,6 +2046,7 @@ const TableRow = memo(function TableRow({
   const { t } = useTranslation('databases')
   const { database, cells, openRow } = useDatabaseContext()
   const open = useContext(OpenRowContext) === row.id
+  const simulated = useContext(AutomationPreviewContext).get(row.id)
   const slice = parseSlice(useRowSlice(api.store, index))
   const { columns, template, canEdit, phone } = api
   const preview = useGridState(api.store, (state) => state.fill?.preview.get(index))
@@ -2060,11 +2063,12 @@ const TableRow = memo(function TableRow({
       data-row-id={row.id}
       data-database-row-id={row.id}
       data-row-open={open || undefined}
+      data-automation-preview={simulated ? '' : undefined}
       data-index={measureRow ? index : undefined}
       className={cn(
         'group/row grid border-b border-border bg-surface transition-colors duration-(--duration-fast)',
         api.variableHeight || editingInline ? 'min-h-9' : 'h-9',
-        selected || open ? 'bg-secondary-soft' : 'hover:bg-subtle',
+        selected || open || simulated ? 'bg-secondary-soft' : 'hover:bg-subtle',
       )}
       style={{
         ...(top === undefined
@@ -2105,6 +2109,12 @@ const TableRow = memo(function TableRow({
         const isEditing =
           canEdit && editor?.snapshot.prop.id === prop.id && editor.snapshot.prop.type === prop.type
         const future = preview?.get(col)
+        const forecast = simulated && Object.hasOwn(simulated.values, prop.id)
+        const suggestion =
+          row.automation_suggestions && Object.hasOwn(row.automation_suggestions, prop.id)
+        const suggestedValue = forecast
+          ? simulated.values[prop.id]
+          : row.automation_suggestions?.[prop.id]
         const inline = isEditing && editingInline
         const copied = slice.copied && inRange(slice.copied, index, col)
         const showHandle = canEdit && col === slice.handle
@@ -2154,7 +2164,18 @@ const TableRow = memo(function TableRow({
                 {row.icon}
               </span>
             ) : null}
-            {inline ? null : prop.type === 'sub_pages' ? (
+            {inline ? null : prop.type === 'button' ? (
+              <RowButton rowId={row.id} property={prop} enabled={canEdit} />
+            ) : (forecast || suggestion) && !isEditing ? (
+              <span className="flex min-w-0 items-center gap-1 rounded-xs border border-dashed border-secondary/60 px-1 text-secondary-text">
+                <span className="sr-only">{t('automation.previewValue')}</span>
+                {suggestedValue == null ? (
+                  t('automation.emptyValue')
+                ) : (
+                  <CellDisplay prop={prop} value={suggestedValue} ctx={cells} />
+                )}
+              </span>
+            ) : prop.type === 'sub_pages' ? (
               <SubpagesCell row={row} value={value} />
             ) : (
               <CellDisplay

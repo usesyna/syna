@@ -248,6 +248,7 @@ class DatabaseRowOut(BaseModel):
     updated_by_id: uuid.UUID | None
     trashed_at: datetime | None
     public_form_submission: bool = False
+    automation_suggestions: dict[str, Any] = Field(default_factory=dict)
     values: dict[str, Any]
 
 

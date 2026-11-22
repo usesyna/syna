@@ -22,10 +22,10 @@ import uuid
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import derived, events, jobs
+from syna import derived, events
 from syna.automations import living
 from syna.automations.actions import inputs_in_scope, page_scope
-from syna.automations.engine import RUN_TASK, job_key
+from syna.automations.engine import enqueue_run
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.automations.origin import rule_writes
 from syna.memory import service as memory
@@ -117,14 +117,7 @@ async def blank(
         )
     rule = await session.get(AutomationRule, binding.rule_id) if refresh else None
     if rule is not None:
-        await jobs.enqueue(
-            session,
-            RUN_TASK,
-            idempotency_key=job_key(rule, "manual"),
-            rule_id=rule.id,
-            trigger="manual",
-            key=str(uuid.uuid4()),
-        )
+        await enqueue_run(session, rule, "manual", key=str(uuid.uuid4()))
     await session.flush()
 
 

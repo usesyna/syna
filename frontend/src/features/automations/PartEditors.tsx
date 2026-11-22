@@ -162,7 +162,7 @@ export function TriggerEditor({
   if (draft.action.type === 'database_action' && trigger.type === 'property_changed')
     return <p>{t('database.propertyChanged')}</p>
   const types: {
-    value: Exclude<TriggerType, 'property_changed'>
+    value: Extract<TriggerType, 'memory_item' | 'page' | 'schedule' | 'manual'>
     icon: ReactNode
     disabled?: boolean
   }[] = [
@@ -177,7 +177,8 @@ export function TriggerEditor({
         label={t('editor.trigger.label')}
         value={trigger.type}
         onChange={(type) => {
-          if (type !== 'property_changed') setTrigger(defaultTrigger(type))
+          if (type === 'memory_item' || type === 'page' || type === 'schedule' || type === 'manual')
+            setTrigger(defaultTrigger(type))
         }}
         options={types.map((type) => ({
           ...type,

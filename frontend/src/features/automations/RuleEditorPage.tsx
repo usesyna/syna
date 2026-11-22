@@ -2,7 +2,7 @@ import { Plus, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe, useProjects } from '@/api/hooks'
@@ -18,6 +18,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Input, Select } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { pagePaths } from '@/features/pages/paths'
 import { useMembers } from '@/features/people/api'
 import { ToolPage } from '@/features/shell/ToolPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
@@ -77,6 +78,14 @@ export function RuleEditorPage() {
   }
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
   if (rule.data && !rule.data.can_edit) return <NoAccess rule={rule.data} />
+  const editing = rule.data
+  if (editing?.action.type === 'database_action' && editing.action.operation === 'steps') {
+    const project = projects.data.find((project) => project.id === editing.project_id)
+    if (project) {
+      const path = pagePaths.page(workspace.slug, project.slug, editing.action.database_id)
+      return <Navigate replace to={`${path}?automations=panel&automationRule=${editing.id}`} />
+    }
+  }
   const scopes = ruleScopes(workspace, projects.data)
   if (!rule.data && scopes.length === 0) return <NoAccess />
   return (

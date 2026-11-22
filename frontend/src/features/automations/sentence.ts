@@ -45,7 +45,9 @@ export function modeOf(rule: Pick<RuleShape, 'trigger' | 'action'>): Mode {
   if (
     rule.trigger.type === 'memory_item' ||
     rule.trigger.type === 'page' ||
-    rule.trigger.type === 'property_changed'
+    rule.trigger.type === 'property_changed' ||
+    rule.trigger.type === 'row_created' ||
+    rule.trigger.type === 'button_clicked'
   )
     return 'event'
   return isItemAction(rule.action.type) ? 'batch' : 'scheduled'
@@ -121,6 +123,12 @@ export function triggerText(rule: RuleShape, ctx: SentenceContext): string {
   switch (trigger.type) {
     case 'property_changed':
       return t('database.propertyChanged')
+    case 'row_created':
+      return t('database.rowCreated')
+    case 'date_reached':
+      return t('database.dateReached')
+    case 'button_clicked':
+      return t('database.buttonClicked')
     case 'memory_item': {
       const events = trigger.events ?? ['created', 'updated']
       const key =

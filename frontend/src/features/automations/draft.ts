@@ -31,7 +31,9 @@ export const EMPTY_CONDITIONS: Conditions = {
   text_contains: null,
 }
 
-export function defaultTrigger(type: Exclude<TriggerType, 'property_changed'>): Trigger {
+export function defaultTrigger(
+  type: Extract<TriggerType, 'memory_item' | 'page' | 'schedule' | 'manual'>,
+): Trigger {
   switch (type) {
     case 'memory_item':
       return { type, events: ['created', 'updated'], debounce_seconds: 30 }
