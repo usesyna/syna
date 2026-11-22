@@ -227,7 +227,7 @@ export function Conversations({
     filter === ALL ? t('list.filterAll') : label(workspaces.find((item) => item.id === filter)!)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-(--topbar-height) shrink-0 items-center gap-1 pr-2 pl-4">
         <h2 className="mr-auto font-display text-lg font-semibold tracking-heading">
           {t('list.title')}

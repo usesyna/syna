@@ -413,7 +413,7 @@ export function AskPage() {
           <aside
             id="ask-history"
             aria-label={t('list.title')}
-            className="sticky top-(--topbar-height) flex h-[calc(100dvh-var(--topbar-height)-2*var(--shell-gap))] w-64 shrink-0 self-start border-r border-border bg-subtle xl:w-72"
+            className="sticky top-(--topbar-height) flex h-[calc(100dvh-var(--topbar-height)-2*var(--shell-gap))] w-64 shrink-0 self-start overflow-hidden border-r border-border bg-subtle xl:w-72"
           >
             {list}
           </aside>
