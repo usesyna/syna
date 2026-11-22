@@ -288,9 +288,6 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     'membership.removed',
     () => void queryClient.resetQueries({ queryKey: globalKeys.all }),
   )
-  useRealtime<{ resumed: boolean }>('hello', ({ resumed }) => {
-    if (resumed) void queryClient.resetQueries({ queryKey: globalKeys.all })
-  })
   useRealtime(RESYNC, () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
 
   useRealtime<{ message: Message }>('message.created', ({ message }) => {

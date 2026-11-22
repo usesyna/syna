@@ -4,6 +4,15 @@ import { addMember, createWorkspace, signInAdmin, signedIn } from './support'
 
 test.use({ reducedMotion: 'reduce' })
 
+const previousLanguages = new WeakMap<Page, string | null>()
+test.afterEach(async ({ page }) => {
+  if (!previousLanguages.has(page)) return
+  const restored = await page.request.patch('/api/v1/auth/me', {
+    data: { language: previousLanguages.get(page) },
+  })
+  expect(restored.ok()).toBe(true)
+})
+
 const heading = 'Previous heading'
 const selection = 'Selected words'
 const paragraph = `${selection} stay selected.`
@@ -66,6 +75,9 @@ for (const scenario of scenarios) {
     browser,
   }) => {
     await signInAdmin(page.request)
+    const me = await page.request.get('/api/v1/auth/me')
+    expect(me.ok()).toBe(true)
+    previousLanguages.set(page, (await me.json()).user.language)
     const profile = await page.request.patch('/api/v1/auth/me', {
       data: { language: scenario.language },
     })

@@ -159,8 +159,8 @@ test('first run explains conversations, then a channel is created and a post arr
   await dialog.getByRole('textbox', { name: 'Name' }).fill('launch')
   await expect(dialog.getByText('Everyone in Atlas up to Internal.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Create channel' }).click()
-  await expect(ada1).toHaveURL(/\/c\/[0-9a-f-]{36}$/)
-  channelId = ada1.url().split('/c/')[1]!
+  await expect(ada1).toHaveURL(/\/messages\/[0-9a-f-]{36}$/)
+  channelId = new URL(ada1.url()).pathname.split('/').at(-1)!
   await expect(ada1.getByRole('heading', { name: '#launch' })).toBeVisible()
 
   // Margaret joins, then waits elsewhere in the app.

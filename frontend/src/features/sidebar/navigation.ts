@@ -199,6 +199,7 @@ export function useSidebarContents(
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
     let navigationChanged = false
+    let favouritesChanged = false
     const stop = client.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return
       const [domain, group] = event.query.queryKey
@@ -213,6 +214,7 @@ export function useSidebarContents(
         (event.action.type === 'success' && event.action.manual)
       ) {
         navigationChanged ||= domain !== 'messaging'
+        favouritesChanged ||= domain === 'favourites'
         clearTimeout(timer)
         timer = setTimeout(() => {
           void client.invalidateQueries({
@@ -220,9 +222,10 @@ export function useSidebarContents(
               ? ['sidebar', 'contents']
               : ['sidebar', 'contents', 'conversations'],
           })
-          if (navigationChanged)
+          if (favouritesChanged)
             void client.invalidateQueries({ queryKey: ['global-messages', 'list'] })
           navigationChanged = false
+          favouritesChanged = false
         }, 100)
       }
     })

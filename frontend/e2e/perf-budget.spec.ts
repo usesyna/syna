@@ -148,7 +148,7 @@ test('cold routes stay within their startup budgets', async ({ browser, request 
       path: `${projectPath}/whiteboards/${board.id}`,
       selector: '.excalidraw .interactive',
     },
-    { name: 'Messages', path: `${home}/c/${channel.id}`, text: 'Performance message' },
+    { name: 'Messages', path: `/messages/${channel.id}`, text: 'Performance message' },
   ] satisfies ColdRoute[]
 
   for (const route of routes) {

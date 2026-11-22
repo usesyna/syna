@@ -124,11 +124,21 @@ test('the table revalidates rows after an edit delivered while its code loads', 
     const screen = await holdChunk(page, 'DatabaseScreen')
     const hello = realtimeEvent(page, 'hello')
     const edited = realtimeEvent(page, 'database_row.updated')
+    const metadata = defer()
+    await page.route(
+      `**/api/v1/pages/${database.id}`,
+      async (route) => {
+        await metadata.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
     const prefetched = page.waitForResponse(`**/api/v1/databases/${database.id}/query`)
     await page.goto(`${projectPath}/pages/${database.id}`, { waitUntil: 'commit' })
+    await hello
+    metadata.resolve()
     await screen.blocked
     expect(await (await prefetched).json()).toMatchObject({ rows: [{ title: 'Before live edit' }] })
-    await hello
     const changed = await request.patch(`/api/v1/database-rows/${row.id}`, {
       data: { title: 'After live edit', base_version: row.version },
     })
@@ -145,7 +155,7 @@ test('a message sent after startup prefetch arrives when Messages and realtime o
   browser,
   request,
 }) => {
-  const { project, home } = await fixture(request, 'messages')
+  const { project } = await fixture(request, 'messages')
   const channel = await create<{ id: string }>(request, `/projects/${project.id}/channels`, {
     name: 'startup-messages',
   })
@@ -154,12 +164,12 @@ test('a message sent after startup prefetch arrives when Messages and realtime o
   const context = await signedIn(browser, ada)
   try {
     const page = await context.newPage()
-    const screen = await holdChunk(page, 'ConversationPage')
+    const screen = await holdChunk(page, 'MessagesPage')
     const connect = await holdRealtime(page)
-    const prefetched = page.waitForResponse((response) =>
-      new URL(response.url()).pathname.endsWith(messages),
+    const prefetched = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === `/api/v1/global-messages${messages}`,
     )
-    await page.goto(`${home}/c/${channel.id}`, { waitUntil: 'commit' })
+    await page.goto(`/messages/${channel.id}`, { waitUntil: 'commit' })
     await screen.blocked
     expect(await (await prefetched).json()).toMatchObject({
       items: [{ body: 'Read during prefetch' }],
@@ -273,7 +283,7 @@ test('files dropped on Messages while the composer loads are attached when it op
   browser,
   request,
 }) => {
-  const { project, home } = await fixture(request, 'drop')
+  const { project } = await fixture(request, 'drop')
   const channel = await create<{ id: string }>(request, `/projects/${project.id}/channels`, {
     name: 'startup-file-drop',
   })
@@ -282,7 +292,7 @@ test('files dropped on Messages while the composer loads are attached when it op
   try {
     const page = await context.newPage()
     const composer = await holdChunk(page, 'Composer')
-    await page.goto(`${home}/c/${channel.id}`, { waitUntil: 'commit' })
+    await page.goto(`/messages/${channel.id}`, { waitUntil: 'commit' })
     await composer.blocked
     const log = page.getByRole('log')
     await expect(log.getByText('Drop here')).toBeVisible()

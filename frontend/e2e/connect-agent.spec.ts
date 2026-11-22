@@ -225,12 +225,17 @@ test('an existing token explains recovery and offers to create one instead', asy
 })
 
 test('a token is revoked after a confirmation', async () => {
+  const activity = await context.request.get('/api/v1/mcp/activity')
+  expect(activity.ok()).toBe(true)
+  const { revoked_tokens } = await activity.json()
   await page.goto('/settings/you/tokens')
   await page.getByRole('button', { name: 'Docs reader', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Latest writes' })).toBeVisible()
   await page.getByRole('button', { name: 'Revoke Docs reader' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke token' }).click()
   await expect(page.getByRole('button', { name: 'Docs reader', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: '1 revoked', exact: true }).click()
+  await page
+    .getByRole('button', { name: `${revoked_tokens.length + 1} revoked`, exact: true })
+    .click()
   await expect(page.getByText('Docs reader', { exact: true })).toBeVisible()
 })

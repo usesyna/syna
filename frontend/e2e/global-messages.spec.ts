@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { APIResponse, BrowserContext } from '@playwright/test'
+import { signInAdmin } from './support'
 
 const password = 'global-messages-test'
 const peer = { email: 'marco@example.com', name: 'Marco Rossi', password }
@@ -47,16 +48,8 @@ test('global Messages keeps the selected workspace, merges history and respects 
   const visitor = await browser.newContext()
   const selectedPeer = await browser.newContext()
   try {
-    const ada = await data<Person>(
-      await owner.request.post('/api/v1/auth/setup', {
-        data: {
-          setup_token: 'e2e-setup-token',
-          email: 'ada@example.com',
-          name: 'Ada Lovelace',
-          password,
-        },
-      }),
-    )
+    await signInAdmin(owner.request)
+    const ada = await data<Person>(await owner.request.get('/api/v1/auth/me'))
     const acme = await data<Workspace>(
       await owner.request.post('/api/v1/workspaces', { data: { name: 'Acme' } }),
     )

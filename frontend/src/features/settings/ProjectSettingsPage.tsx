@@ -119,7 +119,7 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
         <ProjectMembers project={project} />
       )}
       <ExportSection workspaceId={project.workspace_id} project={project} />
-      <ProjectTrashSection key={project.id} project={project} />
+      <ProjectTrashSection key={`trash-${project.id}`} project={project} />
     </>
   )
 }

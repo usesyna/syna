@@ -28,14 +28,14 @@ export const databaseKeys = {
     ['databases', databaseId, 'picker', search] as const,
 }
 
-export function databaseQueryOptions(databaseId: string) {
+export function databaseQueryOptions(databaseId: string, { prefetch = false } = {}) {
   return queryOptions({
     queryKey: databaseKeys.detail(databaseId),
-    queryFn: ({ signal }) =>
+    queryFn: (context) =>
       unwrap(
         api.GET('/api/v1/databases/{database_id}', {
           params: { path: { database_id: databaseId } },
-          signal,
+          signal: prefetch ? undefined : context.signal,
         }),
       ),
     staleTime: 15_000,

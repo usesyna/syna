@@ -31,11 +31,12 @@ export function useGlobalConversations(filters: Filters) {
   return useInfiniteQuery({
     queryKey: [...globalKeys.lists, filters],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) =>
+    // Keep an in-flight page available while the shell remounts its sidebar.
+    queryFn: (context) =>
       unwrap(
         api.GET('/api/v1/global-messages/conversations', {
-          params: { query: { ...filters, cursor: pageParam } },
-          signal,
+          params: { query: { ...filters, cursor: context.pageParam } },
+          signal: filters.sidebar ? undefined : context.signal,
         }),
       ),
     getNextPageParam: (page) => page.next_cursor ?? undefined,
@@ -52,12 +53,17 @@ export function fetchGlobalThread(id: string, signal?: AbortSignal) {
   )
 }
 
+export function globalThreadQuery(id: string, { prefetch = false } = {}) {
+  return {
+    queryKey: globalKeys.thread(id),
+    queryFn: (context: { signal: AbortSignal }) =>
+      fetchGlobalThread(id, prefetch ? undefined : context.signal),
+    staleTime: 60_000,
+  }
+}
+
 export function useGlobalThread(id: string | undefined) {
-  return useQuery({
-    queryKey: globalKeys.thread(id ?? ''),
-    enabled: Boolean(id),
-    queryFn: ({ signal }) => fetchGlobalThread(id!, signal),
-  })
+  return useQuery({ ...globalThreadQuery(id ?? ''), enabled: Boolean(id) })
 }
 
 export function useCommonWorkspaces(personId: string | undefined, enabled = true) {

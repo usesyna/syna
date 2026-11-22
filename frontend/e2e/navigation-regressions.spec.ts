@@ -55,6 +55,7 @@ test('a public channel favourite opens without waiting for sidebar conversations
       const requested = page.waitForRequest((req) => isCurrent(new URL(req.url())))
       await shortcut.click()
       await requested
+      await expect(page).toHaveURL(new RegExp(`/messages/${channel.id}$`))
       await expect(shortcut).toBeVisible()
       await expect(favourites.getByRole('link', { name: 'Operations, Project' })).toBeVisible()
       await expect(sidebar.getByRole('link', { name: 'Operations', exact: true })).toBeVisible()
@@ -114,11 +115,11 @@ test('All messages includes ordinary channels from both spaces and Solo scopes d
     const main = page.getByRole('main')
     await expect(main.getByRole('link', { name: /#first-channel/ })).toHaveAttribute(
       'href',
-      `/w/${first.slug}/c/${firstChannel.id}`,
+      `/messages/${firstChannel.id}?list=1`,
     )
     await expect(main.getByRole('link', { name: /#second-channel/ })).toHaveAttribute(
       'href',
-      `/w/${second.slug}/c/${secondChannel.id}`,
+      `/messages/${secondChannel.id}?list=1`,
     )
     await expect(main.getByRole('link', { name: /Navigation Peer/ })).toHaveCount(1)
 

@@ -9,7 +9,7 @@ test('keeps the mixed list when opening a project and remembers its own order', 
   const acme = await createWorkspace(request, 'North Studio', 'north-studio')
   const south = await createWorkspace(request, 'South Studio', 'south-studio')
   for (const [workspace, name] of [
-    [acme, 'Atlas'],
+    [acme, 'North Atlas'],
     [south, 'Orion'],
   ] as const) {
     const result = await request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
@@ -22,10 +22,11 @@ test('keeps the mixed list when opening a project and remembers its own order', 
   await page.goto('/w/north-studio')
   const sidebar = page.getByRole('complementary', { name: 'Workspace' })
   const filter = sidebar.getByRole('searchbox', { name: 'Filter projects' })
+  const atlas = sidebar.getByRole('link', { name: 'North Atlas', exact: true })
   await filter.fill('south studio')
   const orion = sidebar.getByRole('link', { name: 'Orion', exact: true })
   await expect(orion).toBeVisible()
-  await expect(sidebar.getByRole('link', { name: 'Atlas', exact: true })).toHaveCount(0)
+  await expect(atlas).toHaveCount(0)
   await orion.click()
   await expect(page).toHaveURL(/\/w\/south-studio\/p\/orion$/)
   await expect(
@@ -40,20 +41,22 @@ test('keeps the mixed list when opening a project and remembers its own order', 
   await saved
   await page.reload()
   await expect(sidebar.getByRole('link', { name: 'Orion', exact: true })).toBeVisible()
-  await expect(sidebar.locator('a[href*="/p/"]').first()).toHaveAccessibleName('Orion')
+  await expect(
+    sidebar.locator('#sidebar-section-projects a[href*="/p/"]').first(),
+  ).toHaveAccessibleName('Orion')
   await page.getByRole('button', { name: 'Only South Studio', exact: true }).click()
-  await expect(sidebar.getByRole('link', { name: 'Atlas', exact: true })).toHaveCount(0)
+  await expect(atlas).toHaveCount(0)
   await page.keyboard.press('Alt+0')
-  await expect(sidebar.getByRole('link', { name: 'Atlas', exact: true })).toBeVisible()
+  await expect(atlas).toBeVisible()
 
   await sidebar.getByRole('button', { name: 'Create something' }).click()
   const picker = page.getByRole('dialog')
-  await picker.getByRole('searchbox').fill('Atlas')
-  await expect(picker.getByRole('radio', { name: /Atlas North Studio/ })).toBeChecked()
+  await picker.getByRole('searchbox').fill('North Atlas')
+  await expect(picker.getByRole('radio', { name: /North Atlas North Studio/ })).toBeChecked()
   await picker.getByRole('button', { name: 'Create page' }).click()
-  await expect(page).toHaveURL(/\/w\/north-studio\/p\/atlas\/pages\//)
+  await expect(page).toHaveURL(/\/w\/north-studio\/p\/north-atlas\/pages\//)
   await sidebar.getByRole('button', { name: 'Create something' }).click()
-  await expect(picker.getByRole('radio', { name: /Atlas North Studio/ })).toBeChecked()
+  await expect(picker.getByRole('radio', { name: /North Atlas North Studio/ })).toBeChecked()
   await context.close()
 })
 

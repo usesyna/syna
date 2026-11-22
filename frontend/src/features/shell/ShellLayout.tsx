@@ -21,7 +21,7 @@ import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { useNavigationIntent } from '@/app/useNavigationIntent'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
-import type { Workspace } from '@/api/hooks'
+import type { Me, Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
@@ -32,7 +32,9 @@ import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
 import { withConversations } from '@/features/conversations/PaletteConversations'
+import { useGlobalThread } from '@/features/conversations/global/api'
 import { useSidebarContents } from '@/features/sidebar/navigation'
+import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
 import { useSidebarConversations } from '@/features/conversations/sidebar/useSidebarConversations'
 import { SidebarMessages } from '@/features/sidebar/SidebarMessages'
 import { CreateDestination, createWorkspaces } from '@/features/sidebar/CreateDestination'
@@ -125,6 +127,12 @@ const GUEST_COMMANDS = /^(conversations-|toggle-sidebar$|account$|sign-out$)/
 
 /** The signed-in app: sidebar, top bar and the page of the current route. */
 export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => void }) {
+  const me = useMe().data
+  // A session can end while the router is still rendering the signed-in route.
+  return me ? <SignedInShell key={me.user.id} me={me} preloadRoute={preloadRoute} /> : null
+}
+
+function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: string) => void }) {
   useNavigationIntent(preloadRoute)
   const { t } = useTranslation()
   const { t: tTasks } = useTranslation('tasks')
@@ -132,11 +140,10 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
   const { t: tShell } = useTranslation('shell')
   const { t: tWhiteboards } = useTranslation('whiteboards')
   const { t: tFiles } = useTranslation('files')
-  const { workspace: slug } = useParams()
+  const { workspace: slug, conversationId } = useParams()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const notify = useToast()
-  const me = useMe().data!
   const label = useWorkspaceLabel()
   const signOut = useSignOut()
   useSyncLanguage()
@@ -155,13 +162,21 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
     !/\/c\/(unread|threads|scheduled|saved)\/?$/.test(pathname)
   const fromUrl = slug && !legacyThread ? workspaces.find((item) => item.slug === slug) : undefined
   const workspace: Workspace | undefined = fromUrl ?? landingWorkspace(workspaces)
+  const inMessages = pathname.startsWith('/messages/')
+  const messageThread = useGlobalThread(inMessages ? conversationId : undefined)
+  const controlWorkspace =
+    fromUrl ?? workspaces.find((item) => item.id === messageThread.data?.target.workspace_id)
   const modeKey = sidebarModeKey(me.user.id)
-  const [solo, setSolo] = useState(() => readSoloSidebar(me.user.id))
+  const [{ solo }, setMode] = useState(() => ({ solo: readSoloSidebar(me.user.id) }))
   const selectMode = useCallback(
     (id: string, stay = false) => {
       const target = workspaces.find((w) => w.id === id)
       if (id !== 'all' && !target) return
-      setSolo(Boolean(target))
+      if (target && stay) {
+        rememberWorkspace(target.slug)
+        rememberRecentWorkspace(target.slug)
+      }
+      setMode({ solo: Boolean(target) })
       try {
         localStorage.setItem(modeKey, target ? 'solo' : 'all')
       } catch {
@@ -181,7 +196,9 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
     workspaces,
     me.user.id,
     solo ? workspace?.id : undefined,
-    /\/c\/([0-9a-f-]{36})(?:\/|$)/i.exec(pathname)?.[1],
+    (inMessages || legacyThread) && conversationId && /^[0-9a-f-]{36}$/i.test(conversationId)
+      ? conversationId
+      : undefined,
   )
   const navigationWorkspace = solo
     ? workspace
@@ -295,7 +312,8 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
   const whiteboardCommands = useWhiteboardCommands(workspace, pathname, paletteOpen)
   const whiteboards = useWhiteboardCreator(workspace)
   const importCommands = useImportCommands(workspace, pathname)
-  useAskShortcut(navigationWorkspace?.slug, !solo)
+  const askWorkspace = workspace?.role === 'guest' ? navigationWorkspace : workspace
+  useAskShortcut(askWorkspace?.slug, !solo)
   const automationShell = useAutomationShell(workspace, pathname)
   const captureShell = useCaptureShell()
   const inboxCounts = useInboxCounts()
@@ -373,11 +391,14 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
         }))
     : []
 
-  const nav: SidebarNavItem[] = toolEntries.map((entry) => ({
-    ...entry,
-    href: !solo && entry.id === 'ask' ? entry.href + '?scope=all' : entry.href,
-    current: isCurrentTool(entry, pathname),
-  }))
+  const nav: SidebarNavItem[] = toolEntries.map((entry) => {
+    const href = entry.id === 'ask' && askWorkspace ? paths.ask(askWorkspace.slug) : entry.href
+    return {
+      ...entry,
+      href: !solo && entry.id === 'ask' ? href + '?scope=all' : href,
+      current: isCurrentTool({ ...entry, href }, pathname),
+    }
+  })
 
   const sidebarProjects: SidebarProject[] = contents.projects.map((project) => {
     const home = workspaces.find((w) => w.id === project.workspace_id)!
@@ -463,7 +484,9 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
         const query = new URLSearchParams()
         if (!solo) query.set('scope', 'all')
         if (search) query.set('q', search)
-        void navigate(paths.ask(navWs) + (query.size ? '?' + query.toString() : ''))
+        void navigate(
+          paths.ask(askWorkspace?.slug ?? ws) + (query.size ? '?' + query.toString() : ''),
+        )
       },
     },
     ...(phone
@@ -636,11 +659,23 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
                   onCreateWorkspace={() => setCreatingWorkspace(true)}
                   nav={nav}
                   conversations={
-                    <SidebarMessages
-                      workspace={workspace}
-                      scope={scope ?? workspace.id}
-                      me={me.user.id}
-                    />
+                    solo ? (
+                      <ConversationsSection
+                        workspace={workspace}
+                        conversations={soloConversations}
+                      />
+                    ) : (
+                      <SidebarMessages
+                        workspace={
+                          workspace.kind === 'company'
+                            ? workspace
+                            : (navigationWorkspace ?? workspace)
+                        }
+                        workspaces={workspaces}
+                        scope={scope ?? workspace.id}
+                        me={me.user.id}
+                      />
+                    )
                   }
                   favourites={
                     !solo ? (
@@ -682,21 +717,21 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
             topBar={
               <TopBar
                 workspaceControl={
-                  fromUrl && (
+                  controlWorkspace && (
                     <button
-                      title={ts('solo', { name: workspaceName })}
-                      aria-label={ts('solo', { name: workspaceName })}
-                      onClick={() => selectMode(workspace.id, true)}
+                      title={ts('solo', { name: label(controlWorkspace) })}
+                      aria-label={ts('solo', { name: label(controlWorkspace) })}
+                      onClick={() => selectMode(controlWorkspace.id, true)}
                       className="flex shrink-0 items-center gap-1 rounded-sm px-1 text-xs text-fg-muted hover:bg-glass-hover"
                     >
                       <Avatar
-                        name={workspaceName}
-                        icon={workspace.icon}
+                        name={label(controlWorkspace)}
+                        icon={controlWorkspace.icon}
                         size="xs"
                         shape="square"
                         decorative
                       />
-                      <span className="hidden lg:inline">{workspaceName}</span>
+                      <span className="hidden lg:inline">{label(controlWorkspace)}</span>
                     </button>
                   )
                 }

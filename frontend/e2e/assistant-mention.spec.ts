@@ -168,7 +168,7 @@ test('the @ menu offers Syna first; the thread shows it answering, then the answ
   hold()
   await page.keyboard.press('Enter')
   // The asker's thread opens at once, where the answer will be written.
-  await expect(page).toHaveURL(/\/t\//)
+  await expect(page).toHaveURL(new RegExp(`/messages/${lab.channel}\\?thread=[0-9a-f-]{36}$`))
   const thread = page.getByRole('complementary', { name: 'Thread' })
   const answering = thread.getByRole('status').filter({ hasText: 'Syna is answering…' })
   await expect(answering).toBeVisible()
@@ -201,7 +201,7 @@ test('"@Syna" typed in full asks too; without a model the reply says who can set
   await page.keyboard.type('@Syna when does 3.0 ship?', { delay: 10 })
   // The menu closed at the space: Enter sends.
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/\/t\//)
+  await expect(page).toHaveURL(new RegExp(`/messages/${bare.channel}\\?thread=[0-9a-f-]{36}$`))
   const thread = page.getByRole('complementary', { name: 'Thread' })
   const reply = thread.getByRole('article').filter({ hasText: "I can't answer yet" })
   await expect(reply).toBeVisible({ timeout: 30_000 })

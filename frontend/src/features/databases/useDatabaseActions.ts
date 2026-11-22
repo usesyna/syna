@@ -387,6 +387,8 @@ export function useDatabaseActions(database: Database) {
       if (
         before &&
         !savesFilter &&
+        // Chart queries calculate from the saved view, so publish its new config after saving.
+        !body.config?.chart &&
         !body.repair_missing_properties &&
         !body.move_visible_property &&
         !body.set_property_visibility &&

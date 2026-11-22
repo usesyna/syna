@@ -511,7 +511,10 @@ function WorkspaceSwitcher({
           <ChevronsUpDown aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <DropdownMenuContent
+        align="start"
+        className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
+      >
         <DropdownMenuLabel>{t('shell.workspaces')}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={workspace.id} onValueChange={(id) => onSelect?.(id)}>
           {unified && (

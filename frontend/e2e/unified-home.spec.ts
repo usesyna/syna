@@ -41,7 +41,11 @@ test('Home chips filter every section without changing sidebar mode', async ({
   await expect(queue.getByText('Personal clipping')).toHaveCount(0)
   await page.keyboard.press('z')
   await expect(queue.getByText('Personal clipping')).toBeVisible()
-  await filter.getByRole('button', { name: 'South Home', exact: true }).click()
+  const south = filter.getByRole('button', { name: 'South Home', exact: true })
+  if (!(await south.isVisible())) {
+    await filter.getByRole('button', { name: /^\+\d+$/ }).click()
+  }
+  await south.click()
   await expect(recent.getByText('Southern plan')).toBeVisible()
   await expect(favourites.getByText('Northern plan')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Morning briefing' })).not.toContainText(

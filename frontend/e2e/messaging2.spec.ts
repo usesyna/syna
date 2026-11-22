@@ -93,7 +93,7 @@ test('a mention rings the bell and the notification opens the message', async ()
   await shot(idaPage, 'notifications-centre')
 
   await centre.getByRole('link', { name: /mentioned you/ }).click()
-  await expect(idaPage).toHaveURL(new RegExp(`/c/${channelId}\\?message=${message.id}`))
+  await expect(idaPage).toHaveURL(new RegExp(`/messages/${channelId}\\?message=${message.id}$`))
   await expect(idaPage.getByRole('log').first()).toContainText('can you review the plan')
   // Read on open: the count is gone.
   await expect(idaPage.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible()
@@ -147,7 +147,7 @@ test('notification settings: quiet hours persist, a conversation level changes, 
 })
 
 test('a scheduled message is listed, can be cancelled, restored and sent now', async () => {
-  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  await idaPage.goto(`/messages/${channelId}`)
   await idaPage.getByRole('button', { name: 'Only Signals Lab', exact: true }).click()
   const editor = idaPage
     .locator('section[aria-label] .syna-composer [contenteditable="true"]')

@@ -57,7 +57,10 @@ export function MessagesPage() {
     )
   usePageTitle(
     ...(title
-      ? [{ label: t('global.title'), href: paths.allMessages() }, title]
+      ? [
+          { label: t('global.title'), href: paths.allMessages() },
+          conversation?.kind === 'channel' ? `#${title}` : title,
+        ]
       : [t('global.title')]),
   )
 
@@ -244,7 +247,8 @@ function MessagesList({
     const c = row.conversation
     const peer = peerOf(c, me)
     const Icon = c.kind === 'channel' ? (c.is_private ? Lock : Hash) : Users
-    const title = conversationTitle(c, { me, name: () => undefined }, t)
+    const name = conversationTitle(c, { me, name: () => undefined }, t)
+    const title = c.kind === 'channel' ? `#${name}` : name
     return (
       <li key={c.id}>
         <Link

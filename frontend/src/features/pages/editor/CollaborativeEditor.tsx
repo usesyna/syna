@@ -9,7 +9,8 @@ import {
   SuggestionMenuController,
   useCreateBlockNote,
 } from '@blocknote/react'
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
@@ -108,8 +109,10 @@ function typeInto(view: View | undefined, text: string) {
   }
 }
 
+type LoadingEditorProps = CollaborativeEditorProps & { fallback?: ReactNode }
+
 /** The page editor, bound to the shared document of the page through the realtime endpoint. */
-export default function CollaborativeEditor(props: CollaborativeEditorProps) {
+export default function CollaborativeEditor(props: LoadingEditorProps) {
   const { pageId } = props
   const subscribe = useCallback((listener: () => void) => holdSession(pageId, listener), [pageId])
   const session = useSyncExternalStore(subscribe, () => getSession(pageId))
@@ -118,6 +121,7 @@ export default function CollaborativeEditor(props: CollaborativeEditorProps) {
 
 function BoundEditor({
   session,
+  fallback,
   offlineUpdates,
   pageId,
   openTemplates,
@@ -132,10 +136,19 @@ function BoundEditor({
   onReady,
   onContentChange,
   uploadFile,
-}: CollaborativeEditorProps & { session: RealtimeSession }) {
+}: LoadingEditorProps & { session: RealtimeSession }) {
   const { i18n } = useTranslation('pages')
   const language = (i18n.resolvedLanguage ?? i18n.language)?.split('-')[0] === 'it' ? 'it' : 'en'
   const { doc, provider } = session
+  const [ready, setReady] = useState(() => provider.synced)
+  useLayoutEffect(() => {
+    // The empty local document is replaced during the first sync. Keep it out of reach until then.
+    const synced = (complete: boolean) => {
+      if (complete) setReady(true)
+    }
+    provider.on('sync', synced)
+    return () => provider.off('sync', synced)
+  }, [provider])
   const writable = useSyncExternalStore(session.subscribeWrite, session.writable)
   const canEdit = roleCanEdit && writable
   useEffect(() => onWriteCapability(writable), [writable, onWriteCapability])
@@ -264,46 +277,51 @@ function BoundEditor({
   )
 
   return (
-    <BlockNoteView
-      editor={editor}
-      editable={editable && canEdit}
-      theme={editorTheme}
-      slashMenu={false}
-      sideMenu={false}
-      portalElements={FLOATING_ON_BODY}
-      formattingToolbar={false}
-      className="syna-editor"
-    >
-      <BlockSideMenu />
-      <ColumnsInEditor />
-      <PortalElementOverride target={document.body}>
-        {writing ? (
-          <WritingTools
-            {...writing}
-            editor={editor}
-            provider={provider}
-            pageId={pageId}
-            editable={editable}
-            language={language}
-          >
-            {toolbars}
-          </WritingTools>
-        ) : (
-          toolbars
-        )}
-        <ReferenceMenu />
-        <LivingBlockHost />
-        <EmbedHost />
-        <WhiteboardOverlay />
-        {suggestionMenus.map((menu) => (
-          <SuggestionMenuController
-            key={menu.triggerCharacter}
-            triggerCharacter={menu.triggerCharacter}
-            getItems={(query) => menu.getItems(editor, query)}
-          />
-        ))}
-      </PortalElementOverride>
-    </BlockNoteView>
+    <>
+      {!ready && fallback}
+      <div hidden={!ready}>
+        <BlockNoteView
+          editor={editor}
+          editable={editable && canEdit}
+          theme={editorTheme}
+          slashMenu={false}
+          sideMenu={false}
+          portalElements={FLOATING_ON_BODY}
+          formattingToolbar={false}
+          className="syna-editor"
+        >
+          <BlockSideMenu />
+          <ColumnsInEditor />
+          <PortalElementOverride target={document.body}>
+            {writing ? (
+              <WritingTools
+                {...writing}
+                editor={editor}
+                provider={provider}
+                pageId={pageId}
+                editable={editable}
+                language={language}
+              >
+                {toolbars}
+              </WritingTools>
+            ) : (
+              toolbars
+            )}
+            <ReferenceMenu />
+            <LivingBlockHost />
+            <EmbedHost />
+            <WhiteboardOverlay />
+            {suggestionMenus.map((menu) => (
+              <SuggestionMenuController
+                key={menu.triggerCharacter}
+                triggerCharacter={menu.triggerCharacter}
+                getItems={(query) => menu.getItems(editor, query)}
+              />
+            ))}
+          </PortalElementOverride>
+        </BlockNoteView>
+      </div>
+    </>
   )
 }
 

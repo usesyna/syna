@@ -198,7 +198,10 @@ test('a member reads the rules that apply to them, sees the rest locked and asks
     katePage.getByText('Only the owners and admins of Settings Lab open this page.'),
   ).toBeVisible()
   await katePage.getByRole('button', { name: 'Ask Ada' }).click()
-  await expect(katePage).toHaveURL(new RegExp(`/w/${slug}/c/[0-9a-f-]+`))
+  await expect(katePage).toHaveURL(/\/messages\/[0-9a-f-]{36}$/)
+  await expect(
+    katePage.getByRole('banner').getByRole('button', { name: 'Only Settings Lab', exact: true }),
+  ).toBeVisible()
 
   // A project they open but do not manage: read only.
   await katePage.goto(`/settings/w/${slug}/p/atlas`)

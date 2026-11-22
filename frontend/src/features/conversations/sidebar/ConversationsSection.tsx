@@ -44,10 +44,12 @@ import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
 import { useSectionCollapsed } from '@/features/sidebar/collapsed'
 import { SectionToggle } from '@/features/sidebar/SectionToggle'
+import { AllMessagesLink } from '@/features/sidebar/SidebarMessages'
 import { useBrowseChannels } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
 import { HomeWorkspaceTag, homeWorkspaceOf } from '../home'
+import { useGlobalConversations } from '../global/api'
 import { isGuest } from '@/features/guests/access'
 import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, othersOf } from '../names'
@@ -125,7 +127,8 @@ export function ConversationsSection({
   const offerFirst =
     canCreate && joinable.isSuccess && !joinable.data.some((item) => !item.archived_at)
 
-  const currentId = /\/c\/([0-9a-f-]{36})/.exec(pathname)?.[1]
+  const currentId = /^\/messages\/([^/]+)/.exec(pathname)?.[1]
+  const globalList = useGlobalConversations({ sidebar: true, workspace_id: workspace.id })
   const prefetch = (id: string) => prefetchTimeline(queryClient, id)
 
   const row = (
@@ -309,70 +312,84 @@ export function ConversationsSection({
       >
         {/* Threads, saved and scheduled messages stay with the workspace of each conversation. */}
         {personal ? null : <ConversationViews workspace={workspace} />}
-        {conversations.isPending ? (
-          <div aria-busy className="grid gap-3 px-2 py-2">
-            <span className="sr-only">{t('sidebar.loading')}</span>
-            <Skeleton className="w-3/4" />
-            <Skeleton className="w-1/2" />
-          </div>
-        ) : null}
-        {groups.map((group) => {
-          const loose = group.key === LOOSE_GROUP
-          const collapseKey = group.project?.id ?? group.key
-          return (
-            <Group
-              key={group.key}
-              groupKey={group.key}
-              id={group.project ? `project-${group.project.id}` : group.key}
-              label={
-                group.project?.name ?? (loose ? tGuests('channelsGroup') : t('sidebar.direct'))
-              }
-              collapsed={sections.isCollapsed(collapseKey)}
-              onToggle={() => sections.toggle(collapseKey)}
-              unread={group.conversations.some(
-                (item) => unreadOf(item).unread && !item.membership?.muted,
-              )}
+        <nav aria-label={tSidebar('messages')} className="grid gap-px">
+          <AllMessagesLink unread={globalList.data?.pages[0]?.unread_total ?? 0} />
+          {conversations.isPending ? (
+            <div aria-busy className="grid gap-3 px-2 py-2">
+              <span className="sr-only">{t('sidebar.loading')}</span>
+              <Skeleton className="w-3/4" />
+              <Skeleton className="w-1/2" />
+            </div>
+          ) : null}
+          {groups.map((group) => {
+            const loose = group.key === LOOSE_GROUP
+            const collapseKey = group.project?.id ?? group.key
+            return (
+              <Group
+                key={group.key}
+                groupKey={group.key}
+                id={group.project ? `project-${group.project.id}` : group.key}
+                label={
+                  group.project?.name ?? (loose ? tGuests('channelsGroup') : t('sidebar.direct'))
+                }
+                collapsed={sections.isCollapsed(collapseKey)}
+                onToggle={() => sections.toggle(collapseKey)}
+                unread={group.conversations.some(
+                  (item) => unreadOf(item).unread && !item.membership?.muted,
+                )}
+              >
+                {distinctThreads(group.conversations).map((conversation) =>
+                  group.project || loose
+                    ? row(
+                        conversation,
+                        conversation.is_private ? (
+                          <Lock aria-hidden className={iconSm} />
+                        ) : (
+                          <Hash aria-hidden className={iconSm} />
+                        ),
+                        conversation.name ?? '',
+                        group,
+                        undefined,
+                        group.project ? projectTag(conversation, group.project) : undefined,
+                      )
+                    : directRow(conversation, group),
+                )}
+              </Group>
+            )
+          })}
+          {allHidden ? (
+            <p className="py-1 pr-2 pl-6.5 text-xs text-fg-subtle">{tSidebar('allHidden')}</p>
+          ) : null}
+          {!conversations.isPending && total === 0 && guest ? (
+            <p className="px-2 py-2 text-sm text-fg-subtle">{tGuests('waiting.body')}</p>
+          ) : null}
+          {lonely && !(canCreate && joinable.isPending) ? (
+            <button
+              type="button"
+              onClick={() => dialogs.open(offerFirst ? 'channel' : 'browse')}
+              className={cn(rowClasses, 'w-full cursor-pointer text-left')}
             >
-              {group.conversations.map((conversation) =>
-                group.project || loose
-                  ? row(
-                      conversation,
-                      conversation.is_private ? (
-                        <Lock aria-hidden className={iconSm} />
-                      ) : (
-                        <Hash aria-hidden className={iconSm} />
-                      ),
-                      conversation.name ?? '',
-                      group,
-                      undefined,
-                      group.project ? projectTag(conversation, group.project) : undefined,
-                    )
-                  : directRow(conversation, group),
-              )}
-            </Group>
-          )
-        })}
-        {allHidden ? (
-          <p className="py-1 pr-2 pl-6.5 text-xs text-fg-subtle">{tSidebar('allHidden')}</p>
-        ) : null}
-        {!conversations.isPending && total === 0 && guest ? (
-          <p className="px-2 py-2 text-sm text-fg-subtle">{tGuests('waiting.body')}</p>
-        ) : null}
-        {lonely && !(canCreate && joinable.isPending) ? (
-          <button
-            type="button"
-            onClick={() => dialogs.open(offerFirst ? 'channel' : 'browse')}
-            className={cn(rowClasses, 'w-full cursor-pointer text-left')}
-          >
-            <Plus aria-hidden />
-            <span className="min-w-0 flex-1 truncate">
-              {offerFirst ? t('sidebar.firstChannel') : t('sidebar.browse')}
-            </span>
-          </button>
-        ) : null}
+              <Plus aria-hidden />
+              <span className="min-w-0 flex-1 truncate">
+                {offerFirst ? t('sidebar.firstChannel') : t('sidebar.browse')}
+              </span>
+            </button>
+          ) : null}
+        </nav>
       </nav>
     </>
   )
+}
+
+function distinctThreads(conversations: Conversation[]) {
+  const seen = new Set<string>()
+  return conversations.filter((conversation) => {
+    if (conversation.kind === 'channel' || !conversation.participant_ids?.length) return true
+    const key = [...conversation.participant_ids].sort().join(',')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 function Group({

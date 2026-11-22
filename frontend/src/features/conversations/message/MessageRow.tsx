@@ -356,20 +356,21 @@ function MessageRowContent({
         ) : null}
         {grouped ? null : (
           <div className="flex items-baseline gap-2 leading-snug">
-            {(writer.kind === 'person' &&
-              message.author_id &&
-              context.personName?.(message.author_id, author)) || (
-              <PersonName
-                name={author}
-                status={
-                  writer.kind === 'person' && message.author_id
-                    ? people.status(message.author_id)
-                    : null
-                }
-                className="self-center"
-                nameClassName="font-semibold text-fg"
-              />
-            )}
+            <PersonName
+              name={
+                (writer.kind === 'person' &&
+                  message.author_id &&
+                  context.personName?.(message.author_id, author)) ||
+                author
+              }
+              status={
+                writer.kind === 'person' && message.author_id
+                  ? people.status(message.author_id)
+                  : null
+              }
+              className="self-center"
+              nameClassName="font-semibold text-fg"
+            />
             <AuthorTag kind={writer.kind} className="self-center" />
             {writer.guest ? <GuestTag className="self-center" /> : null}
             <time

@@ -38,16 +38,18 @@ function excalidrawFonts(): Plugin {
   }
 }
 
-// The HTML response is shared across routes. Select the initial workspace route in the
+// The HTML response is shared across routes. Select the initial route in the
 // browser so direct links can fetch its code while the entry is still downloading.
+const workspaceRoute = '/w/[^/]+'
 const startupRoutes = [
-  ['/inbox', 'inbox/InboxPage.tsx'],
-  ['', 'home/HomePage.tsx'],
-  ['/tasks', 'tasks/TasksPage.tsx'],
-  ['/p/[^/]+/pages/[^/]+', 'pages/page/PageRoute.tsx'],
-  ['/p/[^/]+/whiteboards/[^/]+', 'whiteboards/board/WhiteboardRoute.tsx'],
+  [`${workspaceRoute}/inbox`, 'inbox/InboxPage.tsx'],
+  [workspaceRoute, 'home/HomePage.tsx'],
+  [`${workspaceRoute}/tasks`, 'tasks/TasksPage.tsx'],
+  [`${workspaceRoute}/p/[^/]+/pages/[^/]+`, 'pages/page/PageRoute.tsx'],
+  [`${workspaceRoute}/p/[^/]+/whiteboards/[^/]+`, 'whiteboards/board/WhiteboardRoute.tsx'],
+  ['/messages(?:/[^/]+)?', 'conversations/global/MessagesPage.tsx'],
   [
-    '/c/(?!(?:unread|threads|scheduled|saved)$)[^/]+(?:/t/[^/]+)?',
+    `${workspaceRoute}/c/(?!(?:unread|threads|scheduled|saved)$)[^/]+(?:/t/[^/]+)?`,
     'conversations/view/ConversationPage.tsx',
   ],
 ] as const
@@ -64,7 +66,7 @@ function startupPreloads(): Plugin {
       order: 'post',
       handler(_html, { bundle }) {
         if (!bundle) return
-        const routes = startupRoutes.map(([suffix, source]) => {
+        const routes = startupRoutes.map(([pattern, source]) => {
           const entry = Object.values(bundle).find(
             (chunk) =>
               chunk.type === 'chunk' && chunk.facadeModuleId?.endsWith(`/src/features/${source}`),
@@ -72,7 +74,7 @@ function startupPreloads(): Plugin {
           if (!entry || entry.type !== 'chunk') {
             throw new Error(`Missing startup route chunk for ${source}`)
           }
-          return [`^/w/[^/]+${suffix}$`, base + entry.fileName]
+          return [`^${pattern}$`, base + entry.fileName]
         })
         return [
           {

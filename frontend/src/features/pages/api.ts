@@ -70,11 +70,16 @@ export function usePageChildren(
   })
 }
 
-export function pageQueryOptions(pageId: string) {
+export function pageQueryOptions(pageId: string, { prefetch = false } = {}) {
   return queryOptions({
     queryKey: pageKeys.page(pageId),
-    queryFn: ({ signal }) =>
-      unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } }, signal })),
+    queryFn: (context) =>
+      unwrap(
+        api.GET('/api/v1/pages/{page_id}', {
+          params: { path: { page_id: pageId } },
+          signal: prefetch ? undefined : context.signal,
+        }),
+      ),
     staleTime: 10_000,
   })
 }
@@ -192,6 +197,10 @@ export function useUpdatePage() {
     },
     onSuccess: (page, { title, icon }) => {
       queryClient.setQueryData(pageKeys.page(page.id), page)
+      if (page.kind === 'row' && title != null) {
+        void queryClient.invalidateQueries({ queryKey: ['tasks'] })
+        void queryClient.invalidateQueries({ queryKey: ['home'] })
+      }
       if (page.parent_id && (title != null || icon !== undefined)) {
         void invalidateSubpageValues(queryClient)
       }

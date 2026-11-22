@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/cn'
@@ -65,7 +66,7 @@ export function PersonName({
   className,
   nameClassName,
 }: {
-  name: string
+  name: ReactNode
   status: UserStatus | null | undefined
   className?: string
   nameClassName?: string

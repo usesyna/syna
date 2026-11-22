@@ -222,7 +222,7 @@ export function useTrashWhiteboard() {
           params: { path: { whiteboard_id: whiteboardId } },
         }),
       ),
-    onMutate: async (whiteboardId) => {
+    onSuccess: async (_, whiteboardId) => {
       await queryClient.cancelQueries({ queryKey: ['whiteboards', 'list'] })
       await queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
       removeCached(queryClient, whiteboardId)

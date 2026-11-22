@@ -484,7 +484,7 @@ test('a digest posted in a channel, run now, arrives there as the rule', async (
   runJobs()
 
   await page.getByRole('link', { name: '#atlas-digest' }).click()
-  await expect(page).toHaveURL(new RegExp(`/c/${channel.id}`))
+  await expect(page).toHaveURL(new RegExp(`/messages/${channel.id}$`))
   const message = page.getByRole('article').filter({ hasText: 'Atlas digest' }).first()
   await expect(message).toBeVisible()
   await expect(message.getByText('Integration', { exact: true })).toBeVisible()

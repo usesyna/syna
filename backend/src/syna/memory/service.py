@@ -1055,7 +1055,8 @@ async def set_labels(
     a sync of an unchanged item keeps them and facts derived from the item are
     not flagged. The next change of the item in its source replaces them.
     """
-    item = await session.get(MemoryItem, item_id, with_for_update=True)
+    # The rule loaded this item before calling its model. Read the latest labels under the lock.
+    item = await session.get(MemoryItem, item_id, with_for_update=True, populate_existing=True)
     if item is None:
         raise ItemNotFound()
     removed = set(remove) - set(add)

@@ -139,6 +139,10 @@ function DatabaseEmbed(props: EmbedProps) {
     target: database.data ? { trashed: database.data.trashed_at !== null } : undefined,
     failure: database.isPending ? null : failureOf(database.error),
   })
+  const expectReference = host.references?.expect
+  useEffect(() => {
+    if (state === 'available' && !listed) expectReference?.(databaseId)
+  }, [databaseId, expectReference, listed, state])
   const project = projects.data?.find((item) => item.id === database.data?.project_id)
 
   let body

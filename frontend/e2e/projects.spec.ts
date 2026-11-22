@@ -124,8 +124,10 @@ test("a project's review tab and count are its own, and all projects sum them up
   await page.goto(`/w/${WORKSPACE}/projects`)
   await expect(page.getByRole('heading', { name: 'All projects', level: 1 })).toBeVisible()
   const list = page.getByRole('table', { name: 'All projects' })
-  await expect(list.getByRole('row').filter({ hasText: 'Launch' })).toContainText('4 to review')
-  await expect(list.getByRole('row').filter({ hasText: 'Quiet' })).not.toContainText('to review')
+  const projectRow = (slug: string) =>
+    list.getByRole('row').filter({ has: page.locator(`a[href="/w/${WORKSPACE}/p/${slug}"]`) })
+  await expect(projectRow(launch.slug)).toContainText('4 to review')
+  await expect(projectRow(quiet.slug)).not.toContainText('to review')
   await list.getByRole('button', { name: 'Only Project Tabs' }).click()
   const allBar = tabs(page, 'Sections of all projects')
   await expect(allBar.getByRole('link', { name: /^Review inbox/ })).toContainText('4')

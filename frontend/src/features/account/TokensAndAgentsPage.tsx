@@ -23,9 +23,15 @@ export function TokensAndAgentsPage() {
   const workspaces = useWorkspaces()
   const activity = useAgentActivity()
   const [creating, setCreating] = useState(false)
-  const auditWorkspace = [workspace, ...workspaces].find(
+  const auditable = [workspace, ...workspaces].filter(
     (item) => item.kind !== 'personal' && isAdminRole(item.role),
   )
+  const latestWrite = activity.data?.items.find(
+    (event) =>
+      event.action === 'mcp.write' && auditable.some((item) => item.id === event.workspace_id),
+  )
+  const auditWorkspace =
+    auditable.find((item) => item.id === latestWrite?.workspace_id) ?? auditable[0]
   const auditUrl = auditWorkspace
     ? `${settingsPaths.workspace(auditWorkspace.slug, 'activity')}?action=mcp.write`
     : undefined

@@ -4,15 +4,37 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { conversationKeys, fetchThread } from '../api'
 import { appendNewer, fromPage, mergeLatest, prependOlder, threadFrom } from '../timeline'
 import type { ThreadState, Timeline } from '../timeline'
-import { fetchGlobalMessages, fetchGlobalThread, globalKeys } from '../global/api'
+import { fetchGlobalMessages, globalKeys, globalThreadQuery } from '../global/api'
 
-/** Resolve the source set before opening a conversation from a list. */
+/** Warm the conversation and its history before the view opens. */
 export function prefetchTimeline(queryClient: QueryClient, conversationId: string) {
-  void queryClient.prefetchQuery({
-    queryKey: globalKeys.thread(conversationId),
-    queryFn: () => fetchGlobalThread(conversationId),
+  void queryClient.fetchQuery(globalThreadQuery(conversationId, { prefetch: true })).then(
+    (thread) =>
+      queryClient.prefetchQuery(
+        timelineQuery(
+          queryClient,
+          conversationId,
+          thread.sources.map((source) => source.conversation_id).join(','),
+        ),
+      ),
+    () => {},
+  )
+}
+
+function timelineQuery(queryClient: QueryClient, conversationId: string, sourceKey: string) {
+  const queryKey = globalKeys.timeline(conversationId, sourceKey)
+  const sourceIds = sourceKey.split(',')
+  return {
+    queryKey,
+    queryFn: async (): Promise<Timeline> => {
+      const page = await fetchGlobalMessages(conversationId)
+      const current = queryClient.getQueryData<Timeline>(queryKey)
+      if (current?.sourceIds?.join(',') !== sourceKey) return { ...fromPage(page), sourceIds }
+      return mergeLatest(current, page)
+    },
     staleTime: 60_000,
-  })
+    gcTime: 10 * 60_000,
+  }
 }
 
 /** The loaded history, maintained by conversation events, with older and newer pages on demand. */
@@ -24,17 +46,8 @@ export function useTimeline(conversationId: string, sourceKey: string) {
   )
   const sourceIds = useMemo(() => sourceKey.split(','), [sourceKey])
   const query = useQuery({
-    queryKey: key,
-    queryFn: async (): Promise<Timeline> => {
-      const page = await fetchGlobalMessages(conversationId)
-      const current = queryClient.getQueryData<Timeline>(key)
-      if (current?.sourceIds?.join(',') !== sourceKey) return { ...fromPage(page), sourceIds }
-      return mergeLatest(current, page)
-    },
-    staleTime: 60_000,
+    ...timelineQuery(queryClient, conversationId, sourceKey),
     refetchOnMount: 'always',
-    gcTime: 10 * 60_000,
-    select: (timeline) => ({ ...timeline, sourceIds }),
   })
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [loadingNewer, setLoadingNewer] = useState(false)
@@ -93,9 +106,10 @@ export function useTimeline(conversationId: string, sourceKey: string) {
     queryClient.setQueryData<Timeline>(key, (current) => ({
       ...current,
       ...fromPage(page),
+      sourceIds,
       items: [...page.items, ...(current?.items.filter((item) => item.outgoing) ?? [])],
     }))
-  }, [queryClient, conversationId, key])
+  }, [queryClient, conversationId, key, sourceIds])
 
   return { query, loadOlder, loadNewer, loadAround, loadLatest, loadingOlder, loadingNewer }
 }

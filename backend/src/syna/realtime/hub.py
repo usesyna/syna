@@ -788,7 +788,7 @@ _SCOPE_CHANGED = frozenset(
 
 def refresh_access(session: AsyncSession, workspace_id: uuid.UUID, recipients: Recipients) -> None:
     """Refresh approved recipients after a membership change has committed."""
-    _stage_reset(session, workspace_id, recipients, durable=False, project_scope_changed=False)
+    _stage_reset(session, workspace_id, recipients, project_scope_changed=False)
 
 
 def _stage_reset(

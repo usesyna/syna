@@ -25,7 +25,7 @@ export function PageBody({
     <PageReferencesProvider pageId={editor.pageId} workspace={workspace} canEdit={editor.canEdit}>
       <div className={className}>
         <Suspense fallback={fallback}>
-          {replacement ?? <CollaborativeEditor {...editor} />}
+          {replacement ?? <CollaborativeEditor {...editor} fallback={fallback} />}
         </Suspense>
       </div>
     </PageReferencesProvider>

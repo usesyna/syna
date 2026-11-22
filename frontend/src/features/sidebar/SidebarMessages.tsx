@@ -6,9 +6,15 @@ import type { Workspace } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
+import { activeUntil } from '@/features/account/status/api'
+import { PersonName } from '@/features/account/status/PersonStatus'
+import { usePresence } from '@/features/conversations/api'
 import { useGlobalConversations } from '@/features/conversations/global/api'
 import { NewMessageDialog } from '@/features/conversations/manage/NewMessageDialog'
 import { conversationTitle, peerOf } from '@/features/conversations/names'
+import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
+import { isGuest } from '@/features/guests/access'
+import { useContacts } from '@/features/guests/api'
 import { rowClasses } from '@/features/shell/Sidebar'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
 import { cn } from '@/lib/cn'
@@ -18,12 +24,30 @@ import { ConversationsLoadError } from './ConversationsLoadError'
 import { SectionToggle } from './SectionToggle'
 import { useArrangeSlot } from './slot'
 
+export function AllMessagesLink({ unread }: { unread: number }) {
+  const { t } = useTranslation('sidebar')
+  const { pathname, search } = useLocation()
+  const allMessages = paths.allMessages()
+  const current =
+    pathname === allMessages ||
+    (pathname.startsWith(`${allMessages}/`) && new URLSearchParams(search).get('list') === '1')
+  return (
+    <Link className={rowClasses} to={allMessages} aria-current={current ? 'page' : undefined}>
+      <MessagesSquare aria-hidden />
+      <span className="flex-1">{t('allMessages')}</span>
+      {unread > 0 && <Count value={unread} tone="accent" />}
+    </Link>
+  )
+}
+
 export function SidebarMessages({
   workspace,
+  workspaces = [],
   me,
   scope,
 }: {
   workspace: Workspace
+  workspaces?: Workspace[]
   me: string
   scope: string
 }) {
@@ -71,15 +95,7 @@ export function SidebarMessages({
         )}
       </div>
       <nav hidden={collapsed} id="sidebar-messages" aria-label={t('messages')}>
-        <Link
-          className={rowClasses}
-          to={allMessages}
-          aria-current={split && pathname.startsWith(allMessages) ? 'page' : undefined}
-        >
-          <MessagesSquare aria-hidden />
-          <span className="flex-1">{t('allMessages')}</span>
-          {unread > 0 && <Count value={unread} tone="accent" />}
-        </Link>
+        <AllMessagesLink unread={unread} />
         {list.isError && (
           <div className="px-2">
             <ConversationsLoadError retry={list.refetch} busy={list.isFetching} />
@@ -89,22 +105,34 @@ export function SidebarMessages({
           const peer = peerOf(c, me)
           const ThreadIcon = c.kind === 'channel' ? (c.is_private ? Lock : Hash) : Users
           const name = conversationTitle(c, { me, name: () => undefined }, tc)
+          const home = workspaces.find((item) => item.id === c.workspace_id)
           return (
             <Link
               key={c.id}
               to={paths.messageThread(c.id)}
               title={c.kind === 'channel' ? workspace_name : undefined}
+              aria-label={
+                unread_count > 0
+                  ? `${name}, ${tc('sidebar.unreadCount', { count: unread_count })}`
+                  : undefined
+              }
               aria-current={
                 !split && selected && source_ids.includes(selected) ? 'page' : undefined
               }
               className={cn(rowClasses, unread_count > 0 && 'font-semibold text-fg')}
             >
-              {peer ? (
-                <Avatar name={name} userId={peer} size="xs" decorative />
+              {peer && home ? (
+                <DirectPeer userId={peer} name={name} workspace={home} />
               ) : (
-                <ThreadIcon aria-hidden />
+                <>
+                  {peer ? (
+                    <Avatar name={name} userId={peer} size="xs" decorative />
+                  ) : (
+                    <ThreadIcon aria-hidden />
+                  )}
+                  <span className="flex-1 truncate">{name}</span>
+                </>
               )}
-              <span className="flex-1 truncate">{name}</span>
               {unread_count > 0 && <Count value={unread_count} tone="accent" />}
             </Link>
           )
@@ -125,6 +153,39 @@ export function SidebarMessages({
           <NewMessageDialog workspace={workspace} onClose={() => setComposing(false)} />
         </WorkspaceScope>
       )}
+    </>
+  )
+}
+
+function DirectPeer({
+  userId,
+  name,
+  workspace,
+}: {
+  userId: string
+  name: string
+  workspace: Workspace
+}) {
+  const guest = isGuest(workspace)
+  const members = usePresence(guest ? undefined : workspace.id)
+  const contacts = useContacts(guest ? workspace.id : undefined)
+  const peer = (guest ? contacts.data : members.data)?.find((person) => person.user_id === userId)
+  const status = peer?.status
+  return (
+    <>
+      <span className="relative inline-flex">
+        <Avatar name={name} userId={userId} size="xs" decorative />
+        <PresenceDot
+          presence={peer?.presence ?? 'offline'}
+          paused={Boolean(activeUntil(peer?.notifications_paused_until))}
+          className="absolute -right-0.5 -bottom-0.5 size-1.75"
+        />
+      </span>
+      <PersonName
+        name={name}
+        status={status?.expires_at && !activeUntil(status.expires_at) ? null : status}
+        className="flex-1"
+      />
     </>
   )
 }

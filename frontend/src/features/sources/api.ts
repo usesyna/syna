@@ -112,6 +112,7 @@ export function useConnections(workspaceId: string | undefined) {
         }),
       ),
     enabled: useReadsWorkspace(workspaceId),
+    staleTime: 30_000,
     refetchInterval: (query) => interval(query.state.data),
   })
 }
