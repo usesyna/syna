@@ -1,7 +1,7 @@
 """Index recent project activity.
 
 Revision ID: 0232a25af531
-Revises: 73a8da5c18b4
+Revises: ef28537c42e1
 Create Date: 2026-11-22 23:01:57.809508
 
 """
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0232a25af531"
-down_revision: str | Sequence[str] | None = "73a8da5c18b4"
+down_revision: str | Sequence[str] | None = "ef28537c42e1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
