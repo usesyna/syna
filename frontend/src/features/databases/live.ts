@@ -104,9 +104,34 @@ interface RowEvent {
  * changed, trashed or restored, or many imported at once, is read again soon after,
  * never while someone is typing in the table or in an open row.
  */
+/** Open row listeners per database. */
+const rowListeners = new Map<string, number>()
+
+/**
+ * Rows cached while nobody listened to the database may have missed changes: the first
+ * listener to open reads them again once. Remounting a view alone never refetches.
+ */
+function catchUp(queryClient: QueryClient, databaseId: string) {
+  const cached = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: databaseKeys.rows(databaseId) })
+    .some((query) => query.state.dataUpdatedAt > 0)
+  if (cached) void queryClient.invalidateQueries({ queryKey: databaseKeys.rows(databaseId) })
+}
+
 export function useLiveRows(databaseId: string) {
   const queryClient = useQueryClient()
   const refresher = useRef<ReturnType<typeof createRefresher> | null>(null)
+  useEffect(() => {
+    const open = rowListeners.get(databaseId) ?? 0
+    rowListeners.set(databaseId, open + 1)
+    if (open === 0) catchUp(queryClient, databaseId)
+    return () => {
+      const left = (rowListeners.get(databaseId) ?? 1) - 1
+      if (left > 0) rowListeners.set(databaseId, left)
+      else rowListeners.delete(databaseId)
+    }
+  }, [queryClient, databaseId])
   useEffect(() => {
     const instance = createRefresher({
       delay: 600,
