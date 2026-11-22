@@ -5,7 +5,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from syna.databases.properties import PropertyType
+from syna.databases.properties import MAX_URL_LENGTH, PropertyType
 from syna.sharing.schemas import PublicAppearance
 
 FieldId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
@@ -32,7 +32,7 @@ class FormSettings(BaseModel):
     description: str = Field("", max_length=2000)
     fields: list[FormFieldSettings] = Field(default_factory=list, max_length=100)
     confirmation: str = Field("", max_length=1000)
-    redirect_url: str | None = Field(None, max_length=2048)
+    redirect_url: str | None = Field(None, max_length=MAX_URL_LENGTH)
     notify_user_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
 
 

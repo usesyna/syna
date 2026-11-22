@@ -1,9 +1,11 @@
 """Management, internal intake, and anonymous intake endpoints for database forms."""
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.routing import APIRoute
 
 from syna.auth.principal import SessionPrincipalDep
 from syna.databases import forms
@@ -31,7 +33,34 @@ from syna.workspaces.models import Role
 router = APIRouter(tags=["database forms"])
 address_limiter = RateLimiter(10, 60)
 form_limiter = RateLimiter(60, 60)
+internal_limiter = RateLimiter(60, 60)
 MANAGE = "/databases/{database_id}/forms/{view_id}"
+
+
+def _throttle(wait: int | None, code: str = "public_link.throttled") -> None:
+    if wait is not None:
+        raise ApiError(
+            429,
+            code,
+            "Too many requests",
+            params={"retry_after": wait},
+            headers={**PUBLIC_HEADERS, "Retry-After": str(wait)},
+        )
+
+
+class PublicFormSubmissionRoute(APIRoute):
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        handler = super().get_route_handler()
+
+        async def limited(request: Request) -> Response:
+            # FastAPI parses the body before dependencies and the endpoint.
+            _throttle(address_limiter.hit(request.client.host if request.client else "unknown"))
+            return await handler(request)
+
+        return limited
+
+
+public_submissions = APIRouter(route_class=PublicFormSubmissionRoute)
 
 
 async def _editable(
@@ -95,7 +124,7 @@ async def read_internal_database_form(
 
 
 @router.post(
-    "/database-forms/{view_id}/submissions", status_code=201, responses=responses(404, 422)
+    "/database-forms/{view_id}/submissions", status_code=201, responses=responses(404, 422, 429)
 )
 async def submit_internal_database_form(
     view_id: uuid.UUID,
@@ -105,28 +134,19 @@ async def submit_internal_database_form(
     response: Response,
 ) -> InternalFormReceipt:
     response.headers.update(PUBLIC_HEADERS)
-    opened = await forms.open_form(session, view_id=view_id, principal=principal, write=True)
+    _throttle(internal_limiter.hit(str(principal.user_id)), "database_form.throttled")
+    opened = await forms.open_form(session, view_id=view_id, principal=principal)
+    opened = await forms.lock_submission(session, opened, principal=principal)
     return await forms.submit(session, opened, payload.values, submitter=principal)
 
 
-async def _public_form(session: SessionDep, token: str, *, write: bool = False) -> forms.OpenForm:
+async def _public_form(session: SessionDep, token: str) -> forms.OpenForm:
     try:
-        return await forms.open_form(session, token=token, write=write)
+        return await forms.open_form(session, token=token)
     except ApiError as error:
         if error.status_code != 404:
             raise
         raise _gone() from None
-
-
-def _throttle(wait: int | None) -> None:
-    if wait is not None:
-        raise ApiError(
-            429,
-            "public_link.throttled",
-            "Too many requests",
-            params={"retry_after": wait},
-            headers={**PUBLIC_HEADERS, "Retry-After": str(wait)},
-        )
 
 
 @router.get("/public/forms/{token}", dependencies=[Public], responses=responses(404, 429))
@@ -142,20 +162,25 @@ async def read_public_database_form(token: str, session: SessionDep) -> PublicFo
     )
 
 
-@router.post(
+@public_submissions.post(
     "/public/forms/{token}/submissions",
     status_code=201,
     dependencies=[Public],
     responses=responses(404, 422, 429),
 )
 async def submit_public_database_form(
-    token: str, payload: FormSubmission, session: SessionDep, request: Request
+    token: str, payload: FormSubmission, session: SessionDep
 ) -> FormReceipt:
-    _throttle(address_limiter.hit(request.client.host if request.client else "unknown"))
-    opened = await _public_form(session, token, write=True)
+    opened = await _public_form(session, token)
     _throttle(form_limiter.hit(str(opened.view_id)))
     try:
+        opened = await forms.lock_submission(session, opened, token=token)
         return await forms.submit(session, opened, payload.values)
     except ApiError as error:
+        if error.status_code == 404:
+            raise _gone() from None
         error.headers = {**PUBLIC_HEADERS, **(error.headers or {})}
         raise
+
+
+router.include_router(public_submissions)

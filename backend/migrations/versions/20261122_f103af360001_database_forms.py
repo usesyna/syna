@@ -39,4 +39,26 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("Database forms require a forward-only migration")
+    op.execute("LOCK TABLE database_views, database_rows, database_forms IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM database_views WHERE layout = 'form')
+                OR EXISTS (SELECT 1 FROM database_forms) THEN
+                RAISE EXCEPTION
+                    'Cannot downgrade database forms while form views or settings exist';
+            END IF;
+            IF EXISTS (SELECT 1 FROM database_rows WHERE public_form_submission) THEN
+                RAISE EXCEPTION
+                    'Cannot downgrade database forms while public submission provenance exists';
+            END IF;
+        END;
+        $$
+        """)
+    op.drop_column("database_rows", "public_form_submission")
+    op.drop_table("database_forms")
+    op.execute("ALTER TABLE database_views DROP CONSTRAINT ck_database_views_layout")
+    op.execute("""
+        ALTER TABLE database_views ADD CONSTRAINT ck_database_views_layout
+        CHECK (layout IN ('table', 'board', 'list', 'calendar', 'gallery', 'timeline', 'chart'))
+        """)

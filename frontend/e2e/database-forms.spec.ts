@@ -7,7 +7,7 @@ async function post<T>(request: APIRequestContext, path: string, data: unknown):
   return response.json() as Promise<T>
 }
 
-test('an editor builds and publishes a form, receives a row, and closes the link', async ({
+test('an editor publishes a form and a restored database requires fresh confirmation', async ({
   page,
   browser,
 }) => {
@@ -76,6 +76,24 @@ test('an editor builds and publishes a form, receives a row, and closes the link
     await page.getByRole('tab', { name: 'Table', exact: true }).click()
     await expect(page.getByText('New visitor report', { exact: true })).toBeVisible()
     await page.getByRole('tab', { name: 'Form', exact: true }).click()
+
+    const databasePage = `/api/v1/pages/${database.id}`
+    expect((await request.delete(databasePage)).status()).toBe(204)
+    expect((await request.post(`${databasePage}/restore`)).status()).toBe(200)
+    await publicPage.reload()
+    await expect(publicPage.getByRole('heading', { name: 'Form unavailable' })).toBeVisible()
+
+    await page.reload()
+    await expect(page.getByRole('tab', { name: 'Form', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await page.getByRole('button', { name: 'Preview public form' }).click()
+    await preview.getByRole('button', { name: 'Confirm and publish' }).click()
+    await expect(linkInput).toHaveValue(url)
+    await publicPage.reload()
+    await expect(publicPage.getByRole('textbox', { name: 'Subject' })).toBeVisible()
+
     await page.getByRole('switch', { name: 'Accept responses' }).click()
     await expect(page.getByRole('switch', { name: 'Accept responses' })).not.toBeChecked()
     await publicPage.reload()

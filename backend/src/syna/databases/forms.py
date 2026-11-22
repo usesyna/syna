@@ -29,8 +29,9 @@ from syna.databases.form_schemas import (
     FormSettings,
     InternalFormReceipt,
 )
-from syna.databases.models import Database, DatabaseForm, DatabaseView, DatabaseViewLayout
+from syna.databases.models import DatabaseForm, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import (
+    MAX_URL_LENGTH,
     OPTION_TYPES,
     Property,
     PropertyType,
@@ -80,9 +81,10 @@ def checked_url(value: str) -> str:
         url = HttpUrl(value)
     except ValidationError:
         raise invalid() from None
-    if url.username is not None or url.password is not None:
+    normalized = str(url)
+    if url.username is not None or url.password is not None or len(normalized) > MAX_URL_LENGTH:
         raise invalid()
-    return str(url)
+    return normalized
 
 
 def _clean(prop: Property, value: Any) -> Any:
@@ -123,7 +125,7 @@ def _project(
     public = people is None
     fields, hidden, properties = [], {}, {}
     for field in settings.fields:
-        if public and field.property_type is T.PERSON:
+        if public and field.property_type is T.PERSON and not field.hidden:
             continue
         prop = schema.get(field.property_id)
         if (
@@ -214,7 +216,14 @@ async def _configuration(
 
 
 def _settings(form: DatabaseForm | None) -> FormSettings:
-    return FormSettings.model_validate(form.settings) if form is not None else FormSettings()
+    if form is None:
+        return FormSettings()
+    settings = form.settings
+    redirect = settings.get("redirect_url")
+    # Older saves could store a redirect that grew past the limit during normalization.
+    if isinstance(redirect, str) and len(redirect) > MAX_URL_LENGTH:
+        settings = {**settings, "redirect_url": None}
+    return FormSettings.model_validate(settings)
 
 
 async def read_settings(
@@ -234,10 +243,7 @@ async def editor_state(
     if form is not None and form.token_encrypted:
         token = decrypt(form.token_encrypted)
         url = f"{get_settings().public_base_url.rstrip('/')}/share/form/{token}"
-        active = (
-            await _public_editor(session, view, found.page, form, found.database, settings)
-            is not None
-        )
+        active = await _public_editor(session, view, found.page, form, settings) is not None
     return FormEditorState(settings=settings, public_url=url, public_active=active)
 
 
@@ -396,20 +402,20 @@ async def _public_editor(
     view: DatabaseView,
     page: Page,
     form: DatabaseForm,
-    database: Database,
     settings: FormSettings,
 ) -> DatabaseAccess | None:
     if not settings.enabled or not form.confirmed_digest:
         return None
     try:
+        editor = await _authorizing_editor(session, page, form.confirmed_by_id)
+        if editor is None:
+            return None
         if (
-            _preview(view, page, settings, Schema(database.properties)).digest
+            _preview(view, editor.page, settings, Schema(editor.database.properties)).digest
             != form.confirmed_digest
         ):
             return None
-        editor = await _authorizing_editor(session, page, form.confirmed_by_id)
-        if editor is not None:
-            await sharing.ensure_can_publish(session, editor.page_access)
+        await sharing.ensure_can_publish(session, editor.page_access)
         return editor
     except (ApiError, HTTPException):
         return None
@@ -429,7 +435,6 @@ async def open_form(
     view_id: uuid.UUID | None = None,
     token: str | None = None,
     principal: Principal | None = None,
-    write: bool = False,
 ) -> OpenForm:
     public = token is not None
     locator = DatabaseForm.token_hash == hash_token(token) if public else DatabaseForm.id == view_id
@@ -452,31 +457,12 @@ async def open_form(
     if entry is None or (not public and principal is None):
         raise gone()
     view, page, form = entry
-    if write:
-        project_id = page.project_id
-        if not await permissions.lock_active_tenancy(
-            session, page.workspace_id, project_id, write_project=True
-        ):
-            raise gone()
-        entry = (await session.execute(stmt)).one_or_none()
-        if entry is None:
-            raise gone()
-        view, page, form = entry
-        if page.project_id != project_id:
-            raise gone()
-        # Row creation also locks paired database schemas in this order.
-        await rows.lock_with_partners(session, page.id, exclusive=True)
-        entry = (await session.execute(stmt)).one_or_none()
-        if entry is None:
-            raise gone()
-        view, page, form = entry
     settings = _settings(form)
     if not settings.enabled:
         raise gone()
-    database = await load_database(session, page.id)
     people = None
     if public:
-        editor = await _public_editor(session, view, page, form, database, settings)
+        editor = await _public_editor(session, view, page, form, settings)
     else:
         assert principal is not None
         access = await permissions.get_project_access(session, principal, page.project_id)
@@ -498,12 +484,35 @@ async def open_form(
     if editor is None:
         raise gone()
     try:
-        projection = _project(view.name, settings, Schema(database.properties), people=people)
+        projection = _project(
+            view.name, settings, Schema(editor.database.properties), people=people
+        )
     except ApiError:
         raise gone() from None
     if not projection.content.fields:
         raise gone()
     return OpenForm(view.id, settings, editor, projection)
+
+
+async def lock_submission(
+    session: AsyncSession,
+    opened: OpenForm,
+    *,
+    token: str | None = None,
+    principal: Principal | None = None,
+) -> OpenForm:
+    """Lock an authorized submission and recheck it against current access and schema."""
+    page = opened.editor.page
+    project_id = page.project_id
+    if not await permissions.lock_active_tenancy(
+        session, page.workspace_id, project_id, write_project=True
+    ):
+        raise gone()
+    if await session.scalar(select(Page.project_id).where(Page.id == page.id)) != project_id:
+        raise gone()
+    # Row creation also locks paired database schemas in this order.
+    await rows.lock_with_partners(session, page.id, exclusive=True)
+    return await open_form(session, view_id=opened.view_id, token=token, principal=principal)
 
 
 async def submit(
@@ -538,14 +547,20 @@ async def submit(
         **projection.hidden,
         **{field.id: visible.get(field.id, field.default) for field in projection.content.fields},
     }
-    row_id = await rows.create_row(
-        session,
-        editor.principal,
-        editor,
-        values=raw,
-        author_id=submitter.user_id if submitter else None,
-        public_form_submission=submitter is None,
-    )
+    try:
+        row_id = await rows.create_row(
+            session,
+            editor.principal,
+            editor,
+            values=raw,
+            author_id=submitter.user_id if submitter else None,
+            public_form_submission=submitter is None,
+            apply_status_defaults=False,
+        )
+    except ApiError as error:
+        if error.code == "database.invalid":
+            raise invalid() from None
+        raise
     if opened.settings.notify_user_ids:
         notices = await registry.create(
             session,
@@ -589,4 +604,24 @@ async def _on_workspace_settings(session: AsyncSession, event: events.Event) -> 
     )
 
 
+async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
+    if event.action == "page.move":
+        if event.metadata["from"]["project_id"] == event.metadata["to"]["project_id"]:
+            return
+        affected = event.metadata["page_ids"]
+    else:
+        affected = event.payload["page_ids"]
+    if not affected:
+        return
+    form_ids = select(DatabaseView.id).where(
+        DatabaseView.database_id.in_([uuid.UUID(str(page_id)) for page_id in affected])
+    )
+    await session.execute(
+        update(DatabaseForm)
+        .where(DatabaseForm.id.in_(form_ids), DatabaseForm.confirmed_digest.is_not(None))
+        .values(confirmed_digest=None, confirmed_by_id=None)
+    )
+
+
 events.subscribe(_on_workspace_settings, actions=["workspace.change_settings"])
+events.subscribe(_on_page_change, actions=["page.move", "page.change_level", "page.trash"])

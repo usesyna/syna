@@ -17,11 +17,13 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.models import AutomationPageBlock, AutomationRule
+from syna.databases.models import DatabaseRow
 from syna.db import Base, engine
 from syna.models import include_name
 
 from .conftest import BACKEND_DIR, World, wait_for_waiters
-from .migration_support import FORMS_REVISION, historical_downgrade
+from .database_support import create_database, create_row
+from .migration_support import FORMS_REVISION, historical_downgrade, run_migration
 from .test_sharing import allow, page, publish
 
 DEPENDENCY_REVISION = "b14988f9832e"
@@ -268,7 +270,59 @@ async def test_tenancy_downgrade_requires_resolving_trash(world: World, kind: st
         await connection.rollback()
 
 
-def test_forms_migration_is_forward_only() -> None:
-    config = Config(BACKEND_DIR / "alembic.ini", output_buffer=StringIO())
-    with pytest.raises(NotImplementedError, match="forward-only"):
-        command.downgrade(config, f"{FORMS_REVISION}:3469ccbc93da", sql=True)
+async def test_forms_migration_downgrades_without_losing_ordinary_rows(world: World) -> None:
+    database = await create_database(world.owner, world.general)
+    row = await create_row(world.owner, database, "Ordinary row")
+    config = Config(BACKEND_DIR / "alembic.ini")
+    previous = "3469ccbc93da"
+    try:
+        await asyncio.to_thread(command.downgrade, config, previous)
+        async with engine.connect() as connection:
+            assert (
+                await connection.scalar(text("SELECT version_num FROM alembic_version")) == previous
+            )
+            assert await connection.scalar(text("SELECT to_regclass('database_forms')")) is None
+            assert not await connection.scalar(
+                text("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = current_schema() AND table_name = 'database_rows'
+                        AND column_name = 'public_form_submission'
+                    )
+                    """)
+            )
+            assert (
+                await connection.scalar(
+                    text("SELECT id::text FROM database_rows WHERE id::text = :id"),
+                    {"id": row["id"]},
+                )
+                == row["id"]
+            )
+            with pytest.raises(DBAPIError, match="ck_database_views_layout"):
+                await connection.execute(text("UPDATE database_views SET layout = 'form'"))
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+@pytest.mark.parametrize("retained", ["form view", "public submission provenance"])
+async def test_forms_migration_refuses_to_drop_feature_data(
+    world: World, db: AsyncSession, retained: str
+) -> None:
+    database = await create_database(world.owner, world.general)
+    if retained == "form view":
+        view = await world.owner.client.post(
+            f"/databases/{database['id']}/views", json={"name": "Intake", "layout": "form"}
+        )
+        assert view.status_code == 201, view.text
+    else:
+        row = await create_row(world.owner, database)
+        await db.execute(
+            update(DatabaseRow)
+            .where(DatabaseRow.id == uuid.UUID(row["id"]))
+            .values(public_form_submission=True)
+        )
+        await db.commit()
+
+    with pytest.raises(DBAPIError, match=f"Cannot downgrade database forms while {retained}"):
+        await run_migration(FORMS_REVISION, downgrade=True)
+    assert await db.scalar(text("SELECT to_regclass('database_forms')")) == "database_forms"

@@ -685,6 +685,7 @@ async def create_row(
     full_width: bool | None = None,
     author_id: uuid.UUID | None = None,
     public_form_submission: bool = False,
+    apply_status_defaults: bool = True,
 ) -> uuid.UUID:
     """Create a row; returns its id.
 
@@ -742,7 +743,8 @@ async def create_row(
     schema = Schema(database.properties)
     raw, _ = await new_values(schema)
     await check_references(session, principal, found.page.workspace_id, schema, raw)
-    _status_defaults(schema, raw)
+    if apply_status_defaults:
+        _status_defaults(schema, raw)
     number = database.next_number
     database.next_number = number + 1
     stored = {key: value for key, value in raw.items() if not is_empty(value)}

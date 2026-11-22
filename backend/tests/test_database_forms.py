@@ -1,26 +1,33 @@
 """Forms grant submission access without granting read access to the database."""
 
+import uuid
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import pytest
 from httpx import AsyncClient
+from pydantic import HttpUrl
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.databases.form_routes import address_limiter, form_limiter
+from syna import permissions
+from syna.databases import forms, rows
+from syna.databases.form_routes import address_limiter, form_limiter, internal_limiter
+from syna.databases.models import DatabaseForm
 from syna.notifications.models import Notification
 from syna.sharing.limits import public_limiter
 
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, option_id, run_query
 
 
 @pytest.fixture(autouse=True)
 def form_limits():
-    for limiter in (public_limiter, address_limiter, form_limiter):
+    limiters = (public_limiter, address_limiter, form_limiter, internal_limiter)
+    for limiter in limiters:
         limiter.clear()
     yield
-    for limiter in (public_limiter, address_limiter, form_limiter):
+    for limiter in limiters:
         limiter.clear()
 
 
@@ -108,6 +115,14 @@ async def publish(editor: Actor, manager: str) -> str:
     )
     assert response.status_code == 200, response.text
     return "/public/forms/" + urlsplit(response.json()["public_url"]).path.rsplit("/", 1)[1]
+
+
+def watch_write_locks(monkeypatch: pytest.MonkeyPatch) -> tuple[AsyncMock, AsyncMock]:
+    project = AsyncMock(wraps=permissions.lock_active_tenancy)
+    schema = AsyncMock(wraps=rows.lock_with_partners)
+    monkeypatch.setattr(permissions, "lock_active_tenancy", project)
+    monkeypatch.setattr(rows, "lock_with_partners", schema)
+    return project, schema
 
 
 async def test_internal_intake_does_not_grant_row_read_access(
@@ -246,10 +261,87 @@ async def test_submissions_are_rate_limited(
     path = await publish(world.editor, intake["manager"])
     body = {"values": {"title": "Once"}}
     assert (await anonymous.post(f"{path}/submissions", json=body)).status_code == 201
+    project, schema = watch_write_locks(monkeypatch)
     throttled = await anonymous.post(f"{path}/submissions", json=body)
     assert throttled.status_code == 429, throttled.text
     assert int(throttled.headers["Retry-After"]) > 0
+    project.assert_not_awaited()
+    schema.assert_not_awaited()
     assert len((await run_query(world.editor, intake["database"]))["rows"]) == 2
+
+
+async def test_former_member_is_rejected_and_throttled_before_write_locks(
+    world: World, intake: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    viewer = world.viewer.client
+    assert (await viewer.get(intake["internal"])).status_code == 200
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.viewer.id}")
+    assert removed.status_code == 204, removed.text
+    monkeypatch.setattr(internal_limiter, "limit", 1)
+    project, schema = watch_write_locks(monkeypatch)
+    path = f"{intake['internal']}/submissions"
+    body = {"values": {"title": "Former member"}}
+    assert (await viewer.post(path, json=body)).status_code == 404
+    project.assert_not_awaited()
+    schema.assert_not_awaited()
+    limited = await viewer.post(path, json=body)
+    assert limited.status_code == 429, limited.text
+    assert limited.json()["code"] == "database_form.throttled"
+    assert int(limited.headers["Retry-After"]) > 0
+    project.assert_not_awaited()
+    schema.assert_not_awaited()
+
+
+async def test_malformed_public_submissions_are_throttled_before_buffering(
+    anonymous: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(address_limiter, "limit", 1)
+    path = "/public/forms/unknown-token/submissions"
+    headers = {"Content-Type": "application/json"}
+    first = await anonymous.post(path, content=b"{", headers=headers)
+    assert first.status_code == 422, first.text
+
+    body_read = False
+
+    async def malformed_body():
+        nonlocal body_read
+        body_read = True
+        yield b"{"
+
+    second = await anonymous.post(path, content=malformed_body(), headers=headers)
+    assert second.status_code == 429, second.text
+    assert not body_read
+    assert int(second.headers["Retry-After"]) > 0
+    assert second.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("public", [False, True], ids=["internal", "public"])
+async def test_submission_rechecks_accepting_after_preflight(
+    world: World,
+    anonymous: AsyncClient,
+    intake: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    public: bool,
+) -> None:
+    if public:
+        path = await publish(world.editor, intake["manager"])
+        caller = anonymous
+    else:
+        path = intake["internal"]
+        caller = world.viewer.client
+    lock = forms.lock_submission
+
+    async def close_then_lock(session, opened, **locator):
+        response = await world.editor.client.patch(
+            f"{intake['manager']}/accepting", json={"enabled": False}
+        )
+        assert response.status_code == 200, response.text
+        return await lock(session, opened, **locator)
+
+    monkeypatch.setattr(forms, "lock_submission", close_then_lock)
+    response = await caller.post(f"{path}/submissions", json={"values": {"title": "Too late"}})
+    assert response.status_code == 404, response.text
+    assert len((await run_query(world.editor, intake["database"]))["rows"]) == 1
 
 
 @pytest.mark.parametrize(
@@ -260,6 +352,168 @@ async def test_redirect_must_be_a_safe_web_address(world: World, intake: dict, u
         intake["manager"], json={**intake["settings"], "redirect_url": url}
     )
     assert invalid.status_code == 422, invalid.text
+
+
+OVERLONG_URL = "https://example.org/" + "é" * 400
+
+
+async def test_redirect_expansion_is_rejected_without_corrupting_the_saved_form(
+    world: World, intake: dict, db: AsyncSession
+) -> None:
+    editor = world.editor.client
+    manager = intake["manager"]
+    settings = {**intake["settings"], "redirect_url": "https://example.org/thanks"}
+    assert (await editor.put(manager, json=settings)).status_code == 200
+    denied = await editor.put(manager, json={**settings, "redirect_url": OVERLONG_URL})
+    assert denied.status_code == 422, denied.text
+    assert denied.json()["code"] == "database_form.invalid"
+    assert (await editor.get(manager)).json()["settings"]["redirect_url"] == settings[
+        "redirect_url"
+    ]
+
+    form = await db.get(DatabaseForm, uuid.UUID(manager.rsplit("/", 1)[1]))
+    assert form is not None
+    form.settings = {**form.settings, "redirect_url": str(HttpUrl(OVERLONG_URL))}
+    await db.commit()
+    reopened = await editor.get(manager)
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["settings"]["redirect_url"] is None
+    assert (await editor.put(manager, json=settings)).status_code == 200
+
+
+async def test_expanding_submitted_url_does_not_expose_property_name(
+    world: World, anonymous: AsyncClient, intake: dict
+) -> None:
+    private = "Internal escalation destination"
+    prop = await add_property(world.editor, intake["database"], private, "url")
+    settings = {
+        **intake["settings"],
+        "fields": [
+            *intake["settings"]["fields"],
+            {"property_id": prop["id"], "property_type": "url", "label": "Website"},
+        ],
+    }
+    assert (await world.editor.client.put(intake["manager"], json=settings)).status_code == 200
+    path = await publish(world.editor, intake["manager"])
+    response = await anonymous.post(
+        f"{path}/submissions", json={"values": {"title": "Link", prop["id"]: OVERLONG_URL}}
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "database_form.invalid"
+    assert private not in response.text
+    assert len((await run_query(world.editor, intake["database"]))["rows"]) == 1
+
+
+@pytest.mark.parametrize("change", ["trash", "move", "level"])
+async def test_database_lifecycle_requires_fresh_public_confirmation(
+    world: World, anonymous: AsyncClient, intake: dict, change: str
+) -> None:
+    link = await publish(world.editor, intake["manager"])
+    owner = world.owner.client
+    page = f"/pages/{intake['database']['id']}"
+    assert (await anonymous.get(link)).status_code == 200
+    if change == "trash":
+        assert (await owner.delete(page)).status_code == 204
+    elif change == "move":
+        moved = await owner.post(
+            f"{page}/move", json={"project_id": world.secret, "parent_id": None}
+        )
+        assert moved.status_code == 200, moved.text
+    else:
+        raised = await owner.put(f"{page}/level", json={"level_rank": 30})
+        assert raised.status_code == 200, raised.text
+    assert (await anonymous.get(link)).status_code == 404
+
+    if change == "trash":
+        restored = await owner.post(f"{page}/restore")
+    elif change == "move":
+        restored = await owner.post(
+            f"{page}/move",
+            json={"project_id": world.general, "parent_id": None, "confirm_widening": True},
+        )
+    else:
+        restored = await owner.put(
+            f"{page}/level", json={"level_rank": 10, "confirm_lowering": True}
+        )
+    assert restored.status_code == 200, restored.text
+    assert (await anonymous.get(link)).status_code == 404
+    payload = {"values": {"title": "Feedback"}}
+    assert (await anonymous.post(f"{link}/submissions", json=payload)).status_code == 404
+    assert await publish(world.editor, intake["manager"]) == link
+    assert (await anonymous.post(f"{link}/submissions", json=payload)).status_code == 201
+
+
+async def test_purged_restricted_form_response_stays_out_of_the_admin_audit(
+    api: Api, world: World, anonymous: AsyncClient, intake: dict
+) -> None:
+    path = await publish(world.editor, intake["manager"])
+    response = await anonymous.post(f"{path}/submissions", json={"values": {"title": "Feedback"}})
+    assert response.status_code == 201, response.text
+    [entry] = await api.audit(world.admin, world.acme, action="database_form.submit")
+    row_id = entry["metadata"]["row_id"]
+    row = f"/database-rows/{row_id}"
+    owner = world.owner.client
+    raised = await owner.put(f"/pages/{row_id}/level", json={"level_rank": 30})
+    assert raised.status_code == 200, raised.text
+    assert await api.audit(world.admin, world.acme, action="database_form.submit") == []
+    assert (await owner.delete(row)).status_code == 204
+    assert (await owner.post(f"{row}/purge")).status_code == 204
+    assert (
+        await world.admin.client.get(f"/databases/{intake['database']['id']}")
+    ).status_code == 200
+    assert await api.audit(world.admin, world.acme, action="database_form.submit") == []
+    [record] = await api.audit(world.owner, world.acme, action="database_form.submit")
+    assert record["id"] == entry["id"]
+
+
+async def test_public_form_applies_hidden_assignee_without_exposing_it(
+    world: World, anonymous: AsyncClient, intake: dict
+) -> None:
+    assignee = str(world.viewer.id)
+    person_id = intake["person"]["id"]
+    settings = intake["settings"]
+    settings["fields"][-1] = {
+        "property_id": person_id,
+        "property_type": "person",
+        "hidden": True,
+        "default": [assignee],
+    }
+    assert (await world.editor.client.put(intake["manager"], json=settings)).status_code == 200
+    path = await publish(world.editor, intake["manager"])
+    shown = await anonymous.get(path)
+    assert shown.status_code == 200, shown.text
+    assert person_id not in shown.text
+    assert assignee not in shown.text
+    receipt = await anonymous.post(
+        f"{path}/submissions", json={"values": {"title": "Assigned feedback"}}
+    )
+    assert receipt.status_code == 201, receipt.text
+    assert assignee not in receipt.text
+    result = await run_query(world.editor, intake["database"])
+    row = next(row for row in result["rows"] if row["title"] == "Assigned feedback")
+    assert row["values"][person_id] == [assignee]
+
+
+async def test_removed_hidden_assignee_returns_a_generic_submission_error(
+    world: World, intake: dict
+) -> None:
+    settings = intake["settings"]
+    settings["fields"][-1] = {
+        "property_id": intake["person"]["id"],
+        "property_type": "person",
+        "hidden": True,
+        "default": [str(world.viewer.id)],
+    }
+    assert (await world.editor.client.put(intake["manager"], json=settings)).status_code == 200
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.viewer.id}")
+    assert removed.status_code == 204, removed.text
+    response = await world.admin.client.post(
+        f"{intake['internal']}/submissions", json={"values": {"title": "Feedback"}}
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "database_form.invalid"
+    assert intake["person"]["name"] not in response.text
+    assert len((await run_query(world.editor, intake["database"]))["rows"]) == 1
 
 
 async def test_workspace_switch_requires_new_public_confirmation(
@@ -332,3 +586,80 @@ async def test_public_submission_enqueues_the_same_property_rule_as_row_creation
         {"rule_id": rule.json()["id"]},
     )
     assert list(queued) == [submitted["id"]]
+
+
+async def test_blank_and_omitted_statuses_do_not_use_database_defaults(
+    world: World, anonymous: AsyncClient, intake: dict, db: AsyncSession
+) -> None:
+    editor = world.editor
+    database = intake["database"]
+    status = await add_property(
+        editor,
+        database,
+        "Workflow",
+        "status",
+        options=[
+            {"name": "Escalated", "group": "to_do"},
+            {"name": "Feedback", "group": "complete"},
+        ],
+    )
+    omitted = await add_property(
+        editor, database, "Other workflow", "status", options=[{"name": "New", "group": "to_do"}]
+    )
+    escalated = option_id(status, "Escalated")
+    manual = await create_row(editor, database, "Manually created")
+    assert manual["values"][status["id"]] == escalated
+    assert manual["values"][omitted["id"]] == option_id(omitted, "New")
+    feedback = option_id(status, "Feedback")
+    settings = {
+        **intake["settings"],
+        "fields": [
+            *intake["settings"]["fields"],
+            {"property_id": status["id"], "property_type": "status", "option_ids": [feedback]},
+        ],
+    }
+    assert (await editor.client.put(intake["manager"], json=settings)).status_code == 200
+    rule = await editor.client.post(
+        f"/workspaces/{world.acme}/automation-rules",
+        json={
+            "name": "Notify on escalation",
+            "project_id": world.general,
+            "trigger": {"type": "property_changed", "property": status["id"], "to": escalated},
+            "action": {
+                "type": "database_action",
+                "database_id": database["id"],
+                "operation": "notify",
+                "recipient_property": intake["person"]["id"],
+            },
+        },
+    )
+    assert rule.status_code == 201, rule.text
+    path = await publish(editor, intake["manager"])
+    for title, values in (
+        ("Absent", {}),
+        ("Blank", {status["id"]: None}),
+        ("Explicit", {status["id"]: feedback}),
+    ):
+        response = await anonymous.post(
+            f"{path}/submissions", json={"values": {"title": title, **values}}
+        )
+        assert response.status_code == 201, response.text
+    submitted = {
+        row["title"]: row["values"]
+        for row in (await run_query(editor, database))["rows"]
+        if row["public_form_submission"]
+    }
+    assert submitted.keys() == {"Absent", "Blank", "Explicit"}
+    assert submitted["Absent"].get(status["id"]) is None
+    assert submitted["Blank"].get(status["id"]) is None
+    assert submitted["Explicit"][status["id"]] == feedback
+    assert all(values.get(omitted["id"]) is None for values in submitted.values())
+    assert not await db.scalar(
+        text("""
+            SELECT EXISTS (
+                SELECT 1 FROM procrastinate_jobs
+                WHERE task_name = 'automations.run_rule' AND args->>'rule_id' = :rule_id
+            )
+            """),
+        {"rule_id": rule.json()["id"]},
+    )

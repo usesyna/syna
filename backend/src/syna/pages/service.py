@@ -2124,6 +2124,7 @@ _AUDITED_REFERENCES = (
     "parent_id",
     "parent_page_id",
     "restored_from_id",
+    "row_id",
     "row_ids",
     "source_id",
     "source_row_id",

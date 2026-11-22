@@ -117,6 +117,7 @@ ROLLUP_FUNCTIONS = (
     "show_original",
 )
 MAX_TEXT = 10_000
+MAX_URL_LENGTH = 2048
 MAX_LIST = 100
 MAX_RELATIONS = 500
 MAX_OPTIONS = 200
@@ -445,7 +446,7 @@ def clean_value(prop: Property, value: Any) -> Any:
         if not text:
             return None
         if kind is T.URL:
-            if len(text) > 2048 or re.search(r"\s", text):
+            if len(text) > MAX_URL_LENGTH or re.search(r"\s", text):
                 raise invalid(f"{prop.name}: not a valid link")
             scheme = re.match(r"([A-Za-z][A-Za-z0-9+.\-]*):", text)
             host_and_port = re.match(r"[^:/]+:\d+", text)
