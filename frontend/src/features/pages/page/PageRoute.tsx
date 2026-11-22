@@ -745,7 +745,8 @@ function RedactedDocument({
         }),
       ),
     refetchInterval: REFRESH_MS,
-    refetchOnMount: 'always',
+    // Recheck permissions before showing a snapshot on each visit.
+    staleTime: 0,
     gcTime: 0,
   })
   const restored =
@@ -757,11 +758,13 @@ function RedactedDocument({
   if (snapshot.isError) return <LoadError error={snapshot.error} onRetry={snapshot.refetch} />
   if (!snapshot.isFetchedAfterMount || !snapshot.data?.snapshot_only) return <EditorSkeleton />
   return (
-    <RevisionDocument
-      content={snapshot.data.content ?? null}
-      text={snapshot.data.text}
-      onContentChange={onContentChange}
-    />
+    <Suspense fallback={<EditorSkeleton />}>
+      <RevisionDocument
+        content={snapshot.data.content ?? null}
+        text={snapshot.data.text}
+        onContentChange={onContentChange}
+      />
+    </Suspense>
   )
 }
 

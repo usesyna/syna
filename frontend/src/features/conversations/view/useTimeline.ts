@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { QueryClient } from '@tanstack/react-query'
+import type { QueryClient, StaleTimeFunction } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { conversationKeys, fetchMessages, fetchThread } from '../api'
 import {
@@ -59,10 +59,12 @@ export function prefetchTimeline(queryClient: QueryClient, conversationId: strin
 }
 
 function timelineQuery(queryClient: QueryClient, conversationId: string, sourceKey: string) {
+  // A permalink can leave a cached window that still needs to catch up to the newest messages.
+  const staleTime: StaleTimeFunction<Timeline> = ({ state }) => (state.data?.hasNewer ? 0 : 60_000)
   return {
     queryKey: globalKeys.timeline(conversationId, sourceKey),
     queryFn: loadTimeline(queryClient, conversationId, sourceKey),
-    staleTime: 60_000,
+    staleTime,
     gcTime: 10 * 60_000,
   }
 }
@@ -75,10 +77,7 @@ export function useTimeline(conversationId: string, sourceKey: string) {
     [conversationId, sourceKey],
   )
   const sourceIds = useMemo(() => sourceKey.split(','), [sourceKey])
-  const query = useQuery({
-    ...timelineQuery(queryClient, conversationId, sourceKey),
-    refetchOnMount: 'always',
-  })
+  const query = useQuery(timelineQuery(queryClient, conversationId, sourceKey))
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [loadingNewer, setLoadingNewer] = useState(false)
   const busy = useRef({ older: false, newer: false })

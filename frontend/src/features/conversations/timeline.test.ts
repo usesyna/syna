@@ -1,8 +1,11 @@
-import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
+import { createElement } from 'react'
+import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/client'
-import { conversationKeys } from './api'
 import type { Message } from './api'
+import { globalKeys } from './global/api'
 import {
   addOutgoing,
   failOutgoing,
@@ -15,7 +18,7 @@ import {
 } from './timeline'
 import type { Timeline, TimelineMessage } from './timeline'
 import { buildRows } from './view/rows'
-import { loadTimeline } from './view/useTimeline'
+import { useTimeline } from './view/useTimeline'
 
 function message(seq: number, overrides: Partial<Message> = {}): Message {
   return {
@@ -98,8 +101,11 @@ describe('timeline', () => {
 
   it('keeps a cached permalink window and fills the gap on mount', async () => {
     const client = new QueryClient()
-    const key = conversationKeys.timeline('c')
-    client.setQueryData(key, timeline([message(1), message(2)], { hasNewer: true }))
+    const key = globalKeys.timeline('c', 'c')
+    client.setQueryData(key, {
+      ...timeline([message(1), message(2)], { hasNewer: true }),
+      sourceIds: ['c'],
+    })
     const fetch = vi.spyOn(api, 'GET')
     fetch.mockResolvedValueOnce({
       data: { items: [message(4), message(5)], has_older: true, has_newer: false },
@@ -110,25 +116,26 @@ describe('timeline', () => {
       response: new Response(),
     })
     try {
-      const observer = new QueryObserver(client, {
-        queryKey: key,
-        queryFn: loadTimeline(client, 'c'),
-        refetchOnMount: 'always',
-      })
-      const unsubscribe = observer.subscribe(() => {})
-      try {
-        await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false))
-        expect(client.getQueryData<Timeline>(key)?.items.map((item) => item.id)).toEqual([
-          'm1',
-          'm2',
-          'm3',
-          'm4',
-          'm5',
-        ])
-        expect(client.getQueryData<Timeline>(key)?.hasNewer).toBe(false)
-      } finally {
-        unsubscribe()
-      }
+      const mount = () =>
+        renderHook(() => useTimeline('c', 'c'), {
+          wrapper: ({ children }: { children: ReactNode }) =>
+            createElement(QueryClientProvider, { client }, children),
+        })
+      const permalink = mount()
+      await waitFor(() => expect(permalink.result.current.query.data?.hasNewer).toBe(false))
+      expect(permalink.result.current.query.data?.items.map((item) => item.id)).toEqual([
+        'm1',
+        'm2',
+        'm3',
+        'm4',
+        'm5',
+      ])
+      permalink.unmount()
+
+      const reopened = mount()
+      expect(reopened.result.current.query.isFetching).toBe(false)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      reopened.unmount()
     } finally {
       fetch.mockRestore()
     }

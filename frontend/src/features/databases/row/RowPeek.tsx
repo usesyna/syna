@@ -24,7 +24,6 @@ import { PageBody } from '@/features/pages/page/PageBody'
 import { LevelControl } from '@/features/pages/page/LevelControl'
 import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
 import { PageSections } from '@/features/pages/page/PageSections'
-import { useProjectScope } from '@/features/projects/scope'
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
 import { TitleField } from '@/features/pages/page/TitleField'
@@ -36,41 +35,25 @@ import { patchRow, useRow } from '../api'
 import { useDatabaseContext } from '../context'
 import { RowProperties } from './RowProperties'
 
-import { RowHost } from './RowHost'
 import { RowNavigation } from './RowNavigation'
-import { useRowKeys } from './navigation'
-import type { RowPosition } from './navigation'
-
-interface RowPeekProps {
-  userId: string
-  rowId: string
-  mode: 'side' | 'center'
-  position: RowPosition
-  onStep: (direction: -1 | 1) => void
-  onClose: () => void
-}
-
-export function RowPeek({ userId, ...props }: RowPeekProps) {
-  const { mode, rowId, onStep, onClose } = props
-  useRowKeys({ active: true, step: onStep, close: mode === 'side' ? onClose : undefined })
-  return (
-    <RowHost mode={mode} userId={userId} onClose={onClose}>
-      <RowPeekDocument key={rowId} {...props} />
-    </RowHost>
-  )
-}
+import type { RowSurfaceProps } from './RowSurface'
 
 /** A row's document and controls in the side or centre host. */
-function RowPeekDocument({ rowId, mode, position, onStep, onClose }: Omit<RowPeekProps, 'userId'>) {
+export default function RowPeek({
+  rowId,
+  mode,
+  position,
+  onStep,
+  onClose,
+}: Omit<RowSurfaceProps, 'userId'>) {
   const { t } = useTranslation('databases')
-  const { workspace, database, openRow, actions } = useDatabaseContext()
+  const { workspace, project, database, openRow, actions } = useDatabaseContext()
   const queryClient = useQueryClient()
   const notify = useToast()
   const me = useMe().data!.user
   const row = useRow(rowId)
   const page = usePage(rowId)
   const updatePage = useUpdatePage()
-  const project = useProjectScope()
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
   const focusWhenReady = useRef(false)

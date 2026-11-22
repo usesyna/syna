@@ -42,7 +42,6 @@ import {
   visibleProperties,
 } from '@/features/databases/model/viewState'
 import type { Adhoc } from '@/features/databases/model/viewState'
-import { RowPeek } from '@/features/databases/row/RowPeek'
 import {
   OpenRowContext,
   RevealRowContext,
@@ -68,6 +67,7 @@ import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { embedState } from './embedState'
+import { EmbeddedRowSurface } from './EmbeddedRowSurface'
 import { failureOf, LoadFailed, Removed, Restricted, useHost, useNear, useTarget } from './parts'
 import { useBlockUi } from './state'
 
@@ -463,11 +463,18 @@ export function EmbeddedView({
     rowMode === 'full' ? null : ui.rowId,
     database.properties,
   )
-  const stepRow = (direction: -1 | 1) => {
-    const id = direction < 0 ? position.previous : position.next
-    if (id) setUi({ rowId: id })
-  }
+  const stepRow = useCallback(
+    (direction: -1 | 1) => {
+      const id = direction < 0 ? position.previous : position.next
+      if (id) setUi({ rowId: id })
+    },
+    [position.previous, position.next, setUi],
+  )
   const [lastClosed, setLastClosed] = useState<string | null>(null)
+  const closeRow = useCallback(() => {
+    setLastClosed(ui.rowId)
+    setUi({ rowId: null })
+  }, [setUi, ui.rowId])
   const activeRow = rowMode === 'side' ? ui.rowId : null
   const revealId = ui.rowId ? activeRow : lastClosed
   const revealRow = useMemo(
@@ -604,16 +611,14 @@ export function EmbeddedView({
             </div>
           </section>
           {ui.rowId && rowMode !== 'full' ? (
-            <RowPeek
+            <EmbeddedRowSurface
+              blockId={blockId}
               userId={me.id}
               rowId={ui.rowId}
               mode={rowMode}
               position={position}
               onStep={stepRow}
-              onClose={() => {
-                setLastClosed(ui.rowId)
-                setUi({ rowId: null })
-              }}
+              onClose={closeRow}
             />
           ) : null}
         </Announcer>

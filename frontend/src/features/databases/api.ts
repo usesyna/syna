@@ -230,8 +230,6 @@ export function useRows(databaseId: string, spec: QuerySpec, options: RowsOption
   const queryClient = useQueryClient()
   return useInfiniteQuery({
     ...rowsQueryOptions(queryClient, databaseId, spec, options),
-    // The open view's listener may have missed edits while its code was loading.
-    refetchOnMount: 'always',
     enabled: options.enabled,
     placeholderData: (previous, query) =>
       // Keep the rows on screen while a new filter or sort loads, but not across databases.

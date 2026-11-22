@@ -1,5 +1,6 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { expect, test } from '@playwright/test'
-import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page, Request } from '@playwright/test'
 import { createWorkspace, signInAdmin, watchConsole } from './support'
 
 async function create<T>(request: APIRequestContext, path: string, data: object): Promise<T> {
@@ -23,14 +24,16 @@ async function setMode(container: Page | Locator, page: Page, mode: string) {
     (response) =>
       response.request().method() === 'PATCH' && response.url().includes('/database-views/'),
   )
-  await page.getByText(mode, { exact: true }).click()
+  const choice = page.getByText(mode, { exact: true })
+  await choice.click()
   expect((await saved).ok()).toBe(true)
+  await expect(choice).toBeHidden()
 }
 
-async function setupEmbed(page: Page) {
+async function setupEmbed(page: Page, slug = 'inline-row-previews') {
   const { request } = page
   await signInAdmin(request)
-  const workspace = await createWorkspace(request, 'Inline row previews', 'inline-row-previews')
+  const workspace = await createWorkspace(request, 'Inline row previews', slug)
   const project = await create<{ id: string; slug: string }>(
     request,
     `workspaces/${workspace.id}/projects`,
@@ -235,3 +238,105 @@ test('opens and edits centered rows from an inline table and board', async ({ pa
   await expect(firstRow).toContainText('42')
   expect(problems).toEqual([])
 })
+
+for (const layout of ['Table', 'Board'] as const) {
+  test(`opening inline ${layout.toLowerCase()} rows keeps requests bounded in every mode`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000)
+    await page.setViewportSize({ width: 1440, height: 800 })
+    const { embed, first, hostUrl, pages } = await setupEmbed(
+      page,
+      `inline-row-requests-${layout.toLowerCase()}`,
+    )
+    const row =
+      layout === 'Table' ? tableRow(embed, first.id) : embed.locator(`[data-card-id="${first.id}"]`)
+    if (layout === 'Board') await embed.getByRole('tab', { name: layout, exact: true }).click()
+
+    for (const mode of ['Center', 'Side panel', 'Full page'] as const) {
+      await test.step(mode, async () => {
+        await setMode(embed, page, mode)
+        await expect(row).toBeVisible()
+        await expect(embed.locator('[aria-busy="true"]')).toHaveCount(0)
+        const view = await embed.evaluateHandle((block) => {
+          const section = block.querySelector('[data-embed="database"] > section')!
+          const busySelector = '[aria-busy="true"]'
+          let busy = false
+          const observer = new MutationObserver((records) => {
+            busy ||= records.some((record) => {
+              if (record.type === 'attributes') {
+                return (
+                  record.oldValue === 'true' || (record.target as Element).matches(busySelector)
+                )
+              }
+              return [...record.addedNodes].some(
+                (node) =>
+                  node instanceof Element &&
+                  (node.matches(busySelector) || node.querySelector(busySelector)),
+              )
+            })
+          })
+          observer.observe(block, {
+            subtree: true,
+            childList: true,
+            attributeFilter: ['aria-busy'],
+            attributeOldValue: true,
+          })
+          return {
+            finish: () => {
+              observer.disconnect()
+              return { busy, mounted: section.isConnected }
+            },
+          }
+        })
+
+        let pageReads = 0
+        let rowQueries = 0
+        const count = (request: Request) => {
+          const { pathname } = new URL(request.url())
+          if (request.method() === 'GET' && /^\/api\/v1\/pages\/[^/]+$/.test(pathname)) pageReads++
+          if (
+            request.method() === 'POST' &&
+            /^\/api\/v1\/databases\/[^/]+\/query$/.test(pathname)
+          ) {
+            rowQueries++
+          }
+        }
+        page.on('request', count)
+        const fullPage = mode === 'Full page'
+        const surface =
+          mode === 'Center'
+            ? page.getByRole('dialog', { name: 'Open row' })
+            : mode === 'Side panel'
+              ? page.getByRole('complementary', { name: 'Open row' })
+              : page.getByRole('main')
+        try {
+          if (layout === 'Table') await openFromTable(row)
+          else await row.click()
+          const quietWindow = delay(5000)
+          await expect(page).toHaveURL(fullPage ? `${pages}/${first.id}` : hostUrl)
+          await expect(surface.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
+            'First task',
+          )
+          await quietWindow
+          expect(pageReads, 'page detail requests in five seconds').toBeLessThan(4)
+          expect(rowQueries, 'database row queries in five seconds').toBeLessThan(4)
+          expect(await view.evaluate((observation) => observation.finish())).toEqual({
+            busy: false,
+            mounted: !fullPage,
+          })
+        } finally {
+          page.off('request', count)
+          await view.dispose()
+        }
+        if (fullPage) {
+          await page.goBack()
+          await expect(row).toBeVisible()
+        } else {
+          await surface.getByRole('button', { name: 'Close', exact: true }).click()
+          await expect(surface).toBeHidden()
+        }
+      })
+    }
+  })
+}

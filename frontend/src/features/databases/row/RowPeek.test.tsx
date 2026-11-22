@@ -12,7 +12,7 @@ import type { PageNode, PageOut } from '@/features/pages/api'
 import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import { databaseKeys } from '../api'
-import { RowPeek } from './RowPeek'
+import { RowSurface } from './RowSurface'
 
 const patch = vi.fn()
 const get = vi.fn()
@@ -100,6 +100,7 @@ function setup(
   if (children) client.setQueryData(pageKeys.children('p1', 'row1'), children)
   const context = {
     workspace: workspace as unknown as Workspace,
+    project,
     database: { id: 'db1', project_id: 'p1' },
     openRow: vi.fn(),
     actions: {},
@@ -127,7 +128,7 @@ function Preview({
   onClose?: () => void
 }) {
   return (
-    <RowPeek
+    <RowSurface
       userId="u1"
       mode={mode}
       rowId="row1"
@@ -198,7 +199,7 @@ describe('the sub-pages of a row peeked beside its view', () => {
     subpages.focus()
     await user.keyboard('{ArrowRight}')
     expect(
-      screen.getByRole('menuitemradio', { name: /Default, Show, from the project/ }),
+      screen.getByRole('menuitemradio', { name: /Default, Show, from the Handbook project/ }),
     ).toHaveAttribute('aria-checked', 'true')
     await user.click(screen.getByRole('menuitemradio', { name: 'Hide' }))
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1))
@@ -254,6 +255,7 @@ describe('row opening controls', () => {
     const onClose = vi.fn()
     setup(rowPage(), [], { mode: 'center', onStep, onClose })
     const dialog = screen.getByRole('dialog', { name: 'Open row' })
+    await screen.findByRole('button', { name: 'Next row' })
     expect(dialog).toHaveTextContent('1 of 2')
     expect(screen.getByRole('button', { name: 'Previous row' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Next row' }))

@@ -60,6 +60,7 @@ import {
   useViewRowOrder,
 } from './row/navigation'
 import type { RowOrigin } from './row/navigation'
+import { RowSurface } from './row/RowSurface'
 import { useIndexing, useLiveRows } from './live'
 import { useDatabaseActions, useFilterSavePending } from './useDatabaseActions'
 import { ViewControlsContext } from './viewContext'
@@ -71,10 +72,6 @@ import { AdhocBar } from './view/AdhocBar'
 import { LayoutBody } from './view/LayoutBody'
 
 const ImportDialog = lazyWithRecovery(() => import('./csv/ImportDialog'))
-const RowPeek = lazyWithRecovery(() =>
-  import('./row/RowPeek').then(({ RowPeek }) => ({ default: RowPeek })),
-)
-
 /** A database page: its title, its views, and the rows of the open view. */
 export function DatabaseScreen({
   workspace,
@@ -586,16 +583,14 @@ function DatabaseView({
           </div>
 
           {openRowId && rowMode !== 'full' && leavingPreview !== location.key ? (
-            <Suspense fallback={null}>
-              <RowPeek
-                userId={me.id}
-                mode={rowMode}
-                rowId={openRowId}
-                position={position}
-                onStep={stepRow}
-                onClose={closeRow}
-              />
-            </Suspense>
+            <RowSurface
+              userId={me.id}
+              mode={rowMode}
+              rowId={openRowId}
+              position={position}
+              onStep={stepRow}
+              onClose={closeRow}
+            />
           ) : null}
           {moving ? (
             <MoveDialog

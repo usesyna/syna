@@ -2,6 +2,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { EmbeddedRowProvider } from '@/features/embeds/EmbeddedRowSurface'
 import { cn } from '@/lib/cn'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { CommandPalette } from './CommandPalette'
@@ -237,7 +238,7 @@ export function AppShell({
             ref={setScrollElement}
             className="min-h-0 flex-1 scroll-pt-[calc(var(--topbar-height)+var(--space-3))] overflow-y-auto pt-(--topbar-height)"
           >
-            {children}
+            <EmbeddedRowProvider>{children}</EmbeddedRowProvider>
           </main>
         </div>
 
