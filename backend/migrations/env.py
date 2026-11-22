@@ -2,6 +2,7 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
+from alembic.migration import MigrationContext
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -35,11 +36,17 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _mark_revision_applied(ctx: MigrationContext, **kwargs: object) -> None:
+    # Online revisions share one transaction, and earlier revisions may still hold locks.
+    ctx.opts["revision_applied"] = True
+
+
 def do_run_migrations(connection: Connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
         include_name=models.include_name,
+        on_version_apply=_mark_revision_applied,
     )
     with context.begin_transaction():
         context.run_migrations()

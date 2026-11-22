@@ -10,9 +10,8 @@ import random
 import time
 from collections.abc import Callable, Sequence
 
-import sqlalchemy as sa
 from alembic import op
-from psycopg.errors import DeadlockDetected, LockNotAvailable
+from psycopg.errors import LockNotAvailable
 from sqlalchemy.exc import DBAPIError
 
 revision: str = "b14988f9832e"
@@ -20,31 +19,28 @@ down_revision: str | Sequence[str] | None = "293f75cd8af6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-INDEX_NAME = "ix_automation_page_blocks_page_id_text"
 LOCK_ATTEMPTS = 40
+SET_LOCK_TIMEOUT = "SET LOCAL lock_timeout = '500ms'"
 
 
 def _run_with_lock_retries(migrate: Callable[[], None]) -> None:
-    if op.get_context().as_sql:
+    context = op.get_context()
+    if context.as_sql:
+        op.execute(SET_LOCK_TIMEOUT)
         migrate()
         return
 
     connection = op.get_bind()
-    previous_timeout = connection.exec_driver_sql("SHOW lock_timeout").scalar_one()
-    for attempt in range(1, LOCK_ATTEMPTS + 1):
+    attempts = 1 if context.opts.get("revision_applied") else LOCK_ATTEMPTS
+    for attempt in range(1, attempts + 1):
         try:
             with connection.begin_nested():
-                # Keep the lock wait shorter than PostgreSQL's default deadlock_timeout.
-                op.execute("SET LOCAL lock_timeout = '500ms'")
+                # On success the timeout also covers the revision stamp and later revisions.
+                op.execute(SET_LOCK_TIMEOUT)
                 migrate()
-                connection.execute(
-                    sa.text("SELECT set_config('lock_timeout', :timeout, true)"),
-                    {"timeout": previous_timeout},
-                )
             return
         except DBAPIError as exc:
-            retryable = isinstance(exc.orig, (LockNotAvailable, DeadlockDetected))
-            if not retryable or attempt == LOCK_ATTEMPTS:
+            if not isinstance(exc.orig, LockNotAvailable) or attempt == attempts:
                 raise
             time.sleep(random.uniform(0.5, 2.0))
 
@@ -58,12 +54,6 @@ def downgrade() -> None:
 
 
 def _upgrade() -> None:
-    op.create_index(
-        INDEX_NAME,
-        "automation_page_blocks",
-        [sa.literal_column("(page_id::text)")],
-        if_not_exists=True,
-    )
     # Keep the text comparison for legacy mirror IDs, including IDs that are not UUIDs.
     # Scalar lookups keep the recursive step keyed by the current item and its page.
     op.execute("""
@@ -116,7 +106,6 @@ def _upgrade() -> None:
 
 
 def _downgrade() -> None:
-    op.drop_index(INDEX_NAME, if_exists=True)
     op.execute("""
         CREATE OR REPLACE FUNCTION memory_inputs_of(root uuid)
         RETURNS TABLE(input_id uuid, project_id uuid) LANGUAGE sql STABLE STRICT ROWS 8 AS $$

@@ -1,5 +1,7 @@
 import asyncio
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from io import StringIO
 
 import pytest
@@ -9,7 +11,8 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, select, text, update
+from psycopg.errors import LockNotAvailable
+from sqlalchemy import Connection, Engine, event, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +22,25 @@ from syna.models import include_name
 
 from .conftest import BACKEND_DIR, World, wait_for_waiters
 from .test_sharing import allow, page, publish
+
+DEPENDENCY_REVISION = "b14988f9832e"
+DEPENDENCY_PARENT = "293f75cd8af6"
+
+
+@contextmanager
+def _track_dependency_view_attempts() -> Iterator[asyncio.Queue[None]]:
+    loop = asyncio.get_running_loop()
+    attempts: asyncio.Queue[None] = asyncio.Queue()
+
+    def record_attempt(_connection, _cursor, statement, *_):
+        if statement.lstrip().startswith("CREATE OR REPLACE VIEW block_input_dependencies"):
+            loop.call_soon_threadsafe(attempts.put_nowait, None)
+
+    event.listen(Engine, "before_cursor_execute", record_attempt)
+    try:
+        yield attempts
+    finally:
+        event.remove(Engine, "before_cursor_execute", record_attempt)
 
 
 def _diff(connection: Connection) -> list:
@@ -32,10 +54,10 @@ async def test_migrations_match_the_models() -> None:
 
 
 @pytest.mark.parametrize("downgrade", [False, True], ids=["upgrade", "downgrade"])
+@pytest.mark.parametrize("table_first", [False, True], ids=["view-first", "table-first"])
 async def test_dependency_migration_during_living_block_write(
-    world: World, db: AsyncSession, downgrade: bool
+    world: World, db: AsyncSession, downgrade: bool, table_first: bool
 ) -> None:
-    revision, parent = "b14988f9832e", "293f75cd8af6"
     config = Config(BACKEND_DIR / "alembic.ini")
     page_id = uuid.UUID((await page(world.owner, world.general))["id"])
     workspace_id = uuid.UUID(world.acme)
@@ -56,28 +78,30 @@ async def test_dependency_migration_during_living_block_write(
         .where(AutomationPageBlock.page_id == page_id)
         .with_for_update()
     )
-    migrate, target = (command.downgrade, parent) if downgrade else (command.upgrade, revision)
+    migrate, target = (
+        (command.downgrade, DEPENDENCY_PARENT)
+        if downgrade
+        else (command.upgrade, DEPENDENCY_REVISION)
+    )
+    new_input_id = uuid.uuid4()
     try:
         if not downgrade:
-            await asyncio.to_thread(command.downgrade, config, parent)
+            await asyncio.to_thread(command.downgrade, config, DEPENDENCY_PARENT)
 
         async with engine.connect() as worker:
             await worker.execute(text("SET LOCAL statement_timeout = '5s'"))
-            # Exercise the two lock orders used by workers on either side of the migration.
-            if downgrade:
+            await worker.execute(text("SET LOCAL deadlock_timeout = '100ms'"))
+            if table_first:
                 assert await worker.scalar(lock_binding) is not None
-            else:
-                assert await worker.scalar(read_view, {"page_id": page_id}) == input_id
+            assert await worker.scalar(read_view, {"page_id": page_id}) == input_id
 
             migration = asyncio.create_task(asyncio.to_thread(migrate, config, target))
             try:
                 await wait_for_waiters(1)
-                if downgrade:
-                    assert await worker.scalar(read_view, {"page_id": page_id}) == input_id
                 result = await worker.execute(
                     update(AutomationPageBlock)
                     .where(AutomationPageBlock.page_id == page_id)
-                    .values(input_ids=[uuid.uuid4()])
+                    .values(input_ids=[new_input_id])
                 )
                 assert result.rowcount == 1
                 await worker.commit()
@@ -89,45 +113,108 @@ async def test_dependency_migration_during_living_block_write(
             assert (
                 await connection.scalar(text("SELECT version_num FROM alembic_version")) == target
             )
-            index_valid = await connection.scalar(
-                text("""
-                SELECT indisvalid FROM pg_index
-                WHERE indexrelid = to_regclass('ix_automation_page_blocks_page_id_text')
-            """)
-            )
-            assert index_valid is (None if downgrade else True)
+            assert await connection.scalar(read_view, {"page_id": page_id}) == new_input_id
     finally:
-        await asyncio.to_thread(command.upgrade, config, revision)
+        await asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
 
 
 async def test_dependency_upgrade_retries_view_lock_timeout() -> None:
-    revision, parent = "b14988f9832e", "293f75cd8af6"
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, parent)
+    await asyncio.to_thread(command.downgrade, config, DEPENDENCY_PARENT)
 
     try:
         async with engine.connect() as reader:
             await reader.execute(text("SELECT 1 FROM block_input_dependencies LIMIT 0"))
-            migration = asyncio.create_task(asyncio.to_thread(command.upgrade, config, revision))
-            try:
-                await wait_for_waiters(1)
-                await asyncio.sleep(3)
-            finally:
-                await reader.rollback()
-                await migration
+            with _track_dependency_view_attempts() as attempts:
+                migration = asyncio.create_task(
+                    asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+                )
+                try:
+                    await asyncio.wait_for(attempts.get(), timeout=5)
+                    await asyncio.wait_for(attempts.get(), timeout=5)
+                finally:
+                    await reader.rollback()
+                    await migration
 
         async with engine.connect() as connection:
             assert (
-                await connection.scalar(text("SELECT version_num FROM alembic_version")) == revision
+                await connection.scalar(text("SELECT version_num FROM alembic_version"))
+                == DEPENDENCY_REVISION
             )
     finally:
-        await asyncio.to_thread(command.upgrade, config, revision)
+        await asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+
+
+async def test_dependency_upgrade_attempts_view_lock_once_after_an_earlier_revision() -> None:
+    older_revision = "4da178fc5270"
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, older_revision)
+
+    try:
+        async with engine.connect() as reader:
+            await reader.execute(text("SELECT 1 FROM block_input_dependencies LIMIT 0"))
+            with _track_dependency_view_attempts() as attempts:
+                migration = asyncio.create_task(
+                    asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+                )
+                try:
+                    with pytest.raises(DBAPIError) as error:
+                        await asyncio.wait_for(asyncio.shield(migration), timeout=5)
+                    assert isinstance(error.value.orig, LockNotAvailable)
+                    assert attempts.qsize() == 1
+                finally:
+                    await reader.rollback()
+                    if not migration.done():
+                        await migration
+
+        async with engine.connect() as connection:
+            assert (
+                await connection.scalar(text("SELECT version_num FROM alembic_version"))
+                == older_revision
+            )
+    finally:
+        await asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+
+
+async def test_dependency_upgrade_times_out_on_locked_version_stamp() -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, DEPENDENCY_PARENT)
+
+    try:
+        async with engine.connect() as blocker:
+            assert (
+                await blocker.scalar(text("SELECT version_num FROM alembic_version FOR UPDATE"))
+                == DEPENDENCY_PARENT
+            )
+            migration = asyncio.create_task(
+                asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+            )
+            try:
+                with pytest.raises(DBAPIError) as error:
+                    await asyncio.wait_for(asyncio.shield(migration), timeout=5)
+                assert isinstance(error.value.orig, LockNotAvailable)
+                assert "UPDATE alembic_version" in (error.value.statement or "")
+            finally:
+                await blocker.rollback()
+                if not migration.done():
+                    await migration
+
+        async with engine.connect() as connection:
+            assert (
+                await connection.scalar(text("SELECT version_num FROM alembic_version"))
+                == DEPENDENCY_PARENT
+            )
+    finally:
+        await asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
 
 
 @pytest.mark.parametrize("downgrade", [False, True], ids=["upgrade", "downgrade"])
 def test_dependency_migration_offline_sql_is_atomic(downgrade: bool) -> None:
-    revision, parent = "b14988f9832e", "293f75cd8af6"
-    source, target = (revision, parent) if downgrade else (parent, revision)
+    source, target = (
+        (DEPENDENCY_REVISION, DEPENDENCY_PARENT)
+        if downgrade
+        else (DEPENDENCY_PARENT, DEPENDENCY_REVISION)
+    )
     output = StringIO()
     config = Config(BACKEND_DIR / "alembic.ini", output_buffer=output)
     migrate = command.downgrade if downgrade else command.upgrade
@@ -138,14 +225,15 @@ def test_dependency_migration_offline_sql_is_atomic(downgrade: bool) -> None:
     assert lines.count("BEGIN;") == lines.count("COMMIT;") == 1
     assert sql.startswith("BEGIN;")
     assert sql.endswith("COMMIT;")
-    index_command = "DROP INDEX IF EXISTS" if downgrade else "CREATE INDEX IF NOT EXISTS"
-    index = sql.index(f"{index_command} ix_automation_page_blocks_page_id_text")
+    timeout = sql.index("SET LOCAL lock_timeout = '500ms';")
     function = sql.index("CREATE OR REPLACE FUNCTION memory_inputs_of")
     view = sql.index("CREATE OR REPLACE VIEW block_input_dependencies")
     stamp = sql.index(f"UPDATE alembic_version SET version_num='{target}'")
-    assert index < function < view < stamp
+    assert timeout < function < view < stamp
     assert "SAVEPOINT" not in sql
-    assert "lock_timeout" not in sql
+    assert "CREATE INDEX" not in sql
+    assert "DROP INDEX" not in sql
+    assert sql.count("lock_timeout") == 1
 
 
 @pytest.mark.parametrize("kind", ["project", "workspace"])

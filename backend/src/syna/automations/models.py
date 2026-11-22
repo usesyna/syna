@@ -159,10 +159,7 @@ class AutomationPageBlock(Base):
     """
 
     __tablename__ = "automation_page_blocks"
-    __table_args__ = (
-        UniqueConstraint("rule_id", "page_id"),
-        Index("ix_automation_page_blocks_page_id_text", text("(page_id::text)")),
-    )
+    __table_args__ = (UniqueConstraint("rule_id", "page_id"),)
 
     rule_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("automation_rules.id", ondelete="CASCADE")
