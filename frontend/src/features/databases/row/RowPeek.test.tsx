@@ -221,6 +221,18 @@ describe('the sub-pages of a row peeked beside its view', () => {
 })
 
 describe('row opening controls', () => {
+  it('traps focus as soon as the centre sheet opens', () => {
+    const { getByRole } = render(<button>Outside preview</button>)
+    const outside = getByRole('button', { name: 'Outside preview' })
+    outside.focus()
+    setup(rowPage(), [], { mode: 'center' })
+    const dialog = screen.getByRole('dialog', { name: 'Open row' })
+    expect(dialog).toHaveFocus()
+
+    outside.focus()
+    expect(dialog).toHaveFocus()
+  })
+
   it('keeps the side width per reader after the panel is closed and reopened', async () => {
     const user = userEvent.setup()
     const first = setup(rowPage(), [])

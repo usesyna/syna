@@ -147,6 +147,8 @@ function BoundEditor({
       if (complete) setReady(true)
     }
     provider.on('sync', synced)
+    // A reused socket can finish syncing between render and this subscription.
+    synced(provider.synced)
     return () => provider.off('sync', synced)
   }, [provider])
   const writable = useSyncExternalStore(session.subscribeWrite, session.writable)

@@ -91,8 +91,9 @@ function RowPeekDocument({ rowId, mode, position, onStep, onClose }: Omit<RowPee
   const [coverOpen, setCoverOpen] = useState(false)
   const frame = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    frame.current?.focus({ preventScroll: true })
-  }, [])
+    // The dialog focuses itself after its focus scope starts listening.
+    if (mode === 'side') frame.current?.focus({ preventScroll: true })
+  }, [mode])
   const levelRef = useRef(0)
   const level = page.data?.level_rank ?? 0
   useEffect(() => {
