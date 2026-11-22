@@ -27,9 +27,10 @@
 	}
 
 	# Public site URLs have a real 404, including on a direct load after withdrawal.
+	# The original path: the rewrite to index.html below runs before this check.
 	handle /s/* {
 		forward_auth api:8000 {
-			uri /api/v1/public/sites/check{uri}
+			uri /api/v1/public/sites/check{http.request.orig_uri.path}
 		}
 		root * /srv
 		encode zstd gzip
