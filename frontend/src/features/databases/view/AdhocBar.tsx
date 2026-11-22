@@ -28,7 +28,8 @@ export function AdhocBar() {
   return (
     <div
       className="flex min-h-9 flex-wrap items-center gap-1.5 border-t border-border py-1.5 text-xs"
-      aria-live="polite"
+      role="status"
+      aria-atomic={false}
     >
       {suspended ? (
         <div

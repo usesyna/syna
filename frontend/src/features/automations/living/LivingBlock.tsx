@@ -196,7 +196,7 @@ function LivingBlockView({
           ) : (
             <Skeleton className="mt-1.5 h-3 w-1/2" />
           )}
-          <div className="text-xs leading-snug text-fg-subtle" aria-live="polite">
+          <div className="text-xs leading-snug text-fg-subtle" role="status" aria-atomic={false}>
             {busy ? (
               refreshing ? (
                 t('block.updating')

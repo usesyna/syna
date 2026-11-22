@@ -19,7 +19,9 @@ export function Announcer({ children }: { children: ReactNode }) {
   return (
     <AnnounceContext.Provider value={announce}>
       {children}
-      <div role="status" aria-live="polite" className="sr-only" data-database-announcer="">
+      {/* Status is implicitly polite. An explicit aria-live makes Radix walk into the
+          editor to hide siblings, which ProseMirror treats as changes to its blocks. */}
+      <div role="status" className="sr-only" data-database-announcer="">
         {message}
       </div>
     </AnnounceContext.Provider>
