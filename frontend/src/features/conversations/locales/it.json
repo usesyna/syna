@@ -137,6 +137,15 @@
     "discard": "Scarta",
     "withheld": "Questa risposta non viene mostrata perché non puoi leggere tutte le fonti da cui è nata."
   },
+  "reminder": {
+    "title": "Ricordamelo",
+    "description": "All’orario scelto riceverai un promemoria privato nelle notifiche.",
+    "when": "Ricordamelo il",
+    "future": "Scegli una data e un’ora future.",
+    "unavailable": "Questo messaggio non è più disponibile.",
+    "confirm": "Imposta promemoria",
+    "saved": "Promemoria impostato per {{when}}"
+  },
   "actions": {
     "sendFailed": "Impossibile inviare il messaggio",
     "replyInThread": "Rispondi nel thread",
@@ -244,6 +253,7 @@
     "unfollow": "Smetti di seguire",
     "loading": "Caricamento del thread",
     "older": "Mostra le risposte precedenti",
+    "newer": "Mostra le risposte successive",
     "replies_one": "{{count}} risposta",
     "replies_other": "{{count}} risposte",
     "noReplies": "Ancora nessuna risposta",

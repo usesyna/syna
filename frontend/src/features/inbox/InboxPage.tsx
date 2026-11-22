@@ -184,6 +184,7 @@ function Queue({
       context: notice.place ? 'place' : undefined,
       place: notice.place,
     })
+    if (notice.kind === 'message_reminder') return sentence
     return [notice.actor ?? noticeText('someone'), sentence].join(' ')
   }
   const detail = current && (

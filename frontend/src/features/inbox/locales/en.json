@@ -38,6 +38,7 @@
   "replyIn": "Replies in {{workspace}}",
   "sent": "Reply sent",
   "open": "Open",
+  "openMessage": "Open message",
   "database": "Database",
   "due": "Due",
   "dueDate": "Due {{date}}",

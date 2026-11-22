@@ -276,6 +276,7 @@ async def publish(session: AsyncSession, notifications: list[Notification]) -> N
         groups.setdefault(key, []).append(notification)
     for group in groups.values():
         first = group[0]
+        message_id = first.target_id if first.target_type == "message" else first.message_id
         await realtime.publish(
             session,
             "notification.created",
@@ -285,7 +286,7 @@ async def publish(session: AsyncSession, notifications: list[Notification]) -> N
                 first.workspace_id,
                 [notification.user_id for notification in group],
             ),
-            subject=f"message:{first.message_id}" if first.message_id is not None else None,
+            subject=f"message:{message_id}" if message_id is not None else None,
         )
 
 

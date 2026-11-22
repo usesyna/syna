@@ -6,10 +6,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_guests
 from syna.db import SessionDep
 from syna.errors import ApiError, declares, responses
-from syna.messaging import messages
+from syna.messaging import messages, reminders
 from syna.messaging.access import (
     ConversationAccess,
     ConversationDep,
@@ -52,6 +52,22 @@ async def message_access(
 
 
 MessageDep = Annotated[tuple[Message, ConversationAccess], Depends(message_access)]
+
+
+@router.put("/messages/{message_id}/reminder", responses=responses(404, 422))
+async def set_message_reminder(
+    message_id: uuid.UUID,
+    payload: reminders.ReminderTime,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> reminders.ReminderTime:
+    """Set or replace the caller's pending reminder for a message they can read."""
+    reminder = await reminders.schedule(session, principal, message_id, payload.due_at)
+    await session.commit()
+    return reminder
+
+
+allow_guests(set_message_reminder)
 
 
 @router.post(
@@ -198,14 +214,17 @@ async def get_thread(
     session: SessionDep,
     before: uuid.UUID | None = None,
     after: uuid.UUID | None = None,
+    around: Annotated[
+        uuid.UUID | None, Query(description="A reply to load with its neighbors.")
+    ] = None,
     limit: PageSize = 50,
 ) -> ThreadOut:
     """The thread of a message: its first message and a page of the replies."""
-    if before is not None and after is not None:
-        raise _one_anchor("Use one of before and after")
+    if sum(anchor is not None for anchor in (before, after, around)) > 1:
+        raise _one_anchor("Use one of before, after and around")
     message, access = found
     return await messages.thread(
-        session, access, message, principal, before=before, after=after, limit=limit
+        session, access, message, principal, before=before, after=after, around=around, limit=limit
     )
 
 

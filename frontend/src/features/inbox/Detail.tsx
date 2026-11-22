@@ -18,6 +18,7 @@ import { dueDay } from '@/features/home/feed'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useShortcuts } from '@/features/memories/keys'
 import type { useMemoryItem } from '@/features/memories/api'
+import { useSetRead } from '@/features/notifications/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { formatDate, formatRelative } from '@/lib/format'
 import { paths } from '@/lib/paths'
@@ -179,6 +180,9 @@ export function Detail({
   const { t, i18n } = useTranslation('inbox')
   const label = useWorkspaceLabel()
   const day = entry.kind === 'task' && dueDay(entry.row)
+  const read = useSetRead()
+  const reminder =
+    entry.kind === 'people' && entry.notice.kind === 'message_reminder' ? entry.notice : null
   return (
     <article className="max-w-3xl break-words p-4 sm:p-8">
       <p className="flex flex-wrap items-center gap-1 text-xs text-fg-muted">
@@ -191,7 +195,14 @@ export function Detail({
         {entry.kind === 'review' ? t('tabs.review') : title}
       </h2>
       {entry.kind === 'review' && <Fact entry={entry} query={factQuery} />}
-      {entry.kind === 'people' && <Reply entry={entry} body={replyBody} setBody={setReplyBody} />}
+      {reminder?.excerpt && (
+        <blockquote className="mt-5 whitespace-pre-wrap break-words text-fg-muted">
+          {reminder.excerpt}
+        </blockquote>
+      )}
+      {entry.kind === 'people' && !reminder && (
+        <Reply entry={entry} body={replyBody} setBody={setReplyBody} />
+      )}
       {entry.kind === 'task' && (
         <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
           <dt className="text-fg-muted">{t('database')}</dt>
@@ -221,8 +232,12 @@ export function Detail({
         {children}
         {entry.href && (
           <Button asChild size="sm" variant="ghost">
-            <Link data-navigation-intent to={entry.href}>
-              {t('open')}
+            <Link
+              data-navigation-intent
+              to={entry.href}
+              onClick={reminder ? () => read.mutate({ id: reminder.id, read: true }) : undefined}
+            >
+              {t(reminder ? 'openMessage' : 'open')}
               <ArrowUpRight aria-hidden />
             </Link>
           </Button>

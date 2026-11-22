@@ -35,6 +35,15 @@ export type ConversationUpdate = Schemas['ConversationUpdate']
 export type WorkspaceMember = Schemas['MemberOut']
 export type Notification = Schemas['NotificationOut']
 
+export function setMessageReminder(messageId: string, at: Date) {
+  return unwrap(
+    api.PUT('/api/v1/messages/{message_id}/reminder', {
+      params: { path: { message_id: messageId } },
+      body: { due_at: at.toISOString() },
+    }),
+  )
+}
+
 /** Query keys of conversations. Realtime events keep most of them fresh (see events.ts). */
 export const conversationKeys = {
   all: ['messaging'] as const,
@@ -455,11 +464,13 @@ export function fetchMessages(
 
 export function fetchThread(
   rootId: string,
-  anchor: { before?: string; after?: string } = {},
+  anchor: { before?: string; after?: string; around?: string } = {},
+  signal?: AbortSignal,
 ): Promise<Thread> {
   return withSnapshot<Thread>(
     api.GET('/api/v1/messages/{message_id}/thread', {
       params: { path: { message_id: rootId }, query: { ...anchor, limit: PAGE_SIZE } },
+      signal,
     }),
     (thread, realtimeSnapshot) => ({
       ...thread,

@@ -23,7 +23,7 @@ import uuid
 from collections.abc import Collection
 from datetime import UTC, datetime
 
-from sqlalchemy import ColumnElement, Select, and_, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, case, delete, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, realtime, weblinks
@@ -244,6 +244,24 @@ async def publish_notifications(session: AsyncSession, notifications: list[Notif
     await registry.publish(session, notifications)
 
 
+async def forget_reminder(
+    session: AsyncSession,
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    *,
+    user_id: uuid.UUID | None = None,
+) -> None:
+    stmt = delete(Notification).where(
+        Notification.source_id == conversation_id,
+        Notification.kind == NotificationKind.MESSAGE_REMINDER,
+        Notification.target_type == "message",
+        Notification.target_id == message_id,
+    )
+    if user_id is not None:
+        stmt = stmt.where(Notification.user_id == user_id)
+    await session.execute(stmt)
+
+
 # --- Conversations as a source of the notification centre -------------------
 
 
@@ -277,16 +295,33 @@ class ConversationSource:
         )
 
     def delivery_visible(self, principal: Principal) -> ColumnElement[bool]:
+        from syna.messaging.messages import reminder_visible
+
         key = (
             select(Conversation.direct_key)
             .where(Conversation.id == Notification.source_id)
             .correlate(Notification)
             .scalar_subquery()
         )
-        return or_(
-            Notification.target_type != "message",
-            message_delivery_allowed(
-                principal, key, ordinary=Notification.kind == NotificationKind.DIRECT_MESSAGE
+        reminder = (
+            select(1)
+            .where(
+                Message.id == Notification.target_id,
+                Message.conversation_id == Notification.source_id,
+                reminder_visible(principal),
+            )
+            .correlate(Notification)
+            .exists()
+            if principal.token_id is None and not principal.is_bot
+            else false()
+        )
+        return case(
+            (Notification.kind == NotificationKind.MESSAGE_REMINDER, reminder),
+            else_=or_(
+                Notification.target_type != "message",
+                message_delivery_allowed(
+                    principal, key, ordinary=Notification.kind == NotificationKind.DIRECT_MESSAGE
+                ),
             ),
         )
 
@@ -350,7 +385,7 @@ class ConversationSource:
                 )
             ).all()
         )
-        message_ids = {n.message_id for n in notifications if n.message_id is not None}
+        message_ids = {n.target_id for n in notifications if n.target_type == "message"}
         messages = {
             message.id: message
             for message in await session.scalars(

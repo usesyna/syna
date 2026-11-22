@@ -146,7 +146,9 @@ export function useMessageActions(
           }
           if (rootId) {
             changeThread(queryClient, rootId, (timeline) =>
-              settleOutgoing(timeline, outgoing.clientId, message),
+              timeline.hasNewer
+                ? dropOutgoing(timeline, outgoing.clientId)
+                : settleOutgoing(timeline, outgoing.clientId, message),
             )
           }
           applyMessage(queryClient, message)

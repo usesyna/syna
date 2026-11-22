@@ -18,7 +18,13 @@ from syna.messaging import conversations
 from syna.messaging.access import ConversationAccess, to_readers
 from syna.messaging.conversations import IN_TIMELINE
 from syna.messaging.messages import serialize
-from syna.messaging.models import Conversation, ConversationMember, Message, Notification
+from syna.messaging.models import (
+    Conversation,
+    ConversationMember,
+    Message,
+    Notification,
+    NotificationKind,
+)
 from syna.messaging.schemas import MessageOut, NotificationOut, NotificationPage, ReadStateOut
 from syna.notifications import service
 from syna.permissions import Principal
@@ -241,6 +247,7 @@ async def mark_notifications_read(
     return await service.mark_read(
         session,
         principal,
+        Notification.kind != NotificationKind.MESSAGE_REMINDER,
         workspace_id=workspace_id,
         source_type="conversation",
         source_id=conversation_id,

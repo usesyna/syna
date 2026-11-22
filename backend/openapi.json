@@ -20071,7 +20071,8 @@
           "direct_message",
           "thread_reply",
           "message",
-          "conversation_added"
+          "conversation_added",
+          "message_reminder"
         ],
         "title": "NotificationKind",
         "type": "string"
@@ -25800,6 +25801,20 @@
           "changed"
         ],
         "title": "RelatedItem",
+        "type": "object"
+      },
+      "ReminderTime": {
+        "properties": {
+          "due_at": {
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "due_at"
+        ],
+        "title": "ReminderTime",
         "type": "object"
       },
       "ReportCreate": {
@@ -60802,6 +60817,98 @@
         ]
       }
     },
+    "/api/v1/messages/{message_id}/reminder": {
+      "put": {
+        "description": "Set or replace the caller's pending reminder for a message they can read.",
+        "operationId": "set_message_reminder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReminderTime"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderTime"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Message Reminder",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/messages/{message_id}/revisions": {
       "get": {
         "description": "The previous texts of an edited message, oldest first.",
@@ -61071,6 +61178,25 @@
                 }
               ],
               "title": "After"
+            }
+          },
+          {
+            "description": "A reply to load with its neighbors.",
+            "in": "query",
+            "name": "around",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A reply to load with its neighbors.",
+              "title": "Around"
             }
           },
           {

@@ -38,6 +38,7 @@
   "replyIn": "Risponde in {{workspace}}",
   "sent": "Risposta inviata",
   "open": "Apri",
+  "openMessage": "Apri messaggio",
   "database": "Database",
   "due": "Scadenza",
   "dueDate": "Scadenza {{date}}",

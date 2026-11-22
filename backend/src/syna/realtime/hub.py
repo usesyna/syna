@@ -191,25 +191,33 @@ async def _checked_frame(
                     if allowed:
                         envelope = json.loads(text)
                         data = envelope["data"]
-                        if (
-                            envelope["type"] == "notification.created"
-                            and access.conversation.direct_key
-                        ):
+                        if envelope["type"] == "notification.created":
                             from syna.messaging.models import NotificationKind
                             from syna.messaging.notifications import message_delivery_allowed
 
-                            allowed = bool(
-                                await session.scalar(
-                                    select(
-                                        message_delivery_allowed(
-                                            connection.principal,
-                                            access.conversation.direct_key,
-                                            ordinary=data["kind"]
-                                            == NotificationKind.DIRECT_MESSAGE,
+                            if data["kind"] == NotificationKind.MESSAGE_REMINDER:
+                                allowed = (
+                                    await session.scalar(
+                                        select(messages.Message.id).where(
+                                            messages.Message.id == message.id,
+                                            messages.reminder_visible(connection.principal),
+                                        )
+                                    )
+                                    is not None
+                                )
+                            elif access.conversation.direct_key:
+                                allowed = bool(
+                                    await session.scalar(
+                                        select(
+                                            message_delivery_allowed(
+                                                connection.principal,
+                                                access.conversation.direct_key,
+                                                ordinary=data["kind"]
+                                                == NotificationKind.DIRECT_MESSAGE,
+                                            )
                                         )
                                     )
                                 )
-                            )
                         changed = await filter_message_payload(session, connection.principal, data)
                         if "message" in data:
                             from_global = message.id in await messages.merged_message_ids(

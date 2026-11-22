@@ -49,6 +49,7 @@ class NotificationKind(enum.StrEnum):
     MESSAGE = "message"
     # Someone added the person to a channel.
     CONVERSATION_ADDED = "conversation_added"
+    MESSAGE_REMINDER = "message_reminder"
 
 
 # The ``source`` of what automation rules post as integrations: ``automation:<rule id>``.
@@ -386,6 +387,19 @@ class ScheduledState(enum.StrEnum):
     SENT = "sent"
     # Not sent at its time: ``failure`` says why. Scheduling it again makes it pending.
     FAILED = "failed"
+
+
+class MessageReminder(Base):
+    """A person's pending reminder for a message. It stores no message content."""
+
+    __tablename__ = "message_reminders"
+    __table_args__ = (UniqueConstraint("user_id", "message_id"), Index(None, "due_at"))
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ScheduledMessage(UpdatedAtMixin, Base):

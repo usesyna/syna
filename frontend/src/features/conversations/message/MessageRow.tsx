@@ -1,4 +1,5 @@
 import {
+  BellPlus,
   Bookmark,
   BookmarkCheck,
   Copy,
@@ -13,7 +14,7 @@ import {
   SmilePlus,
   Trash2,
 } from 'lucide-react'
-import { memo, Suspense, useState } from 'react'
+import { memo, Suspense, useRef, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import type { ReactNode } from 'react'
 import type { Workspace } from '@/api/hooks'
@@ -54,6 +55,7 @@ import { AuthorAvatar, AuthorTag, authorOf } from './author'
 import { LinkPreviews } from './LinkPreviews'
 import { MessageBody } from './MessageBody'
 import { Reactions } from './Reactions'
+import { ReminderDialog } from './ReminderDialog'
 import { SystemLine } from './SystemLine'
 
 const Composer = lazyWithRecovery(() =>
@@ -122,6 +124,8 @@ function MessageRowContent({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [reminding, setReminding] = useState(false)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
   if (message.author_kind === 'system' && message.system) {
     const source = context.origin?.(message)
     return (
@@ -209,7 +213,7 @@ function MessageRowContent({
         className={cn(
           'absolute -top-3.5 right-4 z-2 hidden items-center gap-px rounded-md bg-raised p-0.5 shadow-pop ring-1 ring-border-strong sm:right-8',
           'group-hover/message:flex group-focus-within/message:flex',
-          (picking || menuOpen) && 'flex',
+          (picking || menuOpen || reminding) && 'flex',
           compact && 'right-0 sm:right-0',
         )}
       >
@@ -241,9 +245,19 @@ function MessageRowContent({
         ) : null}
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
-            <IconButton label={t('actions.more')} icon={<MoreHorizontal aria-hidden />} />
+            <IconButton
+              ref={menuTrigger}
+              label={t('actions.more')}
+              icon={<MoreHorizontal aria-hidden />}
+            />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuContent
+            align="end"
+            className="w-56"
+            onCloseAutoFocus={(event) => {
+              if (reminding) event.preventDefault()
+            }}
+          >
             {editable ? (
               <DropdownMenuItem
                 icon={<Pencil aria-hidden />}
@@ -275,6 +289,11 @@ function MessageRowContent({
             >
               {saved ? t('actions.unsave') : t('actions.save')}
             </DropdownMenuItem>
+            {!message.withheld && (
+              <DropdownMenuItem icon={<BellPlus aria-hidden />} onSelect={() => setReminding(true)}>
+                {t('reminder.title')}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               icon={message.pinned_at ? <PinOff aria-hidden /> : <Pin aria-hidden />}
               shortcut="P"
@@ -306,6 +325,14 @@ function MessageRowContent({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+        {reminding && (
+          <ReminderDialog
+            messageId={message.id}
+            onClose={() => setReminding(false)}
+            onSaved={context.say}
+            restoreFocus={() => menuTrigger.current?.focus()}
+          />
+        )}
       </div>
     ) : null
 

@@ -97,8 +97,9 @@ function ReplyThread({
   const people = parentContext.people
   const actions = useMessageActions(conversation, people.me, global.anchor, global.sourceKey)
   const context = { ...parentContext, conversation, actions }
-  const { query, loadOlder } = useThread(rootId)
+  const { query, loadOlder, loadNewer, loadAround } = useThread(rootId)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [missingTarget, setMissingTarget] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const composer = useRef<ComposerHandle | null>(null)
   const title =
@@ -107,6 +108,13 @@ function ReplyThread({
       : conversationTitle(conversation, people, t)
   const thread = query.data
   const count = thread?.items.length ?? 0
+  const loaded = Boolean(thread)
+  const targetLoaded =
+    target === rootId ||
+    Boolean(
+      thread?.items.some((reply) => reply.id === target && !reply.withheld && !reply.deleted_at),
+    )
+  const locatingTarget = Boolean(target && !targetLoaded && missingTarget !== target)
   const workspace = useCurrentWorkspace()
   // The replies cite pages and memories too (an answer of Syna, its sources): resolved here.
   const targets = useMemo(() => (thread ? targetsOf([thread.root, ...thread.items]) : []), [thread])
@@ -117,6 +125,15 @@ function ReplyThread({
     void api.POST('/api/v1/messaging/notifications/read', { body: { thread_root_id: rootId } })
   }, [rootId, count])
 
+  useEffect(() => {
+    if (!target || targetLoaded || !loaded || query.isFetching) return
+    const controller = new AbortController()
+    void loadAround(target, controller.signal).then((found) => {
+      if (!controller.signal.aborted) setMissingTarget(found ? null : target)
+    })
+    return () => controller.abort()
+  }, [loadAround, loaded, query.isFetching, target, targetLoaded])
+
   // New replies scroll into view; the first time, the end of the thread shows.
   useLayoutEffect(() => {
     const element = scrollRef.current
@@ -126,7 +143,7 @@ function ReplyThread({
       return
     }
     element.scrollTop = element.scrollHeight
-  }, [count, target, questions.length])
+  }, [count, target, targetLoaded, questions.length])
 
   return (
     <MessageReferencesProvider workspace={workspace} targets={targets}>
@@ -152,7 +169,7 @@ function ReplyThread({
         </span>
       </header>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
-        {query.isPending ? (
+        {query.isPending || (locatingTarget && !query.isError) ? (
           <div aria-busy className="grid gap-4">
             <span className="sr-only">{t('thread.loading')}</span>
             <Skeleton className="h-24 rounded-lg" />
@@ -163,6 +180,11 @@ function ReplyThread({
           <LoadError error={query.error} onRetry={() => void query.refetch()} />
         ) : !thread ? null : (
           <>
+            {target && missingTarget === target && !targetLoaded ? (
+              <p role="status" className="pb-3 text-sm text-fg-muted">
+                {t('list.targetMissing')}
+              </p>
+            ) : null}
             <div className="paper rounded-lg px-4 py-3">
               <MessageRow
                 message={thread.root}
@@ -210,7 +232,7 @@ function ReplyThread({
                       context={context}
                       editing={editingId === reply.id}
                       onEditingChange={(editing) => setEditingId(editing ? reply.id : null)}
-                      highlighted={target === reply.id}
+                      highlighted={targetLoaded && target === reply.id}
                       compact
                       tabStop={index === thread.items.length - 1}
                     />
@@ -218,6 +240,11 @@ function ReplyThread({
                 })}
               </div>
             )}
+            {thread.hasNewer ? (
+              <Button size="sm" variant="ghost" className="mt-3" onClick={() => void loadNewer()}>
+                {t('thread.newer')}
+              </Button>
+            ) : null}
             {questions.map((question) => (
               <AnsweringRow
                 key={question.messageId}
@@ -237,7 +264,7 @@ function ReplyThread({
         people={people}
         className="px-4"
       />
-      {thread && global.writable && !conversation.archived_at ? (
+      {thread && !locatingTarget && global.writable && !conversation.archived_at ? (
         <div className="shrink-0 px-3 pb-3">
           <EphemeralLines
             conversationId={conversation.id}

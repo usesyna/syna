@@ -143,20 +143,21 @@ export function useTimeline(conversationId: string, sourceKey: string) {
 /** A thread with its replies, kept fresh by events. */
 export function useThread(rootId: string | undefined) {
   const queryClient = useQueryClient()
+  const key = useMemo(() => conversationKeys.thread(rootId ?? ''), [rootId])
   const query = useQuery({
-    queryKey: conversationKeys.thread(rootId ?? ''),
-    queryFn: async (): Promise<ThreadState> => {
-      const thread = await fetchThread(rootId!)
-      const current = queryClient.getQueryData<ThreadState>(conversationKeys.thread(rootId!))
+    queryKey: key,
+    queryFn: async ({ signal }): Promise<ThreadState> => {
+      const thread = await fetchThread(rootId!, {}, signal)
+      const current = queryClient.getQueryData<ThreadState>(key)
       const outgoing = current?.items.filter((item) => item.outgoing) ?? []
       const state = threadFrom(thread)
       return { ...state, items: [...state.items, ...outgoing] }
     },
     enabled: Boolean(rootId),
-    staleTime: Infinity,
+    staleTime: ({ state }) => (state.data?.hasNewer ? 0 : Infinity),
+    refetchOnWindowFocus: false,
   })
   const loadOlder = useCallback(async () => {
-    const key = conversationKeys.thread(rootId!)
     const current = queryClient.getQueryData<ThreadState>(key)
     const first = current?.items.find((item) => !item.outgoing)
     if (!current?.hasOlder || !first) return
@@ -173,6 +174,44 @@ export function useThread(rootId: string | undefined) {
           }
         : latest,
     )
-  }, [queryClient, rootId])
-  return { query, loadOlder }
+  }, [queryClient, key, rootId])
+  const loadNewer = useCallback(async () => {
+    const current = queryClient.getQueryData<ThreadState>(key)
+    const last = current?.items.findLast((item) => !item.outgoing)
+    if (!current?.hasNewer || !last) return
+    const thread = await fetchThread(rootId!, { after: last.id })
+    queryClient.setQueryData<ThreadState>(
+      key,
+      (latest) =>
+        latest && {
+          ...latest,
+          ...appendNewer(latest, {
+            items: thread.replies,
+            has_older: latest.hasOlder,
+            has_newer: thread.has_newer,
+          }),
+        },
+    )
+  }, [queryClient, key, rootId])
+  const loadAround = useCallback(
+    async (messageId: string, signal: AbortSignal): Promise<boolean> => {
+      try {
+        const thread = await fetchThread(rootId!, { around: messageId }, signal)
+        if (
+          signal.aborted ||
+          !thread.replies.some((reply) => reply.id === messageId && !reply.withheld)
+        )
+          return false
+        queryClient.setQueryData<ThreadState>(key, (current) => ({
+          ...threadFrom(thread),
+          items: [...thread.replies, ...(current?.items.filter((item) => item.outgoing) ?? [])],
+        }))
+        return true
+      } catch {
+        return false
+      }
+    },
+    [queryClient, key, rootId],
+  )
+  return { query, loadOlder, loadNewer, loadAround }
 }

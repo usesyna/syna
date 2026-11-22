@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   AtSign,
+  BellPlus,
   Check,
   Clock3,
   CornerDownRight,
@@ -19,6 +20,7 @@ export const KNOWN = [
   'direct_message',
   'thread_reply',
   'message',
+  'message_reminder',
   'conversation_added',
   'comment_mention',
   'comment_reply',
@@ -43,6 +45,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   direct_message: MessageSquare,
   thread_reply: CornerDownRight,
   message: MessageSquare,
+  message_reminder: BellPlus,
   conversation_added: Plus,
   comment_mention: AtSign,
   comment_reply: CornerDownRight,

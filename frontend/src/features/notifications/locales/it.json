@@ -145,6 +145,8 @@
     "thread_reply_place": "ha risposto in una discussione in {{place}}",
     "message": "ha scritto",
     "message_place": "ha scritto in {{place}}",
+    "message_reminder": "Promemoria per un messaggio",
+    "message_reminder_place": "Promemoria per un messaggio in {{place}}",
     "conversation_added": "ti ha aggiunto a una conversazione",
     "conversation_added_place": "ti ha aggiunto a {{place}}",
     "comment_mention": "ti ha menzionato in un commento",

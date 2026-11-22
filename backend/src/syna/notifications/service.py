@@ -332,7 +332,7 @@ async def set_read(
 async def mark_read(
     session: AsyncSession,
     principal: Principal,
-    *,
+    *conditions: ColumnElement[bool],
     workspace_id: uuid.UUID | None = None,
     source_type: str | None = None,
     source_id: uuid.UUID | None = None,
@@ -342,7 +342,7 @@ async def mark_read(
     """Mark as read the caller's unread notifications matching the filters; all without any.
 
     Only what the caller may read now is touched, whatever the filters name."""
-    filters = []
+    filters = list(conditions)
     if workspace_id is not None:
         filters.append(Notification.workspace_id == workspace_id)
     if source_type == "page" and source_id is not None:

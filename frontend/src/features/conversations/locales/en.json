@@ -137,6 +137,15 @@
     "discard": "Discard",
     "withheld": "This answer is not shown because you cannot read everything it was built from."
   },
+  "reminder": {
+    "title": "Remind me",
+    "description": "A private reminder will appear in your notifications at the time you choose.",
+    "when": "Remind me at",
+    "future": "Choose a time in the future.",
+    "unavailable": "This message is no longer available.",
+    "confirm": "Set reminder",
+    "saved": "Reminder set for {{when}}"
+  },
   "actions": {
     "sendFailed": "Could not send the message",
     "replyInThread": "Reply in thread",
@@ -244,6 +253,7 @@
     "unfollow": "Stop following",
     "loading": "Loading the thread",
     "older": "Show earlier replies",
+    "newer": "Show newer replies",
     "replies_one": "{{count}} reply",
     "replies_other": "{{count}} replies",
     "noReplies": "No replies yet",

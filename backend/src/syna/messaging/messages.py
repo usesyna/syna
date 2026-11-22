@@ -77,6 +77,7 @@ from syna.messaging.models import (
     Message,
     MessageAttachment,
     MessageReaction,
+    MessageReminder,
     MessageRevision,
     Notification,
     SavedMessage,
@@ -206,7 +207,7 @@ def _readable_message_sources(principal: Principal):
     return select(MemoryItem.id).join(scope, access.readable(principal, scope))
 
 
-def answer_visible(principal: Principal):
+def answer_visible(principal: Principal, message=Message):
     """SQL counterpart of the source check, usable before ordering or counting messages."""
     sources = _readable_message_sources(principal)
     item = func.unnest(AssistantRequest.item_ids).table_valued("id").render_derived()
@@ -220,21 +221,21 @@ def answer_visible(principal: Principal):
     recorded = (
         select(1)
         .where(
-            AssistantRequest.reply_id == Message.id,
+            AssistantRequest.reply_id == message.id,
             or_(
                 AssistantRequest.outcome != "answered",
                 and_(AssistantRequest.item_ids.is_not(None), ~hidden),
             ),
         )
-        .correlate(Message)
+        .correlate(message)
         .exists()
     )
-    return or_(Message.author_kind != AuthorKind.ASSISTANT, recorded)
+    return or_(message.author_kind != AuthorKind.ASSISTANT, recorded)
 
 
-def content_visible(principal: Principal):
+def content_visible(principal: Principal, message=Message):
     """Visibility of derived messages when the result contains only counts."""
-    inputs = Message.integration["input_ids"]
+    inputs = message.integration["input_ids"]
     is_array = func.jsonb_typeof(inputs) == "array"
     items = (
         func.jsonb_array_elements_text(case((is_array, inputs))).table_valued("id").render_derived()
@@ -243,12 +244,33 @@ def content_visible(principal: Principal):
         select(1)
         .select_from(items)
         .where(cast(items.c.id, Uuid).not_in(_readable_message_sources(principal)))
-        .correlate(Message)
+        .correlate(message)
         .exists()
     )
     return and_(
-        answer_visible(principal),
+        answer_visible(principal, message),
         or_(inputs.is_(None), and_(is_array, ~hidden)),
+    )
+
+
+def reminder_visible(principal: Principal):
+    """A live target whose content and thread destination the reader may see."""
+    root = aliased(Message)
+    return and_(
+        Message.deleted_at.is_(None),
+        Message.author_kind != AuthorKind.SYSTEM,
+        content_visible(principal),
+        or_(
+            Message.thread_root_id.is_(None),
+            select(1)
+            .where(
+                root.id == Message.thread_root_id,
+                root.conversation_id == Message.conversation_id,
+                or_(root.deleted_at.is_not(None), content_visible(principal, root)),
+            )
+            .correlate(Message)
+            .exists(),
+        ),
     )
 
 
@@ -697,6 +719,7 @@ async def thread(
     *,
     before: uuid.UUID | None = None,
     after: uuid.UUID | None = None,
+    around: uuid.UUID | None = None,
     limit: int = 50,
 ) -> ThreadOut:
     """The first message of a thread and a page of its replies."""
@@ -708,12 +731,24 @@ async def thread(
     base = select(Message).where(
         Message.thread_root_id == root.id, Message.deleted_at.is_(None), *_for(reader)
     )
+    centre = None
+    if around is not None:
+        visible = [content_visible(reader)] if isinstance(reader, Principal) else []
+        centre = await _anchor(
+            session,
+            access.conversation,
+            around,
+            Message.thread_root_id == root.id,
+            Message.deleted_at.is_(None),
+            *_for(reader),
+            *visible,
+        )
     rows, has_older, has_newer = await _window(
         session,
         base,
         before=await _anchor(session, access.conversation, before),
         after=await _anchor(session, access.conversation, after),
-        around=None,
+        around=centre,
         limit=limit,
     )
     following = await session.scalar(
@@ -1282,8 +1317,9 @@ async def remove_content(
     message.pinned_at = None
     message.pinned_by_id = None
     await session.flush()
-    for table in (MessageRevision, MessageReaction, Notification, SavedMessage):
+    for table in (MessageRevision, MessageReaction, Notification, SavedMessage, MessageReminder):
         await session.execute(delete(table).where(table.message_id == message.id))
+    await notifications.forget_reminder(session, conversation.id, message.id)
     # The files are hidden at once and deleted by the blob store, blob first.
     files = await session.scalars(
         select(MessageAttachment.attachment_id).where(MessageAttachment.message_id == message.id)

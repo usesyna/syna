@@ -5292,6 +5292,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/messages/{message_id}/reminder': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Set Message Reminder
+     * @description Set or replace the caller's pending reminder for a message they can read.
+     */
+    put: operations['set_message_reminder']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/messages/{message_id}/revisions': {
     parameters: {
       query?: never
@@ -16898,7 +16918,12 @@ export interface components {
      * @enum {string}
      */
     NotificationKind:
-      'mention' | 'direct_message' | 'thread_reply' | 'message' | 'conversation_added'
+      | 'mention'
+      | 'direct_message'
+      | 'thread_reply'
+      | 'message'
+      | 'conversation_added'
+      | 'message_reminder'
     /** NotificationList */
     NotificationList: {
       /** Has More */
@@ -19283,6 +19308,14 @@ export interface components {
       url: string | null
       /** Verified */
       verified: boolean | null
+    }
+    /** ReminderTime */
+    ReminderTime: {
+      /**
+       * Due At
+       * Format: date-time
+       */
+      due_at: string
     }
     /** ReportCreate */
     ReportCreate: {
@@ -40209,6 +40242,68 @@ export interface operations {
       }
     }
   }
+  set_message_reminder: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReminderTime']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReminderTime']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_message_revisions: {
     parameters: {
       query?: never
@@ -40375,6 +40470,8 @@ export interface operations {
       query?: {
         before?: string | null
         after?: string | null
+        /** @description A reply to load with its neighbors. */
+        around?: string | null
         limit?: number
       }
       header?: never

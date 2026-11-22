@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import jobs
 from syna.db import SessionLocal
 from syna.messaging import guests as _guests  # noqa: F401 - registers guest invite checks
-from syna.messaging import mirror, scheduled, unread
+from syna.messaging import mirror, reminders, scheduled, unread
 from syna.messaging.models import (
     Conversation,
     Message,
@@ -85,6 +85,18 @@ async def send_scheduled(*, scheduled_id: str) -> None:
 async def sweep_scheduled(session: AsyncSession) -> int:
     """Enqueue again the scheduled messages that are due and still waiting."""
     return await scheduled.sweep(session)
+
+
+@jobs.task(reminders.DELIVER_TASK)
+async def deliver_reminder(*, reminder_id: str) -> None:
+    async with SessionLocal() as session:
+        await reminders.deliver(session, uuid.UUID(reminder_id))
+        await session.commit()
+
+
+@jobs.sweeper("messaging.sweep_reminders", cron="* * * * *")
+async def sweep_reminders(session: AsyncSession) -> int:
+    return await reminders.sweep(session)
 
 
 # Bots and integrations declare their tasks in their own modules.
