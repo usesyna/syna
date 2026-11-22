@@ -3,6 +3,7 @@ import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import type { Workspace } from '@/api/hooks'
 import { memoryKeys } from '@/features/memories/api'
+import { projectActivityEdited } from '@/features/projects/activityEvents'
 
 export type ReviewEntry = Schemas['ReviewEntry']
 export type Decision = 'approve' | 'reject' | 'resolve' | 'dismiss'
@@ -84,7 +85,7 @@ export function currentSafeSelection(
 /** Sends one decision. Edits of the text go with an approval. */
 export async function sendDecision(entry: ReviewEntry, decision: Decision, edit?: ReviewEdit) {
   if (decision === 'approve' || decision === 'reject') {
-    return unwrap(
+    const fact = await unwrap(
       api.POST('/api/v1/memory/items/{item_id}/review', {
         params: { path: { item_id: entry.item.id } },
         body: {
@@ -96,6 +97,8 @@ export async function sendDecision(entry: ReviewEntry, decision: Decision, edit?
         },
       }),
     )
+    if (decision === 'approve') projectActivityEdited(fact.project_id)
+    return fact
   }
   const resolution = decision === 'resolve' ? 'resolved' : 'dismissed'
   for (const report of entry.reports) {
@@ -109,7 +112,7 @@ export async function sendDecision(entry: ReviewEntry, decision: Decision, edit?
 }
 
 export async function approveAll(entries: ReviewEntry[]) {
-  return unwrap(
+  const result = await unwrap(
     api.POST('/api/v1/memory/review/decisions', {
       body: {
         safe_only: true,
@@ -121,4 +124,7 @@ export async function approveAll(entries: ReviewEntry[]) {
       },
     }),
   )
+  const projects = new Set(result.results.map((outcome) => outcome.item?.project_id))
+  for (const projectId of projects) projectActivityEdited(projectId)
+  return result
 }

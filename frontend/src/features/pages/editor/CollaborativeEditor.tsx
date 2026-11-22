@@ -1,6 +1,7 @@
 import { filterSuggestionItems } from '@blocknote/core'
 import { en, it } from '@blocknote/core/locales'
 import { withCollaboration } from '@blocknote/core/yjs'
+import { useQueryClient } from '@tanstack/react-query'
 import { MessageCircle, Sparkles } from 'lucide-react'
 import { BlockNoteView } from '@blocknote/mantine'
 import '@blocknote/mantine/style.css'
@@ -18,6 +19,9 @@ import { CommentsInEditor } from '@/features/comments/CommentsInEditor'
 import { LivingBlockHost } from '@/features/automations/living/LivingBlockHost'
 import { EmbedHost } from '@/features/embeds/EmbedHost'
 import { WhiteboardOverlay } from '@/features/embeds/WhiteboardOverlay'
+import { projectActivityEdited } from '@/features/projects/activityEvents'
+import { pageKeys } from '../api'
+import type { PageOut } from '../api'
 import { watchSync } from '../page/watchSync'
 import './editor.css'
 import { BlockSideMenu } from './BlockMenu'
@@ -137,6 +141,7 @@ function BoundEditor({
   onContentChange,
   uploadFile,
 }: LoadingEditorProps & { session: RealtimeSession }) {
+  const queryClient = useQueryClient()
   const { i18n } = useTranslation('pages')
   const language = (i18n.resolvedLanguage ?? i18n.language)?.split('-')[0] === 'it' ? 'it' : 'en'
   const { doc, provider } = session
@@ -191,7 +196,18 @@ function BoundEditor({
   // Connection, saving and presence, reported to the page around the editor.
   useEffect(() => {
     let stopped = false
-    const sync = watchSync(provider, doc, onStatus, canEdit ? offlineUpdates?.current : undefined)
+    const sync = watchSync(
+      provider,
+      doc,
+      onStatus,
+      canEdit ? offlineUpdates?.current : undefined,
+      canEdit
+        ? () => {
+            const page = queryClient.getQueryData<PageOut>(pageKeys.page(pageId))
+            projectActivityEdited(page?.project_id)
+          }
+        : undefined,
+    )
     const onAwareness = () => {
       // Recreating the editor can update awareness while React is rendering it.
       queueMicrotask(() => {
@@ -263,6 +279,8 @@ function BoundEditor({
     onReady,
     offlineUpdates,
     canEdit,
+    queryClient,
+    pageId,
   ])
 
   const toolbars = (

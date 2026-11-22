@@ -22,7 +22,9 @@ export function watchSync(
   doc: Y.Doc,
   onStatus: (status: SyncStatus) => void,
   offlineUpdates?: Uint8Array[],
+  onLocalChangesStored?: () => void,
 ): SyncWatch {
+  const localUpdates = offlineUpdates ?? (onLocalChangesStored ? [] : undefined)
   const snapshot: SyncSnapshot = {
     ...initialSnapshot,
     unsent: Boolean(offlineUpdates?.length),
@@ -75,8 +77,8 @@ export function watchSync(
     // Updates coming from the server are not this person's work.
     if (origin === provider || origin === REPLAY) return
     snapshot.lastLocalChange = Date.now()
+    localUpdates?.push(update)
     if (offlineUpdates) {
-      offlineUpdates.push(update)
       snapshot.unsent = true
     } else if (snapshot.connection !== 'connected' || !snapshot.synced) {
       snapshot.unsent = true
@@ -90,16 +92,19 @@ export function watchSync(
   doc.on('update', onUpdate)
   const previousHandler = provider.messageHandlers[STORED_SNAPSHOT_MESSAGE]
   provider.messageHandlers[STORED_SNAPSHOT_MESSAGE] = (_encoder, decoder) => {
-    if (!offlineUpdates?.length) return
+    if (!localUpdates?.length) return
     const stored = Y.decodeSnapshot(decoder.arr.subarray(decoder.pos))
     let pending = 0
-    for (const update of offlineUpdates) {
-      if (!Y.snapshotContainsUpdate(stored, update)) offlineUpdates[pending++] = update
+    for (const update of localUpdates) {
+      if (!Y.snapshotContainsUpdate(stored, update)) localUpdates[pending++] = update
     }
-    offlineUpdates.length = pending
-    snapshot.unsent = Boolean(pending)
-    if (!pending) snapshot.lastLocalChange = null
-    report()
+    localUpdates.length = pending
+    if (offlineUpdates) {
+      snapshot.unsent = Boolean(pending)
+      if (!pending) snapshot.lastLocalChange = null
+      report()
+    }
+    if (!pending) onLocalChangesStored?.()
   }
   if (provider.synced) onSync(true)
   else report()

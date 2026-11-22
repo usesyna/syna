@@ -37,6 +37,7 @@ import { FileBlock, isFileItem } from '@/features/files/FileBlock'
 import { BacklinkList } from '@/features/pages/Backlinks'
 import { ItemResults } from '@/features/automations/ItemResults'
 import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
+import { projectActivityEdited } from '@/features/projects/activityEvents'
 import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
@@ -171,6 +172,7 @@ function DetailBody({
       void rollback?.()
       failed(error)
     },
+    onSuccess: (fact) => projectActivityEdited(fact.project_id),
     onSettled: () => invalidate(),
   })
   const trash = useMutation({
@@ -197,7 +199,10 @@ function DetailBody({
         }),
       ),
     onMutate: () => optimistic(item.id, { trashed_at: null, purge_at: null }),
-    onSuccess: () => notify({ title: t('detail.restored') }),
+    onSuccess: (restored) => {
+      if (restored.kind === 'fact') projectActivityEdited(restored.project_id)
+      notify({ title: t('detail.restored') })
+    },
     onError: (error, _, rollback) => {
       rollback?.()
       failed(error)

@@ -4,6 +4,7 @@ import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useInvalidateRules } from '@/features/automations/api'
 import { invalidateSubpageValues } from '@/features/databases/api'
+import { projectActivityEdited } from '@/features/projects/activityEvents'
 
 export type PageNode = Schemas['PageNode']
 export type WhiteboardNode = Schemas['WhiteboardNode']
@@ -173,6 +174,7 @@ export function useCreatePage(projectId: string) {
       ),
     onSuccess: (page) => {
       queryClient.setQueryData(pageKeys.page(page.id), page)
+      projectActivityEdited(page.project_id)
       void invalidatePages(queryClient)
       if (page.parent_id) void invalidateSubpageValues(queryClient)
     },
@@ -197,6 +199,7 @@ export function useUpdatePage() {
     },
     onSuccess: (page, { title, icon }) => {
       queryClient.setQueryData(pageKeys.page(page.id), page)
+      projectActivityEdited(page.project_id)
       if (page.kind === 'row' && title != null) {
         void queryClient.invalidateQueries({ queryKey: ['tasks'] })
         void queryClient.invalidateQueries({ queryKey: ['home'] })
@@ -225,7 +228,10 @@ export function useUploadCover(pageId: string) {
           },
         }),
       ),
-    onSuccess: (page) => queryClient.setQueryData(pageKeys.page(pageId), page),
+    onSuccess: (page) => {
+      queryClient.setQueryData(pageKeys.page(pageId), page)
+      projectActivityEdited(page.project_id)
+    },
   })
 }
 
@@ -332,6 +338,7 @@ export function useDuplicatePage() {
       ),
     onSuccess: (copy) => {
       queryClient.setQueryData(pageKeys.page(copy.id), copy)
+      projectActivityEdited(copy.project_id)
       void invalidatePages(queryClient)
       if (copy.parent_id) void invalidateSubpageValues(queryClient)
     },
@@ -392,7 +399,10 @@ export function useRestorePage() {
       unwrap(
         api.POST('/api/v1/pages/{page_id}/restore', { params: { path: { page_id: pageId } } }),
       ),
-    onSuccess: () => void invalidateSubpageValues(queryClient),
+    onSuccess: (page) => {
+      projectActivityEdited(page.project_id)
+      void invalidateSubpageValues(queryClient)
+    },
     onSettled: () => invalidatePages(queryClient),
   })
 }

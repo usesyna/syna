@@ -1,8 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { useRealtime } from '@/api/RealtimeProvider'
 import { api, unwrap } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
@@ -13,6 +12,7 @@ import { pagePaths } from '@/features/pages/paths'
 import { fullDate, timeAgo } from '@/features/pages/time'
 import { formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
+import { onProjectActivityEdited } from './activityEvents'
 
 type ActivityKind = 'pages' | 'facts'
 
@@ -29,45 +29,32 @@ const editDebounceMs = 5_000
 export function ProjectActivity({ projectId, ...scope }: ProjectActivityProps) {
   const { t, i18n } = useTranslation('projects')
   const client = useQueryClient()
-  const refresh = useCallback(
-    () => void client.invalidateQueries({ queryKey: activityKey(projectId) }),
-    [client, projectId],
-  )
-  const summary = useRef<HTMLDivElement>(null)
-  const inView = useRef(true)
-  const editTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const visible = () => inView.current && document.visibilityState === 'visible'
-
-  function onEdit(event: { project_id: string }) {
-    if (event.project_id !== projectId || !visible()) return
-    clearTimeout(editTimer.current)
-    editTimer.current = setTimeout(() => {
-      if (visible()) refresh()
-    }, editDebounceMs)
-  }
-  useRealtime('page.changed', onEdit)
-  useRealtime('fact.changed', onEdit)
   useEffect(() => {
-    const cancel = () => clearTimeout(editTimer.current)
-    const onVisibilityChange = () => {
-      if (document.visibilityState !== 'visible') cancel()
+    let editTimer: ReturnType<typeof setTimeout> | undefined
+    const visible = () => document.visibilityState === 'visible'
+    const refresh = () => {
+      clearTimeout(editTimer)
+      if (visible()) {
+        void client.invalidateQueries(
+          { queryKey: activityKey(projectId) },
+          { cancelRefetch: false },
+        )
+      }
     }
-    const observer =
-      typeof IntersectionObserver === 'undefined'
-        ? undefined
-        : new IntersectionObserver(([entry]) => {
-            if (!entry) return
-            inView.current = entry.isIntersecting
-            if (!entry.isIntersecting) cancel()
-          })
-    if (summary.current) observer?.observe(summary.current)
-    document.addEventListener('visibilitychange', onVisibilityChange)
+    const stop = onProjectActivityEdited(projectId, () => {
+      if (!visible()) return
+      clearTimeout(editTimer)
+      editTimer = setTimeout(refresh, editDebounceMs)
+    })
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
     return () => {
-      cancel()
-      observer?.disconnect()
-      document.removeEventListener('visibilitychange', onVisibilityChange)
+      clearTimeout(editTimer)
+      stop()
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
     }
-  }, [projectId])
+  }, [client, projectId])
 
   const activity = useQuery({
     queryKey: activityKey(projectId),
@@ -79,29 +66,18 @@ export function ProjectActivity({ projectId, ...scope }: ProjectActivityProps) {
         }),
       ),
     gcTime: 0,
-    refetchOnWindowFocus: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   })
-  useEffect(() => {
-    window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
-  }, [refresh])
-  const refreshAfter = activity.data?.refresh_after_ms
-  const updatedAt = activity.dataUpdatedAt
-  useEffect(() => {
-    if (refreshAfter == null) return
-    const timer = setTimeout(refresh, Math.max(0, updatedAt + refreshAfter - Date.now()))
-    return () => clearTimeout(timer)
-  }, [refresh, refreshAfter, updatedAt])
   const counts = [
     ['pages', activity.data?.pages_updated ?? 0],
     ['facts', activity.data?.facts_verified ?? 0],
   ] as const
 
   return (
-    <div
-      ref={summary}
-      className="mb-5 flex min-h-(--control-sm) flex-wrap items-center gap-x-2 text-sm text-fg-muted"
-    >
+    <div className="mb-5 flex min-h-(--control-sm) flex-wrap items-center gap-x-2 text-sm text-fg-muted">
       <span>{t('activity.period')}</span>
       {activity.isPending ? (
         <span role="status">
@@ -182,7 +158,8 @@ function ActivityItems({
         }),
       ),
     gcTime: 0,
-    refetchOnWindowFocus: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const next = details.isSuccess ? details.data.next_cursor : null
 

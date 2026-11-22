@@ -1716,7 +1716,6 @@ async def store_content(
         await session.execute(
             select(
                 Page.workspace_id,
-                Page.project_id,
                 Page.title,
                 Page.state,
                 Page.version,
@@ -1823,7 +1822,6 @@ async def store_content(
         target_type="page",
         target_id=page_id,
         actor_user_id=editor_id,
-        metadata={"project_id": page.project_id},
         payload={"text": text, "text_changed": text != page.content_text, "version": version},
         # A signal between domains, emitted every few seconds while a page is edited.
         audit=False,

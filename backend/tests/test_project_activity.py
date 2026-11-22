@@ -253,30 +253,13 @@ async def test_activity_queries_seek_the_project_time_indexes(world: World, db: 
             assert all("Sort" not in node["Node Type"] for node in plan), plan
 
 
-async def test_activity_signals_follow_reader_scope(
+async def test_activity_edits_do_not_send_stream_frames(
     world: World, db: AsyncSession, streams: Streams
 ):
-    reader = await streams.connect(world.viewer)
     owner = world.owner
-    await streams.connect(owner)
+    reader_stream = await streams.connect(world.viewer)
+    owner_stream = await streams.connect(owner)
     project = world.general
-    signals_by_type = {"page.changed", "fact.changed"}
-
-    async def signals():
-        await realtime.publish_ephemeral(db, "test.end", {}, realtime.to_users([world.viewer.id]))
-        await db.commit()
-        return [
-            (frame["type"], frame["data"])
-            for frame in await reader.until("test.end")
-            if frame["type"] in signals_by_type
-        ]
-
-    private = await create(owner, project, "Private page", level_rank=0, private=True)
-    mirror = await mirror_of(db, private["id"])
-    assert mirror is not None
-    await verify(owner, "Fact from a private page.", evidence_ids=[str(mirror.id)])
-    await verify(owner, "Confidential fact.", project_id=project, level_rank=30)
-    assert await signals() == []
 
     page = await create(owner, project, "Shared page", level_rank=0)
     await write(owner, page, "Updated since last week.")
@@ -285,12 +268,16 @@ async def test_activity_signals_follow_reader_scope(
         f"/memory/items/{fact['id']}/verified", json={"verified": False}
     )
     assert response.status_code == 200
-    assert await signals() == [
-        ("page.changed", {"project_id": project}),
-        ("page.changed", {"project_id": project}),
-        ("fact.changed", {"project_id": project}),
-        ("fact.changed", {"project_id": project}),
-    ]
+
+    await realtime.publish_ephemeral(
+        db, "test.end", {}, realtime.to_users([world.viewer.id, owner.id])
+    )
+    await db.commit()
+    activity_signals = {"page.changed", "fact.changed", "project_activity.changed"}
+    for stream in (reader_stream, owner_stream):
+        assert activity_signals.isdisjoint(
+            frame["type"] for frame in await stream.until("test.end")
+        )
 
 
 async def test_activity_unavailable_to_guests_and_inactive_tenancy(

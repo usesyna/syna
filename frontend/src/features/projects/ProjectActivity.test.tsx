@@ -2,11 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
-import { useRealtime } from '@/api/RealtimeProvider'
 import i18n from '@/i18n'
 import { ProjectActivity } from './ProjectActivity'
 
-vi.mock('@/api/RealtimeProvider', () => ({ useRealtime: vi.fn() }))
+import { projectActivityEdited } from './activityEvents'
 
 function showActivity() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -22,7 +21,6 @@ function showActivity() {
 afterEach(async () => {
   cleanup()
   vi.useRealTimers()
-  vi.clearAllMocks()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   await i18n.changeLanguage('en')
@@ -87,10 +85,8 @@ it('shows an empty week without showing any count controls', async () => {
   expect(screen.queryByRole('button')).toBeNull()
 })
 
-it.each(['focus', 'expiration'])('refreshes the count and open list on %s', async (trigger) => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-  const start = Date.now()
-  const timestamp = new Date(start).toISOString()
+it.each(['focus', 'visibility'])('refreshes the count and open list on %s', async (trigger) => {
+  const timestamp = new Date().toISOString()
   let expired = false
   vi.stubGlobal('fetch', async (input: Request) => {
     if (new URL(input.url).pathname.endsWith('/facts')) {
@@ -105,7 +101,7 @@ it.each(['focus', 'expiration'])('refreshes the count and open list on %s', asyn
     return Response.json({
       pages_updated: 0,
       facts_verified: expired ? 1 : 2,
-      refresh_after_ms: expired ? null : Math.max(0, start + 60_000 - Date.now()),
+      refresh_after_ms: null,
     })
   })
   showActivity()
@@ -117,7 +113,7 @@ it.each(['focus', 'expiration'])('refreshes the count and open list on %s', asyn
   if (trigger === 'focus') {
     fireEvent.focus(window)
   } else {
-    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    fireEvent(document, new Event('visibilitychange'))
   }
   await vi.waitFor(() => {
     expect(screen.getByRole('button', { name: '1 fact verified' })).toBeVisible()
@@ -153,8 +149,8 @@ it('uses cursor history to go forward and back through the drill-down', async ()
   expect(cursors).toEqual([null, 'from-first-page', null])
 })
 
-it('only refreshes for a burst of matching edits while the summary is visible and mounted', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+it('coalesces local edits in the same project and skips hidden or unmounted summaries', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   const request = vi.fn(async () =>
     Response.json({ pages_updated: 0, facts_verified: 0, refresh_after_ms: null }),
@@ -163,39 +159,63 @@ it('only refreshes for a burst of matching edits while the summary is visible an
   const { unmount } = showActivity()
   await vi.waitFor(() => expect(screen.getByText('No recent changes')).toBeVisible())
 
-  function edit(type: 'page.changed' | 'fact.changed', projectId: string) {
-    const handler = vi.mocked(useRealtime).mock.calls.find(([name]) => name === type)![1]
-    const data = { project_id: projectId }
-    act(() => handler(data, { type, data, workspace_id: 'studio', seq: null, at: null }))
-  }
-
   const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
-  edit('page.changed', 'other-project')
-  edit('fact.changed', 'other-project')
+  projectActivityEdited('other-project')
   await advance(6_000)
   expect(request).toHaveBeenCalledTimes(1)
 
-  edit('page.changed', 'handbook-id')
+  projectActivityEdited('handbook-id')
   await advance(3_000)
-  edit('page.changed', 'handbook-id')
-  edit('fact.changed', 'handbook-id')
+  projectActivityEdited('handbook-id')
+  projectActivityEdited('handbook-id')
   await advance(3_000)
-  edit('page.changed', 'other-project')
+  projectActivityEdited('other-project')
   expect(request).toHaveBeenCalledTimes(1)
-  await advance(3_000)
+  await advance(2_000)
   expect(request).toHaveBeenCalledTimes(2)
 
-  edit('page.changed', 'handbook-id')
+  projectActivityEdited('handbook-id')
   visibility.mockReturnValue('hidden')
   fireEvent(document, new Event('visibilitychange'))
-  edit('fact.changed', 'handbook-id')
-  visibility.mockReturnValue('visible')
-  fireEvent(document, new Event('visibilitychange'))
-  await advance(6_000)
+  fireEvent.focus(window)
+  projectActivityEdited('handbook-id')
+  await advance(120_000)
   expect(request).toHaveBeenCalledTimes(2)
 
-  edit('page.changed', 'handbook-id')
-  unmount()
+  visibility.mockReturnValue('visible')
+  fireEvent(document, new Event('visibilitychange'))
+  fireEvent.focus(window)
   await advance(6_000)
-  expect(request).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenCalledTimes(3)
+
+  projectActivityEdited('handbook-id')
+  unmount()
+  fireEvent.focus(window)
+  fireEvent(document, new Event('visibilitychange'))
+  projectActivityEdited('handbook-id')
+  await advance(120_000)
+  expect(request).toHaveBeenCalledTimes(3)
+})
+
+it('polls only the summary once a minute while the tab is visible', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  const requests: string[] = []
+  const base = '/api/v1/projects/handbook-id/activity'
+  vi.stubGlobal('fetch', async (input: Request) => {
+    const path = new URL(input.url).pathname
+    requests.push(path)
+    return Response.json(
+      path === base
+        ? { pages_updated: 1, facts_verified: 0, refresh_after_ms: null }
+        : { items: [], next_cursor: null },
+    )
+  })
+  showActivity()
+  await vi.waitFor(() => fireEvent.click(screen.getByRole('button', { name: '1 page updated' })))
+  await vi.waitFor(() => expect(requests).toEqual([base, `${base}/pages`]))
+
+  await act(() => vi.advanceTimersByTimeAsync(59_000))
+  expect(requests).toEqual([base, `${base}/pages`])
+  await act(() => vi.advanceTimersByTimeAsync(1_000))
+  expect(requests).toEqual([base, `${base}/pages`, base])
 })

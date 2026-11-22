@@ -15,6 +15,7 @@ import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { dueDay, localDay } from '@/features/home/feed'
 import { useShortcuts } from '@/features/memories/keys'
 import { useMemoryItem } from '@/features/memories/api'
+import { projectActivityEdited } from '@/features/projects/activityEvents'
 import { kindOf } from '@/features/notifications/kinds'
 import {
   ShellPageContext,
@@ -154,7 +155,10 @@ function Queue({
       if (reviewedVersion)
         actions.act(current, action, {
           version: reviewedVersion,
-          onSuccess: () => setSelection((previous) => (previous === selection ? next : previous)),
+          onSuccess: () => {
+            if (action === 'approve') projectActivityEdited(fact?.project_id)
+            setSelection((previous) => (previous === selection ? next : previous))
+          },
         })
     } else {
       if (action !== 'file') setSelection(next)

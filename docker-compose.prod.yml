@@ -37,7 +37,15 @@ services:
   # Applies the database migrations, then exits. The other services wait for it.
   migrate:
     <<: *backend
-    command: ["alembic", "upgrade", "head"]
+    command:
+      - sh
+      - -c
+      - |
+        for attempt in 1 2 3 4 5; do
+          alembic upgrade head && exit 0
+          [ "$$attempt" = 5 ] || sleep 5
+        done
+        exit 1
     restart: "no"
     depends_on:
       db:

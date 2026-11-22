@@ -68,14 +68,22 @@ it('requires acknowledgement of a deletion even when the state vector has not ch
   const doc = new Y.Doc()
   const provider = session(doc)
   Y.applyUpdate(doc, Y.encodeStateAsUpdate(server), provider)
-  const watch = watchSync(provider, doc, vi.fn(), pending)
+  const onLocalChangesStored = vi.fn()
+  const watch = watchSync(provider, doc, vi.fn(), pending, onLocalChangesStored)
+
+  acknowledge(provider, server)
+  expect(onLocalChangesStored).not.toHaveBeenCalled()
 
   doc.getText('paragraph').delete(1, 1)
   acknowledge(provider, server)
   expect(pending).toHaveLength(1)
+  expect(onLocalChangesStored).not.toHaveBeenCalled()
   Y.applyUpdate(server, Y.encodeStateAsUpdate(doc))
   acknowledge(provider, server)
   expect(pending).toHaveLength(0)
+  expect(onLocalChangesStored).toHaveBeenCalledTimes(1)
+  acknowledge(provider, server)
+  expect(onLocalChangesStored).toHaveBeenCalledTimes(1)
 
   watch.stop()
   provider.destroy()

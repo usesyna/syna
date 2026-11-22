@@ -1,16 +1,15 @@
 """Recent project activity, from the rows the caller can read today."""
 
 import uuid
-from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from math import ceil
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
-from sqlalchemy import CTE, Select, func, literal, select, true, tuple_
+from sqlalchemy import CTE, Select, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions, realtime
+from syna import permissions
 from syna.auth.principal import Principal
 from syna.feed_pagination import FeedCursor
 from syna.memory import access as memory_access
@@ -152,77 +151,3 @@ async def details(
             else None
         ),
     )
-
-
-def _content_readers(kind: ActivityKind):
-    async def resolve(
-        session: AsyncSession, recipients: realtime.Recipients, users: Collection[uuid.UUID]
-    ) -> Collection[uuid.UUID]:
-        if recipients.workspace_id is None or recipients.id is None or not recipients.ids:
-            return ()
-        members = permissions.workspace_members_with_access(recipients.workspace_id)
-        members = members.where(members.selected_columns.user_id.in_(users)).subquery()
-        (project_id,) = recipients.ids
-        # Reuse the endpoint's reader scope in one query for all connected members.
-        # The hub checks two-step verification for each recipient's session.
-        user_id = select(members.c.user_id).correlate(members).scalar_subquery()
-        principal = Principal(user_id=user_id, two_step_verified=True)
-        scope = permissions.access_scope_cte(principal, workspace_id=recipients.workspace_id)
-        items = _readable(principal, scope, kind)
-        readable = (
-            items.with_only_columns(items.selected_columns.id)
-            .where(items.selected_columns.id == recipients.id, scope.c.project_id == project_id)
-            .add_cte(scope, nest_here=True)
-            .lateral()
-        )
-        return (await session.scalars(select(members.c.user_id).join(readable, true()))).all()
-
-    return resolve
-
-
-async def _on_content_change(session: AsyncSession, event: events.Event) -> None:
-    if event.target_id is None or event.workspace_id is None:
-        return
-    target_id = uuid.UUID(event.target_id)
-    project_id = event.metadata.get("project_id")
-    if event.target_type == "page":
-        signal = "page.changed"
-        if project_id is None:
-            project_id = await session.scalar(
-                select(Page.project_id).where(
-                    Page.id == target_id, Page.workspace_id == event.workspace_id
-                )
-            )
-    else:
-        if event.metadata.get("kind") != MemoryKind.FACT:
-            return
-        signal = "fact.changed"
-    if project_id is not None:
-        project_id = uuid.UUID(str(project_id))
-        await realtime.publish_ephemeral(
-            session,
-            signal,
-            {"project_id": project_id},
-            realtime.to_recipients(
-                signal, target_id, workspace_id=event.workspace_id, ids=[project_id]
-            ),
-        )
-
-
-realtime.register_recipients("page.changed", _content_readers("pages"))
-realtime.register_recipients("fact.changed", _content_readers("facts"))
-events.subscribe(
-    _on_content_change,
-    actions=[
-        "page.create",
-        "page.rename",
-        "page.change_content",
-        "page.change_cover",
-        "page.change_display",
-        "page.restore",
-        "memory_item.verify",
-        "memory_item.unverify",
-        "memory_item.update",
-        "memory_item.restore",
-    ],
-)

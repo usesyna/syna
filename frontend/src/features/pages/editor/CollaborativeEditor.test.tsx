@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { WebsocketProvider } from 'y-websocket'
@@ -30,18 +31,20 @@ it('shows the body when a reused session syncs before the editor subscribes', ()
   })
 
   const { unmount } = render(
-    <CollaborativeEditor
-      pageId="row"
-      user={{ id: 'a', name: 'Ada' }}
-      canEdit
-      editable
-      controlsRef={{ current: null }}
-      fallback={<div>Loading editor</div>}
-      onPeople={() => undefined}
-      onStatus={() => undefined}
-      onWriteCapability={() => undefined}
-      uploadFile={async () => ''}
-    />,
+    <QueryClientProvider client={new QueryClient()}>
+      <CollaborativeEditor
+        pageId="row"
+        user={{ id: 'a', name: 'Ada' }}
+        canEdit
+        editable
+        controlsRef={{ current: null }}
+        fallback={<div>Loading editor</div>}
+        onPeople={() => undefined}
+        onStatus={() => undefined}
+        onWriteCapability={() => undefined}
+        uploadFile={async () => ''}
+      />
+    </QueryClientProvider>,
   )
   try {
     expect(screen.getByText('Editor body')).toBeVisible()

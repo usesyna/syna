@@ -11,7 +11,6 @@ test('the project overview opens just the updates and verified facts each reader
   page,
   browser,
 }) => {
-  test.slow() // This scenario waits for several debounced realtime refreshes.
   const request = page.context().request
   await signInAdmin(request)
   const workspace = await createWorkspace(request, 'Activity Studio', 'activity-studio')
@@ -81,15 +80,13 @@ test('the project overview opens just the updates and verified facts each reader
   const readerContext = await signedIn(browser, reader)
   try {
     const readerPage = await readerContext.newPage()
-    const connected = readerPage.waitForEvent('websocket', (socket) =>
-      new URL(socket.url()).pathname.endsWith('/api/v1/realtime'),
-    )
+    const focusOverview = () => readerPage.evaluate(() => window.dispatchEvent(new Event('focus')))
     await readerPage.goto(base)
-    await connected
     await readerPage.getByRole('button', { name: '1 page updated' }).click()
     const updated = readerPage.getByRole('dialog', { name: 'Updated pages' })
     await expect(updated.getByRole('link')).toHaveCount(1)
     await createPage('Mileage policy', { level_rank: 10 })
+    await focusOverview()
     await expect(readerPage.getByRole('button', { name: '2 pages updated' })).toBeVisible()
     await expect(updated.getByRole('link', { name: /Mileage policy/ })).toBeVisible()
     await updated.getByRole('link', { name: /Expense policy/ }).click()
@@ -100,6 +97,7 @@ test('the project overview opens just the updates and verified facts each reader
     const facts = readerPage.getByRole('dialog', { name: 'Verified facts' })
     await expect(facts.getByRole('link')).toHaveCount(1)
     const addedFact = await verifyFact('Mileage is reimbursable', 10)
+    await focusOverview()
     await expect(readerPage.getByRole('button', { name: '2 facts verified' })).toBeVisible()
     const added = facts.getByRole('link', { name: /Mileage is reimbursable/ })
     await expect(added).toBeVisible()
@@ -107,6 +105,7 @@ test('the project overview opens just the updates and verified facts each reader
       data: { verified: false },
     })
     await expect(unverified).toBeOK()
+    await focusOverview()
     await expect(readerPage.getByRole('button', { name: '1 fact verified' })).toBeVisible()
     await expect(added).toHaveCount(0)
     await facts.getByRole('link', { name: /Receipts are required/ }).click()
@@ -121,6 +120,7 @@ test('the project overview opens just the updates and verified facts each reader
       data: { mode: 'self', confirm: true },
     })
     await expect(privatePolicy).toBeOK()
+    await focusOverview()
     await expect(updatedCount).toHaveCount(0)
     await expect(readerPage.getByRole('button', { name: '1 page updated' })).toBeVisible()
     await expect(updated.getByRole('link', { name: /Expense policy/ })).toHaveCount(0)
