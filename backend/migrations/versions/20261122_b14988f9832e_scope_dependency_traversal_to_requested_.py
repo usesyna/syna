@@ -16,14 +16,29 @@ down_revision: str | Sequence[str] | None = "293f75cd8af6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+INDEX_NAME = "ix_automation_page_blocks_page_id_text"
+
 
 def upgrade() -> None:
-    op.create_index(
-        "ix_automation_page_blocks_page_id_text",
-        "automation_page_blocks",
-        [sa.literal_column("(page_id::text)")],
-        unique=False,
-    )
+    context = op.get_context()
+    with context.autocommit_block():
+        # A failed build can leave an invalid index. Offline SQL always clears
+        # any earlier attempt because it cannot check the index's validity.
+        if context.as_sql or op.get_bind().scalar(
+            sa.text("SELECT NOT indisvalid FROM pg_index WHERE indexrelid = to_regclass(:name)"),
+            {"name": INDEX_NAME},
+        ):
+            op.drop_index(INDEX_NAME, if_exists=True, postgresql_concurrently=True)
+        op.create_index(
+            INDEX_NAME,
+            "automation_page_blocks",
+            [sa.literal_column("(page_id::text)")],
+            if_not_exists=True,
+            postgresql_concurrently=True,
+        )
+
+    # Acquire the exclusive view lock only for the definition change and version update.
+    op.execute("SET LOCAL lock_timeout = '1s'")
     # Keep the text comparison for legacy mirror IDs, including IDs that are not UUIDs.
     # Scalar lookups keep the recursive step keyed by the current item and its page.
     op.execute("""
@@ -76,17 +91,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("""
-        CREATE OR REPLACE VIEW block_input_dependencies AS
-        WITH direct AS (
-            SELECT page_id, rule_id, unnest(input_ids) AS input_id FROM automation_page_blocks
-        )
-        SELECT direct.*, source.project_id FROM direct
-        LEFT JOIN memory_items source ON source.id = direct.input_id
-        UNION
-        SELECT direct.page_id, direct.rule_id, deps.input_id, deps.project_id
-        FROM direct JOIN memory_input_dependencies deps ON deps.item_id = direct.input_id
-    """)
+    # Finish the index change before taking the exclusive view lock.
+    with op.get_context().autocommit_block():
+        op.drop_index(INDEX_NAME, if_exists=True, postgresql_concurrently=True)
+
+    op.execute("SET LOCAL lock_timeout = '1s'")
     op.execute("""
         CREATE OR REPLACE FUNCTION memory_inputs_of(root uuid)
         RETURNS TABLE(input_id uuid, project_id uuid) LANGUAGE sql STABLE STRICT ROWS 8 AS $$
@@ -112,4 +121,14 @@ def downgrade() -> None:
             WHERE inputs.id <> root
         $$
     """)
-    op.drop_index("ix_automation_page_blocks_page_id_text", table_name="automation_page_blocks")
+    op.execute("""
+        CREATE OR REPLACE VIEW block_input_dependencies AS
+        WITH direct AS (
+            SELECT page_id, rule_id, unnest(input_ids) AS input_id FROM automation_page_blocks
+        )
+        SELECT direct.*, source.project_id FROM direct
+        LEFT JOIN memory_items source ON source.id = direct.input_id
+        UNION
+        SELECT direct.page_id, direct.rule_id, deps.input_id, deps.project_id
+        FROM direct JOIN memory_input_dependencies deps ON deps.item_id = direct.input_id
+    """)
