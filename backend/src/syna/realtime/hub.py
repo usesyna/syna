@@ -15,10 +15,11 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC
 from typing import Any
 
 import psycopg
-from fastapi import HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic_core import to_jsonable_python
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import func, make_url, or_, select
@@ -35,7 +36,7 @@ from syna.auth.principal import (
 )
 from syna.config import get_settings
 from syna.cross_site import origin_allowed
-from syna.db import SessionLocal
+from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.ratelimit import RateLimiter
 from syna.realtime import presence
@@ -261,6 +262,33 @@ def cursor_of(seq: int) -> str:
 async def current_cursor(session: AsyncSession) -> str:
     """Take a position before startup reads so the client can replay changes during them."""
     return cursor_of(await session.scalar(select(func.max(RealtimeEvent.seq))) or 0)
+
+
+SNAPSHOT_HEADER = "Syna-Realtime-Snapshot"
+SNAPSHOT_RESPONSE = {
+    200: {
+        "headers": {
+            SNAPSHOT_HEADER: {
+                "description": (
+                    "Stream position of the HTTP snapshot, comparable to a durable frame's at."
+                ),
+                "schema": {"type": "string"},
+            }
+        }
+    }
+}
+
+
+async def read_snapshot(response: Response, session: SessionDep) -> None:
+    """Read the watermark and the HTTP data in the same database snapshot."""
+    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+    watermark = await session.scalar(
+        select(RealtimeEvent.created_at).order_by(RealtimeEvent.seq.desc()).limit(1)
+    )
+    if watermark is not None:
+        response.headers[SNAPSHOT_HEADER] = watermark.astimezone(UTC).isoformat(
+            timespec="microseconds"
+        )
 
 
 def seq_of(cursor: str | None) -> int | None:
@@ -559,7 +587,7 @@ def event_frame(event: RealtimeEvent) -> str:
         event.type,
         event.payload,
         seq=cursor_of(event.seq),
-        at=event.created_at,
+        at=event.created_at.astimezone(UTC),
         workspace_id=event.workspace_id,
     )
 

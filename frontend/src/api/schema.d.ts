@@ -29632,6 +29632,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description Stream position of the HTTP snapshot, comparable to a durable frame's at. */
+          'Syna-Realtime-Snapshot'?: string
           [name: string]: unknown
         }
         content: {
@@ -30791,6 +30793,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description Stream position of the HTTP snapshot, comparable to a durable frame's at. */
+          'Syna-Realtime-Snapshot'?: string
           [name: string]: unknown
         }
         content: {
@@ -38302,6 +38306,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description Stream position of the HTTP snapshot, comparable to a durable frame's at. */
+          'Syna-Realtime-Snapshot'?: string
           [name: string]: unknown
         }
         content: {
@@ -39138,6 +39144,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description Stream position of the HTTP snapshot, comparable to a durable frame's at. */
+          'Syna-Realtime-Snapshot'?: string
           [name: string]: unknown
         }
         content: {
@@ -46770,6 +46778,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description Stream position of the HTTP snapshot, comparable to a durable frame's at. */
+          'Syna-Realtime-Snapshot'?: string
           [name: string]: unknown
         }
         content: {
@@ -46830,6 +46840,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description Stream position of the HTTP snapshot, comparable to a durable frame's at. */
+          'Syna-Realtime-Snapshot'?: string
           [name: string]: unknown
         }
         content: {
@@ -49210,6 +49222,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description Stream position of the HTTP snapshot, comparable to a durable frame's at. */
+          'Syna-Realtime-Snapshot'?: string
           [name: string]: unknown
         }
         content: {

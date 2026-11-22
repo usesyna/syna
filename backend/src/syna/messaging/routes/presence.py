@@ -11,11 +11,16 @@ from syna.messaging import presence
 from syna.messaging.access import ConversationDep
 from syna.messaging.schemas import AwayUpdate, MyStatus, PresenceOut, StatusUpdate, TypingIn
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
+from syna.realtime.hub import SNAPSHOT_RESPONSE, read_snapshot
 
 router = APIRouter()
 
 
-@router.get("/workspaces/{workspace_id}/presence")
+@router.get(
+    "/workspaces/{workspace_id}/presence",
+    dependencies=[Depends(read_snapshot)],
+    responses=SNAPSHOT_RESPONSE,
+)
 async def list_presence(
     access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))],
     session: SessionDep,

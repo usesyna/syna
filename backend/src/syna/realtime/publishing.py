@@ -74,7 +74,7 @@ def frame(
         {
             "type": type,
             "seq": seq,
-            "at": (at or datetime.now(UTC)).isoformat(),
+            "at": (at or datetime.now(UTC)).isoformat(timespec="microseconds"),
             "workspace_id": str(workspace_id) if workspace_id else None,
             "data": data,
         },
@@ -111,7 +111,7 @@ async def publish(
     again and commits: waiting for a row lock while holding this one could
     deadlock with a transaction that holds the row and is about to publish.
     """
-    await session.execute(select(func.pg_advisory_xact_lock(_PUBLISH_LOCK)))
+    await order_publication(session)
     payload = to_jsonable_python(data)
     seq = await session.scalar(
         insert(RealtimeEvent)
@@ -121,6 +121,16 @@ async def publish(
             recipients=recipients.to_json(),
             payload=payload,
             subject=subject,
+            # The publication lock makes this timestamp a stream watermark.
+            # Keep it increasing even when two events share a clock tick.
+            created_at=func.greatest(
+                func.clock_timestamp(),
+                select(RealtimeEvent.created_at)
+                .order_by(RealtimeEvent.seq.desc())
+                .limit(1)
+                .scalar_subquery()
+                + timedelta(microseconds=1),
+            ),
         )
         .returning(RealtimeEvent.seq)
     )
@@ -128,6 +138,11 @@ async def publish(
     for hook in _publish_hooks:
         await hook(session, type, payload, recipients, subject)
     return seq
+
+
+async def order_publication(session: AsyncSession) -> None:
+    """Order a read of derived event state with changes that publish their own events."""
+    await session.execute(select(func.pg_advisory_xact_lock(_PUBLISH_LOCK)))
 
 
 async def forget(session: AsyncSession, subject: str) -> None:

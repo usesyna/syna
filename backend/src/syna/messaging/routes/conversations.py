@@ -29,6 +29,7 @@ from syna.permissions import (
     require_project_role,
     require_workspace_role,
 )
+from syna.realtime.hub import SNAPSHOT_RESPONSE, read_snapshot
 
 router = APIRouter()
 
@@ -52,7 +53,11 @@ async def create_channel(
     return await conversations.describe(session, created)
 
 
-@router.get("/workspaces/{workspace_id}/conversations")
+@router.get(
+    "/workspaces/{workspace_id}/conversations",
+    dependencies=[Depends(read_snapshot)],
+    responses=SNAPSHOT_RESPONSE,
+)
 async def list_conversations(
     access: AsWorkspaceGuest,
     principal: PrincipalDep,
@@ -103,7 +108,11 @@ async def open_direct_conversation(
     return await conversations.describe(session, opened)
 
 
-@router.get("/conversations/{conversation_id}")
+@router.get(
+    "/conversations/{conversation_id}",
+    dependencies=[Depends(read_snapshot)],
+    responses=SNAPSHOT_RESPONSE,
+)
 async def get_conversation(access: ConversationDep, session: SessionDep) -> ConversationOut:
     return await conversations.describe(session, access)
 

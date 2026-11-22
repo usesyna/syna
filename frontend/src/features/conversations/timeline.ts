@@ -98,20 +98,31 @@ export function appendNewer(timeline: Timeline, page: HistoryPage): Timeline {
   }
 }
 
-/** The newest page loaded again after a gap: kept as is when it joins what is loaded. */
-export function mergeLatest(timeline: Timeline, page: HistoryPage): Timeline {
-  const known = timeline.items.filter((item) => !isOutgoing(item))
-  const last = known.at(-1)
+/** The anchor to page backwards from when the newest page is beyond the loaded window. */
+export function latestGap(timeline: Timeline, page: HistoryPage): Message | undefined {
+  const last = timeline.items.findLast((item) => !isOutgoing(item))
   const first = page.items[0]
-  const joins = !last || !first || compare(timeline, first, last) <= 0 || !page.has_older
-  if (!joins || timeline.hasNewer) {
+  return last && first && page.has_older && compare(timeline, first, last) > 0 ? first : undefined
+}
+
+/** Joins the newest page to the loaded history when the pages meet. */
+export function mergeLatest(timeline: Timeline, page: HistoryPage): Timeline {
+  if (latestGap(timeline, page)) {
     return {
       ...timeline,
       ...fromPage(page),
       items: [...page.items, ...timeline.items.filter(isOutgoing)],
     }
   }
-  return { ...appendNewer(timeline, page), hasNewer: false }
+  const oldest = timeline.items.find((item) => !isOutgoing(item))
+  const first = page.items[0]
+  return {
+    ...appendNewer(timeline, page),
+    hasOlder:
+      oldest && (!first || compare(timeline, oldest, first) < 0)
+        ? timeline.hasOlder
+        : page.has_older,
+  }
 }
 
 /** A message created or changed: inserted in order, or replaced where it is. */

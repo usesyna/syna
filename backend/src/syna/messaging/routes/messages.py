@@ -30,6 +30,7 @@ from syna.messaging.schemas import (
     ThreadSummaryPage,
 )
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
+from syna.realtime.hub import SNAPSHOT_RESPONSE, read_snapshot
 from syna.storage.download import content_response
 
 router = APIRouter()
@@ -82,7 +83,11 @@ async def post_message(
     return await messages.serialize_one(session, message, principal)
 
 
-@router.get("/conversations/{conversation_id}/messages", responses=responses(404, 422))
+@router.get(
+    "/conversations/{conversation_id}/messages",
+    dependencies=[Depends(read_snapshot)],
+    responses={**SNAPSHOT_RESPONSE, **responses(404, 422)},
+)
 async def list_messages(
     access: ConversationDep,
     principal: PrincipalDep,
@@ -143,7 +148,11 @@ async def download_message_attachment(
     return await content_response(await messages.get_attachment(session, access, attachment_id))
 
 
-@router.get("/messages/{message_id}")
+@router.get(
+    "/messages/{message_id}",
+    dependencies=[Depends(read_snapshot)],
+    responses=SNAPSHOT_RESPONSE,
+)
 async def get_message(
     found: MessageDep, principal: PrincipalDep, session: SessionDep
 ) -> MessageOut:
@@ -178,7 +187,11 @@ async def list_message_revisions(
     return await messages.list_revisions(session, found[0], principal)
 
 
-@router.get("/messages/{message_id}/thread", responses=responses(404, 422))
+@router.get(
+    "/messages/{message_id}/thread",
+    dependencies=[Depends(read_snapshot)],
+    responses={**SNAPSHOT_RESPONSE, **responses(404, 422)},
+)
 async def get_thread(
     found: MessageDep,
     principal: PrincipalDep,

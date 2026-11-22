@@ -98,7 +98,10 @@ interface FetchResult<T> {
 }
 
 /** Resolves to the response data, or throws an ApiError. */
-export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
+export async function unwrap<T>(
+  request: Promise<FetchResult<T>>,
+  onResponse?: (response: Response) => void,
+): Promise<T> {
   let result: FetchResult<T>
   try {
     result = await request
@@ -106,7 +109,10 @@ export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
     throw new ApiError(0)
   }
   const { response } = result
-  if (response.ok) return result.data as T
+  if (response.ok) {
+    onResponse?.(response)
+    return result.data as T
+  }
   const body = errorBody(result.error)
   throw new ApiError(response.status, {
     ...body,

@@ -5,18 +5,23 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import type { QueryClient } from '@tanstack/react-query'
+import type { QueryClient, QueryFunctionContext } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import type { RealtimeFrame } from '@/api/realtime'
+import { followsQuerySnapshot, recordSnapshot, snapshotHeader } from '@/api/realtimeSnapshot'
 import { postForm } from '@/api/upload'
 import { useMembers as useWorkspaceMembers } from '@/features/people/api'
 import { globalKeys, openGlobalDirect } from './global/api'
 
 export type Conversation = Schemas['ConversationOut']
 export type Membership = Schemas['MembershipOut']
-export type Message = Schemas['MessageOut']
-export type MessagePage = Schemas['MessagePage']
-export type Thread = Schemas['ThreadOut']
+export type Message = Schemas['MessageOut'] & { realtimeSnapshot?: string }
+export type MessagePage = Omit<Schemas['MessagePage'], 'items'> & { items: Message[] }
+export type Thread = Omit<Schemas['ThreadOut'], 'root' | 'replies'> & {
+  root: Message
+  replies: Message[]
+}
 export type Attachment = Schemas['MessageAttachmentOut']
 export type Reaction = Schemas['ReactionOut']
 export type Member = Schemas['ConversationMemberOut']
@@ -55,6 +60,7 @@ export function fetchConversations(
   workspaceId: string,
   includeArchived = false,
   signal?: AbortSignal,
+  onResponse?: (response: Response) => void,
 ) {
   return unwrap(
     api.GET('/api/v1/workspaces/{workspace_id}/conversations', {
@@ -64,13 +70,20 @@ export function fetchConversations(
       },
       signal,
     }),
+    onResponse,
   )
 }
 
 function conversationListOptions(workspaceId: string | undefined) {
   return queryOptions({
     queryKey: conversationKeys.list(workspaceId ?? ''),
-    queryFn: ({ signal }) => fetchConversations(workspaceId!, true, signal),
+    queryFn: (context) =>
+      fetchConversations(
+        workspaceId!,
+        true,
+        context.signal,
+        recordSnapshot(context, context.signal),
+      ),
     enabled: Boolean(workspaceId),
     // Events keep the list fresh; a reload after a gap comes from RESYNC.
     staleTime: 5 * 60_000,
@@ -111,18 +124,19 @@ export function useAccountConversations(workspaceIds: string[]) {
   })
 }
 
-export function fetchConversation(conversationId: string) {
+export function fetchConversation(conversationId: string, context?: QueryFunctionContext) {
   return unwrap(
     api.GET('/api/v1/conversations/{conversation_id}', {
       params: { path: { conversation_id: conversationId } },
     }),
+    context && recordSnapshot(context),
   )
 }
 
 export function conversationQueryOptions(conversationId: string) {
   return {
     queryKey: conversationKeys.one(conversationId),
-    queryFn: () => fetchConversation(conversationId),
+    queryFn: (context: QueryFunctionContext) => fetchConversation(conversationId, context),
     staleTime: 60_000,
   }
 }
@@ -235,26 +249,41 @@ export function patchConversation(
   workspaceId: string | null,
   conversationId: string,
   patch: (conversation: Conversation) => Conversation,
+  frame?: RealtimeFrame,
 ) {
-  queryClient.setQueryData<Conversation>(conversationKeys.one(conversationId), (current) =>
-    current ? patch(current) : current,
-  )
+  const one = conversationKeys.one(conversationId)
+  if (followsQuerySnapshot(queryClient, one, frame))
+    queryClient.setQueryData<Conversation>(one, (current) => (current ? patch(current) : current))
   const lists = workspaceId
     ? [[conversationKeys.list(workspaceId)] as const]
     : queryClient
         .getQueriesData<Conversation[]>({ queryKey: ['messaging', 'list'] })
         .map(([key]) => [key] as const)
   for (const [key] of lists) {
+    if (!followsQuerySnapshot(queryClient, key, frame)) continue
     queryClient.setQueryData<Conversation[]>(key, (list) =>
       list?.map((item) => (item.id === conversationId ? patch(item) : item)),
     )
   }
 }
 
-export function removeConversation(queryClient: QueryClient, conversationId: string) {
-  queryClient.setQueriesData<Conversation[]>({ queryKey: ['messaging', 'list'] }, (list) =>
-    list?.filter((item) => item.id !== conversationId),
-  )
+export function removeConversation(
+  queryClient: QueryClient,
+  conversationId: string,
+  frame?: RealtimeFrame,
+) {
+  for (const [key, list] of queryClient.getQueriesData<Conversation[]>({
+    queryKey: ['messaging', 'list'],
+  })) {
+    if (
+      list?.some((item) => item.id === conversationId) &&
+      followsQuerySnapshot(queryClient, key, frame)
+    )
+      queryClient.setQueryData(
+        key,
+        list.filter((item) => item.id !== conversationId),
+      )
+  }
 }
 
 export function useCreateChannel(workspaceId: string) {
@@ -406,22 +435,47 @@ export function useSetPreferences(conversationId: string) {
 
 export const PAGE_SIZE = 50
 
+async function withMessageSnapshot<T>(
+  request: Parameters<typeof unwrap<T>>[0],
+  stamp: (data: T, snapshot: string) => T,
+) {
+  let snapshot: string | null = null
+  const data = await unwrap(request, (response) => {
+    snapshot = response.headers.get(snapshotHeader)
+  })
+  return snapshot ? stamp(data, snapshot) : data
+}
+
 export function fetchMessages(
   conversationId: string,
   anchor: { before?: string; after?: string; around?: string } = {},
   limit = PAGE_SIZE,
-) {
-  return unwrap(
+  signal?: AbortSignal,
+): Promise<MessagePage> {
+  return withMessageSnapshot<MessagePage>(
     api.GET('/api/v1/conversations/{conversation_id}/messages', {
       params: { path: { conversation_id: conversationId }, query: { ...anchor, limit } },
+      signal,
+    }),
+    (page, realtimeSnapshot) => ({
+      ...page,
+      items: page.items.map((message) => ({ ...message, realtimeSnapshot })),
     }),
   )
 }
 
-export function fetchThread(rootId: string, anchor: { before?: string; after?: string } = {}) {
-  return unwrap(
+export function fetchThread(
+  rootId: string,
+  anchor: { before?: string; after?: string } = {},
+): Promise<Thread> {
+  return withMessageSnapshot<Thread>(
     api.GET('/api/v1/messages/{message_id}/thread', {
       params: { path: { message_id: rootId }, query: { ...anchor, limit: PAGE_SIZE } },
+    }),
+    (thread, realtimeSnapshot) => ({
+      ...thread,
+      root: { ...thread.root, realtimeSnapshot },
+      replies: thread.replies.map((message) => ({ ...message, realtimeSnapshot })),
     }),
   )
 }
@@ -535,10 +589,11 @@ export function useMessage(messageId: string | undefined) {
   return useQuery({
     queryKey: conversationKeys.message(messageId ?? ''),
     queryFn: () =>
-      unwrap(
+      withMessageSnapshot<Message>(
         api.GET('/api/v1/messages/{message_id}', {
           params: { path: { message_id: messageId! } },
         }),
+        (message, realtimeSnapshot) => ({ ...message, realtimeSnapshot }),
       ),
     enabled: Boolean(messageId),
     staleTime: 60_000,
@@ -631,11 +686,12 @@ export function useNotifications(workspaceId: string, enabled = true) {
 export function usePresence(workspaceId: string | undefined) {
   return useQuery({
     queryKey: conversationKeys.presence(workspaceId ?? ''),
-    queryFn: () =>
+    queryFn: (context) =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/presence', {
           params: { path: { workspace_id: workspaceId! } },
         }),
+        recordSnapshot(context),
       ),
     enabled: Boolean(workspaceId),
     // Expired connections, statuses and notification pauses can disappear without an event.

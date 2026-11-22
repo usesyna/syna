@@ -22,6 +22,7 @@ from syna.messaging.models import Conversation, ConversationMember, Message, Not
 from syna.messaging.schemas import MessageOut, NotificationOut, NotificationPage, ReadStateOut
 from syna.notifications import service
 from syna.permissions import Principal
+from syna.realtime.publishing import order_publication
 
 
 def _notification_not_found() -> ApiError:
@@ -118,6 +119,7 @@ async def set_read_position(
             )
             .values(read_at=func.now())
         )
+    await order_publication(session)
     state = await read_state(session, member)
     if announce:
         await publish_read_position(session, access, state)

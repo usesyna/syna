@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
+import { recordSnapshot } from '@/api/realtimeSnapshot'
 import type { Schemas } from '@/api/client'
 import { conversationKeys } from '@/features/conversations/api'
 
@@ -78,11 +79,12 @@ export type Contact = Schemas['Contact']
 export function useContacts(workspaceId: string | undefined) {
   return useQuery({
     queryKey: ['guests', 'contacts', workspaceId ?? ''],
-    queryFn: () =>
+    queryFn: (context) =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/contacts', {
           params: { path: { workspace_id: workspaceId! } },
         }),
+        recordSnapshot(context),
       ),
     enabled: Boolean(workspaceId),
     staleTime: 5 * 60_000,

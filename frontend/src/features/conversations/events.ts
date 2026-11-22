@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { QueryClient } from '@tanstack/react-query'
+import type { Query, QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { RESYNC } from '@/api/realtime'
+import type { RealtimeFrame } from '@/api/realtime'
+import { followsQuerySnapshot, followsSnapshot } from '@/api/realtimeSnapshot'
 import { refreshMyStatus, statusKeys } from '@/features/account/status/api'
 import type { MyStatus } from '@/features/account/status/api'
 import type { Contact } from '@/features/guests/api'
@@ -124,18 +126,24 @@ function changeThread(
 }
 
 /** A message as it now is, wherever it shows. */
-export function applyMessage(queryClient: QueryClient, message: Message) {
+export function applyMessage(queryClient: QueryClient, message: Message, frame?: RealtimeFrame) {
+  const isNewer = (current: Message | undefined) =>
+    followsSnapshot(frame, current?.realtimeSnapshot)
+  const insert = (timeline: Timeline) =>
+    isNewer(timeline.items.find((item) => item.id === message.id))
+      ? upsert(timeline, message)
+      : timeline
   if (inTimeline(message)) {
-    changeTimelines(queryClient, message.conversation_id, (timeline) => upsert(timeline, message))
+    changeTimelines(queryClient, message.conversation_id, insert)
   }
   if (message.thread_root_id) {
-    changeThread(queryClient, message.thread_root_id, (thread) =>
-      inThread(thread, (timeline) => upsert(timeline, message)),
-    )
+    changeThread(queryClient, message.thread_root_id, (thread) => inThread(thread, insert))
   }
-  changeThread(queryClient, message.id, (thread) => ({ ...thread, root: message }))
+  changeThread(queryClient, message.id, (thread) =>
+    isNewer(thread.root) ? { ...thread, root: message } : thread,
+  )
   queryClient.setQueryData<Message>(conversationKeys.message(message.id), (current) =>
-    current ? message : current,
+    current && isNewer(current) ? message : current,
   )
 }
 
@@ -147,30 +155,42 @@ export function applyReadState(
     unread_count: number
     mention_count: number
   },
+  frame?: RealtimeFrame,
 ) {
-  patchConversation(queryClient, null, state.conversation_id, (conversation) => ({
-    ...conversation,
-    membership: conversation.membership
-      ? {
-          ...conversation.membership,
-          last_read_seq: state.last_read_seq,
-          unread_count: state.unread_count,
-          mention_count: state.mention_count,
-        }
-      : null,
-  }))
-  queryClient.setQueriesData<GlobalThread>({ queryKey: globalKeys.threads }, (thread) => {
-    if (!thread?.sources.some((source) => source.conversation_id === state.conversation_id))
-      return thread
-    return {
+  patchConversation(
+    queryClient,
+    null,
+    state.conversation_id,
+    (conversation) => ({
+      ...conversation,
+      membership: conversation.membership
+        ? {
+            ...conversation.membership,
+            last_read_seq: state.last_read_seq,
+            unread_count: state.unread_count,
+            mention_count: state.mention_count,
+          }
+        : null,
+    }),
+    frame,
+  )
+  for (const [key, thread] of queryClient.getQueriesData<GlobalThread>({
+    queryKey: globalKeys.threads,
+  })) {
+    if (
+      !thread?.sources.some((source) => source.conversation_id === state.conversation_id) ||
+      !followsQuerySnapshot(queryClient, key, frame)
+    )
+      continue
+    queryClient.setQueryData<GlobalThread>(key, {
       ...thread,
       sources: thread.sources.map((source) =>
         source.conversation_id === state.conversation_id
           ? { ...source, last_read_seq: state.last_read_seq, unread_count: state.unread_count }
           : source,
       ),
-    }
-  })
+    })
+  }
 }
 
 /** A change to one message, in every place it is loaded. */
@@ -180,14 +200,17 @@ export function changeMessage(
   messageId: string,
   rootId: string | null,
   change: (message: Message) => Message,
+  frame?: RealtimeFrame,
 ) {
-  changeTimelines(queryClient, conversationId, (timeline) => replace(timeline, messageId, change))
+  const update = (message: Message) =>
+    followsSnapshot(frame, message.realtimeSnapshot) ? change(message) : message
+  changeTimelines(queryClient, conversationId, (timeline) => replace(timeline, messageId, update))
   if (rootId) {
     changeThread(queryClient, rootId, (thread) =>
-      inThread(thread, (timeline) => replace(timeline, messageId, change)),
+      inThread(thread, (timeline) => replace(timeline, messageId, update)),
     )
   }
-  changeThread(queryClient, messageId, (thread) => ({ ...thread, root: change(thread.root) }))
+  changeThread(queryClient, messageId, (thread) => ({ ...thread, root: update(thread.root) }))
 }
 
 function threadRootOf(queryClient: QueryClient, conversationId: string, messageId: string) {
@@ -213,11 +236,12 @@ function patchPresence(
   queryClient: QueryClient,
   userId: string,
   change: (entry: PresenceEntry | undefined) => PresenceEntry | undefined,
+  frame: RealtimeFrame,
 ) {
   for (const [key, list] of queryClient.getQueriesData<PresenceEntry[]>({
     queryKey: ['messaging', 'presence'],
   })) {
-    if (!list) continue
+    if (!list || !followsQuerySnapshot(queryClient, key, frame)) continue
     const current = list.find((entry) => entry.user_id === userId)
     const next = change(current)
     const others = list.filter((entry) => entry.user_id !== userId)
@@ -226,15 +250,44 @@ function patchPresence(
 }
 
 /** A guest's people are their contacts: the same changes reach them there. */
-function patchContact(queryClient: QueryClient, userId: string, change: Partial<Contact>) {
+function patchContact(
+  queryClient: QueryClient,
+  userId: string,
+  change: Partial<Contact>,
+  frame: RealtimeFrame,
+) {
   for (const [key, list] of queryClient.getQueriesData<Contact[]>({
     queryKey: ['guests', 'contacts'],
   })) {
-    if (!list?.some((contact) => contact.user_id === userId)) continue
+    if (
+      !list?.some((contact) => contact.user_id === userId) ||
+      !followsQuerySnapshot(queryClient, key, frame)
+    )
+      continue
     queryClient.setQueryData(
       key,
       list.map((contact) => (contact.user_id === userId ? { ...contact, ...change } : contact)),
     )
+  }
+}
+
+/** Refresh the counts even when the deleted message was outside the loaded window. */
+function refreshDeletedCounts(client: QueryClient, conversationId: string, frame: RealtimeFrame) {
+  const predicate = ({ queryKey, state }: Query) => {
+    if (!followsQuerySnapshot(client, queryKey, frame)) return false
+    if (queryKey[1] !== 'list')
+      return queryKey[2] === conversationId && queryKey[1] === 'conversation'
+    const list = state.data as Conversation[] | undefined
+    return !list || list.some((conversation) => conversation.id === conversationId)
+  }
+  for (const { queryKey, state, promise } of client.getQueryCache().findAll({
+    queryKey: conversationKeys.all,
+    predicate,
+  })) {
+    const refresh = () => client.invalidateQueries({ queryKey, exact: true, predicate })
+    // A request in flight may already include the deletion. Check its snapshot first.
+    if (promise && state.fetchStatus === 'fetching') void promise.then(refresh, refresh)
+    else void refresh()
   }
 }
 
@@ -246,6 +299,11 @@ interface Ids {
 /** Subscribes the caches of conversations to the realtime stream. */
 export function useMessagingEvents(workspaceId: string, me: string) {
   const queryClient = useQueryClient()
+  const patch = (
+    frame: RealtimeFrame,
+    id: string,
+    update: (conversation: Conversation) => Conversation,
+  ) => patchConversation(queryClient, null, id, update, frame)
   const listKey = conversationKeys.list(workspaceId)
   const known = (conversationId: string) =>
     queryClient
@@ -290,8 +348,8 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   )
   useRealtime(RESYNC, () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
 
-  useRealtime<{ message: Message }>('message.created', ({ message }) => {
-    applyMessage(queryClient, message)
+  useRealtime<{ message: Message }>('message.created', ({ message }, frame) => {
+    applyMessage(queryClient, message, frame)
     refreshGlobalList()
     for (const [key, data] of queryClient.getQueriesData<GlobalThread>({
       queryKey: globalKeys.threads,
@@ -299,7 +357,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
       const source = data?.sources.find(
         (source) => source.conversation_id === message.conversation_id,
       )
-      if (!source || !data) continue
+      if (!source || !data || !followsQuerySnapshot(queryClient, key, frame)) continue
       if (message.author_kind === 'person' && data.target.id !== message.conversation_id) {
         void queryClient.invalidateQueries({ queryKey: key })
       } else if (message.seq > source.last_seq && !queryClient.getQueryState(key)?.isInvalidated) {
@@ -321,7 +379,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     // A system line never counts as unread.
     const counts =
       inTimeline(message) && !mine && !message.system && !isReading(message.conversation_id)
-    patchConversation(queryClient, null, message.conversation_id, (conversation) => ({
+    patch(frame, message.conversation_id, (conversation) => ({
       ...conversation,
       last_seq: Math.max(conversation.last_seq, message.seq),
       last_message_at: message.created_at,
@@ -353,8 +411,8 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     })
   })
 
-  useRealtime<{ message: Message }>('message.updated', ({ message }) => {
-    applyMessage(queryClient, message)
+  useRealtime<{ message: Message }>('message.updated', ({ message }, frame) => {
+    applyMessage(queryClient, message, frame)
     void queryClient.invalidateQueries({ queryKey: ['global-messages', 'pins'] })
     void queryClient.invalidateQueries({ queryKey: conversationKeys.pins(message.conversation_id) })
   })
@@ -368,34 +426,52 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     refreshGlobalThread(data.conversation_id)
     void queryClient.invalidateQueries({ queryKey: ['global-messages', 'pins'] })
     const at = frame.at ?? new Date().toISOString()
-    changeTimelines(queryClient, data.conversation_id, (timeline) =>
-      markDeleted(timeline, data.message_id, at),
-    )
-    if (data.thread_root_id) {
-      changeThread(queryClient, data.thread_root_id, (thread) =>
-        inThread(thread, (timeline) => markDeleted(timeline, data.message_id, at)),
-      )
+    const remove = (timeline: Timeline) => {
+      const message = timeline.items.find((item) => item.id === data.message_id)
+      return followsSnapshot(frame, message?.realtimeSnapshot)
+        ? markDeleted(timeline, data.message_id, at)
+        : timeline
     }
-    changeThread(queryClient, data.message_id, (thread) => ({
-      ...thread,
-      root: { ...thread.root, body: null, attachments: [], reactions: [], deleted_at: at },
-    }))
+    changeTimelines(queryClient, data.conversation_id, remove)
+    if (data.thread_root_id) {
+      changeThread(queryClient, data.thread_root_id, (thread) => inThread(thread, remove))
+    }
+    changeThread(queryClient, data.message_id, (thread) =>
+      followsSnapshot(frame, thread.root.realtimeSnapshot)
+        ? {
+            ...thread,
+            root: { ...thread.root, body: null, attachments: [], reactions: [], deleted_at: at },
+          }
+        : thread,
+    )
+    refreshDeletedCounts(queryClient, data.conversation_id, frame)
     void queryClient.invalidateQueries({ queryKey: conversationKeys.pins(data.conversation_id) })
   })
 
-  useRealtime<ThreadSummary & { conversation_id: string }>('thread.updated', (summary) => {
+  useRealtime<ThreadSummary & { conversation_id: string }>('thread.updated', (summary, frame) => {
     const rootId = threadRootOf(queryClient, summary.conversation_id, summary.root_id)
-    changeMessage(queryClient, summary.conversation_id, summary.root_id, rootId, (message) =>
-      withThread(message, summary),
+    changeMessage(
+      queryClient,
+      summary.conversation_id,
+      summary.root_id,
+      rootId,
+      (message) => withThread(message, summary),
+      frame,
     )
   })
 
-  const reaction = (added: boolean) => (data: Ids & { emoji: string; user_id: string }) => {
-    const rootId = threadRootOf(queryClient, data.conversation_id, data.message_id)
-    changeMessage(queryClient, data.conversation_id, data.message_id, rootId, (message) =>
-      withReaction(message, data.emoji, data.user_id, added),
-    )
-  }
+  const reaction =
+    (added: boolean) => (data: Ids & { emoji: string; user_id: string }, frame: RealtimeFrame) => {
+      const rootId = threadRootOf(queryClient, data.conversation_id, data.message_id)
+      changeMessage(
+        queryClient,
+        data.conversation_id,
+        data.message_id,
+        rootId,
+        (message) => withReaction(message, data.emoji, data.user_id, added),
+        frame,
+      )
+    }
   useRealtime('reaction.added', reaction(true))
   useRealtime('reaction.removed', reaction(false))
 
@@ -409,15 +485,15 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     last_read_seq: number
     unread_count: number
     mention_count: number
-  }>('read.updated', (state) => {
-    applyReadState(queryClient, state)
+  }>('read.updated', (state, frame) => {
+    applyReadState(queryClient, state, frame)
     void queryClient.invalidateQueries({ queryKey: conversationKeys.notifications(workspaceId) })
   })
 
   useRealtime<{ conversation_id: string; notify: NotifyLevel; muted: boolean }>(
     'preferences.updated',
-    (data) => {
-      patchConversation(queryClient, null, data.conversation_id, (conversation) => ({
+    (data, frame) => {
+      patch(frame, data.conversation_id, (conversation) => ({
         ...conversation,
         membership: conversation.membership
           ? { ...conversation.membership, notify: data.notify, muted: data.muted }
@@ -426,9 +502,9 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     },
   )
 
-  useRealtime<{ kind: string; conversation_id: string }>('notification.created', (data) => {
+  useRealtime<{ kind: string; conversation_id: string }>('notification.created', (data, frame) => {
     if (data.kind === 'mention' && !isReading(data.conversation_id)) {
-      patchConversation(queryClient, null, data.conversation_id, (conversation) => ({
+      patch(frame, data.conversation_id, (conversation) => ({
         ...conversation,
         membership: conversation.membership
           ? {
@@ -455,8 +531,8 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     if (here) void queryClient.invalidateQueries({ queryKey: conversationKeys.browse(workspaceId) })
   })
 
-  useRealtime<{ conversation: Conversation }>('conversation.updated', ({ conversation }) => {
-    patchConversation(queryClient, null, conversation.id, (current) => ({
+  useRealtime<{ conversation: Conversation }>('conversation.updated', ({ conversation }, frame) => {
+    patch(frame, conversation.id, (current) => ({
       ...conversation,
       membership: current.membership,
       can_manage: current.can_manage,
@@ -480,9 +556,9 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     }
     void queryClient.invalidateQueries({ queryKey: conversationKeys.members(data.conversation_id) })
   })
-  useRealtime<{ conversation_id: string; user_id: string }>('membership.removed', (data) => {
+  useRealtime<{ conversation_id: string; user_id: string }>('membership.removed', (data, frame) => {
     if (data.user_id === me) {
-      removeConversation(queryClient, data.conversation_id)
+      removeConversation(queryClient, data.conversation_id, frame)
       void queryClient.invalidateQueries({ queryKey: conversationKeys.one(data.conversation_id) })
     }
     void queryClient.invalidateQueries({ queryKey: conversationKeys.members(data.conversation_id) })
@@ -499,17 +575,21 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   useRealtime<{ user_id: string; presence: PresenceEntry['presence'] }>(
     'presence.changed',
     (data, event) => {
-      patchPresence(queryClient, data.user_id, (entry) =>
-        data.presence === 'offline' && !entry?.status && !entry?.notifications_paused_until
-          ? undefined
-          : {
-              user_id: data.user_id,
-              presence: data.presence,
-              status: entry?.status ?? null,
-              notifications_paused_until: entry?.notifications_paused_until ?? null,
-            },
+      patchPresence(
+        queryClient,
+        data.user_id,
+        (entry) =>
+          data.presence === 'offline' && !entry?.status && !entry?.notifications_paused_until
+            ? undefined
+            : {
+                user_id: data.user_id,
+                presence: data.presence,
+                status: entry?.status ?? null,
+                notifications_paused_until: entry?.notifications_paused_until ?? null,
+              },
+        event,
       )
-      patchContact(queryClient, data.user_id, { presence: data.presence })
+      patchContact(queryClient, data.user_id, { presence: data.presence }, event)
       // Set as away or active from another tab.
       if (data.user_id !== me || event.workspace_id !== workspaceId) return
       // Online implies the manual away flag is clear. Away can also mean an idle tab.
@@ -525,21 +605,30 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     user_id: string
     status: UserStatus | null
     notifications_paused_until: string | null
-  }>('status.changed', (data) => {
-    patchPresence(queryClient, data.user_id, (entry) =>
-      entry || data.status || data.notifications_paused_until
-        ? {
-            user_id: data.user_id,
-            presence: entry?.presence ?? 'offline',
-            status: data.status,
-            notifications_paused_until: data.notifications_paused_until,
-          }
-        : undefined,
+  }>('status.changed', (data, frame) => {
+    patchPresence(
+      queryClient,
+      data.user_id,
+      (entry) =>
+        entry || data.status || data.notifications_paused_until
+          ? {
+              user_id: data.user_id,
+              presence: entry?.presence ?? 'offline',
+              status: data.status,
+              notifications_paused_until: data.notifications_paused_until,
+            }
+          : undefined,
+      frame,
     )
-    patchContact(queryClient, data.user_id, {
-      status: data.status,
-      notifications_paused_until: data.notifications_paused_until,
-    })
+    patchContact(
+      queryClient,
+      data.user_id,
+      {
+        status: data.status,
+        notifications_paused_until: data.notifications_paused_until,
+      },
+      frame,
+    )
     if (data.user_id === me) refreshMyStatus(queryClient)
   })
 

@@ -23,6 +23,7 @@ export interface RealtimeFrame<T = unknown> {
   type: string
   /** Opaque: only ever stored and sent back. */
   seq: string | number | null
+  /** For durable events, the publication watermark in stream order. */
   at: string | null
   workspace_id: string | null
   data: T

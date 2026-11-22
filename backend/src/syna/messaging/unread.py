@@ -20,6 +20,7 @@ from syna.messaging.access import to_readers
 from syna.messaging.conversations import mention_count, unread_count
 from syna.messaging.models import Conversation, ConversationMember
 from syna.messaging.schemas import ReadStateOut
+from syna.realtime.publishing import order_publication
 from syna.workspaces.models import Workspace
 
 TASK = "messaging.publish_unread"
@@ -57,12 +58,16 @@ async def publish(session: AsyncSession, conversation_id: uuid.UUID) -> int:
     )
     if workspace is None:
         return 0
+    await order_publication(session)
     rows = (
         await session.execute(
             select(ConversationMember, unread_count(), mention_count())
             .where(
                 ConversationMember.conversation_id == conversation.id,
-                ConversationMember.last_read_seq < conversation.last_seq,
+                ConversationMember.last_read_seq
+                < select(Conversation.last_seq)
+                .where(Conversation.id == conversation_id)
+                .scalar_subquery(),
             )
             .order_by(ConversationMember.id)
         )

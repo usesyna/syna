@@ -32,6 +32,7 @@ from syna.messaging.routes import (
 )
 from syna.notifications import router as notification_routes
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
+from syna.realtime.hub import SNAPSHOT_RESPONSE, read_snapshot
 from syna.workspaces import router as workspace_routes
 from syna.workspaces.schemas import InviteBulkResult
 
@@ -58,7 +59,11 @@ async def invite_guests(
     return result
 
 
-@router.get("/workspaces/{workspace_id}/contacts")
+@router.get(
+    "/workspaces/{workspace_id}/contacts",
+    dependencies=[Depends(read_snapshot)],
+    responses=SNAPSHOT_RESPONSE,
+)
 async def list_contacts(access: AsGuest, session: SessionDep) -> list[Contact]:
     """The people the caller shares a conversation with, with presence and status. For a
     guest, these are the only people of the workspace they see."""
