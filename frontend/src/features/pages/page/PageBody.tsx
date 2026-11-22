@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Workspace } from '@/api/hooks'
 import { PageReferencesProvider } from '../editor/references'
 
-const CollaborativeEditor = lazy(() => import('../editor/CollaborativeEditor'))
+const CollaborativeEditor = lazyWithRecovery(() => import('../editor/CollaborativeEditor'))
 
 type PageBodyProps = ComponentProps<typeof CollaborativeEditor> & {
   workspace: Workspace

@@ -28,7 +28,7 @@ export interface RealtimeFrame<T = unknown> {
   data: T
 }
 
-/** Emitted after a reconnection the server could not replay: reload what events keep fresh. */
+/** Emitted when the server could not replay: reload what events keep fresh. */
 export const RESYNC = 'realtime.resync'
 
 /**
@@ -91,9 +91,10 @@ export class RealtimeClient {
   }
 
   /** Opens the stream and keeps it open until `stop()`. */
-  start(): void {
+  start(cursor: string | null = null): void {
     if (!this.stopped) return
     this.stopped = false
+    this.cursor = cursor
     window.addEventListener('online', this.reconnectNow)
     this.setStatus('connecting')
     this.open()
@@ -224,7 +225,6 @@ export class RealtimeClient {
     this.armWatchdog()
     if (frame.type === 'hello') {
       const data = frame.data as { user_id: string; resumed: boolean; heartbeat_interval?: number }
-      const reconnecting = this.hadHello
       this.hadHello = true
       this.userId = data.user_id
       this.attempt = 0
@@ -233,7 +233,7 @@ export class RealtimeClient {
       this.cursor = frame.seq ?? this.cursor
       this.setStatus('open')
       this.emit(frame)
-      if (reconnecting && !data.resumed) {
+      if (!data.resumed) {
         this.emit({ type: RESYNC, seq: null, at: null, workspace_id: null, data: null })
       }
       return

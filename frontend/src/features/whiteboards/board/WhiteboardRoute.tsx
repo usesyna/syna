@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, Eye, FileImage, FolderInput, Download, Link2, Trash2 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { LazyLoadError, lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { isApiError } from '@/api/client'
@@ -55,7 +56,7 @@ import type { BoardControls } from './types'
 import { WhiteboardLevelControl } from './WhiteboardLevelControl'
 import './whiteboard.css'
 
-const CardPeek = lazy(() =>
+const CardPeek = lazyWithRecovery(() =>
   import('../cards/CardPeek').then(({ CardPeek }) => ({ default: CardPeek })),
 )
 
@@ -158,12 +159,11 @@ function BoardView({
   const queryClient = useQueryClient()
   // The shell and board header can paint while Excalidraw loads. Keep the
   // existing opening indicator until the canvas mounts and joins the room.
-  const { data: WhiteboardCanvas } = useQuery({
+  const { data: WhiteboardCanvas, error: canvasError } = useQuery({
     queryKey: ['whiteboard-canvas'],
     queryFn: async () => (await import('./WhiteboardCanvas')).default,
     staleTime: 'static',
     retry: false,
-    throwOnError: true,
   })
   const me = useMe().data!
   const actions = useWhiteboardActions(workspace, project)
@@ -409,7 +409,11 @@ function BoardView({
               onOpenCard={setPeek}
             />
           )}
-          <CanvasLoading label={t('board.opening')} hidden={status.kind !== 'loading'} />
+          {canvasError ? (
+            <LazyLoadError error={canvasError} />
+          ) : (
+            <CanvasLoading label={t('board.opening')} hidden={status.kind !== 'loading'} />
+          )}
           {/* Readers have no toolbar: the note takes its place, top centre. */}
           {notice ? (
             <div className="pointer-events-none absolute inset-x-0 top-4 z-10 px-4 [&>*]:pointer-events-auto">

@@ -9,7 +9,8 @@ import {
   SmilePlus,
   Trash2,
 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { api, isApiError, unwrap } from '@/api/client'
@@ -76,16 +77,16 @@ import { TitleField } from './TitleField'
 import { VersionsPanel } from './VersionsPanel'
 
 // A redacted snapshot loads only when a page is shown without its live document.
-const RevisionDocument = lazy(() => import('../editor/RevisionDocument'))
+const RevisionDocument = lazyWithRecovery(() => import('../editor/RevisionDocument'))
 // A database page shows its views; a row shows its properties above its content.
-const DatabaseScreen = lazy(() => import('@/features/databases/DatabaseScreen'))
-const RowPageProperties = lazy(() =>
+const DatabaseScreen = lazyWithRecovery(() => import('@/features/databases/DatabaseScreen'))
+const RowPageProperties = lazyWithRecovery(() =>
   import('@/features/databases/row/RowProperties').then((module) => ({
     default: module.RowPageProperties,
   })),
 )
 
-const RowPageToolbar = lazy(() =>
+const RowPageToolbar = lazyWithRecovery(() =>
   import('@/features/databases/row/RowPageToolbar').then((module) => ({
     default: module.RowPageToolbar,
   })),

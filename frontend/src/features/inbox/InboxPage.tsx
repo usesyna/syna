@@ -90,11 +90,12 @@ function Queue({
   const workspace = useCurrentWorkspace()
   const phone = useMediaQuery(PHONE)
   const [groupBy, setGroupBy] = useState<'type' | 'workspace'>('type')
-  const { tab, setTab, counts, loading } = useContext(InboxContext)!
+  const { tab, setTab, counts, countsError, retryCounts, loading } = useContext(InboxContext)!
+  const { t: common } = useTranslation()
   const shell = useContext(ShellPageContext)!
   const totals = { all: 0, review: 0, people: 0, task: 0, file: 0 }
   const workspaceCounts = new Map<string, number>()
-  for (const row of counts) {
+  for (const row of counts ?? []) {
     if (!shell.allWorkspaces && row.workspace_id !== workspace.id) continue
     const fields = {
       all: row.count,
@@ -235,7 +236,13 @@ function Queue({
         <div ref={list} className="min-w-0 overflow-y-auto border-border p-3 sm:border-r">
           <header className="flex flex-wrap items-center justify-between gap-2 px-1">
             <h1 className="font-display text-2xl font-semibold">
-              {t('title')} <span className="text-sm font-normal text-fg-subtle">{totals[tab]}</span>
+              {t('title')}
+              {counts && (
+                <>
+                  {' '}
+                  <span className="text-sm font-normal text-fg-subtle">{totals[tab]}</span>
+                </>
+              )}
             </h1>
             <SegmentedControl
               label={t('group')}
@@ -266,10 +273,18 @@ function Queue({
                   kind === tab && 'border-secondary font-semibold text-fg',
                 )}
               >
-                {t(`tabs.${kind}`)} <Count value={totals[kind]} />
+                {t(`tabs.${kind}`)} {counts && <Count value={totals[kind]} />}
               </button>
             ))}
           </div>
+          {countsError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
+              <span>{t('countsError')}</span>
+              <Button size="xs" onClick={retryCounts}>
+                {common('load.retry')}
+              </Button>
+            </div>
+          )}
           {loading && <ListLoading className="px-6" />}
           {grouped.map((group) => {
             const first = group[0]!
@@ -283,13 +298,15 @@ function Queue({
                     <WorkspaceMark workspace={first.workspace} />
                   )}
                   {groupBy === 'type' ? t(`groups.${first.kind}`) : label(first.workspace)}{' '}
-                  <Count
-                    value={
-                      groupBy === 'type'
-                        ? totals[first.kind]
-                        : (workspaceCounts.get(first.workspace.id) ?? 0)
-                    }
-                  />
+                  {counts && (
+                    <Count
+                      value={
+                        groupBy === 'type'
+                          ? totals[first.kind]
+                          : (workspaceCounts.get(first.workspace.id) ?? 0)
+                      }
+                    />
+                  )}
                 </h2>
                 <ul>
                   {group.map((item) => (

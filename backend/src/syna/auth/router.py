@@ -49,6 +49,7 @@ from syna.config import get_settings
 from syna.db import SessionDep
 from syna.errors import ApiError, raise_on_unique, responses
 from syna.instance import setup as instance_setup
+from syna.realtime.hub import current_cursor
 from syna.security import hash_token
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
@@ -475,8 +476,21 @@ async def logout(request: Request, response: Response, session: SessionDep) -> N
     response.delete_cookie(SESSION_COOKIE)
 
 
-@router.get("/me")
-async def get_me(principal: PrincipalDep, session: SessionDep) -> Me:
+@router.get(
+    "/me",
+    responses={
+        200: {
+            "headers": {
+                "Syna-Realtime-Cursor": {
+                    "schema": {"type": "string"},
+                    "description": "Opaque event cursor from before the profile and startup reads.",
+                }
+            }
+        }
+    },
+)
+async def get_me(principal: PrincipalDep, session: SessionDep, response: Response) -> Me:
+    response.headers["Syna-Realtime-Cursor"] = await current_cursor(session)
     return await _me(session, principal)
 
 

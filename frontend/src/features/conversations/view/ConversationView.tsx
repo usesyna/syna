@@ -1,6 +1,7 @@
 import { Archive, BellOff, Hash, Lock, Users } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -39,10 +40,10 @@ import { TypingLine } from './TypingLine'
 import { useTimeline } from './useTimeline'
 import { LoadError } from '@/components/LoadError'
 
-const Composer = lazy(() =>
+const Composer = lazyWithRecovery(() =>
   import('../composer/Composer').then(({ Composer }) => ({ default: Composer })),
 )
-const ThreadPanel = lazy(() =>
+const ThreadPanel = lazyWithRecovery(() =>
   import('./ThreadPanel').then(({ ThreadPanel }) => ({ default: ThreadPanel })),
 )
 import {
@@ -102,6 +103,18 @@ export function ConversationView({
   const join = useConversationAction(conversation.id, 'join')
   const unarchive = useConversationAction(conversation.id, 'unarchive')
   const composer = useRef<ComposerHandle | null>(null)
+  const queuedFiles = useRef<File[]>([])
+  const attachComposer = useCallback((handle: ComposerHandle | null) => {
+    composer.current = handle
+    if (!handle || !queuedFiles.current.length) return
+    // Wait for mount effects to settle before starting uploads.
+    queueMicrotask(() => {
+      if (composer.current !== handle) return
+      const files = queuedFiles.current
+      queuedFiles.current = []
+      handle.addFiles(files)
+    })
+  }, [])
   const [composerHeight, setComposerHeight] = useState(120)
   const [searching, setSearching] = useState(false)
   const [profile, setProfile] = useState<ProfilePerson | null>(null)
@@ -343,9 +356,15 @@ export function ConversationView({
   })
 
   // Files dropped anywhere on the conversation go to the composer.
+  useEffect(() => {
+    if (!member || !thread.writable) queuedFiles.current = []
+  }, [member, thread.writable])
   const dragging = useFileDrag({
     enabled: member && thread.writable,
-    onDrop: ({ files }) => composer.current?.addFiles(files),
+    onDrop: ({ files }) => {
+      if (composer.current) composer.current.addFiles(files)
+      else queuedFiles.current.push(...files)
+    },
   })
 
   const composerBox = useRef<HTMLDivElement>(null)
@@ -597,9 +616,7 @@ export function ConversationView({
                       // A phone keeps its keyboard down until the person asks for it.
                       autoFocus={!split && !threadId && !phone}
                       onEditLast={editLast}
-                      handleRef={(handle) => {
-                        composer.current = handle
-                      }}
+                      handleRef={attachComposer}
                       onSend={(message) => actions.send(message)}
                       onSendWithAttachments={
                         conversation.kind === 'channel'

@@ -32,6 +32,7 @@ export function useTimeline(conversationId: string, sourceKey: string) {
       return mergeLatest(current, page)
     },
     staleTime: 60_000,
+    refetchOnMount: 'always',
     gcTime: 10 * 60_000,
     select: (timeline) => ({ ...timeline, sourceIds }),
   })

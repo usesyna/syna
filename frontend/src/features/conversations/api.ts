@@ -8,7 +8,6 @@ import {
 import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import { useRealtimeStatus } from '@/api/RealtimeProvider'
 import { postForm } from '@/api/upload'
 import { useMembers as useWorkspaceMembers } from '@/features/people/api'
 import { globalKeys, openGlobalDirect } from './global/api'
@@ -630,7 +629,6 @@ export function useNotifications(workspaceId: string, enabled = true) {
 // --- Presence ---------------------------------------------------------------
 
 export function usePresence(workspaceId: string | undefined) {
-  const realtime = useRealtimeStatus()
   return useQuery({
     queryKey: conversationKeys.presence(workspaceId ?? ''),
     queryFn: () =>
@@ -640,12 +638,9 @@ export function usePresence(workspaceId: string | undefined) {
         }),
       ),
     enabled: Boolean(workspaceId),
-    // Realtime covers presence changes, but expiry of a status or pause has no event.
+    // Expired connections, statuses and notification pauses can disappear without an event.
     staleTime: 60_000,
-    refetchInterval: ({ state }) =>
-      realtime !== 'open' ||
-      state.data?.some((entry) => entry.status?.expires_at || entry.notifications_paused_until)
-        ? 5 * 60_000
-        : false,
+    refetchInterval: 5 * 60_000,
+    refetchOnWindowFocus: 'always',
   })
 }

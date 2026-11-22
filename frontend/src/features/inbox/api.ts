@@ -3,13 +3,15 @@ import { createContext, useMemo, useState } from 'react'
 import { useMatch } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useMe, useMemberSomewhere } from '@/api/hooks'
-import { useRealtime, useRealtimeStatus } from '@/api/RealtimeProvider'
+import { useRealtime } from '@/api/RealtimeProvider'
 import { useInboxVisibility } from './visibility'
 import { entries, type Kind } from './feed'
 import { pageSize, usePagedFeed } from '@/api/usePagedFeed'
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 const noCounts: NonNullable<ReturnType<typeof useCounts>['data']> = []
+// Captures from another session do not emit Inbox events.
+const inboxPollMs = 60_000
 
 function useCounts(
   userId: string,
@@ -35,7 +37,7 @@ export function useInboxCounts() {
   const userId = useMe().data!.user.id
   const { hidden, today } = useInboxVisibility(userId)
   const enabled = useMemberSomewhere()
-  return useCounts(userId, Object.keys(hidden).sort(), today, enabled, false).data ?? noCounts
+  return useCounts(userId, Object.keys(hidden).sort(), today, enabled, inboxPollMs).data ?? noCounts
 }
 
 export function useInbox(workspaceId: string | undefined) {
@@ -43,7 +45,6 @@ export function useInbox(workspaceId: string | undefined) {
   const me = useMe().data!
   const { hidden, hide, today } = useInboxVisibility(me.user.id)
   const enabled = useMemberSomewhere()
-  const refetchInterval = useRealtimeStatus() === 'open' ? false : 60_000
   const client = useQueryClient()
   const [tab, setTab] = useState<Kind | 'all'>('all')
   const hiddenIds = Object.keys(hidden).sort()
@@ -64,9 +65,9 @@ export function useInbox(workspaceId: string | undefined) {
           signal,
         }),
       ),
-    { enabled: enabled && open, refetchInterval, refetchOnWindowFocus: true },
+    { enabled: enabled && open, refetchInterval: inboxPollMs, refetchOnWindowFocus: true },
   )
-  const counts = useCounts(me.user.id, hiddenIds, today, enabled, refetchInterval)
+  const counts = useCounts(me.user.id, hiddenIds, today, enabled, false)
   const refresh = () => {
     void client.invalidateQueries({ queryKey: [...key, 'counts'] })
     void client.invalidateQueries({
@@ -85,7 +86,9 @@ export function useInbox(workspaceId: string | undefined) {
     items,
     tab,
     setTab,
-    counts: counts.data ?? noCounts,
+    counts: counts.isError ? undefined : counts.data,
+    countsError: counts.error,
+    retryCounts: () => void counts.refetch(),
     hide,
     loading: query.loading,
     error: query.error,

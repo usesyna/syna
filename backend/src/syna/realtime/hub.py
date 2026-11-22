@@ -40,7 +40,7 @@ from syna.errors import ApiError
 from syna.ratelimit import RateLimiter
 from syna.realtime import presence
 from syna.realtime.models import RealtimeEvent
-from syna.realtime.publishing import CHANNEL, frame, notify, publish, publish_ephemeral
+from syna.realtime.publishing import CHANNEL, frame, notify, publish
 from syna.realtime.recipients import Recipients, resolve, to_users, to_workspace
 from syna.security import hash_token
 
@@ -256,6 +256,11 @@ def cursor_of(seq: int) -> str:
     """The cursor a client sees for a position of the stream: opaque, and different every
     time it is made, so that it tells nothing of the events of other people."""
     return crypto.encrypt(f"stream:{seq:020d}")
+
+
+async def current_cursor(session: AsyncSession) -> str:
+    """Take a position before startup reads so the client can replay changes during them."""
+    return cursor_of(await session.scalar(select(func.max(RealtimeEvent.seq))) or 0)
 
 
 def seq_of(cursor: str | None) -> int | None:
@@ -763,7 +768,7 @@ _SESSION_ENDED = frozenset(
 )
 # What the sessions of a person satisfy changed: their streams start again.
 _SESSION_CHANGED = frozenset({"two_step.enable", "two_step.disable", "user.reset_two_step"})
-_ACCESS_CHANGED = frozenset(
+_SCOPE_CHANGED = frozenset(
     {
         "member.remove",
         "member.change_status",
@@ -791,7 +796,6 @@ def _stage_reset(
     workspace_id: uuid.UUID,
     recipients: Recipients,
     *,
-    durable: bool,
     project_scope_changed: bool = True,
 ) -> None:
     """Coalesce resets per transaction, including changes inside savepoints."""
@@ -805,23 +809,21 @@ def _stage_reset(
             if current.in_nested_transaction():
                 return
             current.flush()
-            for (workspace, audience), (replay, projects) in pending.pop(
+            for (workspace, audience), projects in pending.pop(
                 current.get_transaction(), {}
             ).items():
-                send = publish if replay else publish_ephemeral
                 data = {"workspace_id": workspace}
                 if not projects:
                     data["project_scope_changed"] = False
-                await_only(send(session, "access.changed", data, audience))
+                await_only(publish(session, "access.changed", data, audience))
 
         @sqlalchemy_event.listens_for(sync, "after_commit")
         def merge_savepoint(current):
             nested = current.get_nested_transaction()
             if nested is not None:
                 parent = pending.setdefault(nested.parent, {})
-                for signal, (replay, projects) in pending.pop(nested, {}).items():
-                    previous_replay, previous_projects = parent.get(signal, (False, False))
-                    parent[signal] = replay or previous_replay, projects or previous_projects
+                for signal, projects in pending.pop(nested, {}).items():
+                    parent[signal] = projects or parent.get(signal, False)
 
         @sqlalchemy_event.listens_for(sync, "after_transaction_end")
         def discard(current, transaction):
@@ -830,8 +832,7 @@ def _stage_reset(
     transaction = sync.get_nested_transaction() or sync.get_transaction() or sync.begin()
     signals = session.info[key].setdefault(transaction, {})
     signal = (workspace_id, recipients)
-    previous_replay, previous_projects = signals.get(signal, (False, False))
-    signals[signal] = durable or previous_replay, project_scope_changed or previous_projects
+    signals[signal] = project_scope_changed or signals.get(signal, False)
 
 
 async def _on_event(session: AsyncSession, event: events.Event) -> None:
@@ -866,7 +867,6 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
         session,
         event.workspace_id,
         recipients,
-        durable=event.action not in _ACCESS_CHANGED,
         # Trashing content leaves project membership and visibility unchanged.
         project_scope_changed=event.action
         not in {
@@ -880,7 +880,7 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
 # Changes after which frames already queued for a slow client may no longer be its own: of
 # what a person reaches in the workspace, of a conversation, and of where content is (its
 # level, project, audience or the trash), which the events about it and its comments follow.
-_REVOKING = _ACCESS_CHANGED | {
+_REVOKING = _SCOPE_CHANGED | {
     "conversation_member.remove",
     "conversation_bot.remove",
     "conversation.change_visibility",

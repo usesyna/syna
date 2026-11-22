@@ -270,6 +270,8 @@
     "pagePrivateEvidence": "Un fatto contiene prove provenienti da un altro pubblico privato."
   },
   "load": {
+    "chunk": "Impossibile caricare questa parte dell’app.",
+    "reloadPage": "Ricarica la pagina",
     "title": "Non è stato possibile caricarlo",
     "retry": "Riprova"
   },

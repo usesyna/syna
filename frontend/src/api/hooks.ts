@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api, isApiError, unwrap } from './client'
 import type { Schemas } from './client'
 
-export type Me = Schemas['Me']
+export type Me = Schemas['Me'] & { realtimeCursor?: string | null }
 export type User = Schemas['UserOut']
 export type Workspace = Schemas['WorkspaceOut']
 export type Project = Schemas['ProjectOut']
@@ -41,7 +41,10 @@ export const meQuery = {
   queryKey: queryKeys.me,
   queryFn: async (): Promise<Me | null> => {
     try {
-      return await unwrap(api.GET('/api/v1/auth/me'))
+      const request = api.GET('/api/v1/auth/me')
+      const me = await unwrap(request)
+      const { response } = await request
+      return { ...me, realtimeCursor: response.headers.get('Syna-Realtime-Cursor') }
     } catch (error) {
       if (isApiError(error, 401)) return null
       throw error

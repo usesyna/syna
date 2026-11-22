@@ -34895,7 +34895,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Syna-Realtime-Cursor": {
+                "description": "Opaque event cursor from before the profile and startup reads.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {

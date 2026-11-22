@@ -84,9 +84,10 @@ Server frames besides the events of the domains:
 Client frames: ``{"type": "ping"}``, ``{"type": "presence", "state": "active" |
 "away"}`` and the types registered with :func:`client_message`.
 
-Resuming: reconnect with ``?cursor=<seq>`` (URL-encoded). If the events after the cursor are
-still stored, ``hello`` says ``resumed: true`` and they are replayed in order,
-filtered by the access the person has now. Otherwise ``resumed`` is false.
+Resuming: connect with ``?cursor=<seq>`` (URL-encoded), using the ``Syna-Realtime-Cursor``
+header from ``GET /api/v1/auth/me`` at startup and the last frame on reconnect. If the
+events after the cursor are still stored, ``hello`` says ``resumed: true`` and they are
+replayed in order, filtered by the access the person has now. Otherwise ``resumed`` is false.
 
 Close codes: ``4401`` the session is missing or has ended (signed out,
 password changed, account deactivated): sign in again. ``4408`` the client

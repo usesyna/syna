@@ -1,6 +1,7 @@
 import { ArrowLeft, GitCompareArrows, History, RotateCcw, X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useState } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
@@ -33,7 +34,7 @@ import { RevisionComparison } from './RevisionComparison'
 import type { ComparisonSelection } from './RevisionComparison'
 import { attribution, versionName } from './versionLabels'
 
-const RevisionDocument = lazy(() => import('../editor/RevisionDocument'))
+const RevisionDocument = lazyWithRecovery(() => import('../editor/RevisionDocument'))
 
 interface VersionsPanelProps {
   pageId: string

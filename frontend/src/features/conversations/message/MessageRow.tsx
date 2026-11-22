@@ -13,7 +13,8 @@ import {
   SmilePlus,
   Trash2,
 } from 'lucide-react'
-import { lazy, memo, Suspense, useState } from 'react'
+import { memo, Suspense, useState } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import type { ReactNode } from 'react'
 import type { Workspace } from '@/api/hooks'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
@@ -55,7 +56,7 @@ import { MessageBody } from './MessageBody'
 import { Reactions } from './Reactions'
 import { SystemLine } from './SystemLine'
 
-const Composer = lazy(() =>
+const Composer = lazyWithRecovery(() =>
   import('../composer/Composer').then(({ Composer }) => ({ default: Composer })),
 )
 

@@ -14,7 +14,8 @@ import {
   Upload,
   UserRound,
 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { useNavigationIntent } from '@/app/useNavigationIntent'
@@ -105,7 +106,7 @@ import { useWorkspaceLabel } from './workspaceLabel'
 // left out with everything else that no longer exists.
 const SECTIONS: SectionKey[] = SECTION_KEYS.filter((key) => key !== 'sources')
 
-const TemplateGallery = lazy(() =>
+const TemplateGallery = lazyWithRecovery(() =>
   import('@/features/pages/templates/TemplateGallery').then(({ TemplateGallery }) => ({
     default: TemplateGallery,
   })),

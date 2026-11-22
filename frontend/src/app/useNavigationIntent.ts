@@ -35,10 +35,16 @@ export function useNavigationIntent(preloadRoute: (pathname: string) => void) {
         preloadRoute(pathname)
         const pageId = matchPath(PAGE_PATH, pathname)?.params.pageId
         if (!pageId) return
-        void client.fetchQuery(pageQueryOptions(pageId)).then(
+        const options = pageQueryOptions(pageId)
+        void client.fetchQuery(options).then(
           (page) => {
+            // Paint from the warm cache and revalidate when the route uses it.
+            void client.invalidateQueries({ queryKey: options.queryKey, exact: true })
             if (page.kind === 'database' && !page.trashed_at) {
-              void client.prefetchQuery(databaseQueryOptions(page.id))
+              const database = databaseQueryOptions(page.id)
+              void client
+                .prefetchQuery(database)
+                .then(() => client.invalidateQueries({ queryKey: database.queryKey, exact: true }))
             }
           },
           () => {},

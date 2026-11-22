@@ -1,5 +1,6 @@
 import { ArrowUpRight, X } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -31,8 +32,10 @@ import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useToast } from '@/lib/toast'
 import type { CardTarget } from './links'
 
-const CollaborativeEditor = lazy(() => import('@/features/pages/editor/CollaborativeEditor'))
-const RowPageProperties = lazy(() =>
+const CollaborativeEditor = lazyWithRecovery(
+  () => import('@/features/pages/editor/CollaborativeEditor'),
+)
+const RowPageProperties = lazyWithRecovery(() =>
   import('@/features/databases/row/RowProperties').then((module) => ({
     default: module.RowPageProperties,
   })),

@@ -23561,6 +23561,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description Opaque event cursor from before the profile and startup reads. */
+          'Syna-Realtime-Cursor'?: string
           [name: string]: unknown
         }
         content: {

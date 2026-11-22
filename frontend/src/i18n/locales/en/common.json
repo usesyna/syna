@@ -270,6 +270,8 @@
     "pagePrivateEvidence": "A fact has evidence from another private audience."
   },
   "load": {
+    "chunk": "This part of the app couldn’t load.",
+    "reloadPage": "Reload page",
     "title": "This couldn't be loaded",
     "retry": "Try again"
   },

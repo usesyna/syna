@@ -1,5 +1,6 @@
 {
   "title": "Inbox",
+  "countsError": "Inbox counts couldn’t load.",
   "group": "Group inbox",
   "byType": "By type",
   "byWorkspace": "By workspace",

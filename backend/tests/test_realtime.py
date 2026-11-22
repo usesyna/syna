@@ -1118,9 +1118,9 @@ async def test_access_resets_follow_savepoint_and_outer_rollback(world, db):
         .order_by(RealtimeEvent.seq)
     )
     async with db.begin_nested():
-        _stage_reset(db, space, recipient, durable=True, project_scope_changed=False)
+        _stage_reset(db, space, recipient, project_scope_changed=False)
     nested = await db.begin_nested()
-    _stage_reset(db, space, other, durable=True)
+    _stage_reset(db, space, other)
     await nested.rollback()
     assert not (await db.execute(resets)).all()
     await db.commit()
@@ -1129,14 +1129,14 @@ async def test_access_resets_follow_savepoint_and_outer_rollback(world, db):
         {"workspace_id": world.acme, "project_scope_changed": False},
     )
     assert (await db.execute(resets)).all() == [content_reset]
-    _stage_reset(db, space, other, durable=True)
+    _stage_reset(db, space, other)
     await db.rollback()
     await db.commit()
     assert (await db.execute(resets)).all() == [content_reset]
 
-    _stage_reset(db, space, recipient, durable=True, project_scope_changed=False)
+    _stage_reset(db, space, recipient, project_scope_changed=False)
     async with db.begin_nested():
-        _stage_reset(db, space, recipient, durable=False)
+        _stage_reset(db, space, recipient)
     await db.commit()
     assert (await db.execute(resets)).all() == [
         content_reset,

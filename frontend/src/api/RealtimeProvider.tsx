@@ -10,7 +10,8 @@ import {
   useSyncExternalStore,
 } from 'react'
 import type { ReactNode } from 'react'
-import { useMe } from './hooks'
+import { queryKeys, useMe } from './hooks'
+import type { Me } from './hooks'
 import { clearSessionData } from './session'
 import { RealtimeClient } from './realtime'
 import type { RealtimeFrame, RealtimeStatus } from './realtime'
@@ -59,12 +60,15 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     if (!userId) return
     // Next tick: a mount that is undone at once (development, a quick navigation)
     // never opens a socket only to close it before it is established.
-    const timer = setTimeout(() => client.start(), 0)
+    const timer = setTimeout(
+      () => client.start(queryClient.getQueryData<Me>(queryKeys.me)?.realtimeCursor),
+      0,
+    )
     return () => {
       clearTimeout(timer)
       client.stop()
     }
-  }, [client, userId])
+  }, [client, queryClient, userId])
 
   // Presence follows whether the tab is in use.
   useEffect(() => {

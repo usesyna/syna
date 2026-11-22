@@ -69,6 +69,12 @@ const feed: Parameters<typeof entries>[0] = {
   ],
 }
 const items = entries(feed, [], [workspace])
+const shell = {
+  workspace,
+  allWorkspaces: true,
+  setTitle: () => {},
+  topBarSlots: { actions: null, level: null, presence: null },
+}
 
 async function show(queue: Entry[], loadFact?: () => Response | Promise<Response>) {
   await i18n.changeLanguage('en')
@@ -125,6 +131,8 @@ async function show(queue: Entry[], loadFact?: () => Response | Promise<Response
                   visible_tasks: 0,
                 },
               ],
+              countsError: null,
+              retryCounts: () => {},
               loadMore: undefined,
               hide: () => {},
               loading: false,
@@ -468,6 +476,96 @@ it('shows the server tab total when only one review is loaded', async () => {
   await show(items.filter((i) => i.kind === 'review'))
   expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('2')
   expect(screen.getByRole('button', { name: /Mentions and replies/ })).toHaveTextContent('50')
+})
+
+it('refreshes the queue and shell badge for a capture saved in another session', async () => {
+  vi.useFakeTimers()
+  const connection = vi.spyOn(realtime, 'useRealtimeStatus').mockReturnValue('open')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const personal = { ...workspace, id: 'personal', kind: 'personal' }
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace, personal] })
+  let captured = false
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (new URL(request.url).pathname.endsWith('/counts')) {
+      return Response.json([{ workspace_id: personal.id, count: Number(captured) }])
+    }
+    return Response.json({
+      revision: captured ? 'next' : 'fixture',
+      captures: captured
+        ? [{ id: 'clipping', title: 'New clipping', workspace_id: 'studio', created_at: at }]
+        : [],
+      tasks: [],
+      notices: [],
+      facts: [],
+    })
+  })
+  const { result, unmount } = renderHook(
+    () => ({ inbox: useInbox(undefined), badges: useInboxCounts() }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/w/studio/inbox']}>{children}</MemoryRouter>
+        </QueryClientProvider>
+      ),
+    },
+  )
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(result.current.badges[0]?.count).toBe(0)
+    expect(result.current.inbox.items).toEqual([])
+    captured = true
+    await act(() => vi.advanceTimersByTimeAsync(60_100))
+    expect(result.current.badges[0]?.count).toBe(1)
+    expect(result.current.inbox.items.map(({ id }) => id)).toEqual(['clipping'])
+  } finally {
+    unmount()
+    client.clear()
+    connection.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
+it('keeps Inbox entries visible and retries a failed count without showing a zero total', async () => {
+  await i18n.changeLanguage('en')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  let failed = true
+  let countRequests = 0
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (new URL(request.url).pathname.endsWith('/counts')) {
+      countRequests += 1
+      if (failed) return Response.json({}, { status: 503 })
+      return Response.json([
+        { workspace_id: 'studio', count: 1, review: 0, people: 0, captures: 0, visible_tasks: 1 },
+      ])
+    }
+    return Response.json({ ...feed, facts: [], notices: [] })
+  })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/w/studio/inbox']}>
+        <ShellPageContext.Provider value={shell}>
+          <InboxProvider workspaceId={undefined}>
+            <InboxPage />
+          </InboxProvider>
+        </ShellPageContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  try {
+    expect(await screen.findByRole('alert')).toHaveTextContent('Inbox counts couldn’t load.')
+    expect(countRequests).toBe(3)
+    expect(await screen.findByRole('button', { name: /Confirm date/ })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+    failed = false
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'Inbox 1' })).toBeVisible()
+    expect(countRequests).toBe(4)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  } finally {
+    view.unmount()
+    client.clear()
+  }
 })
 
 it('does not commit the shell when a refresh changes only the Inbox feed', async () => {

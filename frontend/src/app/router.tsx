@@ -4,6 +4,7 @@ import { ShellLayout } from '@/features/shell/ShellLayout'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { BootSkeleton } from '@/components/BootSkeleton'
 import { ListLoading } from '@/components/ListLoading'
+import { LazyLoadError } from '@/components/LazyLoad'
 import type { FeatureRoutes } from './featureRoutes'
 import { RequireSignIn, RootRedirect } from './guards'
 
@@ -64,6 +65,25 @@ export const routes: RouteObject[] = [
     ],
   },
 ]
+
+function recoverRouteImports(routes: RouteObject[]) {
+  for (const route of routes) {
+    const load = route.lazy
+    if (typeof load === 'function') {
+      route.lazy = async () => {
+        try {
+          return await load()
+        } catch (error) {
+          // Intent preloads also use this loader. Recovery waits until the route renders.
+          return { Component: () => <LazyLoadError error={error} /> }
+        }
+      }
+    }
+    if (route.children) recoverRouteImports(route.children)
+  }
+}
+
+recoverRouteImports(routes)
 
 function preloadRoute(pathname: string) {
   for (const { route } of matchRoutes(routes, pathname) ?? []) {

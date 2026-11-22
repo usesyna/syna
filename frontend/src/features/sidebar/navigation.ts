@@ -172,10 +172,10 @@ export function useSidebarContents(
     'access.changed',
     (event) => refreshAccess(event.workspace_id, event.project_scope_changed),
   )
-  // Access changes can be ephemeral, even when the server successfully replays the stream.
+  // A startup cursor makes the first reads and a successful replay overlap.
   useRealtime<{ resumed: boolean }>('hello', ({ resumed }) => {
+    if (!resumed || hasConnected.current) refreshAccess()
     if (hasConnected.current) {
-      refreshAccess()
       if (resumed) void client.invalidateQueries({ queryKey: ['messaging', 'presence'] })
       void client.invalidateQueries({ queryKey: statusKeys.mine })
     }

@@ -13,11 +13,11 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  lazy,
   Suspense,
   useState,
   useSyncExternalStore,
 } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
 import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
@@ -49,7 +49,7 @@ declare global {
 // The fonts drawn on the board come from this origin (see vite.config.ts), never from a CDN.
 window.EXCALIDRAW_ASSET_PATH = `${import.meta.env.BASE_URL}excalidraw-assets/`
 
-const TargetPicker = lazy(() =>
+const TargetPicker = lazyWithRecovery(() =>
   import('@/features/embeds/TargetPicker').then(({ TargetPicker }) => ({ default: TargetPicker })),
 )
 

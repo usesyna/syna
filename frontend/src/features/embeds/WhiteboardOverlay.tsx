@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { lazy, Suspense, useCallback, useRef, useState } from 'react'
+import { Suspense, useCallback, useRef, useState } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useMe } from '@/api/hooks'
@@ -23,7 +24,9 @@ import { useToast } from '@/lib/toast'
 import { useHost } from './parts'
 import { openBoard, useOpenBoard } from './state'
 
-const WhiteboardCanvas = lazy(() => import('@/features/whiteboards/board/WhiteboardCanvas'))
+const WhiteboardCanvas = lazyWithRecovery(
+  () => import('@/features/whiteboards/board/WhiteboardCanvas'),
+)
 
 /** Puts the keyboard back on the block the board was opened from. */
 function focusBlock(blockId: string) {

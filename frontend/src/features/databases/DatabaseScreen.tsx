@@ -1,14 +1,6 @@
 import { Download, Ellipsis, FolderInput, SmilePlus, Trash2, Upload } from 'lucide-react'
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
@@ -78,8 +70,10 @@ import { ViewRepairNotice } from './view/ViewRepairNotice'
 import { AdhocBar } from './view/AdhocBar'
 import { LayoutBody } from './view/LayoutBody'
 
-const ImportDialog = lazy(() => import('./csv/ImportDialog'))
-const RowPeek = lazy(() => import('./row/RowPeek').then(({ RowPeek }) => ({ default: RowPeek })))
+const ImportDialog = lazyWithRecovery(() => import('./csv/ImportDialog'))
+const RowPeek = lazyWithRecovery(() =>
+  import('./row/RowPeek').then(({ RowPeek }) => ({ default: RowPeek })),
+)
 
 /** A database page: its title, its views, and the rows of the open view. */
 export function DatabaseScreen({

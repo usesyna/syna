@@ -1,24 +1,25 @@
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import { ListLoading } from '@/components/ListLoading'
 import type { Layout } from '../model/types'
 import { TableView } from '../table/TableView'
 
-const BoardView = lazy(() =>
+const BoardView = lazyWithRecovery(() =>
   import('../board/BoardView').then(({ BoardView }) => ({ default: BoardView })),
 )
-const ChartView = lazy(() =>
+const ChartView = lazyWithRecovery(() =>
   import('../chart/ChartView').then(({ ChartView }) => ({ default: ChartView })),
 )
-const CalendarView = lazy(() =>
+const CalendarView = lazyWithRecovery(() =>
   import('../calendar/CalendarView').then(({ CalendarView }) => ({ default: CalendarView })),
 )
-const GalleryView = lazy(() =>
+const GalleryView = lazyWithRecovery(() =>
   import('../gallery/GalleryView').then(({ GalleryView }) => ({ default: GalleryView })),
 )
-const ListView = lazy(() =>
+const ListView = lazyWithRecovery(() =>
   import('../list/ListView').then(({ ListView }) => ({ default: ListView })),
 )
-const TimelineView = lazy(() =>
+const TimelineView = lazyWithRecovery(() =>
   import('../timeline/TimelineView').then(({ TimelineView }) => ({ default: TimelineView })),
 )
 

@@ -1,5 +1,6 @@
 {
   "title": "Inbox",
+  "countsError": "Impossibile caricare i conteggi dell’Inbox.",
   "group": "Raggruppa Inbox",
   "byType": "Per tipo",
   "byWorkspace": "Per spazio",

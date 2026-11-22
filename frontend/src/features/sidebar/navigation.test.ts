@@ -220,7 +220,7 @@ it('refreshes conversations independently and drops access-dependent data before
   }
 })
 
-it('keeps the first HTTP load and clears cached shell titles on a WebSocket resume', async () => {
+it.each([true, false])('checks access on hello (startup replay: %s)', async (resumed) => {
   await i18n.changeLanguage('en')
   class Socket {
     static instances: Socket[] = []
@@ -242,7 +242,11 @@ it('keeps the first HTTP load and clears cached shell titles on a WebSocket resu
   }
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(['me'], { user: { id: 'me' }, workspaces: [space('0')] })
+  client.setQueryData(['me'], {
+    user: { id: 'me' },
+    workspaces: [space('0')],
+    realtimeCursor: 'startup',
+  })
   const empty = { projects: [], favourites: [], conversations: [], participants: [] }
   vi.stubGlobal('WebSocket', Socket)
   vi.stubGlobal('fetch', async (request: Request) =>
@@ -275,12 +279,17 @@ it('keeps the first HTTP load and clears cached shell titles on a WebSocket resu
     ]
     for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
     for (const key of activeRouteKeys) client.setQueryData(key, { title: 'Just loaded' })
-    act(() => Socket.instances[0]!.hello(false))
-    for (const key of keys)
-      expect(client.getQueryData(key)).toEqual({ title: 'Previously visible' })
+    expect(Socket.instances[0]?.url).toContain('?cursor=startup')
+    act(() => Socket.instances[0]!.hello(resumed))
+    for (const key of keys) {
+      expect(client.getQueryData(key)).toEqual(
+        resumed ? { title: 'Previously visible' } : undefined,
+      )
+      client.setQueryData(key, { title: 'Previously visible' })
+    }
     for (const key of activeRouteKeys) {
-      expect(client.getQueryData(key)).toEqual({ title: 'Just loaded' })
-      expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+      expect(client.getQueryData(key)).toEqual(resumed ? { title: 'Just loaded' } : undefined)
+      client.setQueryData(key, { title: 'Just loaded' })
     }
     act(() => {
       Socket.instances[0]!.onclose?.({ code: 1006 })

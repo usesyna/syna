@@ -1,15 +1,40 @@
 import { Bookmark, BookmarkPlus } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import { LazyLoadError, lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { Dialog, DialogContent, DialogHeader } from '@/components/ui/Dialog'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
 import { isCaptureShortcut, onOpenQuickCapture, openQuickCapture } from './events'
 import { capturePaths } from './paths'
-const QuickCaptureDialog = lazy(() =>
-  import('./QuickCaptureDialog').then(({ QuickCaptureDialog }) => ({
-    default: QuickCaptureDialog,
-  })),
+
+function QuickCaptureLoadError({
+  error,
+  open,
+  onOpenChange,
+}: {
+  error: unknown
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const { t } = useTranslation('capture')
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogHeader title={t('dialog.title')} />
+        <LazyLoadError error={error} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const QuickCaptureDialog = lazyWithRecovery(
+  () =>
+    import('./QuickCaptureDialog').then(({ QuickCaptureDialog }) => ({
+      default: QuickCaptureDialog,
+    })),
+  QuickCaptureLoadError,
 )
 
 /**
