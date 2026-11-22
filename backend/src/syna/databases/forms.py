@@ -575,6 +575,8 @@ async def submit(
                 await session.scalars(
                     members.with_only_columns(WorkspaceMember.user_id)
                     .where(WorkspaceMember.user_id.in_(user_ids))
+                    # Member removal locks rows in id order: the same order cannot deadlock.
+                    .order_by(WorkspaceMember.id)
                     .with_for_update(read=True, of=WorkspaceMember)
                 )
             )
