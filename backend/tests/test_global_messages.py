@@ -12,7 +12,7 @@ from syna.messaging import global_messages
 from syna.messaging.models import Message
 from syna.workspaces.models import Workspace
 
-from .conftest import SESSION_COOKIE, Api, Streams, World
+from .conftest import SESSION_COOKIE, Actor, Api, Streams, World
 from .mcp_support import connect, ok
 from .messaging import add_member, create_channel, open_direct, post
 from .test_exports import build, download, request
@@ -609,7 +609,7 @@ async def test_merge_summary_counts_history_and_pins_and_only_own_scheduled_mess
 
 
 async def test_password_delivery_uses_its_readable_sources_with_sso_also_active(
-    api, db, world, pair
+    api, db, world, pair, streams
 ):
     other, acme, studio = pair
     workspace = await db.get_one(Workspace, uuid.UUID(other))
@@ -623,12 +623,27 @@ async def test_password_delivery_uses_its_readable_sources_with_sso_also_active(
 
     password = world.editor.client
     assert (await data(await password.get(thread(acme))))["muted_in"] is None
+    sso_actor = Actor(sso, world.editor.id, world.editor.email)
+    connected = {
+        "password": await streams.connect(world.editor),
+        "sso": await streams.connect(sso_actor),
+    }
     await post(world.owner, acme, "Notify the password session")
     [notice] = (await data(await password.get("/notifications")))["items"]
     assert notice["excerpt"] == "Notify the password session"
+    assert (await data(await sso.get("/notifications"))) == {
+        "items": [],
+        "has_more": False,
+        "unread_count": 0,
+    }
+    assert (await data(await sso.get("/notifications/counts")))["total"] == 0
+    assert (await data(await password.get("/notifications/counts")))["total"] == 1
+    frames = await received(db, connected)
+    assert sum(frame["type"] == "notification.created" for frame in frames["password"]) == 1
+    assert all(frame["type"] != "notification.created" for frame in frames["sso"])
 
 
-async def test_remaining_group_members_can_send_after_workspace_departure(world):
+async def test_group_without_a_source_all_listed_participants_can_read_is_read_only(world):
     group = await open_direct(world.owner, world.acme, world.admin, world.editor)
     client = world.owner.client
     assert (
@@ -637,14 +652,42 @@ async def test_remaining_group_members_can_send_after_workspace_departure(world)
 
     for remaining in (world.owner, world.admin):
         result = await data(await remaining.client.get(thread(group)))
-        assert result["writable"]
+        assert not result["writable"]
         assert not result["needs_destination"]
     result = await data(
         await world.admin.client.post(f"{thread(group)}/messages", json={"body": "Still a group"}),
-        201,
+        409,
     )
-    assert result["conversation_id"] == group["id"]
+    assert result["code"] == "conversation.read_only"
     assert (await world.editor.client.get(thread(group))).status_code in (401, 404)
+
+
+async def test_group_send_skips_newer_source_missing_a_listed_participant(api, world):
+    other = (await api.create_workspace(world.owner, "Studio"))["id"]
+    for person in (world.admin, world.editor):
+        await api.add(world.owner, other, person)
+    acme = await open_direct(world.owner, world.acme, world.admin, world.editor)
+    studio = await open_direct(world.owner, other, world.admin, world.editor)
+    await post(world.owner, acme, "Earlier")
+    await post(world.owner, studio, "Latest")
+
+    client = world.owner.client
+    assert (await data(await client.get(thread(acme))))["target"]["id"] == studio["id"]
+    assert (
+        await client.delete(f"/workspaces/{other}/members/{world.editor.id}")
+    ).status_code == 204
+    info = await data(await client.get(thread(studio)))
+    assert {person["user_id"] for person in info["participants"]} == {
+        str(person.id) for person in (world.owner, world.admin, world.editor)
+    }
+    assert info["target"]["id"] == acme["id"]
+    sent = await data(
+        await client.post(f"{thread(studio)}/messages", json={"body": "For everyone"}), 201
+    )
+    assert sent["conversation_id"] == acme["id"]
+    assert (await data(await world.editor.client.get(f"/messages/{sent['id']}")))["body"] == (
+        "For everyone"
+    )
 
 
 async def test_attachment_target_is_resolved_again_if_peer_leaves_before_lock(
@@ -768,3 +811,123 @@ async def test_global_history_keeps_provenance_for_messages_from_before_merge(ap
         early["id"]: False,
         merged["id"]: True,
     }
+
+
+async def test_global_message_provenance_is_scoped_to_each_reader(api, db, world, pair, streams):
+    studio_id, acme, studio = pair
+    workspace = await db.get_one(Workspace, uuid.UUID(studio_id))
+    workspace.settings = {**workspace.settings, "require_two_step": True}
+    sender_client = api.client()
+    sender_client.cookies.set(
+        SESSION_COOKIE, await create_session(db, world.owner.id, method=SessionMethod.OIDC)
+    )
+    await db.commit()
+    sender = Actor(sender_client, world.owner.id, world.owner.email)
+    connected = await connect_streams(streams, sender, world.editor)
+    sent = await data(
+        await sender_client.post(f"{thread(acme)}/messages", json={"body": "Visible in Acme"}),
+        201,
+    )
+    assert sent["conversation_id"] == acme["id"]
+    assert sent["from_global"]
+
+    reader = world.editor.client
+    assert (await reader.get(thread(studio))).status_code == 404
+    for path in (f"{thread(acme)}/messages", f"/conversations/{acme['id']}/messages"):
+        [message] = (await data(await reader.get(path)))["items"]
+        assert message["id"] == sent["id"]
+        assert not message["from_global"]
+    assert not (await data(await reader.get(f"/messages/{sent['id']}")))["from_global"]
+    frames = await received(db, connected)
+    for actor in (sender, world.editor):
+        [message] = [
+            frame["data"]["message"]
+            for frame in frames[actor.email.split("@")[0]]
+            if frame["type"] == "message.created"
+        ]
+        assert message["from_global"] is (actor is sender)
+
+    verified_reader = api.client()
+    verified_reader.cookies.set(
+        SESSION_COOKIE, await create_session(db, world.editor.id, method=SessionMethod.OIDC)
+    )
+    await db.commit()
+    sent_without_studio = await data(
+        await world.owner.client.post(
+            f"{thread(acme)}/messages", json={"body": "Sent without Studio access"}
+        ),
+        201,
+    )
+    assert not sent_without_studio["from_global"]
+    seen = await data(await verified_reader.get(f"/messages/{sent_without_studio['id']}"))
+    assert seen["from_global"]
+
+
+async def test_group_draft_identity_and_legacy_keys_follow_membership_history(api, world):
+    other = (await api.create_workspace(world.owner, "Studio"))["id"]
+    for person in (world.admin, world.editor):
+        await api.add(world.owner, other, person)
+    acme = await open_direct(world.owner, world.acme, world.admin, world.editor)
+    studio = await open_direct(world.owner, other, world.admin, world.editor)
+    reader = world.editor.client
+    initial = await data(await reader.get(thread(studio)))
+    assert (await data(await reader.get(thread(acme))))["draft_identity"] == initial[
+        "draft_identity"
+    ]
+    assert (
+        await world.owner.client.delete(f"/workspaces/{other}/members/{world.editor.id}")
+    ).status_code == 204
+    await data(await add_member(world.owner, acme, world.viewer, confirm_widening=True))
+    changed = await data(await reader.get(thread(acme)))
+    assert changed["draft_identity"] == initial["draft_identity"]
+    assert [source["conversation_id"] for source in changed["sources"]] == [acme["id"]]
+    before = {str(person.id) for person in (world.owner, world.admin, world.editor)}
+    assert {frozenset(people) for people in changed["draft_participant_sets"]} == {
+        frozenset(before),
+        frozenset(before | {str(world.viewer.id)}),
+    }
+
+
+async def test_group_draft_identity_survives_losing_either_of_two_merged_histories(api, world):
+    other = (await api.create_workspace(world.owner, "Studio"))["id"]
+    for person in (world.admin, world.editor, world.viewer):
+        await api.add(world.owner, other, person)
+    acme = await open_direct(world.owner, world.acme, world.admin, world.editor)
+    studio = await open_direct(world.owner, other, world.editor, world.viewer)
+    await data(await add_member(world.owner, acme, world.viewer, confirm_widening=True))
+    await data(await add_member(world.owner, studio, world.admin, confirm_widening=True))
+    reader = world.editor.client
+    original = await data(await reader.get(thread(acme)))
+    assert len(original["sources"]) == 2
+    assert (await data(await reader.get(thread(studio))))["draft_identity"] == original[
+        "draft_identity"
+    ]
+    assert (
+        await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    ).status_code == 204
+    remaining = await data(await reader.get(thread(studio)))
+    assert [source["conversation_id"] for source in remaining["sources"]] == [studio["id"]]
+    assert remaining["draft_identity"] == original["draft_identity"]
+
+
+async def test_group_draft_identity_survives_merging_with_a_two_person_source(api, world):
+    other = (await api.create_workspace(world.owner, "Studio"))["id"]
+    for person in (world.admin, world.editor):
+        await api.add(world.owner, other, person)
+    group = await open_direct(world.owner, other, world.admin, world.editor)
+    reader = world.editor.client
+    before = await data(await reader.get(thread(group)))
+    direct = await open_direct(world.owner, world.acme, world.editor)
+    await post(world.owner, direct, "Make the two-person source the write target")
+    assert (
+        await world.owner.client.delete(f"/conversations/{group['id']}/members/{world.admin.id}")
+    ).status_code == 204
+    merged = await data(await reader.get(thread(group)))
+    assert merged["target"]["id"] == direct["id"]
+    assert merged["draft_identity"] == before["draft_identity"]
+    assert (
+        await world.owner.client.delete(f"/workspaces/{other}/members/{world.editor.id}")
+    ).status_code == 204
+    assert (await data(await reader.get(thread(direct))))["draft_identity"] == before[
+        "draft_identity"
+    ]

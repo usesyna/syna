@@ -276,22 +276,7 @@ def _live_participants(principal: Principal):
         .correlate(Conversation)
         .scalar_subquery()
     )
-    members = (
-        select(func.count())
-        .select_from(ConversationMember)
-        .where(ConversationMember.conversation_id == Conversation.id)
-        .correlate(Conversation)
-        .scalar_subquery()
-    )
-    # Workspace departure removes the membership. Groups can continue with the
-    # remaining members, while a direct conversation still needs both people.
-    return or_(
-        and_(Conversation.kind == ConversationKind.GROUP, members >= 2, active == members),
-        and_(
-            Conversation.kind == ConversationKind.DIRECT,
-            active == func.cardinality(Conversation.participant_ids),
-        ),
-    )
+    return active == func.cardinality(Conversation.participant_ids)
 
 
 async def write_target(
@@ -327,6 +312,75 @@ async def write_target(
         .limit(1)
     )
     return next((a for a in allowed if a.conversation.id == target_id), None)
+
+
+async def _group_drafts(
+    session: AsyncSession, principal: Principal, allowed: list[ConversationAccess]
+) -> tuple[str, list[list[uuid.UUID]], list[str]]:
+    """Recover the participant lists used by older composers from readable group history."""
+    groups = {source.conversation.id: source.conversation for source in allowed}
+    participants = {group.id: set(group.participant_ids or []) for group in groups.values()}
+    participant_sets = {tuple(sorted(people)) for people in participants.values()}
+    event = Message.system_event["event"].astext
+    rows = await session.execute(
+        select(Message.conversation_id, Message.seq, event, Message.system_event["user_id"].astext)
+        .where(
+            Message.conversation_id.in_(groups),
+            Message.conversation_id.in_(readable_ids(principal)),
+            Message.author_kind == AuthorKind.SYSTEM,
+            event.in_(("member.added", "member.joined", "member.left", "member.removed")),
+        )
+        .order_by(Message.seq.desc())
+    )
+    for group_id, seq, change, user_id in rows:
+        if user_id is None or seq > groups[group_id].last_seq:
+            continue
+        people = participants[group_id]
+        person = uuid.UUID(user_id)
+        if change in ("member.added", "member.joined"):
+            people.discard(person)
+        else:
+            people.add(person)
+        participant_sets.add(tuple(sorted(people)))
+    ordered = sorted(groups, key=lambda source_id: (groups[source_id].created_at, source_id))
+    original = [
+        f"group:{conversations.direct_key(sorted(participants[source_id]))}"
+        if groups[source_id].kind is ConversationKind.GROUP
+        else groups[source_id].direct_key or str(source_id)
+        for source_id in ordered
+    ]
+    memberships = {source.conversation.id: source.member for source in allowed}
+    members = [member for source_id in ordered if (member := memberships[source_id])]
+    known = [identity for member in members for identity in member.draft_identities or []]
+    identity = next(iter(known), original[0])
+    if principal.session_id and any(
+        not member.draft_identities or member.draft_identities[0] != identity for member in members
+    ):
+        locked = {
+            member.conversation_id: member
+            for member in await session.scalars(
+                select(ConversationMember)
+                .where(
+                    ConversationMember.id.in_([member.id for member in members]),
+                    ConversationMember.conversation_id.in_(readable_ids(principal)),
+                )
+                .order_by(ConversationMember.conversation_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        }
+        members = [locked[source_id] for source_id in ordered if source_id in locked]
+        known = [identity for member in members for identity in member.draft_identities or []]
+        identity = next(iter(known), original[0])
+        # When histories with different original participants meet, each readable
+        # membership keeps the shared identity so it survives either source being lost.
+        for member in members:
+            member.draft_identities = [
+                identity,
+                *(value for value in member.draft_identities or [] if value != identity),
+            ]
+    aliases = list(dict.fromkeys(value for value in [*known, *original] if value != identity))
+    return identity, [list(people) for people in sorted(participant_sets)], aliases
 
 
 async def thread_info(
@@ -402,6 +456,17 @@ async def thread_info(
             select(Project.name).where(Project.id == anchor.conversation.project_id)
         )
     group_workspaces = []
+    draft_identity = anchor.conversation.direct_key or str(anchor.conversation.id)
+    draft_participant_sets = []
+    draft_aliases = []
+    if any(
+        source.conversation.kind is ConversationKind.GROUP
+        or (source.member and source.member.draft_identities)
+        for source in allowed
+    ):
+        draft_identity, draft_participant_sets, draft_aliases = await _group_drafts(
+            session, principal, allowed
+        )
     if target.conversation.kind is ConversationKind.GROUP:
         guest = permissions.guest_scope(principal).subquery()
         shared = _shared(
@@ -420,11 +485,9 @@ async def thread_info(
         group_workspaces = list(await session.scalars(shared.with_only_columns(Workspace.name)))
     return GlobalThread(
         id=ids[0],
-        draft_identity=(
-            anchor.conversation.direct_key
-            if anchor.conversation.kind is ConversationKind.DIRECT
-            else str(anchor.conversation.id)
-        ),
+        draft_identity=draft_identity,
+        draft_participant_sets=draft_participant_sets,
+        draft_aliases=draft_aliases,
         target=await conversations.describe(session, target),
         sources=[
             GlobalConversation(
@@ -859,13 +922,9 @@ async def history(
     else:
         rows, older = await window(limit)
         newer = before is not None and (await window(0, newer=True, include=True))[1]
-    items = await messages.serialize(session, rows, principal)
-    if len(allowed) > 1:
-        merged_since = sorted(source.conversation.created_at for source in allowed)[1]
-        for item in items:
-            if item.created_at < merged_since:
-                item.from_global = False
-    return MessagePage(items=items, has_older=older, has_newer=newer)
+    return MessagePage(
+        items=await messages.serialize(session, rows, principal), has_older=older, has_newer=newer
+    )
 
 
 class _DestinationUnavailable(Exception):
@@ -970,8 +1029,7 @@ async def post(
         broadcast=payload.broadcast,
         attachment_ids=payload.attachment_ids,
         wakes_assistant=may_wake_assistant(principal),
-        from_global=payload.thread_root_id is None
-        and len(await sources(session, principal, target)) > 1,
+        posted_in_messages=payload.thread_root_id is None,
     )
 
 

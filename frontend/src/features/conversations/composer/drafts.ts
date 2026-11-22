@@ -33,7 +33,49 @@ export function legacyMergedDraftKey(me: string, participants: string[]): string
   return `direct:${me}:${[...participants].sort().join(',')}`
 }
 
+export interface MergedDraft {
+  key: string
+  me: string
+  sources: string[]
+  legacyKeys: string[]
+}
+
 type Restored = { draft: Draft; source: string }
+
+export function findMergedDraft({ key, me, sources, legacyKeys }: MergedDraft): Restored | null {
+  const saved = readDraft(key)
+  if (saved) return { draft: saved, source: key }
+  const candidates = new Set([...sources, ...legacyKeys])
+  // Older group composers could save under the source they opened, even when uploads
+  // went to another source. Local file ownership can still identify that draft.
+  const threadPrefix = `${PREFIX}thread:${me}:`
+  const participantPrefix = `${PREFIX}direct:${me}:`
+  try {
+    for (const storedKey of Object.keys(localStorage)) {
+      const sourceKey =
+        storedKey.startsWith(threadPrefix) &&
+        /^[0-9a-f-]{36}$/.test(storedKey.slice(threadPrefix.length))
+      if (!sourceKey && !storedKey.startsWith(participantPrefix)) continue
+      const candidate = storedKey.slice(PREFIX.length)
+      if (candidate === key || candidates.has(candidate)) continue
+      const draft = readDraft(candidate)
+      if (
+        draft?.attachments?.length &&
+        draft.attachments.every(
+          ({ id }) =>
+            sources.includes(draft.attachmentOwners?.[id] ?? '') ||
+            draft.attachmentCopies?.[id]?.some(({ conversationId }) =>
+              sources.includes(conversationId),
+            ),
+        )
+      )
+        candidates.add(candidate)
+    }
+  } catch {
+    // Storage can be unavailable.
+  }
+  return findDraft(key, [...candidates])
+}
 
 export function findDraft(key: string, sources: string[]): Restored | null {
   const saved = readDraft(key)

@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, jobs, mail, net, permissions, realtime
 from syna.auth.models import User, UserSession
-from syna.auth.principal import Principal, principal_of_user
+from syna.auth.principal import Principal, principal_of_session
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -332,6 +332,19 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
         or (await realtime.presence_of(session, [user_id], by_hand=False))[user_id] == "online"
     ):
         return 0
+    devices = list(
+        await session.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id))
+    )
+    contexts: dict[bool, list[PushSubscription]] = {}
+    for device in devices:
+        principal = await principal_of_session(session, device.session_id)
+        if principal is not None and principal.user_id == user_id:
+            contexts.setdefault(principal.two_step_verified, []).append(device)
+        elif principal is None:
+            await session.delete(device)
+    if not contexts:
+        return 0
+
     query = (
         select(Notification)
         .where(
@@ -342,34 +355,25 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
         .order_by(Notification.created_at, Notification.id)
     )
     rows = list(await session.scalars(query))
-    shown = await service.render(session, await principal_of_user(session, user_id), rows)
-    shown = await service.recheck_delivery(session, user_id, rows, shown)
-    if not shown:
+    eligible_ids: set[uuid.UUID] = set()
+    for verified in contexts:
+        principal = Principal(user_id=user_id, two_step_verified=verified)
+        shown = await service.render(session, principal, rows)
+        eligible_ids.update(
+            await service.recheck_delivery(session, user_id, rows, shown, principal)
+        )
+    if not eligible_ids:
         return 0
     # Take grant locks before notification locks, in the same order as email and withdrawals.
     rows = list(
         await session.scalars(
-            query.where(Notification.id.in_(shown))
+            query.where(Notification.id.in_(eligible_ids))
             .with_for_update()
             .execution_options(populate_existing=True)
         )
     )
-    shown = await service.render(session, await principal_of_user(session, user_id), rows)
-    rows = [row for row in rows if row.id in shown]
     if not rows:
         return 0
-    # The devices of sessions that expired are forgotten, as if the session had ended.
-    expired = select(UserSession.id).where(
-        UserSession.user_id == user_id, UserSession.expires_at <= func.now()
-    )
-    await session.execute(
-        delete(PushSubscription).where(
-            PushSubscription.user_id == user_id, PushSubscription.session_id.in_(expired)
-        )
-    )
-    devices = list(
-        await session.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id))
-    )
     names = dict(
         (
             await session.execute(
@@ -379,17 +383,20 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
             )
         ).all()
     )
-    # One message per place: the newest says it all, the device collapses the rest.
-    latest: dict[tuple[str, uuid.UUID], Notification] = {}
-    for row in rows:
-        latest[(row.source_type, row.source_id)] = row
     language = mail.language_of(user.language)
     sent = 0
-    for row in latest.values():
-        detail = await preferences.detail(session, chosen, row.workspace_id)
-        data = _payload(row, shown[row.id], names.get(row.actor_id), detail, language)
-        for device in devices:
-            sent += await _push(session, device, data, data["tag"])
+    for verified, devices in contexts.items():
+        principal = Principal(user_id=user_id, two_step_verified=verified)
+        shown = await service.render(session, principal, rows)
+        # One message per place on each device, using the newest it is eligible to receive.
+        latest = {(row.source_type, row.source_id): row for row in rows if row.id in shown}
+        for row in latest.values():
+            detail = await preferences.detail(session, chosen, row.workspace_id)
+            data = _payload(row, shown[row.id], names.get(row.actor_id), detail, language)
+            for device in devices:
+                current = await principal_of_session(session, device.session_id)
+                if current and current.user_id == user_id and current.two_step_verified == verified:
+                    sent += await _push(session, device, data, data["tag"])
     return sent
 
 

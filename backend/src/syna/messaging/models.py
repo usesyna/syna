@@ -198,6 +198,8 @@ class ConversationMember(Base):
     # For ever; ``muted_until`` mutes until a time.
     muted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The primary draft identity and any previous identities for this group reader.
+    draft_identities: Mapped[list[str] | None] = mapped_column(ARRAY(String(70)))
 
 
 class Message(Base):

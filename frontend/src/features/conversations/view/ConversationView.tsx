@@ -38,6 +38,13 @@ import { SearchPanel } from './SearchPanel'
 import { TypingLine } from './TypingLine'
 import { useTimeline } from './useTimeline'
 import { LoadError } from '@/components/LoadError'
+
+const Composer = lazy(() =>
+  import('../composer/Composer').then(({ Composer }) => ({ default: Composer })),
+)
+const ThreadPanel = lazy(() =>
+  import('./ThreadPanel').then(({ ThreadPanel }) => ({ default: ThreadPanel })),
+)
 import {
   globalKeys,
   postGlobalMessage,
@@ -49,13 +56,6 @@ import type { GlobalThread } from '../global/api'
 import { MergeExplanation, ThreadHeading } from '../global/ThreadHeading'
 import { PersonProfile, PersonProfileTrigger } from '../global/PersonProfile'
 import type { ProfilePerson } from '../global/PersonProfile'
-
-const Composer = lazy(() =>
-  import('../composer/Composer').then(({ Composer }) => ({ default: Composer })),
-)
-const ThreadPanel = lazy(() =>
-  import('./ThreadPanel').then(({ ThreadPanel }) => ({ default: ThreadPanel })),
-)
 
 interface ConversationViewProps {
   conversation: Conversation
@@ -567,17 +567,22 @@ export function ConversationView({
                           ? undefined
                           : {
                               key: mergedDraftKey(people.me, thread.draft_identity),
+                              me: people.me,
                               sources: thread.sources.map((source) => source.conversation_id),
                               legacyKeys: [
                                 legacyMergedDraftKey(
                                   people.me,
                                   thread.participants.map((person) => person.user_id),
                                 ),
-                                ...(conversation.kind === 'group'
-                                  ? thread.sources.map((source) =>
-                                      mergedDraftKey(people.me, source.conversation_id),
-                                    )
-                                  : []),
+                                ...thread.draft_participant_sets.map((participants) =>
+                                  legacyMergedDraftKey(people.me, participants),
+                                ),
+                                ...thread.draft_aliases.map((identity) =>
+                                  mergedDraftKey(people.me, identity),
+                                ),
+                                ...thread.sources.map((source) =>
+                                  mergedDraftKey(people.me, source.conversation_id),
+                                ),
                               ],
                             }
                       }

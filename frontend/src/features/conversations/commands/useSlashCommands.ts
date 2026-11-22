@@ -18,6 +18,8 @@ export type RunResult =
   | { kind: 'done' }
   /** Not a command after all, or one that turns into text: send this body. */
   | { kind: 'send'; body: string }
+  /** The composer can offer to send the unknown command as plain text. */
+  | { kind: 'unknown'; feedback: string }
   /** Nothing happened and the text stays, so the person can change it. */
   | { kind: 'keep' }
 
@@ -69,10 +71,7 @@ export function useSlashCommands(conversation: Conversation, rootId: string | nu
   )
 
   const say = useCallback(
-    (
-      body: string,
-      extra: { tone?: 'note' | 'problem'; action?: { label: string; run: () => void } } = {},
-    ) =>
+    (body: string, extra: { tone?: 'note' | 'problem' } = {}) =>
       addLine({
         conversationId: conversation.id,
         threadRootId: rootId,
@@ -84,7 +83,7 @@ export function useSlashCommands(conversation: Conversation, rootId: string | nu
   )
 
   const run = useCallback(
-    async (text: string, sendAsMessage: () => void): Promise<RunResult> => {
+    async (text: string): Promise<RunResult> => {
       const parsed = parseCommand(text)
       if (!parsed) return { kind: 'send', body: text }
       const { name, args } = parsed
@@ -160,11 +159,10 @@ export function useSlashCommands(conversation: Conversation, rootId: string | nu
         })
         return { kind: 'done' }
       } catch (error) {
+        void queryClient.invalidateQueries({ queryKey: ['messaging', 'commands', conversation.id] })
+        void queryClient.invalidateQueries({ queryKey: conversationKeys.one(conversation.id) })
         if (isApiError(error) && error.code === 'command.unknown') {
-          say(t('commands.unknown', { name }), {
-            tone: 'problem',
-            action: { label: t('commands.sendAsMessage'), run: sendAsMessage },
-          })
+          return { kind: 'unknown', feedback: t('commands.unknown', { name }) }
         } else if (isApiError(error) && error.code === 'command.bot_not_member') {
           say(t('commands.botNotMember', { name, bot: known?.botName ?? '' }), { tone: 'problem' })
         } else if (isApiError(error) && error.code === 'bot.inactive') {
@@ -172,8 +170,6 @@ export function useSlashCommands(conversation: Conversation, rootId: string | nu
         } else {
           say(errorMessage(error), { tone: 'problem' })
         }
-        void queryClient.invalidateQueries({ queryKey: ['messaging', 'commands', conversation.id] })
-        void queryClient.invalidateQueries({ queryKey: conversationKeys.one(conversation.id) })
         return { kind: 'keep' }
       }
     },

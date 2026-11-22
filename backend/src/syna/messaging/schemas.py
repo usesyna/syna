@@ -587,6 +587,8 @@ class GlobalConversation(BaseModel):
 class GlobalThread(BaseModel):
     id: uuid.UUID
     draft_identity: str
+    draft_participant_sets: list[list[uuid.UUID]]
+    draft_aliases: list[str]
     target: ConversationOut
     sources: list[GlobalConversation]
     project_name: str | None

@@ -13230,9 +13230,27 @@
       },
       "GlobalThread": {
         "properties": {
+          "draft_aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Draft Aliases",
+            "type": "array"
+          },
           "draft_identity": {
             "title": "Draft Identity",
             "type": "string"
+          },
+          "draft_participant_sets": {
+            "items": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Draft Participant Sets",
+            "type": "array"
           },
           "group_workspaces": {
             "items": {
@@ -13317,6 +13335,8 @@
         "required": [
           "id",
           "draft_identity",
+          "draft_participant_sets",
+          "draft_aliases",
           "target",
           "sources",
           "project_name",

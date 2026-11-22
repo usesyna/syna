@@ -15,14 +15,16 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import cli
-from syna.auth.models import UserSession
+from syna.auth.models import SessionMethod, UserSession
+from syna.auth.service import create_session
 from syna.config import get_settings
 from syna.notifications import push, webpush
 from syna.notifications.models import Notification, PushSubscription
 from syna.realtime.models import RealtimeConnection
+from syna.workspaces.models import Workspace
 
-from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
-from .messaging import add_member, create_channel, join, mention, post
+from .conftest import PASSWORD, SESSION_COOKIE, Actor, Api, World, wait_until_blocked
+from .messaging import add_member, create_channel, join, mention, open_direct, post
 
 # RFC 8291, Appendix A.
 RFC = {
@@ -255,6 +257,32 @@ async def test_push_skips_a_notification_withdrawn_after_the_access_check(
     assert checked
     assert not await db.scalar(select(Notification.id).where(Notification.user_id == reader.id))
     assert service.requests == []
+
+
+async def test_merged_thread_push_uses_the_subscription_session(api, db, world, service):
+    studio_id = (await api.create_workspace(world.owner, "Studio"))["id"]
+    await api.add(world.owner, studio_id, world.editor)
+    acme = await open_direct(world.owner, world.acme, world.editor)
+    studio = await open_direct(world.owner, studio_id, world.editor)
+    workspace = await db.get_one(Workspace, uuid.UUID(studio_id))
+    workspace.settings = {**workspace.settings, "require_two_step": True}
+    sso = api.client()
+    sso.cookies.set(
+        SESSION_COOKIE, await create_session(db, world.editor.id, method=SessionMethod.OIDC)
+    )
+    await db.commit()
+    sso_actor = Actor(sso, world.editor.id, world.editor.email)
+    assert (
+        await sso.patch(f"/conversations/{studio['id']}/preferences", json={"muted": True})
+    ).is_success
+    password_device, _ = device()
+    sso_device, _ = device()
+    await subscribe(world.editor, password_device)
+    await subscribe(sso_actor, sso_device)
+
+    await post(world.owner, acme, "Only the password session has notifications on")
+    assert await run_push(db, world.editor) == 1
+    assert [str(request.url) for request in service.requests] == [password_device["endpoint"]]
 
 
 async def test_push_waits_for_email_to_release_the_unread_notification(

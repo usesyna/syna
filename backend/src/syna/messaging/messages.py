@@ -60,7 +60,9 @@ from syna.messaging.access import (
     deliverable_to_bots_clause,
     get_access,
     message_recipients,
+    reaches_direct,
     readable_conversations,
+    readable_ids,
     readers,
     readers_now,
     recipients,
@@ -412,12 +414,13 @@ def message_out(
     custom: dict[str, uuid.UUID] | None = None,
     *,
     hidden: bool = False,
+    from_global: bool = False,
 ) -> MessageOut:
     """``hidden``: an answer of the assistant withheld from the reader (:func:`withheld`)."""
     deleted = message.deleted_at is not None
     return MessageOut(
         id=message.id,
-        from_global=bool((message.integration or {}).get("from_global")),
+        from_global=from_global,
         conversation_id=message.conversation_id,
         seq=message.seq,
         author_id=message.author_id,
@@ -472,6 +475,49 @@ def message_out(
     )
 
 
+async def merged_message_ids(
+    session: AsyncSession, rows: Sequence[Message], principal: Principal
+) -> set[uuid.UUID]:
+    """Show merged provenance only once at least two sources are readable to this viewer."""
+    # The old from_global marker depended on the sender's scope.
+    posts = [
+        row
+        for row in rows
+        if row.author_kind is AuthorKind.PERSON
+        and row.deleted_at is None
+        and row.thread_root_id is None
+        and (row.integration or {}).get("posted_in_messages")
+    ]
+    if not posts or not reaches_direct(principal):
+        return set()
+    readable = (
+        readable_ids(principal)
+        .with_only_columns(Conversation.id, Conversation.direct_key, Conversation.created_at)
+        .where(Conversation.direct_key.is_not(None))
+        .cte()
+    )
+    keys = select(readable.c.direct_key).where(
+        readable.c.id.in_({row.conversation_id for row in posts})
+    )
+    sources = await session.execute(
+        select(readable).where(readable.c.direct_key.in_(keys)).order_by(readable.c.created_at)
+    )
+    key_by_id = {}
+    first = set()
+    merged_since = {}
+    for source_id, key, created_at in sources:
+        key_by_id[source_id] = key
+        if key in first:
+            merged_since.setdefault(key, created_at)
+        first.add(key)
+    return {
+        row.id
+        for row in posts
+        if (since := merged_since.get(key_by_id.get(row.conversation_id))) is not None
+        and row.created_at >= since
+    }
+
+
 async def serialize(
     session: AsyncSession, messages: Sequence[Message], reader: Reader
 ) -> list[MessageOut]:
@@ -479,6 +525,11 @@ async def serialize(
     may see them (answers of the assistant may be withheld)."""
     ids = [message.id for message in messages]
     hidden = await withheld(session, messages, reader)
+    merged = (
+        await merged_message_ids(session, messages, reader)
+        if isinstance(reader, Principal)
+        else set()
+    )
     reactions: dict[uuid.UUID, dict[str, list[uuid.UUID]]] = {}
     custom: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
     attachments: dict[uuid.UUID, list[Attachment]] = {}
@@ -510,6 +561,7 @@ async def serialize(
             attachments.get(message.id, ()),
             custom.get(message.id),
             hidden=message.id in hidden,
+            from_global=message.id in merged,
         )
         for message in messages
     ]
@@ -1073,7 +1125,7 @@ async def post_message(
     attachment_ids: Sequence[uuid.UUID] = (),
     wakes_assistant: bool = False,
     call: dict[str, str] | None = None,
-    from_global: bool = False,
+    posted_in_messages: bool = False,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
 
@@ -1106,7 +1158,7 @@ async def post_message(
         attachment_ids=attachment_ids,
         wakes_assistant=wakes_assistant,
         call=call,
-        integration={"from_global": True} if from_global else None,
+        integration={"posted_in_messages": True} if posted_in_messages else None,
     )
     if joining and access.member is not None:
         await conversations.publish_member_added(session, access.conversation, access.member)

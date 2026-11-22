@@ -13812,8 +13812,12 @@ export interface components {
     }
     /** GlobalThread */
     GlobalThread: {
+      /** Draft Aliases */
+      draft_aliases: string[]
       /** Draft Identity */
       draft_identity: string
+      /** Draft Participant Sets */
+      draft_participant_sets: string[][]
       /** Group Workspaces */
       group_workspaces: string[]
       /**

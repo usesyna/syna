@@ -23,7 +23,7 @@ import uuid
 from collections.abc import Collection
 from datetime import UTC, datetime
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, realtime, weblinks
@@ -68,6 +68,31 @@ def thread_preferences(
     return (
         next((member for member in members if not _wants(member)), None),
         min((member.notify for member in members), key=NOTIFY_RANK.__getitem__, default=None),
+    )
+
+
+def message_delivery_allowed(
+    principal: Principal,
+    direct_key: str | ColumnElement,
+    *,
+    ordinary: bool | ColumnElement[bool],
+) -> ColumnElement[bool]:
+    """Apply the header's quietest preference to this recipient's readable sources."""
+    silenced = or_(
+        ConversationMember.muted,
+        ConversationMember.muted_until > func.clock_timestamp(),
+        ConversationMember.notify == NotifyLevel.NOTHING,
+        and_(ordinary, ConversationMember.notify == NotifyLevel.MENTIONS),
+    )
+    return (
+        ~readable_conversations(principal)
+        .with_only_columns(Conversation.id)
+        .where(
+            Conversation.direct_key == direct_key,
+            ConversationMember.user_id == principal.user_id,
+            silenced,
+        )
+        .exists()
     )
 
 
@@ -251,6 +276,20 @@ class ConversationSource:
             .exists(),
         )
 
+    def delivery_visible(self, principal: Principal) -> ColumnElement[bool]:
+        key = (
+            select(Conversation.direct_key)
+            .where(Conversation.id == Notification.source_id)
+            .correlate(Notification)
+            .scalar_subquery()
+        )
+        return or_(
+            Notification.target_type != "message",
+            message_delivery_allowed(
+                principal, key, ordinary=Notification.kind == NotificationKind.DIRECT_MESSAGE
+            ),
+        )
+
     async def readers(
         self,
         session: AsyncSession,
@@ -282,6 +321,18 @@ class ConversationSource:
     async def render(
         self, session: AsyncSession, principal: Principal, notifications: list[Notification]
     ) -> dict[uuid.UUID, Rendered]:
+        eligible = set(
+            await session.scalars(
+                select(Notification.id).where(
+                    Notification.id.in_([notification.id for notification in notifications]),
+                    Notification.user_id == principal.user_id,
+                    self.delivery_visible(principal),
+                )
+            )
+        )
+        notifications = [
+            notification for notification in notifications if notification.id in eligible
+        ]
         ids = {notification.source_id for notification in notifications}
         readable = self.readable(principal, None).where(Conversation.id.in_(ids))
         conversations = {

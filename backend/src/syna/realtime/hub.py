@@ -181,7 +181,7 @@ async def _checked_frame(
                 from syna.messaging.references import filter_message_payload
 
                 try:
-                    message, _ = await messages.require_message(
+                    message, access = await messages.require_message(
                         session, connection.principal, uuid.UUID(subject.removeprefix("message:"))
                     )
                     allowed = message.deleted_at is None and not await messages.withheld(
@@ -189,9 +189,34 @@ async def _checked_frame(
                     )
                     if allowed:
                         envelope = json.loads(text)
-                        if await filter_message_payload(
-                            session, connection.principal, envelope["data"]
+                        data = envelope["data"]
+                        if (
+                            envelope["type"] == "notification.created"
+                            and access.conversation.direct_key
                         ):
+                            from syna.messaging.models import NotificationKind
+                            from syna.messaging.notifications import message_delivery_allowed
+
+                            allowed = bool(
+                                await session.scalar(
+                                    select(
+                                        message_delivery_allowed(
+                                            connection.principal,
+                                            access.conversation.direct_key,
+                                            ordinary=data["kind"]
+                                            == NotificationKind.DIRECT_MESSAGE,
+                                        )
+                                    )
+                                )
+                            )
+                        changed = await filter_message_payload(session, connection.principal, data)
+                        if "message" in data:
+                            from_global = message.id in await messages.merged_message_ids(
+                                session, [message], connection.principal
+                            )
+                            changed |= data["message"].get("from_global") != from_global
+                            data["message"]["from_global"] = from_global
+                        if changed:
                             checked = json.dumps(envelope, separators=(",", ":"))
                 except ApiError:
                     allowed = False

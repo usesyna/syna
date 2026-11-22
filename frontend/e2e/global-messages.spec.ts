@@ -222,7 +222,7 @@ test('global Messages keeps the selected workspace, merges history and respects 
       await page.goto('/messages')
       await expect(list.getByText('1 to read', { exact: true })).toBeVisible()
       await expect(list.getByRole('button', { name: 'Mark all as read' })).toBeVisible()
-      await page.unroute('**/api/v1/global-messages/conversations?**')
+      await page.unrouteAll({ behavior: 'wait' })
       await page.goto(`/messages/${inAcme.id}?list=1`)
       await expect(page.getByRole('log')).toContainText('Acme history')
     })
@@ -242,7 +242,9 @@ test('global Messages keeps the selected workspace, merges history and respects 
     const switchedToStudio = waitForTarget(inStudio.id)
     const studioActivity = await say(member, inStudio, 'New activity changes destination')
     await switchedToStudio
-    await expect(page.getByText('New activity changes destination', { exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('log').getByText('New activity changes destination', { exact: true }),
+    ).toBeVisible()
     await expect(editor).toHaveText('Draft preserved across workspaces')
     await expect
       .poll(() =>
@@ -427,7 +429,8 @@ test('global Messages keeps the selected workspace, merges history and respects 
       (response) => response.url().endsWith('/api/v1/global-messages/direct') && response.ok(),
     )
     await compose.getByRole('button', { name: 'Open conversation' }).click()
-    expect((await (await newDirect).json()).target.workspace_id).toBe(studio.id)
+    const selectedThread = (await (await newDirect).json()).target
+    expect(selectedThread.workspace_id).toBe(studio.id)
     const guestThread = await dm(owner, acme, gina)
     await say(owner, guestThread, 'Guest history stays readable')
     await page.goto(`/w/${studio.slug}/c/${guestThread.id}`)
@@ -441,7 +444,9 @@ test('global Messages keeps the selected workspace, merges history and respects 
     )
     expect(removed.ok()).toBeTruthy()
     await expect(page.getByText(/conversation is read only/)).toBeVisible()
-    await expect(page.getByText('Guest history stays readable', { exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('log').getByText('Guest history stays readable', { exact: true }),
+    ).toBeVisible()
     await expect(page.locator('.syna-composer [contenteditable="true"]')).toHaveCount(0)
     const forbidden = await visitor.request.get(
       `/api/v1/global-messages/conversations/${guestThread.id}`,
@@ -467,7 +472,7 @@ test('global Messages keeps the selected workspace, merges history and respects 
       expect(scheduled.map((row) => row.body)).toContain('Schedule to the shared workspace')
     })
 
-    await test.step('a group keeps its text and file draft when someone is added', async () => {
+    await test.step('a group restores a pre-upgrade text and file draft when someone is added', async () => {
       const { user: selected } = await data<Person>(
         await selectedPeer.request.get('/api/v1/auth/me'),
       )
@@ -488,19 +493,55 @@ test('global Messages keeps the selected workspace, merges history and respects 
         .poll(() =>
           page.evaluate(() =>
             Object.entries(localStorage).some(
-              ([key, value]) => key.startsWith('syna.draft.') && value.includes('group-draft.txt'),
+              ([key, value]) =>
+                key.startsWith('syna.draft.') &&
+                value.includes('Group draft survives a participant change') &&
+                value.includes('group-draft.txt'),
             ),
           ),
         )
         .toBeTruthy()
+      const originalParticipants = [ada.user.id, marco.user.id, selected.id].sort().join(',')
+      const legacyKey = `syna.draft.direct:${ada.user.id}:${originalParticipants}`
+      const [sourceKey, draft] = (await page.evaluate(() =>
+        Object.entries(localStorage).find(
+          ([key, value]) => key.startsWith('syna.draft.') && value.includes('group-draft.txt'),
+        ),
+      ))!
+      await page.goto('/messages')
+      await page.evaluate(
+        ({ legacyKey, sourceKey, draft }) => {
+          localStorage.setItem(legacyKey, draft)
+          localStorage.removeItem(sourceKey)
+        },
+        { legacyKey, sourceKey, draft },
+      )
       await data(
         await owner.request.put(`/api/v1/conversations/${group.id}/members/${gina.user.id}`, {
           data: { confirm_widening: true },
         }),
       )
-      await page.reload()
+      await page.goto(`/messages/${group.id}?list=1`)
       await expect(editor).toHaveText('Group draft survives a participant change')
       await expect(page.getByText('group-draft.txt', { exact: true })).toBeVisible()
+    })
+
+    await test.step('an unknown command action is removed when its composer unmounts', async () => {
+      await page.goto(`/messages/${selectedThread.id}?list=1`)
+      await editor.fill('/unknown-command keep this text')
+      await editor.press('Enter')
+      const action = page.getByRole('button', { name: 'Send it as a message' })
+      await expect(action).toBeVisible()
+      await list.press('Escape')
+      await expect(page).toHaveURL(/\/messages$/)
+      await list.locator(`a[href="/messages/${selectedThread.id}?list=1"]`).click()
+      await expect(editor).toHaveText('/unknown-command keep this text')
+      await expect(action).toHaveCount(0)
+      await editor.press('Enter')
+      await action.click()
+      await expect(
+        page.getByRole('log').getByText('/unknown-command keep this text', { exact: true }),
+      ).toBeVisible()
     })
 
     await test.step('a delayed send lookup cannot restore a revoked workspace or message count', async () => {

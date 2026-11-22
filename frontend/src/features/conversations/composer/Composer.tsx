@@ -29,11 +29,12 @@ import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import type { PeopleDirectory } from '../people'
 import { PendingFiles } from './PendingFiles'
-import { draftKey, findDraft, migrateDraft, writeDraft } from './drafts'
-import type { Draft } from './drafts'
+import { draftKey, findDraft, findMergedDraft, migrateDraft, writeDraft } from './drafts'
+import type { Draft, MergedDraft } from './drafts'
 import { blocksToMarkdown, markdownToBlocks, mentionedUsers } from './markdown'
 import type { Block } from './markdown'
 import { ComposerMenus } from './menus'
+import { addLine, dismissLine } from '../commands/ephemeral'
 import { useSlashCommands } from '../commands/useSlashCommands'
 import { ScheduleMenu } from '../scheduled/ScheduleMenu'
 import { useScheduleSender } from '../scheduled/useScheduleSender'
@@ -70,7 +71,7 @@ interface ComposerProps {
   /** Editing a message: its text, and no attachments or drafts. */
   editing?: { markdown: string; onCancel: () => void }
   onSend: (message: Outgoing) => void
-  mergedDraft?: { key: string; sources: string[]; legacyKeys: string[] }
+  mergedDraft?: MergedDraft
   globalAnchor?: string
   resolveAttachmentDestination?: () => Promise<string>
   onSendWithAttachments?: (
@@ -144,11 +145,10 @@ function ComposerEditor({
   const askable = mayAskSyna(useCurrentWorkspace(), Boolean(editing))
   // Said once, where a conversation starts: a reply in a thread has its own placeholder.
   const hint = askable && !rootId ? t('composer.placeholderSyna', { placeholder }) : placeholder
-  const [restored] = useState(() =>
-    draft
-      ? findDraft(draft, [...(mergedDraft?.sources ?? []), ...(mergedDraft?.legacyKeys ?? [])])
-      : null,
-  )
+  const [restored] = useState(() => {
+    if (!draft) return null
+    return mergedDraft ? findMergedDraft(mergedDraft) : findDraft(draft, [])
+  })
   const saved = restored?.draft ?? null
   const attachmentOwner =
     restored && mergedDraft?.sources.includes(restored.source) ? restored.source : conversation.id
@@ -172,13 +172,19 @@ function ComposerEditor({
   const sendingRef = useRef(false)
   const mounted = useRef(false)
   const revision = useRef(0)
+  const commandPrompt = useRef<string | undefined>(undefined)
+  const dismissCommandPrompt = useCallback(() => {
+    if (commandPrompt.current) dismissLine(commandPrompt.current)
+    commandPrompt.current = undefined
+  }, [])
   useLayoutEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
       revision.current += 1
+      dismissCommandPrompt()
     }
-  }, [])
+  }, [dismissCommandPrompt])
   const scheduler = useScheduleSender(conversation, rootId, globalAnchor)
   const slash = useSlashCommands(conversation, rootId)
   const menuCount = useRef(0)
@@ -296,6 +302,7 @@ function ComposerEditor({
 
   const onChange = useCallback(() => {
     revision.current += 1
+    dismissCommandPrompt()
     const blocks = document()
     const markdown = blocksToMarkdown(blocks)
     setEmpty(markdown === '')
@@ -310,7 +317,7 @@ function ComposerEditor({
       sendRealtime({ type: 'typing', conversation_id: conversation.id, thread_root_id: rootId })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, sendRealtime, conversation.id, rootId])
+  }, [editing, sendRealtime, conversation.id, rootId, dismissCommandPrompt])
 
   useEffect(
     () => () => {
@@ -366,12 +373,23 @@ function ComposerEditor({
         onSend({ ...message, body })
         clear()
       }
-      void slash
-        .run(message.body, () => sendPlain())
-        .then((result) => {
-          if (result.kind === 'done' && isCurrent()) clear()
-          else if (result.kind === 'send') sendPlain(result.body)
-        })
+      dismissCommandPrompt()
+      void slash.run(message.body).then((result) => {
+        if (!isCurrent()) return
+        if (result.kind === 'done') clear()
+        else if (result.kind === 'send') sendPlain(result.body)
+        else if (result.kind === 'unknown') {
+          dismissCommandPrompt()
+          commandPrompt.current = addLine({
+            conversationId: conversation.id,
+            threadRootId: rootId,
+            from: '',
+            body: result.feedback,
+            tone: 'problem',
+            action: { label: t('commands.sendAsMessage'), run: sendPlain },
+          })
+        }
+      })
       return
     }
     onSend(message)

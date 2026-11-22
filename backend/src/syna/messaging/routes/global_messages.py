@@ -93,7 +93,9 @@ async def get_global_thread(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> GlobalThread:
-    return await global_messages.thread_info(session, principal, access)
+    result = await global_messages.thread_info(session, principal, access)
+    await session.commit()
+    return result
 
 
 @router.get("/conversations/{conversation_id}/messages", responses=responses(404, 422))

@@ -101,6 +101,7 @@ def visible(
             source.target_visible(principal)
             if targets and hasattr(source, "target_visible")
             else true(),
+            source.delivery_visible(principal) if hasattr(source, "delivery_visible") else true(),
             Notification.source_type == source.name,
             Notification.source_id.in_(source.readable(principal, workspace_id).scalar_subquery()),
         )
@@ -141,6 +142,7 @@ async def recheck_delivery(
     user_id: uuid.UUID,
     notifications: list[Notification],
     shown: dict[uuid.UUID, registry.Rendered],
+    principal: Principal | None = None,
 ) -> dict[uuid.UUID, registry.Rendered]:
     """Hold the recipient's grants through the handoff of the rendered notification."""
     from syna.audiences.models import Audience
@@ -188,7 +190,8 @@ async def recheck_delivery(
         after = await session.execute(placements.order_by(Page.id).with_for_update(read=True))
         if set(after) != before:
             return {}
-    principal = await principal_of_user(session, user_id)
+    if principal is None:
+        principal = await principal_of_user(session, user_id)
     if not await still_valid(session, principal):
         return {}
     current = await render(session, principal, rows)
