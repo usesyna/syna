@@ -54,6 +54,7 @@
   "publicColumns": "Proprietà visibili dei database",
   "databaseView": "Vista {{number}}",
   "scrollDatabase": "Scorri {{name}} orizzontalmente",
+  "openRow": "Apri riga",
   "moreValues_one": "{{count}} altro valore",
   "moreValues_other": "{{count}} altri valori",
   "noRows": "Nessuna riga in questa vista.",

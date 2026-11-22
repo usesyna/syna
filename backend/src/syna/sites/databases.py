@@ -44,6 +44,7 @@ from syna.sites.scope import OpenSite
 LAYOUTS = ("table", "board", "list")
 _SCALARS = frozenset({T.TITLE, T.TEXT, T.NUMBER, T.CHECKBOX, T.DATE, T.PHONE})
 _FILTERS = _SCALARS | OPTION_TYPES
+ROW_DETAIL_VIEW_LIMIT = 32
 ROLLUP_CACHE_SIZE = 1024
 ROLLUP_DISPLAY_VALUES = 5
 ROLLUP_DISPLAY_LENGTH = 160
@@ -395,7 +396,7 @@ async def row_detail(
     databases, schemas, views = await _definitions(session, opened, {database_id})
     renderer = Cells(session, opened)
     detail = SiteRowDetail(columns=[], cells={})
-    for view in views.get(database_id, []):
+    for view in islice(views.get(database_id, []), ROW_DETAIL_VIEW_LIMIT):
         columns = {prop.id: prop for prop in view.columns}
         pending = [
             column
@@ -466,7 +467,11 @@ async def _view_rows(
         renderer.session,
         renderer.reader,
         database,
-        query.QuerySpec(filter=filters, sorts=sorts, use_view_group=False),
+        query.QuerySpec(
+            filter=query.usable_filter(filters, Schema(database.properties)),
+            sorts=sorts,
+            use_view_group=False,
+        ),
     )
     statement = plan.ordered() if row_id is None else plan.matching.where(Page.id == row_id)
     records = await renderer.session.stream(statement, execution_options={"yield_per": 1})

@@ -54,6 +54,7 @@
   "publicColumns": "Visible database properties",
   "databaseView": "View {{number}}",
   "scrollDatabase": "Scroll {{name}} horizontally",
+  "openRow": "Open row",
   "moreValues_one": "{{count}} more value",
   "moreValues_other": "{{count}} more values",
   "noRows": "No rows in this view.",

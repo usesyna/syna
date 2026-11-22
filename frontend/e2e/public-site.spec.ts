@@ -106,6 +106,16 @@ test('publish a project, browse and search anonymously, then withdraw the comple
     },
   })
   expect(resized.ok(), await resized.text()).toBe(true)
+  for (const [name, visible_properties] of [
+    ['Mobile list', ['title', category.id, relation.id]],
+    ['Properties only', [category.id, relation.id]],
+  ] as const) {
+    await created(
+      await request.post(`${databaseApi}/views`, {
+        data: { name, layout: 'list', config: { visible_properties } },
+      }),
+    )
+  }
   const board = await created(
     await request.post(`${api}/whiteboards`, { data: { title: 'Route sketch' } }),
   )
@@ -229,6 +239,25 @@ test('publish a project, browse and search anonymously, then withdraw the comple
       )
       await expect.poll(() => reader.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
       await verifyScroll()
+      await reader.setViewportSize({ width: 1440, height: 900 })
+    })
+    await test.step('show list properties and row links at phone width', async () => {
+      await reader.setViewportSize({ width: 390, height: 844 })
+      const views = reader.getByRole('combobox', { name: 'Database views' })
+      await views.selectOption({ label: 'Mobile list' })
+      const title = reader.getByRole('link', { name: 'Rain jacket', exact: true })
+      const listRow = reader.getByRole('listitem').filter({ has: title })
+      const property = listRow.getByText('Clothing', { exact: true })
+      await expect(property).toBeVisible()
+      await expect(listRow.getByRole('link', { name: /^Talk 1:/ })).toBeVisible()
+      const titleBox = (await title.boundingBox())!
+      expect((await property.boundingBox())!.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height)
+
+      await views.selectOption({ label: 'Properties only' })
+      const rowLink = reader.getByRole('link', { name: 'Open row' })
+      await expect(reader.getByRole('listitem').filter({ has: rowLink })).toContainText('Clothing')
+      await rowLink.click()
+      await expect(reader.getByRole('heading', { level: 1, name: 'Rain jacket' })).toBeVisible()
       await reader.setViewportSize({ width: 1440, height: 900 })
     })
     await nav.getByRole('link', { name: 'Route sketch' }).click()

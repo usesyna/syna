@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { Select } from '@/components/ui/Input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { OptionPill, TypeIcon } from '@/features/databases/components/look'
 import { BOARD_COLUMN_WIDTHS, defaultColumnWidth } from '@/features/databases/model/layout'
@@ -66,6 +67,18 @@ function columnWidth(column: SiteColumn) {
   return Math.max(minimum, column.width ?? defaultColumnWidth(type))
 }
 
+function RowLink({ slug, rowId }: { slug: string; rowId: string }) {
+  const { t } = useTranslation('sites')
+  return (
+    <Link
+      to={sitePath(slug, rowId)}
+      className={cn(VALUE_FOCUS, 'inline-block font-medium underline-offset-2 hover:underline')}
+    >
+      {t('openRow')}
+    </Link>
+  )
+}
+
 function CellValue({
   cells,
   column,
@@ -94,6 +107,7 @@ function CellValue({
     const omitted = publicValues.slice(shown.length)
     const restricted = values.some((cell) => cell.placeholder)
     const compact = !full && limit === 1
+    const moreValues = t('moreValues', { count: omitted.length })
     return (
       <div className={cn('flex min-w-0 items-start gap-1', full && 'flex-wrap')}>
         {shown.map((cell, index) => {
@@ -145,16 +159,43 @@ function CellValue({
           </span>
         )}
         {omitted.length > 0 && (
-          <Tooltip content={omitted.map(name).join(', ')} className="wrap-anywhere">
-            <span
-              tabIndex={0}
-              title={omitted.map(name).join(', ')}
-              aria-label={t('moreValues', { count: omitted.length })}
-              className={cn(CHIP, VALUE_FOCUS, 'shrink-0 text-fg-muted tabular-nums')}
+          <Popover>
+            <PopoverTrigger
+              type="button"
+              aria-label={moreValues}
+              className={cn(
+                CHIP,
+                VALUE_FOCUS,
+                'shrink-0 cursor-pointer text-fg-muted tabular-nums hover:bg-accent-soft hover:text-accent-text',
+              )}
             >
               +{omitted.length}
-            </span>
-          </Tooltip>
+            </PopoverTrigger>
+            <PopoverContent
+              aria-label={moreValues}
+              className="max-h-[min(--spacing(48),var(--radix-popover-content-available-height))] w-56 overflow-y-auto p-1.5"
+            >
+              <ul className="grid gap-0.5 text-xs">
+                {omitted.map((cell, index) => (
+                  <li key={index} className="min-w-0">
+                    {cell.target ? (
+                      <Link
+                        to={sitePath(slug, cell.target)}
+                        className={cn(
+                          VALUE_FOCUS,
+                          'block px-1.5 py-1 wrap-anywhere hover:bg-accent-soft hover:text-accent-text',
+                        )}
+                      >
+                        {name(cell)}
+                      </Link>
+                    ) : (
+                      <span className="block px-1.5 py-1 wrap-anywhere">{name(cell)}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </PopoverContent>
+          </Popover>
         )}
       </div>
     )
@@ -329,6 +370,7 @@ function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: s
                         index === 0 && 'sticky start-0 z-1',
                       )}
                     >
+                      {index === 0 && !title && <RowLink slug={slug} rowId={row.id} />}
                       <CellValue
                         cells={row.cells[column.id] ?? []}
                         column={column}
@@ -383,20 +425,24 @@ function SiteCards({ view, slug, name }: { view: SiteView; slug: string; name: s
                   'min-w-0 text-sm',
                   board
                     ? 'grid gap-1.5 rounded-md border border-border bg-surface px-2.5 py-2 shadow-control hover:border-border-strong'
-                    : 'flex min-h-10 items-center gap-3 px-2 py-1.5 hover:bg-subtle',
+                    : 'flex min-h-10 flex-col gap-x-3 gap-y-1.5 px-2 py-1.5 hover:bg-subtle sm:flex-row sm:items-center',
                 )}
               >
-                {title && (
-                  <div className={cn('flex min-w-0 items-center gap-1.5', !board && 'flex-1')}>
-                    {!board && <FileText aria-hidden className="size-4 shrink-0 text-fg-subtle" />}
-                    <div className="min-w-0 font-semibold">
+                <div className={cn('flex min-w-0 items-center gap-1.5', !board && 'sm:flex-1')}>
+                  {!board && <FileText aria-hidden className="size-4 shrink-0 text-fg-subtle" />}
+                  <div className="min-w-0 font-semibold">
+                    {title ? (
                       <CellValue cells={row.cells[title.id] ?? []} column={title} slug={slug} />
-                    </div>
+                    ) : (
+                      <RowLink slug={slug} rowId={row.id} />
+                    )}
                   </div>
-                )}
+                </div>
                 <dl
                   className={
-                    board ? 'grid min-w-0 gap-1.5' : 'hidden min-w-0 items-center gap-3 sm:flex'
+                    board
+                      ? 'grid min-w-0 gap-1.5'
+                      : 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5'
                   }
                 >
                   {properties.map((column) => {
@@ -408,7 +454,7 @@ function SiteCards({ view, slug, name }: { view: SiteView; slug: string; name: s
                         key={column.id}
                         className={cn(
                           'flex min-w-0 items-center gap-1.5 text-xs',
-                          board ? 'min-h-5' : 'max-w-56',
+                          board ? 'min-h-5' : 'max-w-full sm:max-w-56',
                         )}
                       >
                         <dt

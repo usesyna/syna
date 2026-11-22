@@ -14,7 +14,7 @@ from syna.sites import databases as site_databases
 from syna.sites import render
 
 from .conftest import Actor, Api, World
-from .database_support import add_property, create_database, create_row, update_row
+from .database_support import add_property, create_database, create_row, option_id, update_row
 from .test_page_covers import set_image
 from .test_sharing import (
     allow,
@@ -878,3 +878,86 @@ async def test_relations_and_rollups_stay_within_confirmed_rows_and_visible_colu
     )
     assert narrowed.status_code == 200, narrowed.text
     assert await row_detail() is None
+
+
+async def test_published_row_remains_readable_after_a_filter_option_is_removed(
+    world: World, api: Api
+):
+    await allow(world)
+    editor = world.editor
+    database = await create_database(editor, world.general, level_rank=0)
+    path = f"/databases/{database['id']}"
+    stage = await add_property(editor, database, "Stage", "select", options=[{"name": "Open"}])
+    notes = await add_property(editor, database, "Notes", "text")
+    opened = option_id(stage, "Open")
+    row = await create_row(
+        editor, database, values={stage["id"]: opened, notes["id"]: "Still visible"}
+    )
+    await store(row["id"], paragraph(t("Published row body")))
+    current = (await editor.client.get(path)).json()
+    default = current["views"][0]
+    view = await editor.client.patch(
+        f"/database-views/{default['id']}",
+        json={
+            "filter_revision": default["filter_revision"],
+            "schema_version": current["schema_version"],
+            "config": {
+                "visible_properties": [stage["id"], notes["id"]],
+                "filter": {"property": stage["id"], "operator": "equals", "value": opened},
+            },
+        },
+    )
+    assert view.status_code == 200, view.text
+    await publish(world)
+    changed = await editor.client.patch(
+        f"{path}/properties/{stage['id']}", json={"config": {"options": []}}
+    )
+    assert changed.status_code == 200, changed.text
+
+    response = await api.client().get(f"{PUBLIC}/items/{row['id']}")
+    assert response.status_code == 200, response.text
+    assert "Published row body" in str(response.json()["content"])
+    assert response.json()["row"]["cells"][notes["id"]][0]["text"] == "Still visible"
+
+
+async def test_published_row_membership_queries_are_capped_for_nonmatching_views(
+    world: World, api: Api
+):
+    await allow(world)
+    editor = world.editor
+    database = await create_database(editor, world.general, level_rank=0)
+    path = f"/databases/{database['id']}"
+    row = await create_row(editor, database, "Published row")
+    notes = await add_property(editor, database, "Notes", "text")
+    default = (await editor.client.get(f"{path}/views")).json()[0]
+    changed = await editor.client.patch(
+        f"/database-views/{default['id']}", json={"config": {"visible_properties": ["title"]}}
+    )
+    assert changed.status_code == 200, changed.text
+    for index in range(34):
+        view = await editor.client.post(
+            f"{path}/views",
+            json={
+                "name": f"View {index}",
+                "config": {
+                    "visible_properties": ["title", notes["id"]],
+                    "filter": {"property": "title", "operator": "equals", "value": f"Row {index}"},
+                },
+            },
+        )
+        assert view.status_code == 201, view.text
+    await publish(world)
+    queries = []
+
+    def count_membership(_connection, _cursor, statement, *_):
+        if "JOIN database_rows" in statement:
+            queries.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", count_membership)
+    try:
+        response = await api.client().get(f"{PUBLIC}/items/{row['id']}")
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", count_membership)
+    assert response.status_code == 200, response.text
+    assert response.json()["row"] is None
+    assert 0 < len(queries) <= 32

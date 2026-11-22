@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
@@ -112,17 +113,46 @@ it('shows separate chips, counts only additional public values and keeps placeho
   )
   expect(talk.getByRole('link', { name: 'Math' })).toHaveClass('rounded-xs')
   expect(talk.getByText('Private content').closest('a')).toBeNull()
-  expect(talk.getByText('+1')).toHaveAttribute('title', 'Logic')
+  expect(talk.getByRole('button', { name: '1 more value' })).toHaveTextContent('+1')
   expect(talk.queryByRole('link', { name: 'Logic' })).not.toBeInTheDocument()
   const topic = within(topics as HTMLElement)
   expect(topic.getByText('Science').parentElement).toHaveClass('bg-success-soft')
   expect(topic.getByText('History').parentElement).toHaveClass('rounded-xs')
-  expect(topic.getByText('+2')).toHaveAttribute('title', 'Art, Design')
+  expect(topic.getByRole('button', { name: '2 more values' })).toHaveTextContent('+2')
   for (const placeholder of [team, files]) {
     expect(
       within(placeholder as HTMLElement).getByText('Private content').parentElement,
     ).toHaveClass('rounded-xs')
   }
+})
+
+it('opens published overflow links and keeps a row link when its title column is hidden', async () => {
+  const user = userEvent.setup()
+  table([column('talks', 'Talks', 'relation')], {
+    talks: [
+      cell('Analysis', { target: 'analysis' }),
+      cell('Math', { target: 'math' }),
+      cell('Logic', { target: 'logic' }),
+      cell('Design', { target: 'design' }),
+      cell(null, { placeholder: true }),
+    ],
+  })
+  expect(screen.getByRole('link', { name: 'Open row' })).toHaveAttribute(
+    'href',
+    '/s/conference/speaker',
+  )
+  const trigger = screen.getByRole('button', { name: '2 more values' })
+  trigger.focus()
+  await user.keyboard('{Enter}')
+  const popover = within(screen.getByRole('dialog', { name: '2 more values' }))
+  expect(popover.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+    '/s/conference/logic',
+    '/s/conference/design',
+  ])
+  expect(popover.queryByText('Private content')).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(trigger).toHaveFocus()
 })
 
 it('shows all public values and links on the row page', () => {
