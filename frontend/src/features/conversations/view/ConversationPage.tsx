@@ -5,10 +5,12 @@ import { paths } from '@/lib/paths'
 export function ConversationPage() {
   const { conversationId } = useParams()
   const reply = useMatch('/w/:workspace/c/:conversationId/t/:messageId')?.params.messageId
-  const search = new URLSearchParams(useLocation().search)
+  const { search: query, state } = useLocation()
+  const search = new URLSearchParams(query)
   return (
     <Navigate
       replace
+      state={state}
       to={paths.messageThread(conversationId!, {
         reply,
         message: search.get('message') ?? undefined,

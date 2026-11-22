@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import type { Schemas } from '@/api/client'
 import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
@@ -12,6 +12,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useFileDrag } from '@/features/files/FileDrop'
+import { useSetRead } from '@/features/notifications/api'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { ToolPage } from '@/features/shell/ToolPage'
 import { cn } from '@/lib/cn'
@@ -75,6 +76,18 @@ export function ConversationView({
   const { t } = useTranslation('conversations')
   const { t: tCommon } = useTranslation()
   const navigate = useNavigate()
+  const { key: navigationKey, state: navigationState } = useLocation()
+  const reminderId = (navigationState as { reminderId?: string } | null)?.reminderId
+  const { mutate: setRead } = useSetRead()
+  const acknowledged = useRef<string | null>(null)
+  const onTargetShown = useCallback(
+    (id: string) => {
+      if (!reminderId || id !== target || acknowledged.current === navigationKey) return
+      acknowledged.current = navigationKey
+      setRead({ id: reminderId, read: true })
+    },
+    [navigationKey, reminderId, setRead, target],
+  )
   const notify = useToast()
   const queryClient = useQueryClient()
   const workspace = useCurrentWorkspace()
@@ -126,7 +139,8 @@ export function ConversationView({
     [setSearching, setProfile],
   )
   const [announcement, setAnnouncement] = useState('')
-  const [pendingTarget, setPendingTarget] = useState<string | null>(target)
+  const timelineTarget = threadId ? null : target
+  const [pendingTarget, setPendingTarget] = useState(timelineTarget)
   const [missingTarget, setMissingTarget] = useState(false)
   const title = conversationTitle(conversation, people, t)
   // A direct conversation with someone who paused notifications says so above the composer.
@@ -167,10 +181,10 @@ export function ConversationView({
   })
 
   // A new link to a message: look for it again.
-  const [linked, setLinked] = useState(target)
-  if (linked !== target) {
-    setLinked(target)
-    setPendingTarget(target)
+  const [linked, setLinked] = useState(timelineTarget)
+  if (linked !== timelineTarget) {
+    setLinked(timelineTarget)
+    setPendingTarget(timelineTarget)
     setMissingTarget(false)
   }
   useEffect(() => {
@@ -485,7 +499,11 @@ export function ConversationView({
               loadNewer={timeline.loadNewer}
               loadLatest={timeline.loadLatest}
               target={pendingTarget}
-              onTargetShown={() => setPendingTarget(null)}
+              onTargetShown={() => {
+                const message = timeline.query.data?.items.find((item) => item.id === pendingTarget)
+                if (message && !message.withheld && !message.deleted_at) onTargetShown(message.id)
+                setPendingTarget(null)
+              }}
               start={intro}
               footer={
                 <TypingLine
@@ -678,6 +696,7 @@ export function ConversationView({
                 global={{ anchor, sourceKey, writable: thread.writable }}
                 context={context}
                 onClose={closeThread}
+                onTargetShown={onTargetShown}
                 target={target}
               />
             </Suspense>

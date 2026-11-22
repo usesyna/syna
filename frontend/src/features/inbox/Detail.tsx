@@ -18,7 +18,6 @@ import { dueDay } from '@/features/home/feed'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useShortcuts } from '@/features/memories/keys'
 import type { useMemoryItem } from '@/features/memories/api'
-import { useSetRead } from '@/features/notifications/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { formatDate, formatRelative } from '@/lib/format'
 import { paths } from '@/lib/paths'
@@ -180,7 +179,6 @@ export function Detail({
   const { t, i18n } = useTranslation('inbox')
   const label = useWorkspaceLabel()
   const day = entry.kind === 'task' && dueDay(entry.row)
-  const read = useSetRead()
   const reminder =
     entry.kind === 'people' && entry.notice.kind === 'message_reminder' ? entry.notice : null
   return (
@@ -235,7 +233,7 @@ export function Detail({
             <Link
               data-navigation-intent
               to={entry.href}
-              onClick={reminder ? () => read.mutate({ id: reminder.id, read: true }) : undefined}
+              state={reminder ? { reminderId: reminder.id } : undefined}
             >
               {t(reminder ? 'openMessage' : 'open')}
               <ArrowUpRight aria-hidden />

@@ -141,6 +141,7 @@
     "title": "Remind me",
     "description": "A private reminder will appear in your notifications at the time you choose.",
     "when": "Remind me at",
+    "preview": "Will remind you at {{when}}.",
     "future": "Choose a time in the future.",
     "unavailable": "This message is no longer available.",
     "confirm": "Set reminder",

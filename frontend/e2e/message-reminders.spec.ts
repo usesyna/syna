@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { addMember, createWorkspace, signInAdmin, signedIn } from './support'
 
-test('reminds only the reader about a reply and opens that exact reply from Inbox', async ({
+test('keeps a reminder unread until its exact reply opens after a retry', async ({
   browser,
   request,
 }) => {
@@ -71,25 +71,38 @@ test('reminds only the reader about a reply and opens that exact reply from Inbo
     params: { workspace_id: workspace.id },
   })
   expect((await authorNotices.json()).items).toEqual([])
+  const unreadNotices = async () => {
+    const response = await context.request.get('/api/v1/notifications', {
+      params: { workspace_id: workspace.id, unread: true },
+    })
+    expect(response.ok()).toBeTruthy()
+    return (await response.json()).items
+  }
 
   // A fresh thread load returns only the last reply, as with a long thread.
   await page.reload()
-  await page.route(`**/api/v1/messages/${rootId}/thread?*`, (route) => {
+  let failOnce = true
+  await page.route(`**/api/v1/messages/${rootId}/thread?*`, async (route) => {
     const url = new URL(route.request().url())
+    if (url.searchParams.get('around') === replyId && failOnce) {
+      failOnce = false
+      await route.fulfill({ status: 503, json: { message: 'Temporarily unavailable' } })
+      return
+    }
     url.searchParams.set('limit', '1')
     return route.continue({ url: url.toString() })
-  })
-  const around = page.waitForResponse((response) => {
-    const url = new URL(response.url())
-    return (
-      url.pathname.endsWith(`/messages/${rootId}/thread`) &&
-      url.searchParams.get('around') === replyId
-    )
   })
   const openMessage = main.getByRole('link', { name: 'Open message' })
   await expect(openMessage).toHaveAttribute('href', `${thread}?message=${replyId}`)
   await openMessage.click()
-  expect((await around).ok()).toBeTruthy()
+  const retry = page.getByRole('button', { name: 'Try again' })
+  await expect(retry).toBeVisible()
+  await expect(row).toHaveCount(0)
+  await expect(
+    page.getByText("That message isn't here anymore, or you can't read it."),
+  ).toHaveCount(0)
+  expect(await unreadNotices()).toMatchObject([{ kind: 'message_reminder', read_at: null }])
+  await retry.click()
   await expect(page).toHaveURL(
     (url) =>
       url.searchParams.get('message') === replyId &&
@@ -99,6 +112,7 @@ test('reminds only the reader about a reply and opens that exact reply from Inbo
   )
   await expect(row).toHaveClass(/bg-secondary-soft/)
   await expect(row).toBeInViewport()
+  await expect.poll(unreadNotices).toEqual([])
   await page.getByRole('button', { name: 'Show newer replies' }).click()
   await expect(page.getByText('A later reply', { exact: true })).toBeVisible()
   await context.close()

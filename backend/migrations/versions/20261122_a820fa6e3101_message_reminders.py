@@ -26,4 +26,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("Message reminders require a forward migration")
+    op.execute("LOCK TABLE message_reminders IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM message_reminders) THEN
+                RAISE EXCEPTION
+                    'Deliver or cancel all pending message reminders before downgrading';
+            END IF;
+        END
+        $$
+        """)
+    op.drop_table("message_reminders")

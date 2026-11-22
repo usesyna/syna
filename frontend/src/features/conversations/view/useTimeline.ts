@@ -195,21 +195,19 @@ export function useThread(rootId: string | undefined) {
   }, [queryClient, key, rootId])
   const loadAround = useCallback(
     async (messageId: string, signal: AbortSignal): Promise<boolean> => {
-      try {
-        const thread = await fetchThread(rootId!, { around: messageId }, signal)
-        if (
-          signal.aborted ||
-          !thread.replies.some((reply) => reply.id === messageId && !reply.withheld)
+      const thread = await fetchThread(rootId!, { around: messageId }, signal)
+      if (
+        signal.aborted ||
+        !thread.replies.some(
+          (reply) => reply.id === messageId && !reply.withheld && !reply.deleted_at,
         )
-          return false
-        queryClient.setQueryData<ThreadState>(key, (current) => ({
-          ...threadFrom(thread),
-          items: [...thread.replies, ...(current?.items.filter((item) => item.outgoing) ?? [])],
-        }))
-        return true
-      } catch {
+      )
         return false
-      }
+      queryClient.setQueryData<ThreadState>(key, (current) => ({
+        ...threadFrom(thread),
+        items: [...thread.replies, ...(current?.items.filter((item) => item.outgoing) ?? [])],
+      }))
+      return true
     },
     [queryClient, key, rootId],
   )

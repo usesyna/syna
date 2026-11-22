@@ -23,12 +23,15 @@ from syna.models import include_name
 
 from .conftest import BACKEND_DIR, World, wait_for_waiters
 from .database_support import create_database, create_row
+from .messaging import create_channel, post
 from .migration_support import FORMS_REVISION, historical_downgrade, run_migration
 from .test_sharing import allow, page, publish
 
 DEPENDENCY_REVISION = "b14988f9832e"
 DEPENDENCY_PARENT = "293f75cd8af6"
 PUBLIC_SITES = "6ef935ec145b"
+REMINDERS_REVISION = "a820fa6e3101"
+REMINDERS_PARENT = "73a8da5c18b4"
 
 INSERT_SITE = text("""
     INSERT INTO public_sites (
@@ -37,6 +40,45 @@ INSERT_SITE = text("""
     VALUES (:project, :slug, 'Handbook', 'light', 0, '[]', now())
 """)
 RENAME_SITE = text("UPDATE public_sites SET slug = 'new-handbook' WHERE slug = 'handbook'")
+
+
+@pytest.mark.parametrize("pending", [False, True], ids=["empty", "pending"])
+async def test_reminder_migration_downgrade(world: World, db: AsyncSession, pending: bool) -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    if pending:
+        channel = await create_channel(world.owner, world.general, "reminders", level_rank=0)
+        message = await post(world.owner, channel, "Remember this")
+        await db.execute(
+            text("""
+                INSERT INTO message_reminders (user_id, message_id, due_at)
+                VALUES (:user_id, :message_id, now() + interval '1 hour')
+                """),
+            {"user_id": world.owner.id, "message_id": message["id"]},
+        )
+        await db.commit()
+
+    try:
+        if pending:
+            with pytest.raises(DBAPIError, match="Deliver or cancel all pending message reminders"):
+                await asyncio.to_thread(command.downgrade, config, REMINDERS_PARENT)
+            async with engine.connect() as connection:
+                assert (
+                    await connection.scalar(text("SELECT version_num FROM alembic_version"))
+                    == REMINDERS_REVISION
+                )
+                assert await connection.scalar(text("SELECT count(*) FROM message_reminders")) == 1
+        else:
+            await asyncio.to_thread(command.downgrade, config, REMINDERS_PARENT)
+            async with engine.connect() as connection:
+                assert (
+                    await connection.scalar(text("SELECT version_num FROM alembic_version"))
+                    == REMINDERS_PARENT
+                )
+                assert (
+                    await connection.scalar(text("SELECT to_regclass('message_reminders')")) is None
+                )
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def test_first_site_migration_reserves_addresses_before_upgrade(

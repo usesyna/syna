@@ -255,7 +255,6 @@ export function MessageList({
     if (target) {
       scrollToRow(target, 'center')
       setHighlight(target)
-      onTargetShown()
       atBottom.current = false
     } else if (saved && saved !== 'bottom' && restoreAnchor(saved)) {
       atBottom.current = false
@@ -279,8 +278,7 @@ export function MessageList({
     atBottom.current = false
     scrollToRow(target, 'center')
     setHighlight(target)
-    onTargetShown()
-  }, [target, indexOf, scrollToRow, onTargetShown])
+  }, [target, indexOf, scrollToRow])
 
   useEffect(() => {
     if (!highlight) return
@@ -422,6 +420,15 @@ export function MessageList({
 
   const items = virtualizer.getVirtualItems()
   const lastMessageKey = [...rows].reverse().find((row) => row.kind === 'message')?.key
+  useLayoutEffect(() => {
+    if (
+      target &&
+      highlight === target &&
+      contentRef.current?.querySelector(`[data-message-id="${target}"]`)
+    ) {
+      onTargetShown()
+    }
+  }, [highlight, items, onTargetShown, target])
 
   return (
     <div className="relative min-h-0 flex-1">

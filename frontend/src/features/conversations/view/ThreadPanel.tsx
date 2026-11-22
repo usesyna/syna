@@ -1,7 +1,7 @@
 import { Bell, BellOff, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api } from '@/api/client'
+import { api, isApiError } from '@/api/client'
 import { useWorkspaces } from '@/api/hooks'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
 import { useConversation } from '../api'
@@ -35,6 +35,7 @@ export function ThreadPanel({
   context,
   onClose,
   target,
+  onTargetShown,
   global,
 }: {
   conversation: Conversation
@@ -42,6 +43,7 @@ export function ThreadPanel({
   context: RowContext
   onClose: () => void
   target?: string | null
+  onTargetShown: (id: string) => void
   global: GlobalReply
 }) {
   const source = useThread(rootId).query.data?.root.conversation_id
@@ -59,6 +61,7 @@ export function ThreadPanel({
           context={context}
           onClose={onClose}
           target={target}
+          onTargetShown={onTargetShown}
           global={global}
         />
       </WorkspaceScope>
@@ -73,6 +76,7 @@ export function ThreadPanel({
       context={context}
       onClose={onClose}
       target={target}
+      onTargetShown={onTargetShown}
       global={global}
     />
   )
@@ -84,6 +88,7 @@ function ReplyThread({
   context: parentContext,
   onClose,
   target,
+  onTargetShown,
   global,
 }: {
   conversation: Conversation
@@ -91,6 +96,7 @@ function ReplyThread({
   context: RowContext
   onClose: () => void
   target?: string | null
+  onTargetShown: (id: string) => void
   global: GlobalReply
 }) {
   const { t } = useTranslation('conversations')
@@ -99,7 +105,9 @@ function ReplyThread({
   const context = { ...parentContext, conversation, actions }
   const { query, loadOlder, loadNewer, loadAround } = useThread(rootId)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [missingTarget, setMissingTarget] = useState<string | null>(null)
+  const [lookup, setLookup] = useState<
+    { id: string; kind: 'missing' } | { id: string; kind: 'error'; error: unknown } | null
+  >(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const composer = useRef<ComposerHandle | null>(null)
   const title =
@@ -109,12 +117,13 @@ function ReplyThread({
   const thread = query.data
   const count = thread?.items.length ?? 0
   const loaded = Boolean(thread)
-  const targetLoaded =
-    target === rootId ||
-    Boolean(
-      thread?.items.some((reply) => reply.id === target && !reply.withheld && !reply.deleted_at),
-    )
-  const locatingTarget = Boolean(target && !targetLoaded && missingTarget !== target)
+  const targetMessage =
+    target === rootId ? thread?.root : thread?.items.find((reply) => reply.id === target)
+  const targetLoaded = Boolean(
+    targetMessage && !targetMessage.withheld && !targetMessage.deleted_at,
+  )
+  const targetLookup = lookup?.id === target ? lookup : null
+  const locatingTarget = Boolean(target && !targetLoaded && !targetLookup)
   const workspace = useCurrentWorkspace()
   // The replies cite pages and memories too (an answer of Syna, its sources): resolved here.
   const targets = useMemo(() => (thread ? targetsOf([thread.root, ...thread.items]) : []), [thread])
@@ -126,24 +135,36 @@ function ReplyThread({
   }, [rootId, count])
 
   useEffect(() => {
-    if (!target || targetLoaded || !loaded || query.isFetching) return
+    if (!target || !locatingTarget || !loaded || query.isFetching) return
     const controller = new AbortController()
-    void loadAround(target, controller.signal).then((found) => {
-      if (!controller.signal.aborted) setMissingTarget(found ? null : target)
-    })
+    const missing = () => setLookup({ id: target, kind: 'missing' })
+    void loadAround(target, controller.signal).then(
+      (found) => {
+        if (!found && !controller.signal.aborted) missing()
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return
+        if (isApiError(error, 404) || isApiError(error, 403)) missing()
+        else setLookup({ id: target, kind: 'error', error })
+      },
+    )
     return () => controller.abort()
-  }, [loadAround, loaded, query.isFetching, target, targetLoaded])
+  }, [loadAround, loaded, locatingTarget, query.isFetching, target])
 
   // New replies scroll into view; the first time, the end of the thread shows.
   useLayoutEffect(() => {
     const element = scrollRef.current
     if (!element) return
     if (target) {
-      element.querySelector(`[data-message-id="${target}"]`)?.scrollIntoView({ block: 'center' })
+      const row = targetLoaded && element.querySelector(`[data-message-id="${target}"]`)
+      if (row) {
+        row.scrollIntoView({ block: 'center' })
+        onTargetShown(target)
+      }
       return
     }
     element.scrollTop = element.scrollHeight
-  }, [count, target, targetLoaded, questions.length])
+  }, [count, onTargetShown, query.isError, target, targetLoaded, questions.length])
 
   return (
     <MessageReferencesProvider workspace={workspace} targets={targets}>
@@ -180,7 +201,9 @@ function ReplyThread({
           <LoadError error={query.error} onRetry={() => void query.refetch()} />
         ) : !thread ? null : (
           <>
-            {target && missingTarget === target && !targetLoaded ? (
+            {!targetLoaded && targetLookup?.kind === 'error' ? (
+              <LoadError error={targetLookup.error} onRetry={() => setLookup(null)} />
+            ) : !targetLoaded && targetLookup?.kind === 'missing' ? (
               <p role="status" className="pb-3 text-sm text-fg-muted">
                 {t('list.targetMissing')}
               </p>

@@ -141,6 +141,7 @@
     "title": "Ricordamelo",
     "description": "All’orario scelto riceverai un promemoria privato nelle notifiche.",
     "when": "Ricordamelo il",
+    "preview": "Riceverai il promemoria alle {{when}}.",
     "future": "Scegli una data e un’ora future.",
     "unavailable": "Questo messaggio non è più disponibile.",
     "confirm": "Imposta promemoria",
