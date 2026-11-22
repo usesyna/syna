@@ -259,7 +259,7 @@ async def sources_for_update(
     return await sources(session, principal, anchor)
 
 
-def _live_participants(principal: Principal):
+def _live_participants(principal: Principal, *, merged: bool):
     active = (
         permissions.workspace_members_with_access(
             Conversation.workspace_id, guests=True, verified_users=_verified_participants(principal)
@@ -276,7 +276,22 @@ def _live_participants(principal: Principal):
         .correlate(Conversation)
         .scalar_subquery()
     )
-    return active == func.cardinality(Conversation.participant_ids)
+    all_listed_active = active == func.cardinality(Conversation.participant_ids)
+    if merged:
+        return all_listed_active
+    members = (
+        select(func.count())
+        .select_from(ConversationMember)
+        .where(ConversationMember.conversation_id == Conversation.id)
+        .correlate(Conversation)
+        .scalar_subquery()
+    )
+    # Workspace departure removes the membership. A group with one source can
+    # continue with its remaining members.
+    return or_(
+        and_(Conversation.kind == ConversationKind.GROUP, members >= 2, active == members),
+        and_(Conversation.kind == ConversationKind.DIRECT, all_listed_active),
+    )
 
 
 async def write_target(
@@ -306,7 +321,7 @@ async def write_target(
             Conversation.id.in_([a.conversation.id for a in allowed]),
             Conversation.id.in_(readable_ids(principal)),
             Conversation.archived_at.is_(None),
-            _live_participants(principal),
+            _live_participants(principal, merged=len(allowed) > 1),
         )
         .order_by(latest.desc().nulls_last(), Workspace.created_at, Workspace.id, Conversation.id)
         .limit(1)
@@ -979,7 +994,8 @@ async def lock_write_target(
                         conversation.direct_key != key
                         or not await session.scalar(
                             select(Conversation.id).where(
-                                Conversation.id == conversation.id, _live_participants(principal)
+                                Conversation.id == conversation.id,
+                                _live_participants(principal, merged=len(allowed) > 1),
                             )
                         )
                     )

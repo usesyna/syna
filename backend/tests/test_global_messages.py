@@ -643,7 +643,7 @@ async def test_password_delivery_uses_its_readable_sources_with_sso_also_active(
     assert all(frame["type"] != "notification.created" for frame in frames["sso"])
 
 
-async def test_group_without_a_source_all_listed_participants_can_read_is_read_only(world):
+async def test_remaining_group_members_can_send_after_workspace_departure(world):
     group = await open_direct(world.owner, world.acme, world.admin, world.editor)
     client = world.owner.client
     assert (
@@ -652,13 +652,13 @@ async def test_group_without_a_source_all_listed_participants_can_read_is_read_o
 
     for remaining in (world.owner, world.admin):
         result = await data(await remaining.client.get(thread(group)))
-        assert not result["writable"]
+        assert result["writable"]
         assert not result["needs_destination"]
     result = await data(
         await world.admin.client.post(f"{thread(group)}/messages", json={"body": "Still a group"}),
-        409,
+        201,
     )
-    assert result["code"] == "conversation.read_only"
+    assert result["conversation_id"] == group["id"]
     assert (await world.editor.client.get(thread(group))).status_code in (401, 404)
 
 
