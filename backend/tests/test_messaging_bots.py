@@ -17,7 +17,7 @@ from syna.messaging import tasks
 from .bot_support import add_bot, bot_post, bot_stream, bot_token, install_bot
 from .conftest import Actor, Api, Streams, World
 from .messaging import add_member, create_channel, open_direct, post
-from .route_walk import api_routes
+from .route_walk import MEMBER_FORM_AND_SITE_ROUTES, PUBLIC_FORM_AND_SITE_ROUTES, api_routes
 
 
 @pytest.fixture
@@ -100,6 +100,11 @@ async def test_a_bot_token_is_refused_everywhere_but_its_conversations(
         path = route.url(values)
         body = {"json": {}} if route.method in ("POST", "PUT", "PATCH") else {}
         response = await client.request(route.method, path, **body)
+        if (route.method, route.path) in PUBLIC_FORM_AND_SITE_ROUTES:
+            assert response.status_code in (200, 201, 204, 404, 422), (path, response.text)
+            public = await anonymous.request(route.method, path, **body)
+            assert (response.status_code, response.content) == (public.status_code, public.content)
+            continue
         if response.status_code < 400:
             accepted.append(route.endpoint.__name__)
             public = await anonymous.request(route.method, path, **body)
@@ -141,6 +146,7 @@ async def test_a_bot_token_is_refused_everywhere_but_its_conversations(
         ("POST", "/workspaces/{workspace_id}/emoji"),
         ("DELETE", "/workspaces/{workspace_id}/emoji/{emoji_id}"),
     }
+    for_people |= MEMBER_FORM_AND_SITE_ROUTES
     assert for_people <= held_back, for_people - held_back
 
     # The same routes with a conversation it is not in.

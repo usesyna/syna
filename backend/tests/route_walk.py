@@ -13,6 +13,32 @@ from fastapi.routing import APIRoute, iter_route_contexts
 
 from syna.main import app
 
+PUBLIC_FORM_AND_SITE_ROUTES = {
+    ("GET", "/public/forms/{token}"),
+    ("POST", "/public/forms/{token}/submissions"),
+    ("GET", "/public/sites/{slug}"),
+    ("GET", "/public/sites/{slug}/items/{item_id}"),
+    ("GET", "/public/sites/{slug}/search"),
+    ("GET", "/public/sites/{slug}/attachments/{attachment_id}"),
+    ("POST", "/public/sites/{slug}/visits"),
+    ("GET", "/public/sites/check/s/{path}"),
+}
+
+MEMBER_FORM_AND_SITE_ROUTES = {
+    ("GET", "/databases/{database_id}/forms/{view_id}"),
+    ("PUT", "/databases/{database_id}/forms/{view_id}"),
+    ("PATCH", "/databases/{database_id}/forms/{view_id}/accepting"),
+    ("GET", "/databases/{database_id}/forms/{view_id}/public-preview"),
+    ("POST", "/databases/{database_id}/forms/{view_id}/public-link"),
+    ("DELETE", "/databases/{database_id}/forms/{view_id}/public-link"),
+    ("GET", "/database-forms/{view_id}"),
+    ("POST", "/database-forms/{view_id}/submissions"),
+    ("GET", "/projects/{project_id}/site"),
+    ("POST", "/projects/{project_id}/site/preview"),
+    ("PUT", "/projects/{project_id}/site"),
+    ("DELETE", "/projects/{project_id}/site"),
+}
+
 
 @dataclass(frozen=True)
 class Route:

@@ -609,6 +609,8 @@ async def test_a_request_chosen_to_end_a_deadlock_answers_a_retryable_conflict(
     projects, tasks, relation, _ = await two_databases(world)
     alpha = await create_row(world.editor, projects, "Alpha")
     task = await create_row(world.editor, tasks, "Task")
+    # Give the API transaction time to detect the cycle and become its victim.
+    await db.execute(text("SET LOCAL deadlock_timeout = '10s'"))
     # Another transaction holds the related row, as a type change of the other side does.
     await db.execute(
         text("SELECT 1 FROM database_rows WHERE id = :id FOR UPDATE"), {"id": alpha["id"]}
@@ -621,6 +623,7 @@ async def test_a_request_chosen_to_end_a_deadlock_answers_a_retryable_conflict(
         )
     )
     await wait_until_blocked(linking)
+    assert not linking.done()
     # ... and then waits for the database of the row being written: a deadlock.
     await db.execute(text("SELECT 1 FROM databases WHERE id = :id FOR UPDATE"), {"id": tasks["id"]})
     response = await linking

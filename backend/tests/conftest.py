@@ -299,6 +299,15 @@ async def check_error_body(response: Response) -> None:
     if response.status_code < 400:
         return
     await response.aread()
+    if (
+        response.status_code == 404
+        and response.request.method == "GET"
+        and response.request.url.path.startswith("/api/v1/public/sites/check/s/")
+    ):
+        # The web server forwards this HTML fallback for unavailable published pages.
+        assert response.headers["content-type"].startswith("text/html")
+        assert response.text.startswith("<!doctype html>")
+        return
     body = response.json()
     assert isinstance(body.get("code"), str), (response.url, body)
     assert body["code"], (response.url, body)

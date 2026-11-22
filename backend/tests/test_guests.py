@@ -22,7 +22,7 @@ from syna.messaging.models import Conversation, ConversationMember
 from .bot_support import install_bot
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 from .messaging import add_member, create_channel, my_conversations, open_direct, post
-from .route_walk import api_routes
+from .route_walk import MEMBER_FORM_AND_SITE_ROUTES, PUBLIC_FORM_AND_SITE_ROUTES, api_routes
 
 
 async def invite_guest(
@@ -118,7 +118,7 @@ def test_the_routes_open_to_guests_are_exactly_the_allow_list() -> None:
 
 
 async def test_a_guest_reaches_nothing_beyond_the_allow_list(
-    api: Api, world: World, channel: dict, guest: Actor
+    api: Api, world: World, channel: dict, guest: Actor, anonymous
 ) -> None:
     page = await world.editor.client.post(f"/projects/{world.general}/pages", json={"title": "Q"})
     assert page.status_code == 201, page.text
@@ -135,16 +135,28 @@ async def test_a_guest_reaches_nothing_beyond_the_allow_list(
     }
     refused: list[tuple[str, str, int]] = []
     succeeded: list[tuple[str, str, int]] = []
+    member_only = set()
     for route in api_routes():
         if _allowed(route.method, route.path):
             continue
         body = {"json": {}} if route.method in ("POST", "PUT", "PATCH") else {}
-        response = await guest.client.request(route.method, route.url(values), **body)
+        url = route.url(values)
+        response = await guest.client.request(route.method, url, **body)
         outcome = (route.method, route.path, response.status_code)
-        (succeeded if response.status_code < 400 else refused).append(outcome)
         assert response.status_code < 500, outcome
+        key = (route.method, route.path)
+        if key in PUBLIC_FORM_AND_SITE_ROUTES:
+            public = await anonymous.request(route.method, url, **body)
+            assert (response.status_code, response.content) == (public.status_code, public.content)
+            continue
+        if key in MEMBER_FORM_AND_SITE_ROUTES:
+            assert response.status_code == 403, outcome
+            assert response.json()["code"] == "permission.guest_not_allowed", outcome
+            member_only.add(key)
+        (succeeded if response.status_code < 400 else refused).append(outcome)
     assert not succeeded, succeeded
     assert len(refused) > 100
+    assert member_only == MEMBER_FORM_AND_SITE_ROUTES
     # What bots, their tokens, events and commands and webhooks are managed with.
     managing = {
         (method, path)
