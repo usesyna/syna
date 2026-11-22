@@ -211,7 +211,7 @@ async def search_public_site(
         if not needle:
             return []
         boards = SearchBoards(session, opened, needle)
-        cells = databases.Cells(session, opened)
+        cells = databases.Cells(session, opened, for_search=True)
         results = []
         for key, node in opened.nodes.items():
             if node.kind == "whiteboard":

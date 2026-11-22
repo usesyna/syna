@@ -370,6 +370,63 @@ async def test_rollup_cache_evicts_old_targets_and_keeps_only_short_display_valu
     assert cell["text"] == ", ".join([prefix + "…"] * site_databases.ROLLUP_DISPLAY_VALUES + ["…"])
 
 
+async def test_search_finds_rollup_values_beyond_the_display_limits(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    orders = await create_database(editor, world.general, "Orders", level_rank=0)
+    inputs = await create_database(editor, world.general, "Items", level_rank=0)
+    details = await add_property(editor, inputs, "Details", "text")
+    prefix = "x" * 160
+    values = [
+        f"{prefix} FartherDown",
+        "Two",
+        "Three",
+        "Four",
+        "Five",
+        f"SixthValue {'x' * 3_900} BeyondSearchLimit",
+    ]
+    targets = [
+        (await create_row(editor, inputs, values={details["id"]: value}))["id"] for value in values
+    ]
+    relation = await add_property(editor, orders, "Items", "relation", database_id=inputs["id"])
+    rollup = await add_property(
+        editor,
+        orders,
+        "Details summary",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=details["id"],
+        function="show_original",
+    )
+    await create_row(editor, orders, values={relation["id"]: targets})
+    database = (await editor.client.get(f"/databases/{inputs['id']}")).json()
+    view = database["views"][0]
+    filtered = await editor.client.patch(
+        f"/database-views/{view['id']}",
+        json={
+            "config": {"filter": {"property": "title", "operator": "equals", "value": "Other"}},
+            "filter_revision": view["filter_revision"],
+            "schema_version": database["schema_version"],
+        },
+    )
+    assert filtered.status_code == 200, filtered.text
+    await publish(world)
+
+    anon = api.client()
+    for term in ("FartherDown", "SixthValue"):
+        found = await anon.get(f"{PUBLIC}/search", params={"q": term})
+        assert found.status_code == 200, found.text
+        assert [result["id"] for result in found.json()] == [orders["id"]], term
+    capped = await anon.get(f"{PUBLIC}/search", params={"q": "BeyondSearchLimit"})
+    assert capped.status_code == 200, capped.text
+    assert capped.json() == []
+
+    response = await anon.get(f"{PUBLIC}/items/{orders['id']}")
+    assert response.status_code == 200, response.text
+    cell = response.json()["views"][0]["groups"][0]["rows"][0]["cells"][rollup["id"]][0]
+    assert cell["text"] == f"{prefix[:-1]}…, Two, Three, Four, Five, …"
+
+
 async def test_site_does_not_expose_edits_to_unpublished_fields(world: World, api: Api):
     await allow(world)
     editor = world.editor

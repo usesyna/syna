@@ -2,10 +2,11 @@
 
 import uuid
 from collections import OrderedDict, defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import aclosing
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import islice
 from typing import Any
 
 from sqlalchemy import select
@@ -45,6 +46,8 @@ _FILTERS = _SCALARS | OPTION_TYPES
 ROLLUP_CACHE_SIZE = 1024
 ROLLUP_DISPLAY_VALUES = 5
 ROLLUP_DISPLAY_LENGTH = 160
+ROLLUP_SEARCH_VALUES = 50
+ROLLUP_SEARCH_LENGTH = 4_000
 
 
 def _columns(schema: Schema, config: dict) -> list[Property]:
@@ -83,7 +86,19 @@ def _short_display(value: Value) -> str:
     return text
 
 
-def _rollup_partial(function: str, value: Value) -> Value:
+def _search_values(values: Iterable[Value]) -> list[str]:
+    remaining = ROLLUP_SEARCH_LENGTH
+    shown = []
+    for value in islice(values, ROLLUP_SEARCH_VALUES):
+        text = format_value(value)[:remaining]
+        shown.append(text)
+        remaining -= len(text) + 2  # Include the separator before the next value.
+        if remaining <= 0:
+            break
+    return shown
+
+
+def _rollup_partial(function: str, value: Value, *, for_search: bool) -> Value:
     if function in ("count_unique", "show_original"):
         present = aggregate("show_original", [value])
         assert isinstance(present, list)
@@ -94,6 +109,8 @@ def _rollup_partial(function: str, value: Value) -> Value:
                     for item in present
                 }
             )
+        if for_search:
+            return _search_values(present)
         return [_short_display(item) for item in present[: ROLLUP_DISPLAY_VALUES + 1]]
     if function == "percent_checked":
         if not isinstance(value, bool):
@@ -103,9 +120,12 @@ def _rollup_partial(function: str, value: Value) -> Value:
 
 
 class Cells:
-    def __init__(self, session: AsyncSession, opened: OpenSite) -> None:
+    def __init__(
+        self, session: AsyncSession, opened: OpenSite, *, for_search: bool = False
+    ) -> None:
         self.session = session
         self.opened = opened
+        self.for_search = for_search
         self.reader = Reader(
             project_id=opened.site.project_id,
             level_rank=opened.site.level_rank,
@@ -174,7 +194,10 @@ class Cells:
             return hidden
         self.computer.charge(sum(len(value) for value in values if isinstance(value, list)))
         if function == "show_original":
-            shown = [item for part in values for item in part][: ROLLUP_DISPLAY_VALUES + 1]
+            items = (item for part in values if isinstance(part, list) for item in part)
+            if self.for_search:
+                return SiteCell(text=format_value(_search_values(items)))
+            shown = list(islice(items, ROLLUP_DISPLAY_VALUES + 1))
             if len(shown) > ROLLUP_DISPLAY_VALUES:
                 shown[-1] = "…"
             return SiteCell(text=format_value(shown))
@@ -198,7 +221,9 @@ class Cells:
         missing = ids - values.keys()
         if prop.type == T.TITLE:
             for key in missing:
-                values[key] = _rollup_partial(function, self.opened.entries[key].node.title)
+                values[key] = _rollup_partial(
+                    function, self.opened.entries[key].node.title, for_search=self.for_search
+                )
         elif missing:
             records = await self.session.stream(
                 rows_select(prop.id).where(
@@ -216,7 +241,7 @@ class Cells:
                     value = await self.computer._stored_value(row_from(record), prop)
                     items = len(value) if isinstance(value, list) else 1
                     self.computer.charge(items + output_size(value) // 64)
-                    values[record.id] = _rollup_partial(function, value)
+                    values[record.id] = _rollup_partial(function, value, for_search=self.for_search)
             finally:
                 await records.close()
         if len(values) != len(ids):
