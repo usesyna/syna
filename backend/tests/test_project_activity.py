@@ -3,14 +3,17 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import update
+import pytest
+from sqlalchemy import event, insert, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.memory.models import MemoryItem, TrashReason
-from syna.pages.models import Page
+from syna import realtime
+from syna.db import engine
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, ReviewStatus, TrashReason
+from syna.pages.models import Page, PageKind
 from syna.workspaces.models import Project, Workspace
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, Streams, World
 from .messaging import create_channel
 from .test_guests import invite_guest
 from .test_memory_api import fact, imported
@@ -45,7 +48,11 @@ async def test_seven_day_window_uses_edit_and_verification_dates(world: World, d
         next(rule for rule in rules.json() if rule["default_key"] == "weekly_digest")["state"]
         == "disabled"
     )
-    assert await activity(reader, project) == {"pages_updated": 0, "facts_verified": 0}
+    assert await activity(reader, project) == {
+        "pages_updated": 0,
+        "facts_verified": 0,
+        "refresh_after_ms": None,
+    }
 
     parent = await create(owner, project, "Old handbook", level_rank=0)
     edited = await create(owner, project, "Policy", parent_id=parent["id"])
@@ -79,13 +86,16 @@ async def test_seven_day_window_uses_edit_and_verification_dates(world: World, d
     )
     await db.commit()
 
-    assert await activity(reader, project) == {"pages_updated": 2, "facts_verified": 1}
+    summary = await activity(reader, project)
+    delay = (recent + timedelta(days=7) - datetime.now(UTC)).total_seconds() * 1000
+    assert summary.pop("refresh_after_ms") == pytest.approx(delay, abs=1000)
+    assert summary == {"pages_updated": 2, "facts_verified": 1}
     first = await activity(reader, project, "pages", limit=1)
     assert [item["id"] for item in first["items"]] == [edited["id"]]
-    assert first["next_offset"] == 1
-    second = await activity(reader, project, "pages", limit=1, offset=first["next_offset"])
+    assert first["next_cursor"]
+    second = await activity(reader, project, "pages", limit=1, cursor=first["next_cursor"])
     assert [item["id"] for item in second["items"]] == [earlier["id"]]
-    assert second["next_offset"] is None
+    assert second["next_cursor"] is None
     facts = (await activity(reader, project, "facts"))["items"]
     assert [item["id"] for item in facts] == [verified["id"]]
     assert facts[0]["excerpt"] == "Provide receipts."
@@ -121,13 +131,153 @@ async def test_activity_obeys_levels_audiences_and_trash(world: World, db: Async
         (editor, [public, private], [open_fact, private_fact]),
         (owner, [public, confidential], [open_fact, secret_fact]),
     ]:
-        assert await activity(reader, project) == {
+        summary = await activity(reader, project)
+        assert summary.pop("refresh_after_ms") > 0
+        assert summary == {
             "pages_updated": len(pages),
             "facts_verified": len(facts),
         }
         for kind, visible in [("pages", pages), ("facts", facts)]:
             items = (await activity(reader, project, kind))["items"]
             assert {item["id"] for item in items} == {item["id"] for item in visible}
+
+
+@pytest.mark.parametrize("kind", ["pages", "facts"])
+async def test_activity_cursor_survives_items_moving_to_the_top(
+    world: World, db: AsyncSession, kind: str
+):
+    project = world.general
+    owner, reader = world.owner, world.viewer
+    recent = datetime.now(UTC) - timedelta(days=1)
+    model, field = (Page, "updated_at") if kind == "pages" else (MemoryItem, "verified_at")
+    entries = [
+        await create(owner, project, f"Entry {i}", level_rank=0)
+        if kind == "pages"
+        else await verify(owner, f"Entry {i}", project_id=project, level_rank=0)
+        for i in range(4)
+    ]
+    ids = sorted((uuid.UUID(item["id"]) for item in entries), reverse=True)
+    await db.execute(update(model).where(model.id.in_(ids)).values({field: recent}))
+    await db.commit()
+
+    first = await activity(reader, project, kind, limit=2)
+    assert [item["id"] for item in first["items"]] == [str(item_id) for item_id in ids[:2]]
+
+    # An unseen item moves ahead of the first page. The remaining item is still
+    # reached without repeating the former boundary item, even with tied times.
+    moved = str(ids[2])
+    if kind == "pages":
+        await write(owner, {"id": moved}, "Edited after opening the list.")
+    else:
+        response = await owner.client.put(
+            f"/memory/items/{moved}/verified", json={"verified": True}
+        )
+        assert response.status_code == 200
+
+    second = await activity(reader, project, kind, limit=2, cursor=first["next_cursor"])
+    assert [item["id"] for item in second["items"]] == [str(ids[3])]
+    assert second["next_cursor"] is None
+    refreshed = await activity(reader, project, kind, limit=2)
+    assert refreshed["items"][0]["id"] == moved
+    invalid = await reader.client.get(
+        f"/projects/{project}/activity/{kind}", params={"cursor": "invalid"}
+    )
+    assert invalid.status_code == 422
+
+
+async def test_activity_queries_seek_the_project_time_indexes(world: World, db: AsyncSession):
+    project = uuid.UUID(world.general)
+    fields = {"project_id": project, "workspace_id": uuid.UUID(world.acme), "level_rank": 0}
+    old = datetime.now(UTC) - timedelta(days=10)
+    await db.execute(
+        insert(Page),
+        [dict(fields, kind=PageKind.DOC, title=f"Page {i}", updated_at=old) for i in range(3000)],
+    )
+    await db.execute(
+        insert(MemoryItem),
+        [
+            dict(
+                fields,
+                kind=MemoryKind.FACT,
+                origin=FactOrigin.MANUAL,
+                review_status=ReviewStatus.APPROVED,
+                source_type="manual",
+                item_type="fact",
+                content_hash="",
+                verified=True,
+                verified_at=old,
+            )
+            for _ in range(3000)
+        ],
+    )
+    await db.execute(text("ANALYZE pages, memory_items"))
+    await db.commit()
+    statements = []
+
+    def capture(_conn, _cursor, statement, parameters, _context, _executemany):
+        if "pages.updated_at >" in statement or "memory_items.verified_at >" in statement:
+            statements.append((statement, parameters))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", capture)
+    try:
+        summary = await activity(world.viewer, world.general)
+        assert summary == {"pages_updated": 0, "facts_verified": 0, "refresh_after_ms": None}
+        for kind in ("pages", "facts"):
+            assert (await activity(world.viewer, world.general, kind))["items"] == []
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", capture)
+
+    def nodes(plan):
+        yield plan
+        for child in plan.get("Plans", []):
+            yield from nodes(child)
+
+    assert len(statements) == 3
+    conn = await db.connection()
+    for (statement, params), tables in zip(
+        statements, [("pages", "memory_items"), ("pages",), ("memory_items",)], strict=True
+    ):
+        result = await conn.exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {statement}", params)
+        plan = list(nodes(result.scalar_one()[0]["Plan"]))
+        for table in tables:
+            [scan] = [
+                node for node in plan if node.get("Index Name") == f"ix_{table}_project_activity"
+            ]
+            timestamp = "updated_at" if table == "pages" else "verified_at"
+            assert "project_id =" in scan["Index Cond"], plan
+            assert f"{timestamp} >" in scan["Index Cond"], plan
+            assert f"{timestamp} <=" in scan["Index Cond"], plan
+            assert scan["Actual Rows"] == 0, plan
+        if len(tables) == 1:
+            assert scan["Scan Direction"] == "Backward", plan
+            assert all("Sort" not in node["Node Type"] for node in plan), plan
+
+
+async def test_activity_signals_follow_reader_scope(
+    world: World, db: AsyncSession, streams: Streams
+):
+    reader = await streams.connect(world.viewer)
+    owner = world.owner
+    project = world.general
+    signal = "project_activity.changed"
+
+    async def signals():
+        await realtime.publish_ephemeral(db, "test.end", {}, realtime.to_users([world.viewer.id]))
+        await db.commit()
+        return [frame for frame in await reader.until("test.end") if frame["type"] == signal]
+
+    await create(owner, project, "Private page", level_rank=0, private=True)
+    await verify(owner, "Confidential fact.", project_id=project, level_rank=30)
+    assert await signals() == []
+
+    page = await create(owner, project, "Shared page", level_rank=0)
+    await write(owner, page, "Updated since last week.")
+    fact = await verify(owner, "Shared fact.", project_id=project, level_rank=0)
+    response = await owner.client.put(
+        f"/memory/items/{fact['id']}/verified", json={"verified": False}
+    )
+    assert response.status_code == 200
+    assert [frame["data"] for frame in await signals()] == [{}, {}, {}, {}]
 
 
 async def test_activity_unavailable_to_guests_and_inactive_tenancy(

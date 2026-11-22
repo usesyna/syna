@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { useRealtime } from '@/api/RealtimeProvider'
 import { api, unwrap } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
@@ -26,6 +27,15 @@ const pageSize = 20
 
 export function ProjectActivity({ projectId, ...scope }: ProjectActivityProps) {
   const { t, i18n } = useTranslation('projects')
+  const client = useQueryClient()
+  const refresh = useCallback(
+    () => void client.invalidateQueries({ queryKey: activityKey(projectId) }),
+    [client, projectId],
+  )
+  useRealtime('project_activity.changed', refresh)
+  useRealtime('access.changed', refresh)
+  useRealtime('hello', refresh)
+
   const activity = useQuery({
     queryKey: activityKey(projectId),
     queryFn: ({ signal }) =>
@@ -36,8 +46,19 @@ export function ProjectActivity({ projectId, ...scope }: ProjectActivityProps) {
         }),
       ),
     gcTime: 0,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: 'always',
   })
+  useEffect(() => {
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [refresh])
+  const refreshAfter = activity.data?.refresh_after_ms
+  const updatedAt = activity.dataUpdatedAt
+  useEffect(() => {
+    if (refreshAfter == null) return
+    const timer = setTimeout(refresh, Math.max(0, updatedAt + refreshAfter - Date.now()))
+    return () => clearTimeout(timer)
+  }, [refresh, refreshAfter, updatedAt])
   const counts = [
     ['pages', activity.data?.pages_updated ?? 0],
     ['facts', activity.data?.facts_verified ?? 0],
@@ -113,20 +134,21 @@ function ActivityItems({
   const { t, i18n } = useTranslation('projects')
   const { t: pages } = useTranslation('pages')
   const { t: memories } = useTranslation('memories')
-  const [offset, setOffset] = useState(0)
+  const [cursors, setCursors] = useState<string[]>([])
+  const cursor = cursors.at(-1)
   const details = useQuery({
-    queryKey: [...activityKey(projectId), kind, offset],
+    queryKey: [...activityKey(projectId), kind, cursor],
     queryFn: ({ signal }) =>
       unwrap(
         api.GET('/api/v1/projects/{project_id}/activity/{kind}', {
-          params: { path: { project_id: projectId, kind }, query: { offset, limit: pageSize } },
+          params: { path: { project_id: projectId, kind }, query: { cursor, limit: pageSize } },
           signal,
         }),
       ),
     gcTime: 0,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: 'always',
   })
-  const next = details.isSuccess ? details.data.next_offset : null
+  const next = details.isSuccess ? details.data.next_cursor : null
 
   return (
     <>
@@ -173,13 +195,13 @@ function ActivityItems({
           </ul>
         )}
       </div>
-      {offset > 0 || next !== null ? (
+      {cursors.length > 0 || next !== null ? (
         <div className="flex shrink-0 justify-between gap-2 border-t border-border px-2 py-1">
           <Button
             variant="ghost"
             size="sm"
-            disabled={offset === 0 || details.isPending}
-            onClick={() => setOffset(offset - pageSize)}
+            disabled={cursors.length === 0 || details.isPending}
+            onClick={() => setCursors((previous) => previous.slice(0, -1))}
           >
             {t('activity.previous')}
           </Button>
@@ -187,7 +209,7 @@ function ActivityItems({
             variant="ghost"
             size="sm"
             disabled={next === null}
-            onClick={() => next !== null && setOffset(next)}
+            onClick={() => next !== null && setCursors((previous) => [...previous, next])}
           >
             {t('activity.next')}
           </Button>

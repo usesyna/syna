@@ -211,12 +211,12 @@ async def project_activity_items(
     session: SessionDep,
     response: Response,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    cursor: Annotated[str | None, Query(description="The previous page's next cursor.")] = None,
 ) -> activity.ActivityItems:
     """List the readable items behind an activity count, most recent first."""
     response.headers["Cache-Control"] = "no-store"
     return await activity.details(
-        session, principal, access.project_id, kind, limit=limit, offset=offset
+        session, principal, access.project_id, kind, limit=limit, cursor=cursor
     )
 
 

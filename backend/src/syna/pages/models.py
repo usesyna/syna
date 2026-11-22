@@ -117,6 +117,13 @@ class Page(ChangeSequence, Base):
         Index(None, "project_id", "parent_id", "position"),
         Index(None, "project_id", "change_seq"),
         Index(
+            "ix_pages_project_activity",
+            "project_id",
+            "updated_at",
+            "id",
+            postgresql_where=text("trashed_at IS NULL"),
+        ),
+        Index(
             None,
             "verification_expires_at",
             postgresql_where=text("verification_notified_at IS NULL AND trashed_at IS NULL"),

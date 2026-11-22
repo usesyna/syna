@@ -80,10 +80,17 @@ test('the project overview opens just the updates and verified facts each reader
   const readerContext = await signedIn(browser, reader)
   try {
     const readerPage = await readerContext.newPage()
+    const connected = readerPage.waitForEvent('websocket', (socket) =>
+      new URL(socket.url()).pathname.endsWith('/api/v1/realtime'),
+    )
     await readerPage.goto(base)
+    await connected
     await readerPage.getByRole('button', { name: '1 page updated' }).click()
     const updated = readerPage.getByRole('dialog', { name: 'Updated pages' })
     await expect(updated.getByRole('link')).toHaveCount(1)
+    await createPage('Mileage policy', { level_rank: 10 })
+    await expect(readerPage.getByRole('button', { name: '2 pages updated' })).toBeVisible()
+    await expect(updated.getByRole('link', { name: /Mileage policy/ })).toBeVisible()
     await updated.getByRole('link', { name: /Expense policy/ }).click()
     await expect(readerPage).toHaveURL(`${base}/pages/${policy.id}`)
 
@@ -91,20 +98,31 @@ test('the project overview opens just the updates and verified facts each reader
     await readerPage.getByRole('button', { name: '1 fact verified' }).click()
     const facts = readerPage.getByRole('dialog', { name: 'Verified facts' })
     await expect(facts.getByRole('link')).toHaveCount(1)
+    const addedFact = await verifyFact('Mileage is reimbursable', 10)
+    await expect(readerPage.getByRole('button', { name: '2 facts verified' })).toBeVisible()
+    const added = facts.getByRole('link', { name: /Mileage is reimbursable/ })
+    await expect(added).toBeVisible()
+    const unverified = await request.put(`/api/v1/memory/items/${addedFact.id}/verified`, {
+      data: { verified: false },
+    })
+    await expect(unverified).toBeOK()
+    await expect(readerPage.getByRole('button', { name: '1 fact verified' })).toBeVisible()
+    await expect(added).toHaveCount(0)
     await facts.getByRole('link', { name: /Receipts are required/ }).click()
     await expect(readerPage).toHaveURL(`/w/${workspace.slug}/memories/${publicFact.id}`)
     await expect(readerPage.getByRole('heading', { name: 'Receipts are required' })).toBeVisible()
 
     await readerPage.goto(base)
-    const updatedCount = readerPage.getByRole('button', { name: '1 page updated' })
+    const updatedCount = readerPage.getByRole('button', { name: '2 pages updated' })
     await updatedCount.click()
     await expect(updated.getByRole('link', { name: /Expense policy/ })).toBeVisible()
     const privatePolicy = await request.put(`/api/v1/pages/${policy.id}/privacy`, {
       data: { mode: 'self', confirm: true },
     })
     await expect(privatePolicy).toBeOK()
-    await expect(updated).toBeHidden()
     await expect(updatedCount).toHaveCount(0)
+    await expect(readerPage.getByRole('button', { name: '1 page updated' })).toBeVisible()
+    await expect(updated.getByRole('link', { name: /Expense policy/ })).toHaveCount(0)
     await expect(readerPage.getByRole('button', { name: '1 fact verified' })).toBeVisible()
 
     await readerPage.goto(`/w/${workspace.slug}/p/${quiet.slug}`)

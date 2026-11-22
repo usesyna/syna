@@ -218,21 +218,21 @@
             "title": "Items",
             "type": "array"
           },
-          "next_offset": {
+          "next_cursor": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Next Offset"
+            "title": "Next Cursor"
           }
         },
         "required": [
           "items",
-          "next_offset"
+          "next_cursor"
         ],
         "title": "ActivityItems",
         "type": "object"
@@ -23761,11 +23761,23 @@
           "pages_updated": {
             "title": "Pages Updated",
             "type": "integer"
+          },
+          "refresh_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh After Ms"
           }
         },
         "required": [
           "pages_updated",
-          "facts_verified"
+          "facts_verified",
+          "refresh_after_ms"
         ],
         "title": "ProjectActivity",
         "type": "object"
@@ -66210,14 +66222,21 @@
             }
           },
           {
+            "description": "The previous page's next cursor.",
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's next cursor.",
+              "title": "Cursor"
             }
           }
         ],

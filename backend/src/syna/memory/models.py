@@ -127,6 +127,13 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
         CheckConstraint("(trashed_at IS NULL) = (trash_reason IS NULL)", name="trash_fields"),
         Index(None, "project_id", "occurred_at", "id"),
         Index(None, "project_id", "change_seq"),
+        Index(
+            "ix_memory_items_project_activity",
+            "project_id",
+            "verified_at",
+            "id",
+            postgresql_where=text("verified AND trashed_at IS NULL"),
+        ),
         Index(None, "parent_id"),
         # Children that arrived before their parent.
         Index(

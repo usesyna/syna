@@ -8932,8 +8932,8 @@ export interface components {
     ActivityItems: {
       /** Items */
       items: components['schemas']['ActivityItem'][]
-      /** Next Offset */
-      next_offset: number | null
+      /** Next Cursor */
+      next_cursor: string | null
     }
     /**
      * AdminConfirmation
@@ -18493,6 +18493,8 @@ export interface components {
       facts_verified: number
       /** Pages Updated */
       pages_updated: number
+      /** Refresh After Ms */
+      refresh_after_ms: number | null
     }
     /** ProjectCreate */
     ProjectCreate: {
@@ -43786,7 +43788,8 @@ export interface operations {
     parameters: {
       query?: {
         limit?: number
-        offset?: number
+        /** @description The previous page's next cursor. */
+        cursor?: string | null
       }
       header?: never
       path: {
