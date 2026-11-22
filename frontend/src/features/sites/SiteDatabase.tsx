@@ -1,40 +1,473 @@
-import { Lock } from 'lucide-react'
-import { Fragment, useId, useState } from 'react'
+import { FileText, Lock, Paperclip, UserRound } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { Select } from '@/components/ui/Input'
+import { Tooltip } from '@/components/ui/Tooltip'
+import { OptionPill, TypeIcon } from '@/features/databases/components/look'
+import { BOARD_COLUMN_WIDTHS, defaultColumnWidth } from '@/features/databases/model/layout'
+import { OPTION_COLORS, WRAPPABLE_TYPES } from '@/features/databases/model/types'
+import type { WrapLimit } from '@/features/databases/model/types'
+import { cn } from '@/lib/cn'
 import { sitePath } from './api'
 import type { SiteView } from './api'
+
+type SiteColumn = Schemas['SiteColumn']
+type SiteCell = Schemas['SiteCell']
+
+const CHIP_LIMIT = 2
+const CHIP_ICONS = {
+  relation: FileText,
+  sub_pages: FileText,
+  person: UserRound,
+  files: Paperclip,
+  created_by: UserRound,
+  last_edited_by: UserRound,
+} as const
+
+const CHIP =
+  'inline-flex min-h-5 min-w-0 items-center gap-1 rounded-xs bg-muted px-1.5 text-xs font-medium text-fg'
+const VALUE_FOCUS =
+  'rounded-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus'
+const TEXT_LINES: Record<WrapLimit, string> = {
+  1: 'block truncate',
+  2: 'line-clamp-2 whitespace-pre-wrap wrap-anywhere',
+  3: 'line-clamp-3 whitespace-pre-wrap wrap-anywhere',
+  all: 'block whitespace-pre-wrap wrap-anywhere',
+}
 
 export function PrivateContent() {
   const { t } = useTranslation('sites')
   return (
-    <span className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
+    <span
+      className="inline-flex max-w-full items-center gap-1.5 text-sm text-fg-muted"
+      title={t('privateContent')}
+    >
       <Lock aria-hidden className="size-3.5 shrink-0" />
-      {t('privateContent')}
+      <span className="truncate">{t('privateContent')}</span>
     </span>
   )
 }
 
-function Cells({ cells, slug }: { cells: Schemas['SiteCell'][]; slug: string }) {
-  return cells.map((cell, index) => (
-    <Fragment key={index}>
-      {index > 0 && <span aria-hidden>, </span>}
-      {cell.placeholder ? (
-        <PrivateContent />
-      ) : cell.target ? (
-        <Link
-          to={sitePath(slug, cell.target)}
-          className="font-medium text-accent-text underline-offset-2 hover:underline"
-        >
-          {cell.text}
-        </Link>
-      ) : (
-        cell.text
+function columnWidth(column: SiteColumn) {
+  const type = column.type ?? 'text'
+  const minimum =
+    type === 'title' ||
+    type === 'relation' ||
+    type === 'multi_select' ||
+    type === 'files' ||
+    type === 'person'
+      ? 144
+      : type === 'checkbox' || type === 'number' || type === 'unique_id'
+        ? 80
+        : 112
+  return Math.max(minimum, column.width ?? defaultColumnWidth(type))
+}
+
+function CellValue({
+  cells,
+  column,
+  slug,
+  full = false,
+  limit = 1,
+}: {
+  cells: SiteCell[]
+  column: SiteColumn
+  slug: string
+  full?: boolean
+  limit?: WrapLimit
+}) {
+  const { t } = useTranslation('sites')
+  const type = column.type
+  const name = (cell: SiteCell) =>
+    cell.placeholder ? t('privateContent') : cell.text || (cell.target ? t('untitled') : '')
+  const values = cells.filter((cell) => name(cell))
+  if (!values.length) return null
+
+  const option = type === 'select' || type === 'multi_select' || type === 'status'
+  const Icon = type && type in CHIP_ICONS ? CHIP_ICONS[type as keyof typeof CHIP_ICONS] : null
+  if (option || Icon) {
+    const publicValues = values.filter((cell) => !cell.placeholder)
+    const shown = full ? publicValues : publicValues.slice(0, CHIP_LIMIT)
+    const omitted = publicValues.slice(shown.length)
+    const restricted = values.some((cell) => cell.placeholder)
+    const compact = !full && limit === 1
+    return (
+      <div className={cn('flex min-w-0 items-start gap-1', full && 'flex-wrap')}>
+        {shown.map((cell, index) => {
+          const label = name(cell)
+          const labelClass = TEXT_LINES[full ? 'all' : limit]
+          if (option) {
+            const color = OPTION_COLORS.find((color) => color === cell.color) ?? 'default'
+            return (
+              <OptionPill
+                key={index}
+                option={{ name: label, color }}
+                className={compact ? undefined : 'h-auto min-h-5 py-0.5 leading-4'}
+                labelClassName={labelClass}
+                title={label}
+              />
+            )
+          }
+          const body = (
+            <>
+              {Icon && <Icon aria-hidden className="size-3 shrink-0 text-fg-muted" />}
+              <span className={labelClass}>{label}</span>
+            </>
+          )
+          const link = cell.target ? (
+            <Link
+              key={index}
+              to={sitePath(slug, cell.target)}
+              title={label}
+              className={cn(CHIP, VALUE_FOCUS, 'hover:bg-accent-soft hover:text-accent-text')}
+            >
+              {body}
+            </Link>
+          ) : null
+          if (link && full) return link
+          return link ? (
+            <Tooltip key={index} content={label} className="wrap-anywhere">
+              {link}
+            </Tooltip>
+          ) : (
+            <span key={index} className={CHIP} title={label}>
+              {body}
+            </span>
+          )
+        })}
+        {restricted && (
+          <span className={CHIP} title={t('privateContent')}>
+            <Lock aria-hidden className="size-3 shrink-0 text-fg-muted" />
+            <span className="truncate">{t('privateContent')}</span>
+          </span>
+        )}
+        {omitted.length > 0 && (
+          <Tooltip content={omitted.map(name).join(', ')} className="wrap-anywhere">
+            <span
+              tabIndex={0}
+              title={omitted.map(name).join(', ')}
+              aria-label={t('moreValues', { count: omitted.length })}
+              className={cn(CHIP, VALUE_FOCUS, 'shrink-0 text-fg-muted tabular-nums')}
+            >
+              +{omitted.length}
+            </span>
+          </Tooltip>
+        )}
+      </div>
+    )
+  }
+
+  const value = values.map(name).join(', ')
+  const cell = values[0]!
+  const className = cn(TEXT_LINES[full ? 'all' : limit], VALUE_FOCUS)
+  const body = cell.placeholder ? (
+    <PrivateContent />
+  ) : cell.target ? (
+    <Link
+      to={sitePath(slug, cell.target)}
+      title={value}
+      className={cn(className, 'font-medium underline-offset-2 hover:underline')}
+    >
+      {value}
+    </Link>
+  ) : (
+    <span title={full ? undefined : value} tabIndex={full ? undefined : 0} className={className}>
+      {value}
+    </span>
+  )
+  return full || cell.placeholder ? (
+    body
+  ) : (
+    <Tooltip content={<span className="whitespace-pre-wrap wrap-anywhere">{value}</span>}>
+      {body}
+    </Tooltip>
+  )
+}
+
+function HorizontalScroll({
+  name,
+  stickyWidth,
+  children,
+}: {
+  name: string
+  stickyWidth?: string
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const [edges, setEdges] = useState({ start: false, end: false })
+  useEffect(() => {
+    const element = ref.current!
+    function update() {
+      const position = Math.abs(element.scrollLeft)
+      const start = position > 1
+      const end = element.scrollWidth - element.clientWidth - position > 1
+      setEdges((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
+    }
+    update()
+    element.addEventListener('scroll', update, { passive: true })
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(element)
+    if (content.current) observer?.observe(content.current)
+    return () => {
+      observer?.disconnect()
+      element.removeEventListener('scroll', update)
+    }
+  }, [])
+  const overflowing = edges.start || edges.end
+  return (
+    <div className="@container relative isolate min-w-0">
+      <div
+        ref={ref}
+        role="region"
+        aria-label={name}
+        tabIndex={overflowing ? 0 : undefined}
+        style={{ scrollPaddingInlineStart: stickyWidth }}
+        className="overflow-x-auto overscroll-x-contain rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+      >
+        <div ref={content} className="w-max">
+          {children}
+        </div>
+      </div>
+      {edges.start && (
+        <div
+          aria-hidden
+          data-scroll-edge="start"
+          style={{ insetInlineStart: stickyWidth }}
+          className={cn(
+            'pointer-events-none absolute inset-y-0 z-2 w-4 bg-linear-to-r from-fg/20 to-transparent rtl:bg-linear-to-l',
+            !stickyWidth && 'start-0',
+          )}
+        />
       )}
-    </Fragment>
-  ))
+      {edges.end && (
+        <div
+          aria-hidden
+          data-scroll-edge="end"
+          className="pointer-events-none absolute inset-y-0 end-0 z-2 w-6 rounded-e-md bg-linear-to-l from-fg/20 to-transparent rtl:bg-linear-to-r"
+        />
+      )}
+    </div>
+  )
+}
+
+function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: string }) {
+  const { t } = useTranslation('sites')
+  const title = view.columns.find((column) => column.type === 'title' || column.id === 'title')
+  const columns = title
+    ? [title, ...view.columns.filter((column) => column !== title)]
+    : view.columns
+  if (!columns.length) return <p className="text-sm text-fg-muted">{t('noRows')}</p>
+
+  const grouped = view.groups.some((group) => group.name)
+  const widths = columns.map(columnWidth)
+  // Leave space for the scrolling columns, even if the saved title is wider than the phone.
+  const stickyWidth = `min(${widths[0]}px, ${columns.length > 1 ? 50 : 100}cqi)`
+  const tableWidth = `calc(${widths.slice(1).reduce((sum, width) => sum + width, 0)}px + ${stickyWidth})`
+  return (
+    <HorizontalScroll name={t('scrollDatabase', { name })} stickyWidth={stickyWidth}>
+      <table
+        aria-label={name}
+        style={{ width: tableWidth }}
+        className="table-fixed border-separate border-spacing-0 border-s border-t border-border text-start text-sm leading-5"
+      >
+        <colgroup>
+          {columns.map((column, index) => (
+            <col key={column.id} style={{ width: index === 0 ? stickyWidth : widths[index] }} />
+          ))}
+        </colgroup>
+        <thead className="text-fg-muted">
+          <tr>
+            {columns.map((column, index) => (
+              <th
+                scope="col"
+                key={column.id}
+                className={cn(
+                  'border-e border-b border-border bg-subtle px-2 py-2 text-start font-medium',
+                  index === 0 && 'sticky start-0 z-1',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-1.5" title={column.name}>
+                  {column.type && <TypeIcon type={column.type} className="shrink-0" />}
+                  <span className="truncate">{column.name}</span>
+                </span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {view.groups.map((group, index) => (
+          <tbody key={index}>
+            {grouped && (
+              <tr>
+                <th
+                  scope="rowgroup"
+                  colSpan={columns.length}
+                  className="border-e border-b border-border bg-subtle px-2 py-1.5 text-start font-semibold"
+                >
+                  <span
+                    className="sticky start-2 inline-block max-w-full truncate align-middle"
+                    title={group.name ?? t('noGroup')}
+                  >
+                    {group.name ?? t('noGroup')}
+                  </span>
+                </th>
+              </tr>
+            )}
+            {group.rows.map((row) => (
+              <tr key={row.id} className="group/row">
+                {columns.map((column, index) => {
+                  const Tag = index === 0 ? 'th' : 'td'
+                  return (
+                    <Tag
+                      key={column.id}
+                      scope={index === 0 ? 'row' : undefined}
+                      className={cn(
+                        'border-e border-b border-border bg-surface px-2 py-2 text-start align-top font-normal group-hover/row:bg-subtle',
+                        index === 0 && 'sticky start-0 z-1',
+                      )}
+                    >
+                      <CellValue
+                        cells={row.cells[column.id] ?? []}
+                        column={column}
+                        slug={slug}
+                        limit={
+                          column.type && WRAPPABLE_TYPES.has(column.type)
+                            ? (column.wrap_limit ?? 1)
+                            : 1
+                        }
+                      />
+                    </Tag>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </HorizontalScroll>
+  )
+}
+
+function SiteCards({ view, slug, name }: { view: SiteView; slug: string; name: string }) {
+  const { t } = useTranslation('sites')
+  const id = useId()
+  const board = view.layout === 'board'
+  const grouped = view.groups.some((group) => group.name)
+  const title = view.columns.find((column) => column.type === 'title' || column.id === 'title')
+  const properties = view.columns.filter((column) => column !== title)
+  const groups = (
+    <div className={board ? 'flex items-start gap-3 pb-2' : 'space-y-4'}>
+      {view.groups.map((group, index) => (
+        <section
+          key={index}
+          aria-labelledby={grouped ? `${id}-${index}` : undefined}
+          className={board ? 'shrink-0 rounded-lg bg-subtle p-2' : 'min-w-0'}
+          style={board ? { width: BOARD_COLUMN_WIDTHS[view.card_size ?? 'medium'] } : undefined}
+        >
+          {grouped && (
+            <h2
+              id={`${id}-${index}`}
+              className="flex min-h-9 items-center px-1.5 text-sm font-semibold"
+            >
+              {group.name ?? t('noGroup')}
+            </h2>
+          )}
+          <ul className={board ? 'grid gap-1.5' : 'divide-y divide-border border-y border-border'}>
+            {group.rows.map((row) => (
+              <li
+                key={row.id}
+                className={cn(
+                  'min-w-0 text-sm',
+                  board
+                    ? 'grid gap-1.5 rounded-md border border-border bg-surface px-2.5 py-2 shadow-control hover:border-border-strong'
+                    : 'flex min-h-10 items-center gap-3 px-2 py-1.5 hover:bg-subtle',
+                )}
+              >
+                {title && (
+                  <div className={cn('flex min-w-0 items-center gap-1.5', !board && 'flex-1')}>
+                    {!board && <FileText aria-hidden className="size-4 shrink-0 text-fg-subtle" />}
+                    <div className="min-w-0 font-semibold">
+                      <CellValue cells={row.cells[title.id] ?? []} column={title} slug={slug} />
+                    </div>
+                  </div>
+                )}
+                <dl
+                  className={
+                    board ? 'grid min-w-0 gap-1.5' : 'hidden min-w-0 items-center gap-3 sm:flex'
+                  }
+                >
+                  {properties.map((column) => {
+                    const cells = row.cells[column.id]
+                    if (!cells?.some((cell) => cell.text || cell.target || cell.placeholder))
+                      return null
+                    return (
+                      <div
+                        key={column.id}
+                        className={cn(
+                          'flex min-w-0 items-center gap-1.5 text-xs',
+                          board ? 'min-h-5' : 'max-w-56',
+                        )}
+                      >
+                        <dt
+                          className={
+                            board ? 'max-w-1/3 shrink-0 truncate text-fg-subtle' : 'sr-only'
+                          }
+                          title={column.name}
+                        >
+                          {column.name}
+                        </dt>
+                        <dd className="min-w-0">
+                          <CellValue cells={cells} column={column} slug={slug} />
+                        </dd>
+                      </div>
+                    )
+                  })}
+                </dl>
+              </li>
+            ))}
+          </ul>
+          {group.rows.length === 0 && (
+            <p className="px-2 py-1.5 text-sm text-fg-muted">{t('noRows')}</p>
+          )}
+        </section>
+      ))}
+    </div>
+  )
+  return board ? (
+    <HorizontalScroll name={t('scrollDatabase', { name })}>{groups}</HorizontalScroll>
+  ) : (
+    groups
+  )
+}
+
+export function SiteRowProperties({
+  detail,
+  slug,
+}: {
+  detail: Schemas['SiteRowDetail']
+  slug: string
+}) {
+  return (
+    <dl className="mb-6 grid gap-2 border-b border-border pb-4 text-sm">
+      {detail.columns.map((column) => (
+        <div
+          key={column.id}
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-baseline gap-3"
+        >
+          <dt className="flex min-w-0 items-baseline gap-1.5 wrap-anywhere text-fg-muted">
+            {column.type && <TypeIcon type={column.type} className="shrink-0 self-center" />}
+            {column.name}
+          </dt>
+          <dd className="min-w-0">
+            <CellValue cells={detail.cells[column.id] ?? []} column={column} slug={slug} full />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 export function SiteDatabase({
@@ -47,7 +480,6 @@ export function SiteDatabase({
   initialView?: string
 }) {
   const { t } = useTranslation('sites')
-  const id = useId()
   const [active, setActive] = useState(() =>
     Math.max(
       0,
@@ -56,12 +488,10 @@ export function SiteDatabase({
   )
   const view = views[active] ?? views[0]
   if (!view) return <p className="text-sm text-fg-muted">{t('noRows')}</p>
-  const labels = view.columns
-  const grouped = view.groups.some((group) => group.name)
   const name = (index: number) => views[index]?.name ?? t('databaseView', { number: index + 1 })
   return (
-    <div className="min-w-0 space-y-3">
-      {views.length > 1 ? (
+    <div className="min-w-0 space-y-3 text-sm">
+      {views.length > 1 && (
         <Select
           aria-label={t('databaseViews')}
           value={active}
@@ -74,89 +504,13 @@ export function SiteDatabase({
             </option>
           ))}
         </Select>
-      ) : null}
+      )}
       {view.groups.length === 0 ? (
         <p className="text-sm text-fg-muted">{t('noRows')}</p>
       ) : view.layout === 'table' ? (
-        <div className="overflow-x-auto rounded-md border border-border">
-          <table aria-label={name(active)} className="w-full border-collapse text-left text-sm">
-            <thead className="bg-subtle text-fg-muted">
-              <tr>
-                {labels.map((column) => (
-                  <th scope="col" key={column.id} className="min-w-28 px-3 py-2 font-medium">
-                    {column.name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            {view.groups.map((group, index) => (
-              <tbody key={index}>
-                {grouped && (
-                  <tr>
-                    <th scope="rowgroup" colSpan={labels.length} className="bg-subtle px-3 py-2">
-                      {group.name ?? t('noGroup')}
-                    </th>
-                  </tr>
-                )}
-                {group.rows.map((row) => (
-                  <tr key={row.id} className="border-t border-border">
-                    {labels.map((column) => (
-                      <td key={column.id} className="px-3 py-2 align-top">
-                        <Cells cells={row.cells[column.id] ?? []} slug={slug} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            ))}
-          </table>
-        </div>
+        <SiteTable key={active} view={view} slug={slug} name={name(active)} />
       ) : (
-        <div
-          className={
-            view.layout === 'board' ? 'flex items-start gap-3 overflow-x-auto pb-2' : 'space-y-4'
-          }
-        >
-          {view.groups.map((group, index) => (
-            <section
-              key={index}
-              aria-labelledby={grouped ? `${id}-${index}` : undefined}
-              className={
-                view.layout === 'board'
-                  ? 'w-64 shrink-0 space-y-2 rounded-md bg-subtle p-3'
-                  : 'space-y-2'
-              }
-            >
-              {grouped && (
-                <h2 id={`${id}-${index}`} className="text-sm font-semibold">
-                  {group.name ?? t('noGroup')}
-                </h2>
-              )}
-              <ul className="divide-y divide-border rounded-md border border-border bg-surface">
-                {group.rows.map((row) => (
-                  <li key={row.id} className="px-3 py-2 text-sm">
-                    <dl className="space-y-1">
-                      {labels.map((column, cell) => (
-                        <div
-                          className={
-                            cell === 0 ? 'font-medium' : 'flex flex-wrap gap-x-2 text-fg-muted'
-                          }
-                          key={column.id}
-                        >
-                          <dt className={cell === 0 ? 'sr-only' : undefined}>{column.name}</dt>
-                          <dd>
-                            <Cells cells={row.cells[column.id] ?? []} slug={slug} />
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </li>
-                ))}
-              </ul>
-              {group.rows.length === 0 && <p className="text-sm text-fg-muted">{t('noRows')}</p>}
-            </section>
-          ))}
-        </div>
+        <SiteCards key={active} view={view} slug={slug} name={name(active)} />
       )}
     </div>
   )

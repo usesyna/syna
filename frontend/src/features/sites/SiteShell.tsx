@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/Input'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { PublicDocument, listsSubpages } from '@/features/sharing/public/Document'
 import type { DocNode } from '@/features/sharing/public/Document'
-import '@/features/sharing/public/public.css'
 import { isApiError } from '@/api/client'
 import { cn } from '@/lib/cn'
 import {
@@ -22,7 +21,9 @@ import {
   useSiteSearch,
 } from './api'
 import type { SiteItem, SiteNode, SiteRead } from './api'
-import { PrivateContent, SiteDatabase } from './SiteDatabase'
+import { PrivateContent, SiteDatabase, SiteRowProperties } from './SiteDatabase'
+import '@/features/sharing/public/public.css'
+import './site.css'
 
 const Whiteboard = lazy(() =>
   import('./SiteWhiteboard').then((mod) => ({ default: mod.SiteWhiteboard })),
@@ -112,6 +113,7 @@ function SiteContent({
     byId(id) ? sitePath(slug, id === data.root_id ? undefined : id) : null
   const label = (id: string) => (nodes.has(id) ? byId(id)?.title || t('untitled') : null)
   const entry = current ? byId(current) : null
+  const wide = entry?.kind === 'database'
   const crumbs = []
   for (let node = entry; node; node = node.parent_id ? byId(node.parent_id) : undefined) {
     if (node.id !== data.root_id) crumbs.unshift(node)
@@ -119,9 +121,14 @@ function SiteContent({
   const roots = data.root_id ? children.get(data.root_id) : children.get(null)
 
   return (
-    <div data-theme={theme} className="min-h-dvh bg-surface text-fg">
+    <div data-theme={theme} className="group/site min-h-dvh bg-surface text-fg">
       <header className="sticky top-0 z-10 border-b border-border bg-surface">
-        <div className="mx-auto flex min-h-14 max-w-330 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
+        <div
+          className={cn(
+            'mx-auto flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6',
+            !wide && 'max-w-330 group-has-[.syna-site-database-embed]/site:max-w-none',
+          )}
+        >
           <Link
             to={sitePath(slug)}
             className="mr-auto flex min-w-0 items-center gap-2 font-display text-lg font-semibold"
@@ -143,7 +150,12 @@ function SiteContent({
           />
         </div>
       </header>
-      <div className="mx-auto grid max-w-330 md:grid-cols-[16rem_minmax(0,1fr)]">
+      <div
+        className={cn(
+          'mx-auto grid md:grid-cols-[16rem_minmax(0,1fr)]',
+          !wide && 'max-w-330 has-[.syna-site-database-embed]:max-w-none',
+        )}
+      >
         <aside className="border-b border-border bg-surface md:sticky md:top-14 md:max-h-[calc(100dvh-3.5rem)] md:self-start md:overflow-y-auto md:border-r md:border-b-0">
           <details key={current ?? 'home'} className="group md:hidden">
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
@@ -159,16 +171,14 @@ function SiteContent({
             <Navigation nodes={roots ?? []} children={children} current={current} href={href} />
           </nav>
         </aside>
-        <main className="min-w-0 px-4 pt-6 sm:px-8 md:px-10 lg:px-14">
+        <main className="@container min-w-0 px-4 pt-6 sm:px-8 md:px-10 lg:px-14">
           {pending ? (
             <ListLoading className="mx-auto max-w-[72ch]" />
           ) : (
             <article
               className={cn(
                 'mx-auto min-w-0',
-                entry?.kind === 'database' || entry?.kind === 'whiteboard'
-                  ? 'max-w-240'
-                  : 'max-w-[72ch]',
+                wide ? 'w-full' : entry?.kind === 'whiteboard' ? 'max-w-240' : 'max-w-[72ch]',
               )}
             >
               {crumbs.length > 0 && (
@@ -204,6 +214,7 @@ function SiteContent({
                   theme={theme}
                   href={href}
                   label={label}
+                  isDatabase={(id) => byId(id)?.kind === 'database'}
                   children={children.get(data.item.id) ?? []}
                 />
               )}
@@ -286,6 +297,7 @@ function Item({
   theme,
   href,
   label,
+  isDatabase,
   children,
   embedded = false,
   viewId,
@@ -295,6 +307,7 @@ function Item({
   theme: 'light' | 'dark'
   href: (id: string) => string | null
   label: (id: string) => string | null
+  isDatabase?: (id: string) => boolean
   children: SiteNode[]
   embedded?: boolean
   viewId?: string
@@ -309,31 +322,42 @@ function Item({
     )
   if (embedded) return <PrivateContent />
   return (
-    <PublicDocument
-      doc={item.content as unknown as DocNode | null}
-      pageHref={href}
-      pageTitle={label}
-      subpages={children.map((child) => child.id)}
-      embed={(id, view) =>
-        href(id) ? (
-          <div className="my-3 min-w-0 rounded-md border border-border p-3">
-            <Link to={href(id)!} className="mb-2 inline-block font-semibold text-accent-text">
-              {label(id)}
-            </Link>
-            <EmbeddedItem
-              slug={slug}
-              id={id}
-              viewId={view}
-              theme={theme}
-              href={href}
-              label={label}
-            />
-          </div>
-        ) : (
-          <PrivateContent />
-        )
-      }
-    />
+    <>
+      {item.row && <SiteRowProperties detail={item.row} slug={slug} />}
+      <PublicDocument
+        doc={item.content as unknown as DocNode | null}
+        pageHref={href}
+        pageTitle={label}
+        subpages={children.map((child) => child.id)}
+        embed={(id, view) =>
+          href(id) ? (
+            <div
+              className={cn(
+                'my-3 min-w-0 rounded-md border border-border p-3',
+                isDatabase?.(id) && 'syna-site-database-embed',
+              )}
+            >
+              <Link
+                to={href(id)!}
+                className="mb-2 inline-block font-semibold text-accent-text underline-offset-2 hover:underline"
+              >
+                {label(id)}
+              </Link>
+              <EmbeddedItem
+                slug={slug}
+                id={id}
+                viewId={view}
+                theme={theme}
+                href={href}
+                label={label}
+              />
+            </div>
+          ) : (
+            <PrivateContent />
+          )
+        }
+      />
+    </>
   )
 }
 

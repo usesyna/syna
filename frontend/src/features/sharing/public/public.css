@@ -14,18 +14,21 @@
   margin-top: 0;
 }
 
-.syna-public-doc :is(p, blockquote, pre, figure, .table, .callout, details) {
+.syna-public-doc
+  :is(p, blockquote, pre, figure, .table, .callout, details):not(
+    :where(.syna-site-database-embed *)
+  ) {
   margin-top: var(--space-3);
 }
 
-.syna-public-doc :is(h2, h3, h4, h5, h6) {
+.syna-public-doc :is(h2, h3, h4, h5, h6):not(:where(.syna-site-database-embed *)) {
   margin-top: var(--space-10);
   font-family: var(--font-display);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-heading);
   line-height: var(--leading-snug);
 }
-.syna-public-doc h2 {
+.syna-public-doc h2:not(:where(.syna-site-database-embed *)) {
   font-size: var(--text-3xl);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-display);
@@ -41,17 +44,17 @@
   margin-top: var(--space-2);
 }
 
-.syna-public-doc :is(ul, ol) {
+.syna-public-doc :is(ul, ol):not(:where(.syna-site-database-embed *)) {
   margin-top: var(--space-3);
   padding-left: var(--space-6);
 }
-.syna-public-doc ul {
+.syna-public-doc ul:not(:where(.syna-site-database-embed *)) {
   list-style: disc;
 }
 .syna-public-doc ol {
   list-style: decimal;
 }
-.syna-public-doc li {
+.syna-public-doc li:not(:where(.syna-site-database-embed *)) {
   padding-block: calc(var(--space-1) * 0.75);
 }
 .syna-public-doc li::marker {
@@ -167,18 +170,18 @@
 .syna-public-doc .table {
   overflow-x: auto;
 }
-.syna-public-doc table {
+.syna-public-doc table:not(:where(.syna-site-database-embed *)) {
   border-collapse: collapse;
   font-size: var(--text-md);
   line-height: var(--leading-normal);
 }
-.syna-public-doc :is(th, td) {
+.syna-public-doc :is(th, td):not(:where(.syna-site-database-embed *)) {
   border: 1px solid var(--color-border);
   padding: var(--space-1-5) var(--space-3);
   text-align: left;
   vertical-align: top;
 }
-.syna-public-doc th {
+.syna-public-doc th:not(:where(.syna-site-database-embed *)) {
   background: var(--color-subtle);
   font-weight: var(--weight-semibold);
 }
@@ -201,13 +204,13 @@
   font-size: var(--text-sm);
 }
 
-.syna-public-doc a {
+.syna-public-doc a:not(:where(.syna-site-database-embed *)) {
   color: var(--color-secondary-text);
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, var(--color-secondary-text) 40%, transparent);
   text-underline-offset: 3px;
 }
-.syna-public-doc a:hover {
+.syna-public-doc a:hover:not(:where(.syna-site-database-embed *)) {
   text-decoration-color: currentColor;
 }
 

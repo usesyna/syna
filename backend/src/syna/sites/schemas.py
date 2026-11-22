@@ -4,6 +4,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from syna.databases.properties import PropertyType
+
 type SiteTheme = Literal["light", "dark"]
 type SiteLayout = Literal["table", "board", "list"]
 type NodeKind = Literal["doc", "database", "row", "whiteboard"]
@@ -53,11 +55,15 @@ class SiteCell(BaseModel):
     text: str | None = None
     target: uuid.UUID | None = None
     placeholder: bool = False
+    color: str | None = None
 
 
 class SiteColumn(BaseModel):
     id: str
     name: str
+    type: PropertyType
+    width: int | None = None
+    wrap_limit: Literal[1, 2, 3, "all"] | None = None
 
 
 class SiteRow(BaseModel):
@@ -93,6 +99,12 @@ class SitePreview(BaseModel):
 
 class SiteView(SiteViewDefinition):
     groups: list[SiteGroup]
+    card_size: Literal["small", "medium", "large"] = "medium"
+
+
+class SiteRowDetail(BaseModel):
+    columns: list[SiteColumn]
+    cells: dict[str, list[SiteCell]]
 
 
 class SiteBoardElement(BaseModel):
@@ -107,6 +119,7 @@ class SiteItem(BaseModel):
     content: dict[str, Any] | None = None
     views: list[SiteView] | None = None
     board: list[SiteBoardElement] | None = None
+    row: SiteRowDetail | None = None
 
 
 class SiteRead(BaseModel):

@@ -98,7 +98,13 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
             id=key,
             board=render.board_elements(boards.get(key), slug, opened.entries.keys(), allowed),
         )
-    return SiteItem(id=key, content=await _page_content(session, opened, key))
+    parent = entry.node.parent_id
+    row = (
+        await databases.row_detail(session, opened, key, parent)
+        if entry.node.kind == "row" and parent is not None
+        else None
+    )
+    return SiteItem(id=key, content=await _page_content(session, opened, key), row=row)
 
 
 @router.get("/public/sites/{slug}", dependencies=[Public], responses=responses(404, 429))

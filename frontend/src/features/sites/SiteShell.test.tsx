@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
@@ -228,7 +229,7 @@ it('refreshes the page and its embed while visible and honours Retry-After', asy
               id: null,
               name: null,
               layout: 'table',
-              columns: [{ id: 'title', name: 'Item' }],
+              columns: [{ id: 'title', name: 'Item', type: 'title' }],
               groups: [
                 {
                   name: null,
@@ -284,11 +285,13 @@ it('refreshes the page and its embed while visible and honours Retry-After', asy
   )
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={['/s/field-guide']}>
-        <Routes>
-          <Route path="/s/:slug/:item?" element={<SiteShell />} />
-        </Routes>
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/s/field-guide']}>
+          <Routes>
+            <Route path="/s/:slug/:item?" element={<SiteShell />} />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>,
   )
   const advance = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds))

@@ -20803,6 +20803,8 @@ export interface components {
     }
     /** SiteCell */
     SiteCell: {
+      /** Color */
+      color: string | null
       /**
        * Placeholder
        * @default false
@@ -20819,6 +20821,11 @@ export interface components {
       id: string
       /** Name */
       name: string
+      type: components['schemas']['PropertyType']
+      /** Width */
+      width: number | null
+      /** Wrap Limit */
+      wrap_limit: (1 | 2 | 3 | 'all') | null
     }
     /** SiteConfirmation */
     SiteConfirmation: {
@@ -20851,6 +20858,7 @@ export interface components {
        * Format: uuid
        */
       id: string
+      row: components['schemas']['SiteRowDetail'] | null
       /** Views */
       views: components['schemas']['SiteView'][] | null
     }
@@ -20940,6 +20948,15 @@ export interface components {
        */
       id: string
     }
+    /** SiteRowDetail */
+    SiteRowDetail: {
+      /** Cells */
+      cells: {
+        [key: string]: components['schemas']['SiteCell'][]
+      }
+      /** Columns */
+      columns: components['schemas']['SiteColumn'][]
+    }
     /** SiteSearchResult */
     SiteSearchResult: {
       /** Excerpt */
@@ -21010,6 +21027,12 @@ export interface components {
     SiteTheme: 'light' | 'dark'
     /** SiteView */
     SiteView: {
+      /**
+       * Card Size
+       * @default medium
+       * @enum {string}
+       */
+      card_size: 'small' | 'medium' | 'large'
       /** Columns */
       columns: components['schemas']['SiteColumn'][]
       /** Groups */

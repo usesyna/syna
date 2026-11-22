@@ -29405,6 +29405,17 @@
       },
       "SiteCell": {
         "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
           "placeholder": {
             "default": false,
             "title": "Placeholder",
@@ -29437,7 +29448,8 @@
         "required": [
           "text",
           "target",
-          "placeholder"
+          "placeholder",
+          "color"
         ],
         "title": "SiteCell",
         "type": "object"
@@ -29451,11 +29463,44 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/PropertyType"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "wrap_limit": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  "all"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrap Limit"
           }
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "type",
+          "width",
+          "wrap_limit"
         ],
         "title": "SiteColumn",
         "type": "object"
@@ -29545,6 +29590,16 @@
             "title": "Id",
             "type": "string"
           },
+          "row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SiteRowDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "views": {
             "anyOf": [
               {
@@ -29564,7 +29619,8 @@
           "id",
           "content",
           "views",
-          "board"
+          "board",
+          "row"
         ],
         "title": "SiteItem",
         "type": "object"
@@ -29835,6 +29891,33 @@
         "title": "SiteRow",
         "type": "object"
       },
+      "SiteRowDetail": {
+        "properties": {
+          "cells": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/SiteCell"
+              },
+              "type": "array"
+            },
+            "title": "Cells",
+            "type": "object"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/SiteColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "cells"
+        ],
+        "title": "SiteRowDetail",
+        "type": "object"
+      },
       "SiteSearchResult": {
         "properties": {
           "excerpt": {
@@ -30071,6 +30154,16 @@
       },
       "SiteView": {
         "properties": {
+          "card_size": {
+            "default": "medium",
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Card Size",
+            "type": "string"
+          },
           "columns": {
             "items": {
               "$ref": "#/components/schemas/SiteColumn"
@@ -30117,7 +30210,8 @@
           "name",
           "layout",
           "columns",
-          "groups"
+          "groups",
+          "card_size"
         ],
         "title": "SiteView",
         "type": "object"

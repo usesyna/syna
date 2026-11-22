@@ -76,6 +76,7 @@ import { groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
 import { columnWrapLimit, isEditable } from '../model/types'
 import type { GroupKey, Property, PropertyType, Row, WrapLimit } from '../model/types'
+import { defaultColumnWidth } from '../model/layout'
 import { cellValue, sameCellValue, writeValueOf } from '../model/values'
 import { orderGroups } from '../model/viewState'
 import { AddProperty } from '../properties/AddProperty'
@@ -105,31 +106,6 @@ const GROUP_PAGE = 50
 const CONFIRM_NEW_ROWS = 3
 const HISTORY_ROW_BATCH = 500
 const CONDITIONAL_TRASH_BATCH = 8
-
-const DEFAULT_WIDTHS: Partial<Record<PropertyType, number>> = {
-  title: 280,
-  text: 240,
-  number: 120,
-  checkbox: 100,
-  date: 180,
-  select: 160,
-  status: 150,
-  multi_select: 220,
-  person: 180,
-  url: 200,
-  email: 210,
-  phone: 150,
-  files: 200,
-  relation: 220,
-  sub_pages: 280,
-  rollup: 150,
-  formula: 170,
-  created_time: 180,
-  last_edited_time: 180,
-  created_by: 170,
-  last_edited_by: 170,
-  unique_id: 100,
-}
 
 interface Column {
   prop: Property
@@ -165,7 +141,7 @@ interface TableApi {
 }
 
 function widthOf(prop: Property, widths: Record<string, number>): number {
-  return widths[prop.id] ?? DEFAULT_WIDTHS[prop.type] ?? 180
+  return widths[prop.id] ?? defaultColumnWidth(prop.type)
 }
 
 /** The table layout: a spreadsheet of the rows, edited in place, read from the keyboard. */

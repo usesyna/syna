@@ -35,6 +35,7 @@ from syna.sites.schemas import (
     SiteGroup,
     SitePreviewDatabase,
     SiteRow,
+    SiteRowDetail,
     SiteView,
     SiteViewDefinition,
 )
@@ -272,7 +273,11 @@ class Cells:
         value = fitting_value(row, prop)
         if kind in OPTION_TYPES:
             keys = (value or []) if kind == T.MULTI_SELECT else [value]
-            return [SiteCell(text=label) for key in keys if (label := _option(prop, key))]
+            return [
+                SiteCell(text=option["name"], color=option.get("color"))
+                for key in keys
+                if (option := prop.option(key)) and option["name"]
+            ]
         if kind == T.URL and value:
             target = render.url_target(value, self.opened.site.slug, self.opened.entries.keys())
             return (
@@ -343,7 +348,18 @@ async def _definitions(
                 id=view.id if view else None,
                 name=view.name if view else None,
                 layout=view.layout if view else "table",
-                columns=[SiteColumn(id=prop.id, name=prop.name) for prop in props],
+                columns=[
+                    SiteColumn(
+                        id=prop.id,
+                        name=prop.name,
+                        type=prop.type,
+                        width=config.get("property_widths", {}).get(prop.id),
+                        wrap_limit=config.get("property_wrap_limits", {}).get(
+                            prop.id, "all" if config.get("wrap_cells") else None
+                        ),
+                    )
+                    for prop in props
+                ],
             )
             views[key].append(View(definition, config, props))
     return databases, schemas, views
@@ -373,6 +389,32 @@ async def views_for(
     }
 
 
+async def row_detail(
+    session: AsyncSession, opened: OpenSite, row_id: uuid.UUID, database_id: uuid.UUID
+) -> SiteRowDetail | None:
+    databases, schemas, views = await _definitions(session, opened, {database_id})
+    renderer = Cells(session, opened)
+    detail = SiteRowDetail(columns=[], cells={})
+    for view in views.get(database_id, []):
+        columns = {prop.id: prop for prop in view.columns}
+        pending = [
+            column
+            for column in view.definition.columns
+            if column.type != T.TITLE and column.id not in detail.cells
+        ]
+        if not pending:
+            continue
+        group_by, show_groups = _grouping(schemas[database_id], view)
+        async with aclosing(
+            _view_rows(renderer, databases[database_id], view, group_by, show_groups, row_id)
+        ) as rows:
+            async for row, _ in rows:
+                for column in pending:
+                    detail.cells[column.id] = await renderer.cell(row, columns[column.id], columns)
+                    detail.columns.append(column)
+    return detail if detail.columns else None
+
+
 async def search_text(renderer: Cells, database_id: uuid.UUID) -> AsyncIterator[str]:
     databases, schemas, views = await _definitions(renderer.session, renderer.opened, {database_id})
     if database_id not in databases:
@@ -400,7 +442,12 @@ def _grouping(schema: Schema, view: View) -> tuple[Property | None, bool]:
 
 
 async def _view_rows(
-    renderer: Cells, database: Database, view: View, group_by: Property | None, show_groups: bool
+    renderer: Cells,
+    database: Database,
+    view: View,
+    group_by: Property | None,
+    show_groups: bool,
+    row_id: uuid.UUID | None = None,
 ) -> AsyncIterator[tuple[RowData, list]]:
     config = view.config
     safe = {prop.id for prop in view.columns if prop.type in _FILTERS}
@@ -421,7 +468,8 @@ async def _view_rows(
         database,
         query.QuerySpec(filter=filters, sorts=sorts, use_view_group=False),
     )
-    records = await renderer.session.stream(plan.ordered(), execution_options={"yield_per": 1})
+    statement = plan.ordered() if row_id is None else plan.matching.where(Page.id == row_id)
+    records = await renderer.session.stream(statement, execution_options={"yield_per": 1})
     try:
         async for record in records:
             row = row_from(record)
@@ -452,6 +500,7 @@ async def _view(renderer: Cells, database: Database, schema: Schema, view: View)
     )
     return SiteView(
         **view.definition.model_dump(),
+        card_size=config.get("card_size", "medium"),
         groups=[
             SiteGroup(
                 name=_option(group_by, key) if group_by and key is not None else None,

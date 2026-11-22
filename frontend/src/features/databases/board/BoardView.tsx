@@ -23,6 +23,7 @@ import { GroupLabel, groupName } from '../components/GroupLabel'
 import { RowCard } from '../components/RowCard'
 import { useDatabaseContext } from '../context'
 import { ListView } from '../list/ListView'
+import { BOARD_COLUMN_WIDTHS } from '../model/layout'
 import { GROUPABLE_TYPES } from '../model/types'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { orderGroups } from '../model/viewState'
@@ -31,7 +32,6 @@ import { BoardCalculationButton, BoardCalculationLine } from './BoardCalculation
 import { useViewControls } from '../viewContext'
 
 const PAGE = 50
-const WIDTHS = { small: 232, medium: 272, large: 320 } as const
 const DRAG_THRESHOLD = 4
 const EDGE = 64
 
@@ -75,7 +75,7 @@ export function BoardView() {
         (groupsQuery.isError || !shown.length)),
   )
   const hidden = groups.filter((group) => group.hidden)
-  const width = WIDTHS[config.card_size] ?? WIDTHS.medium
+  const width = BOARD_COLUMN_WIDTHS[config.card_size] ?? BOARD_COLUMN_WIDTHS.medium
   const sorted = spec.sorts.length > 0
   const boardRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<Dragging | null>(null)

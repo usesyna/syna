@@ -815,7 +815,14 @@ async def test_relations_and_rollups_stay_within_confirmed_rows_and_visible_colu
     view_path = f"/database-views/{views[0]['id']}"
     filtered = await editor.client.patch(
         view_path,
-        json={"config": {"visible_properties": ["title", amount["id"]]}},
+        json={
+            "config": {
+                "visible_properties": ["title", amount["id"]],
+                "property_widths": {amount["id"]: 220},
+                "property_wrap_limits": {"title": 2},
+                "wrap_cells": True,
+            }
+        },
     )
     assert filtered.status_code == 200, filtered.text
     await publish(world)
@@ -830,15 +837,44 @@ async def test_relations_and_rollups_stay_within_confirmed_rows_and_visible_colu
     assert summary[rollup["id"]][0]["text"] == "42"
     assert summary[hidden_rollup["id"]][0]["placeholder"]
 
+    public_inputs = await anon.get(f"{PUBLIC}/items/{inputs['id']}")
+    assert public_inputs.status_code == 200, public_inputs.text
+    title_column, amount_column = public_inputs.json()["views"][0]["columns"]
+    assert title_column["wrap_limit"] == 2
+    assert amount_column["width"] == 220
+    assert amount_column["type"] == "number"
+
+    row_path = f"{PUBLIC}/items/{item['id']}"
+
+    async def row_detail():
+        response = await anon.get(row_path)
+        assert response.status_code == 200, response.text
+        return response.json()["row"]
+
+    assert (await row_detail())["cells"][amount["id"]][0]["text"] == "42"
     expanded = await editor.client.patch(
         view_path,
         json={"config": {"visible_properties": ["title", amount["id"], confidential["id"]]}},
     )
     assert expanded.status_code == 200, expanded.text
     assert confidential["id"] not in cells(await anon.get(f"{PUBLIC}/items/{inputs['id']}"))
+    assert confidential["id"] not in (await row_detail())["cells"]
     assert (await anon.get(f"{PUBLIC}/search", params={"q": "87645"})).json() == []
     await publish(world)
     assert (
         cells(await anon.get(f"{PUBLIC}/items/{inputs['id']}"))[confidential["id"]][0]["text"]
         == "87645"
     )
+    assert (await row_detail())["cells"][confidential["id"]][0]["text"] == "87645"
+
+    inputs_detail = (await editor.client.get(f"/databases/{inputs['id']}")).json()
+    narrowed = await editor.client.patch(
+        view_path,
+        json={
+            "config": {"filter": {"property": "title", "operator": "equals", "value": "Other"}},
+            "filter_revision": inputs_detail["views"][0]["filter_revision"],
+            "schema_version": inputs_detail["schema_version"],
+        },
+    )
+    assert narrowed.status_code == 200, narrowed.text
+    assert await row_detail() is None

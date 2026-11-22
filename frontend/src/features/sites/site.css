@@ -1,0 +1,5 @@
+/* Top-level database blocks take the main column's width while prose stays centered. */
+.syna-public-doc > .syna-site-database-embed {
+  width: 100cqi;
+  margin-inline: calc((100% - 100cqi) / 2);
+}
