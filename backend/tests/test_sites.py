@@ -961,3 +961,32 @@ async def test_published_row_membership_queries_are_capped_for_nonmatching_views
     assert response.status_code == 200, response.text
     assert response.json()["row"] is None
     assert 0 < len(queries) <= 32
+
+
+async def test_title_only_views_do_not_use_up_the_row_detail_view_limit(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    database = await create_database(editor, world.general, level_rank=0)
+    path = f"/databases/{database['id']}"
+    notes = await add_property(editor, database, "Notes", "text")
+    row = await create_row(editor, database, values={notes["id"]: "Shown at the end"})
+    default = (await editor.client.get(f"{path}/views")).json()[0]
+    changed = await editor.client.patch(
+        f"/database-views/{default['id']}", json={"config": {"visible_properties": ["title"]}}
+    )
+    assert changed.status_code == 200, changed.text
+    for index in range(33):
+        view = await editor.client.post(
+            f"{path}/views",
+            json={"name": f"Titles {index}", "config": {"visible_properties": ["title"]}},
+        )
+        assert view.status_code == 201, view.text
+    last = await editor.client.post(
+        f"{path}/views",
+        json={"name": "With notes", "config": {"visible_properties": ["title", notes["id"]]}},
+    )
+    assert last.status_code == 201, last.text
+    await publish(world)
+    response = await api.client().get(f"{PUBLIC}/items/{row['id']}")
+    assert response.status_code == 200, response.text
+    assert response.json()["row"]["cells"][notes["id"]][0]["text"] == "Shown at the end"

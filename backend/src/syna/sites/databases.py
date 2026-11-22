@@ -396,7 +396,8 @@ async def row_detail(
     databases, schemas, views = await _definitions(session, opened, {database_id})
     renderer = Cells(session, opened)
     detail = SiteRowDetail(columns=[], cells={})
-    for view in islice(views.get(database_id, []), ROW_DETAIL_VIEW_LIMIT):
+    queried = 0
+    for view in views.get(database_id, []):
         columns = {prop.id: prop for prop in view.columns}
         pending = [
             column
@@ -405,6 +406,10 @@ async def row_detail(
         ]
         if not pending:
             continue
+        # Only views that still add properties cost a query, and only so many of them do.
+        if queried == ROW_DETAIL_VIEW_LIMIT:
+            break
+        queried += 1
         group_by, show_groups = _grouping(schemas[database_id], view)
         async with aclosing(
             _view_rows(renderer, databases[database_id], view, group_by, show_groups, row_id)
