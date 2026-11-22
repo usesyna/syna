@@ -139,6 +139,40 @@ export function applyMessage(queryClient: QueryClient, message: Message) {
   )
 }
 
+export function applyReadState(
+  queryClient: QueryClient,
+  state: {
+    conversation_id: string
+    last_read_seq: number
+    unread_count: number
+    mention_count: number
+  },
+) {
+  patchConversation(queryClient, null, state.conversation_id, (conversation) => ({
+    ...conversation,
+    membership: conversation.membership
+      ? {
+          ...conversation.membership,
+          last_read_seq: state.last_read_seq,
+          unread_count: state.unread_count,
+          mention_count: state.mention_count,
+        }
+      : null,
+  }))
+  queryClient.setQueriesData<GlobalThread>({ queryKey: globalKeys.threads }, (thread) => {
+    if (!thread?.sources.some((source) => source.conversation_id === state.conversation_id))
+      return thread
+    return {
+      ...thread,
+      sources: thread.sources.map((source) =>
+        source.conversation_id === state.conversation_id
+          ? { ...source, last_read_seq: state.last_read_seq, unread_count: state.unread_count }
+          : source,
+      ),
+    }
+  })
+}
+
 /** A change to one message, in every place it is loaded. */
 export function changeMessage(
   queryClient: QueryClient,
@@ -334,6 +368,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     thread_root_id: string | null
   }>('message.deleted', (data, frame) => {
     refreshGlobalList()
+    refreshGlobalThread(data.conversation_id)
     void queryClient.invalidateQueries({ queryKey: ['global-messages', 'pins'] })
     const at = frame.at ?? new Date().toISOString()
     changeTimelines(queryClient, data.conversation_id, (timeline) =>
@@ -378,17 +413,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     unread_count: number
     mention_count: number
   }>('read.updated', (state) => {
-    patchConversation(queryClient, null, state.conversation_id, (conversation) => ({
-      ...conversation,
-      membership: conversation.membership
-        ? {
-            ...conversation.membership,
-            last_read_seq: state.last_read_seq,
-            unread_count: state.unread_count,
-            mention_count: state.mention_count,
-          }
-        : null,
-    }))
+    applyReadState(queryClient, state)
     void queryClient.invalidateQueries({ queryKey: conversationKeys.notifications(workspaceId) })
   })
 

@@ -228,6 +228,10 @@ def shown_in(workspace_id: uuid.UUID) -> ColumnElement[bool]:
     )
 
 
+def readable_ids(principal: Principal) -> Select:
+    return readable_conversations(principal).with_only_columns(Conversation.id)
+
+
 def access_from_row(principal: Principal, row: Row) -> ConversationAccess:
     """Build the access from a row of :func:`readable_conversations`."""
     conversation, member, role, clearance = row[:4]

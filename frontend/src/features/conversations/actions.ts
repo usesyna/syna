@@ -3,6 +3,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
+import type { Schemas } from '@/api/client'
 import { useToast } from '@/lib/toast'
 import {
   conversationKeys,
@@ -19,7 +20,7 @@ import {
   setSaved,
 } from './api'
 import type { Attachment, Conversation, Message, SavedMessage } from './api'
-import { applyMessage, changeMessage, changeTimelines } from './events'
+import { applyMessage, applyReadState, changeMessage, changeTimelines } from './events'
 import { globalKeys, postGlobalMessage } from './global/api'
 import {
   addOutgoing,
@@ -87,6 +88,7 @@ export function useMessageActions(
   me: string,
   globalAnchor?: string,
   sourceKey = '',
+  onUnread?: (state: Schemas['ReadStateOut']) => void,
 ) {
   const queryClient = useQueryClient()
   const notify = useToast()
@@ -188,6 +190,7 @@ export function useMessageActions(
       const now = new Date().toISOString()
       const stand: TimelineMessage = {
         id: clientId,
+        from_global: Boolean(globalAnchor && !rootId),
         conversation_id: conversationId,
         seq: Number.MAX_SAFE_INTEGER,
         author_id: me,
@@ -225,7 +228,7 @@ export function useMessageActions(
       if (rootId) changeThread(queryClient, rootId, (timeline) => addOutgoing(timeline, stand))
       post(stand)
     },
-    [queryClient, conversationId, me, post, timelineKey],
+    [queryClient, conversationId, globalAnchor, me, post, timelineKey],
   )
 
   const findOutgoing = useCallback(
@@ -412,24 +415,14 @@ export function useMessageActions(
   const unreadFrom = useCallback(
     (message: Message) => {
       markUnread(message.conversation_id, message.id)
-        .then((state) =>
-          patchConversation(queryClient, null, message.conversation_id, (current) =>
-            current.membership
-              ? {
-                  ...current,
-                  membership: {
-                    ...current.membership,
-                    last_read_seq: state.last_read_seq,
-                    unread_count: state.unread_count,
-                    mention_count: state.mention_count,
-                  },
-                }
-              : current,
-          ),
-        )
+        .then((state) => {
+          onUnread?.(state)
+          applyReadState(queryClient, state)
+          void queryClient.invalidateQueries({ queryKey: globalKeys.lists })
+        })
         .catch(fail(t('actions.unreadFailed')))
     },
-    [queryClient, fail, t],
+    [queryClient, fail, onUnread, t],
   )
 
   return useMemo(

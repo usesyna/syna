@@ -42,7 +42,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
@@ -206,18 +206,38 @@ async def principal_of_session(
     )
 
 
-async def principal_of_user(session: AsyncSession, user_id: uuid.UUID) -> Principal:
+def user_two_step_verified(*, include_active_sessions: bool = False):
+    """Whether a user satisfies a workspace's requirement for background work."""
+    verified = or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None))
+    if include_active_sessions:
+        oidc = (
+            select(UserSession.id)
+            .where(
+                UserSession.user_id == User.id,
+                UserSession.method == SessionMethod.OIDC,
+                UserSession.expires_at > func.clock_timestamp(),
+            )
+            .correlate(User)
+            .exists()
+        )
+        verified |= and_(User.kind == UserKind.PERSON, oidc)
+    return verified
+
+
+async def principal_of_user(
+    session: AsyncSession, user_id: uuid.UUID, *, include_active_sessions: bool = False
+) -> Principal:
     """The principal of background work done for a person (an import, a connection sync).
 
     It satisfies a workspace's two-step requirement as the person's own tokens do:
     when they have turned two-step verification on or sign in only with single sign-on.
+    Session preferences can also account for verified single sign-on sessions active now.
     """
-    verified = await session.scalar(
-        select(or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None))).where(
-            User.id == user_id
-        )
+    verified = user_two_step_verified(include_active_sessions=include_active_sessions)
+    return Principal(
+        user_id=user_id,
+        two_step_verified=bool(await session.scalar(select(verified).where(User.id == user_id))),
     )
-    return Principal(user_id=user_id, two_step_verified=bool(verified))
 
 
 def _valid_token() -> Select:

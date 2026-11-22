@@ -277,6 +277,7 @@ class MessageAttachmentOut(BaseModel):
 
 class MessageOut(BaseModel):
     id: uuid.UUID
+    from_global: bool = False
     conversation_id: uuid.UUID
     seq: int = Field(description="Position in the conversation: the cursor of the history.")
     author_id: uuid.UUID | None
@@ -557,6 +558,8 @@ class GlobalConversationRow(BaseModel):
     conversation: ConversationOut
     source_ids: list[uuid.UUID]
     workspace_name: str
+    project_name: str | None
+    common_workspace_count: int
     activity_at: datetime
     unread_count: int
     favourite: bool
@@ -566,6 +569,9 @@ class GlobalConversationRow(BaseModel):
 class GlobalConversationPage(BaseModel):
     items: list[GlobalConversationRow]
     next_cursor: str | None
+    unread_direct: int
+    unread_channel: int
+    unread_total: int
 
 
 class GlobalConversation(BaseModel):
@@ -575,6 +581,7 @@ class GlobalConversation(BaseModel):
     unread_count: int
     last_read_seq: int | None
     last_seq: int
+    message_count: int = 0
 
 
 class GlobalThread(BaseModel):
@@ -583,14 +590,23 @@ class GlobalThread(BaseModel):
     sources: list[GlobalConversation]
     project_name: str | None
     group_workspaces: list[str]
+    pinned_count: int = 0
+    scheduled_count: int = 0
     participants: list[ConversationParticipantOut]
     writable: bool
+    needs_destination: bool
     muted_in: str | None
     notify: NotifyLevel | None
 
 
 class GlobalDirectOpen(DirectOpen):
     current_workspace_id: uuid.UUID | None = None
+
+
+class GlobalMessageCreate(MessageCreate):
+    attachment_conversation_id: uuid.UUID | None = Field(
+        default=None, description="Conversation in which these files were uploaded."
+    )
 
 
 class GlobalMessagePage(MessagePage):

@@ -661,11 +661,23 @@ async def is_instance_admin(session: AsyncSession, principal: Principal) -> bool
 # --- Reverse lookups --------------------------------------------------------
 
 
-def workspace_members_with_access(workspace_id: uuid.UUID, *, guests: bool = False) -> Select:
-    """``SELECT user_id, role`` for active workspace members with active accounts."""
+def workspace_members_with_access(
+    workspace_id: uuid.UUID, *, guests: bool = False, verified_users: Select | None = None
+) -> Select:
+    """``SELECT user_id, role`` for active workspace members with active accounts.
+
+    When supplied, ``verified_users`` limits membership in workspaces that require two-step.
+    """
     stmt = select(WorkspaceMember.user_id, WorkspaceMember.role).where(
         _HAS_ACCESS, WorkspaceMember.workspace_id == workspace_id
     )
+    if verified_users is not None:
+        stmt = stmt.where(
+            or_(
+                WorkspaceMember.workspace_id.not_in(_REQUIRING_TWO_STEP),
+                WorkspaceMember.user_id.in_(verified_users),
+            )
+        )
     return stmt if guests else stmt.where(_NOT_GUEST)
 
 

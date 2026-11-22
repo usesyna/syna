@@ -321,7 +321,7 @@ async def publish_system(session: AsyncSession, conversation: Conversation) -> N
 # --- Unread counts ----------------------------------------------------------
 
 
-def unread_messages():
+def unread_messages(*visibility):
     """Indexed unread range correlated to an existing membership."""
     return (
         select(literal(1))
@@ -332,14 +332,15 @@ def unread_messages():
             Message.deleted_at.is_(None),
             Message.author_kind != AuthorKind.SYSTEM,
             Message.author_id.is_distinct_from(ConversationMember.user_id),
+            *visibility,
         )
         .correlate(ConversationMember)
     )
 
 
-def unread_count() -> ScalarSelect[int]:
+def unread_count(*visibility) -> ScalarSelect[int]:
     """Unread messages of the membership row it is correlated to, up to the cap."""
-    unread = unread_messages().limit(UNREAD_CAP).subquery()
+    unread = unread_messages(*visibility).limit(UNREAD_CAP).subquery()
     return select(func.count()).select_from(unread).scalar_subquery()
 
 

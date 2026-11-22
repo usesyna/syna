@@ -47,6 +47,7 @@ export function SidebarMessages({
       ),
     ).values(),
   ]
+  const unread = list.data?.pages[0]?.unread_total ?? 0
   return (
     <>
       <div
@@ -77,6 +78,7 @@ export function SidebarMessages({
         >
           <MessagesSquare aria-hidden />
           <span className="flex-1">{t('allMessages')}</span>
+          {unread > 0 && <Count value={unread} tone="accent" />}
         </Link>
         {list.isError && (
           <div className="px-2">

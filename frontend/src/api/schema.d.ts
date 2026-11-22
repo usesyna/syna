@@ -3634,6 +3634,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/global-messages/read': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Mark All Global Messages Read */
+    put: operations['mark_all_global_messages_read']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/health': {
     parameters: {
       query?: never
@@ -13641,6 +13658,11 @@ export interface components {
       last_read_seq: number | null
       /** Last Seq */
       last_seq: number
+      /**
+       * Message Count
+       * @default 0
+       */
+      message_count: number
       /** Unread Count */
       unread_count: number
       /**
@@ -13657,6 +13679,12 @@ export interface components {
       items: components['schemas']['GlobalConversationRow'][]
       /** Next Cursor */
       next_cursor: string | null
+      /** Unread Channel */
+      unread_channel: number
+      /** Unread Direct */
+      unread_direct: number
+      /** Unread Total */
+      unread_total: number
     }
     /** GlobalConversationRow */
     GlobalConversationRow: {
@@ -13665,11 +13693,15 @@ export interface components {
        * Format: date-time
        */
       activity_at: string
+      /** Common Workspace Count */
+      common_workspace_count: number
       conversation: components['schemas']['ConversationOut']
       /** Favourite */
       favourite: boolean
       /** Preview */
       preview: string | null
+      /** Project Name */
+      project_name: string | null
       /** Source Ids */
       source_ids: string[]
       /** Unread Count */
@@ -13686,6 +13718,31 @@ export interface components {
        * @description The other people. One opens the direct conversation with that person, several a group conversation, none the caller's own notes.
        */
       user_ids: string[]
+    }
+    /** GlobalMessageCreate */
+    GlobalMessageCreate: {
+      /**
+       * Attachment Conversation Id
+       * @description Conversation in which these files were uploaded.
+       */
+      attachment_conversation_id?: string | null
+      /**
+       * Attachment Ids
+       * @description Files the caller uploaded to this conversation and has not posted yet.
+       */
+      attachment_ids?: string[]
+      /** Body */
+      body?: string
+      /**
+       * Broadcast
+       * @description Also send the reply to the conversation.
+       */
+      broadcast?: boolean
+      /**
+       * Thread Root Id
+       * @description Reply in the thread of this message.
+       */
+      thread_root_id?: string | null
     }
     /** GlobalMessagePage */
     GlobalMessagePage: {
@@ -13724,11 +13781,23 @@ export interface components {
       id: string
       /** Muted In */
       muted_in: string | null
+      /** Needs Destination */
+      needs_destination: boolean
       notify: components['schemas']['NotifyLevel'] | null
       /** Participants */
       participants: components['schemas']['ConversationParticipantOut'][]
+      /**
+       * Pinned Count
+       * @default 0
+       */
+      pinned_count: number
       /** Project Name */
       project_name: string | null
+      /**
+       * Scheduled Count
+       * @default 0
+       */
+      scheduled_count: number
       /** Sources */
       sources: components['schemas']['GlobalConversation'][]
       target: components['schemas']['ConversationOut']
@@ -15926,6 +15995,11 @@ export interface components {
       deleted_at: string | null
       /** Edited At */
       edited_at: string | null
+      /**
+       * From Global
+       * @default false
+       */
+      from_global: boolean
       /**
        * Id
        * Format: uuid
@@ -33730,7 +33804,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['MessageCreate']
+        'application/json': components['schemas']['GlobalMessageCreate']
       }
     }
     responses: {
@@ -34125,6 +34199,42 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  mark_all_global_messages_read: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }

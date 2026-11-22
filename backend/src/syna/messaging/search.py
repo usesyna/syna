@@ -6,7 +6,7 @@ from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ARRAY, Text, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.messaging.access import readable_conversations
@@ -43,6 +43,8 @@ async def search_messages(
         .with_only_columns(Conversation.id)
         .subquery()
     )
+    tsquery = func.websearch_to_tsquery("simple", query)
+    indexed_match = Message.search.op("@@")(tsquery)
     stmt = (
         select(
             Message,
@@ -51,12 +53,15 @@ async def search_messages(
             Conversation.level_rank,
             Conversation.audience_id,
             Conversation.is_private,
+            indexed_match.label("indexed_match"),
         )
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(
             Message.conversation_id.in_(select(readable.c.id)),
             Message.deleted_at.is_(None),
-            Message.search.op("@@")(func.websearch_to_tsquery("simple", query)),
+            # Page redaction can change even a negated or phrase match. Include bodies
+            # that might contain page links so they can be evaluated after rendering.
+            or_(indexed_match, Message.body.op("~")(r"[/<\[]")),
         )
         .order_by(Message.created_at.desc(), Message.id)
     )
@@ -84,8 +89,30 @@ async def search_messages(
     try:
         async for batch in found.partitions():
             rendered = await serialize(session, [row.Message for row in batch], principal)
+            changed = {
+                message.body
+                for row, message in zip(batch, rendered, strict=True)
+                if message.body and not message.withheld and message.body != row.Message.body
+            }
+            matches = set()
+            if changed:
+                visible = select(
+                    func.unnest(cast(sorted(changed), ARRAY(Text))).label("body")
+                ).subquery()
+                matches = set(
+                    await session.scalars(
+                        select(visible.c.body).where(
+                            func.to_tsvector("simple", visible.c.body).op("@@")(tsquery)
+                        )
+                    )
+                )
             for row, message in zip(batch, rendered, strict=True):
-                if message.withheld:
+                matches_visible = (
+                    row.indexed_match
+                    if message.body == row.Message.body
+                    else message.body in matches
+                )
+                if message.withheld or not matches_visible:
                     continue
                 if offset:
                     offset -= 1

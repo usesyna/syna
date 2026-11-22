@@ -138,6 +138,7 @@
     "withheld": "Questa risposta non viene mostrata perché non puoi leggere tutte le fonti da cui è nata."
   },
   "actions": {
+    "sendFailed": "Impossibile inviare il messaggio",
     "replyInThread": "Rispondi nel thread",
     "more": "Altre azioni",
     "edit": "Modifica",
@@ -658,6 +659,45 @@
     "hidden": "Mostrato solo in questo workspace"
   },
   "global": {
+    "mutedStatus": "Notifiche silenziate",
+    "commonCount_one": "{{count}} spazio in comune",
+    "commonCount_other": "{{count}} spazi in comune",
+    "readCount": "{{count}} da leggere",
+    "markAllRead": "Segna tutto come letto",
+    "markAllFailed": "Impossibile segnare tutti i messaggi come letti",
+    "mergeTitle": "Un solo filo con {{name}}",
+    "mergeMessageCount_one": "{{count}} messaggio",
+    "mergeMessageCount_other": "{{count}} messaggi",
+    "mergeDetails": {
+      "history": {
+        "label": "Cronologia",
+        "body": "I messaggi sono in ordine di data. Quelli di prima mostrano lo spazio in cui sono stati scritti."
+      },
+      "unread": {
+        "label": "Da leggere",
+        "body": "Ogni spazio conserva la posizione di lettura. Puoi ripartire dal primo messaggio da leggere."
+      },
+      "pinned": {
+        "label": "Fissati",
+        "body_zero": "Non ci sono messaggi fissati in questo filo.",
+        "body_one": "{{count}} messaggio fissato resta disponibile qui nel suo spazio di origine.",
+        "body_other": "{{count}} messaggi fissati restano disponibili qui nei loro spazi di origine."
+      },
+      "scheduled": {
+        "label": "Programmati",
+        "body_zero": "Non hai messaggi programmati in questo filo.",
+        "body_one": "Il tuo messaggio programmato mantiene lo spazio e l’orario di invio originali.",
+        "body_other": "I tuoi {{count}} messaggi programmati mantengono lo spazio e gli orari di invio originali."
+      },
+      "notifications": {
+        "label": "Notifiche",
+        "body": "Al filo unito si applica l’impostazione più quieta dei tuoi spazi."
+      },
+      "readers": {
+        "label": "Chi la legge",
+        "body": "I partecipanti possono leggere i messaggi degli spazi a cui hanno ancora accesso. I vecchi link aprono il messaggio originale."
+      }
+    },
     "title": "Messaggi",
     "allMessages": "Tutti i messaggi",
     "chooseThread": "Scegli una conversazione",

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRealtimeSend } from '@/api/RealtimeProvider'
+import { errorMessage } from '@/api/errors'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { iconSm } from '@/components/ui/icon'
@@ -28,7 +29,7 @@ import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import type { PeopleDirectory } from '../people'
 import { PendingFiles } from './PendingFiles'
-import { draftKey, readDraft, writeDraft } from './drafts'
+import { draftKey, findDraft, writeDraft } from './drafts'
 import type { Draft } from './drafts'
 import { blocksToMarkdown, markdownToBlocks, mentionedUsers } from './markdown'
 import type { Block } from './markdown'
@@ -69,6 +70,12 @@ interface ComposerProps {
   /** Editing a message: its text, and no attachments or drafts. */
   editing?: { markdown: string; onCancel: () => void }
   onSend: (message: Outgoing) => void
+  mergedDraft?: { key: string; sources: string[] }
+  resolveAttachmentDestination?: () => Promise<string>
+  onSendWithAttachments?: (
+    message: Outgoing,
+    prepare: ReturnType<typeof useAttachments>['prepare'],
+  ) => Promise<void>
   /** ↑ in an empty composer: edit the person's last message. */
   onEditLast?: () => void
   readable?: Readable
@@ -96,7 +103,9 @@ const SURFACES = {
  * Enter sends, Shift+Enter starts a new line.
  */
 export function Composer(props: ComposerProps) {
-  const key = props.editing ? null : draftKey(props.conversation.id, props.rootId ?? null)
+  const key = props.editing
+    ? null
+    : (props.mergedDraft?.key ?? draftKey(props.conversation.id, props.rootId ?? null))
   // A composer per draft: switching conversations brings the right one back.
   return <ComposerEditor key={key ?? 'edit'} draft={key} {...props} />
 }
@@ -114,6 +123,9 @@ function ComposerEditor({
   placeholder,
   editing,
   onSend,
+  mergedDraft,
+  resolveAttachmentDestination,
+  onSendWithAttachments,
   onEditLast,
   readable,
   autoFocus = false,
@@ -129,13 +141,28 @@ function ComposerEditor({
   const askable = mayAskSyna(useCurrentWorkspace(), Boolean(editing))
   // Said once, where a conversation starts: a reply in a thread has its own placeholder.
   const hint = askable && !rootId ? t('composer.placeholderSyna', { placeholder }) : placeholder
-  const [saved] = useState(() => (draft ? readDraft(draft) : null))
-  const attachments = useAttachments(conversation.id, saved?.attachments ?? [])
+  const [restored] = useState(() => (draft ? findDraft(draft, mergedDraft?.sources ?? []) : null))
+  const saved = restored?.draft ?? null
+  const keepEmptyDraft = mergedDraft !== undefined
+  const attachments = useAttachments(
+    conversation.id,
+    saved?.attachments,
+    saved?.attachmentOwners ??
+      Object.fromEntries(
+        restored?.draft.attachments.map(({ id }) => [
+          id,
+          mergedDraft ? restored.source : conversation.id,
+        ]) ?? [],
+      ),
+    resolveAttachmentDestination,
+  )
   // What a restored draft or the edited message holds, before any typing.
   const [empty, setEmpty] = useState(() => !blocksToMarkdown(startBlocks(editing, saved)))
   const [mentioned, setMentioned] = useState(() => mentionedUsers(startBlocks(editing, saved)))
   const [broadcast, setBroadcast] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [sending, setSending] = useState(false)
+  const sendingRef = useRef(false)
   const scheduler = useScheduleSender(conversation, rootId)
   const slash = useSlashCommands(conversation, rootId)
   const menuCount = useRef(0)
@@ -168,7 +195,9 @@ function ComposerEditor({
     [notify, t],
   )
   const addFiles = useCallback(
-    (files: File[]) => reportRefused(attachments.add(files)),
+    (files: File[]) => {
+      if (!sendingRef.current) reportRefused(attachments.add(files))
+    },
     [attachments, reportRefused],
   )
   const addFilesRef = useRef(addFiles)
@@ -194,7 +223,7 @@ function ComposerEditor({
         return defaultPasteHandler()
       },
     },
-    [dictionary, hint],
+    [mergedDraft ? language : dictionary],
   ) as unknown as MessageEditor
 
   const document = () => editor.document as unknown as Block[]
@@ -216,16 +245,24 @@ function ComposerEditor({
 
   const saveDraft = useCallback(() => {
     if (!draft) return
-    const blocks = document()
+    const blocks = editor.document as unknown as Block[]
     const hasText = blocksToMarkdown(blocks) !== ''
     writeDraft(
       draft,
       hasText || attachments.ready.length
-        ? { blocks: hasText ? blocks : [], attachments: attachments.ready }
+        ? {
+            blocks: hasText ? blocks : [],
+            attachments: attachments.ready,
+            attachmentOwners: Object.fromEntries(
+              attachments.files.flatMap((file) =>
+                file.attachment ? [[file.attachment.id, file.conversationId]] : [],
+              ),
+            ),
+          }
         : null,
+      keepEmptyDraft,
     )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, attachments.ready])
+  }, [draft, editor, attachments.ready, attachments.files, keepEmptyDraft])
 
   // The files belong to the draft as soon as they are uploaded.
   useEffect(() => {
@@ -238,7 +275,10 @@ function ComposerEditor({
     setEmpty(markdown === '')
     setMentioned(mentionedUsers(blocks))
     clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(saveDraft, DRAFT_SAVE_MS)
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = undefined
+      saveDraft()
+    }, DRAFT_SAVE_MS)
     if (!editing && markdown && Date.now() - lastTyping.current > TYPING_EVERY_MS) {
       lastTyping.current = Date.now()
       sendRealtime({ type: 'typing', conversation_id: conversation.id, thread_root_id: rootId })
@@ -246,9 +286,20 @@ function ComposerEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saveDraft, editing, sendRealtime, conversation.id, rootId])
 
-  useEffect(() => () => clearTimeout(saveTimer.current), [])
+  const latestSave = useRef(saveDraft)
+  useEffect(() => {
+    latestSave.current = saveDraft
+  }, [saveDraft])
+  useEffect(
+    () => () => {
+      if (saveTimer.current === undefined) return
+      clearTimeout(saveTimer.current)
+      latestSave.current()
+    },
+    [],
+  )
 
-  const canSend = !attachments.uploading && (!empty || attachments.ready.length > 0)
+  const canSend = !sending && !attachments.uploading && (!empty || attachments.ready.length > 0)
 
   /** What the composer holds, or null when there is nothing to send yet. */
   function collect(): Outgoing | null {
@@ -268,16 +319,23 @@ function ComposerEditor({
 
   function clear() {
     editor.replaceBlocks(editor.document, [{ type: 'paragraph' }])
+    clearTimeout(saveTimer.current)
+    saveTimer.current = undefined
     attachments.clear()
     setBroadcast(false)
-    if (draft) writeDraft(draft, null)
+    if (draft) writeDraft(draft, null, keepEmptyDraft)
     lastTyping.current = 0
     focus()
   }
 
   function send() {
+    if (sendingRef.current) return
     const message = collect()
     if (!message) return
+    if (onSendWithAttachments && message.attachments.length) {
+      void sendFiles(() => onSendWithAttachments(message, attachments.prepare))
+      return
+    }
     if (!editing && !message.attachments.length && message.body.startsWith('/')) {
       // A command is run, not posted; what it turns out not to be is sent as it is.
       const sendPlain = (body = message.body) => {
@@ -298,11 +356,34 @@ function ComposerEditor({
   }
 
   function sendLater(at: Date) {
+    if (sendingRef.current) return
     const message = collect()
     if (!message) return
+    if (onSendWithAttachments && message.attachments.length) {
+      void sendFiles(async () => {
+        const files = await attachments.prepare(conversation.id)
+        return scheduler.send({ ...message, ...files }, at)
+      })
+      return
+    }
     void scheduler.send(message, at).then((scheduled) => {
       if (scheduled) clear()
     })
+  }
+
+  async function sendFiles(deliver: () => Promise<void | boolean>) {
+    sendingRef.current = true
+    setSending(true)
+    const restoreFocus = editor.isFocused()
+    try {
+      if ((await deliver()) !== false) clear()
+    } catch (error) {
+      notify({ tone: 'error', title: t('actions.sendFailed'), description: errorMessage(error) })
+    } finally {
+      sendingRef.current = false
+      setSending(false)
+      if (restoreFocus) requestAnimationFrame(focus)
+    }
   }
 
   function onKeyDownCapture(event: KeyboardEvent) {
@@ -371,11 +452,13 @@ function ComposerEditor({
           files={attachments.files}
           onRemove={attachments.remove}
           onRetry={attachments.retry}
+          disabled={sending}
         />
       ) : null}
       <div className="max-h-[40dvh] overflow-y-auto px-3 pt-3">
         <BlockNoteView
           editor={editor}
+          editable={!sending}
           theme={editorTheme}
           className="syna-editor syna-composer-editor"
           slashMenu={false}

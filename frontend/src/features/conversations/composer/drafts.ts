@@ -11,6 +11,7 @@ export interface Draft {
   blocks: unknown[]
   /** Files already uploaded to the conversation for this message. */
   attachments: Attachment[]
+  attachmentOwners?: Record<string, string>
   savedAt: number
 }
 
@@ -22,6 +23,22 @@ export function draftKey(conversationId: string, rootId: string | null = null): 
   return rootId ? `${conversationId}:${rootId}` : conversationId
 }
 
+export function mergedDraftKey(me: string, participants: string[]): string {
+  return `direct:${me}:${[...participants].sort().join(',')}`
+}
+
+export function findDraft(key: string, sources: string[]) {
+  const saved = readDraft(key)
+  if (saved) return { draft: saved, source: key }
+  if (stored(key) !== null) return null
+  let latest: { draft: Draft; source: string } | null = null
+  for (const source of sources) {
+    const draft = readDraft(source)
+    if (draft && (!latest || draft.savedAt > latest.draft.savedAt)) latest = { draft, source }
+  }
+  return latest
+}
+
 const listeners = new Set<() => void>()
 let version = 0
 
@@ -30,10 +47,18 @@ function changed() {
   for (const listener of listeners) listener()
 }
 
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(PREFIX + key)
+  } catch {
+    return null
+  }
+}
+
 export function readDraft(key: string): Draft | null {
   try {
-    const raw = localStorage.getItem(PREFIX + key)
-    if (!raw) return null
+    const raw = stored(key)
+    if (!raw || raw === 'null') return null
     const draft = JSON.parse(raw) as Draft
     if (Date.now() - draft.savedAt > MAX_AGE_MS) return null
     return draft
@@ -42,10 +67,12 @@ export function readDraft(key: string): Draft | null {
   }
 }
 
-export function writeDraft(key: string, draft: Omit<Draft, 'savedAt'> | null): void {
+export function writeDraft(key: string, draft: Omit<Draft, 'savedAt'> | null, keepEmpty = false) {
   const had = hasDraft(key)
   try {
     if (draft) localStorage.setItem(PREFIX + key, JSON.stringify({ ...draft, savedAt: Date.now() }))
+    // An emptied merged draft must not reopen an older workspace draft.
+    else if (keepEmpty) localStorage.setItem(PREFIX + key, 'null')
     else localStorage.removeItem(PREFIX + key)
   } catch {
     // storage unavailable: the draft lives as long as the page
@@ -54,11 +81,8 @@ export function writeDraft(key: string, draft: Omit<Draft, 'savedAt'> | null): v
 }
 
 export function hasDraft(key: string): boolean {
-  try {
-    return localStorage.getItem(PREFIX + key) !== null
-  } catch {
-    return false
-  }
+  const raw = stored(key)
+  return raw !== null && raw !== 'null'
 }
 
 /** Re-renders when a draft appears or goes; `has(key)` tells whether one is kept. */

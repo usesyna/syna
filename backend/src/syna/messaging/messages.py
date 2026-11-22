@@ -34,7 +34,19 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Uuid,
+    and_,
+    case,
+    cast,
+    delete,
+    func,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -184,13 +196,17 @@ Reader = Principal | Audience
 SOURCES_UNAVAILABLE = "sources_unavailable"
 
 
-def answer_visible(principal: Principal):
-    """SQL counterpart of the source check, usable before ordering or counting messages."""
+def _readable_message_sources(principal: Principal):
     from syna.memory import access
     from syna.memory.models import MemoryItem
 
     scope = permissions.access_scope(principal).cte()
-    sources = select(MemoryItem.id).join(scope, access.readable(principal, scope))
+    return select(MemoryItem.id).join(scope, access.readable(principal, scope))
+
+
+def answer_visible(principal: Principal):
+    """SQL counterpart of the source check, usable before ordering or counting messages."""
+    sources = _readable_message_sources(principal)
     item = func.unnest(AssistantRequest.item_ids).table_valued("id").render_derived()
     hidden = (
         select(1)
@@ -212,6 +228,26 @@ def answer_visible(principal: Principal):
         .exists()
     )
     return or_(Message.author_kind != AuthorKind.ASSISTANT, recorded)
+
+
+def content_visible(principal: Principal):
+    """Visibility of derived messages when the result contains only counts."""
+    inputs = Message.integration["input_ids"]
+    is_array = func.jsonb_typeof(inputs) == "array"
+    items = (
+        func.jsonb_array_elements_text(case((is_array, inputs))).table_valued("id").render_derived()
+    )
+    hidden = (
+        select(1)
+        .select_from(items)
+        .where(cast(items.c.id, Uuid).not_in(_readable_message_sources(principal)))
+        .correlate(Message)
+        .exists()
+    )
+    return and_(
+        answer_visible(principal),
+        or_(inputs.is_(None), and_(is_array, ~hidden)),
+    )
 
 
 async def withheld(
@@ -381,13 +417,14 @@ def message_out(
     deleted = message.deleted_at is not None
     return MessageOut(
         id=message.id,
+        from_global=bool((message.integration or {}).get("from_global")),
         conversation_id=message.conversation_id,
         seq=message.seq,
         author_id=message.author_id,
         author_kind=message.author_kind,
         integration=(
             IntegrationOut(name=message.integration["name"], icon=message.integration["icon"])
-            if message.integration
+            if message.integration and message.author_kind is AuthorKind.INTEGRATION
             else None
         ),
         system=SystemEventOut.model_validate(message.system_event)
@@ -552,14 +589,14 @@ async def _window(
 
 
 async def _anchor(
-    session: AsyncSession, conversation: Conversation, message_id: uuid.UUID | None
+    session: AsyncSession, conversation: Conversation, message_id: uuid.UUID | None, *scope
 ) -> int | None:
     """The ``seq`` of the message a page is anchored to."""
     if message_id is None:
         return None
     seq = await session.scalar(
         select(Message.seq).where(
-            Message.id == message_id, Message.conversation_id == conversation.id
+            Message.id == message_id, Message.conversation_id == conversation.id, *scope
         )
     )
     if seq is None:
@@ -576,18 +613,23 @@ async def history(
     after: uuid.UUID | None = None,
     around: uuid.UUID | None = None,
     limit: int = 50,
+    scope: tuple = (),
 ) -> MessagePage:
     """A page of the main timeline: the newest messages, or the ones before, after or
     around a message."""
     base = select(Message).where(
-        Message.conversation_id == conversation.id, IN_TIMELINE, VISIBLE_IN_HISTORY, *_for(reader)
+        Message.conversation_id == conversation.id,
+        IN_TIMELINE,
+        VISIBLE_IN_HISTORY,
+        *_for(reader),
+        *scope,
     )
     rows, has_older, has_newer = await _window(
         session,
         base,
-        before=await _anchor(session, conversation, before),
-        after=await _anchor(session, conversation, after),
-        around=await _anchor(session, conversation, around),
+        before=await _anchor(session, conversation, before, *scope),
+        after=await _anchor(session, conversation, after, *scope),
+        around=await _anchor(session, conversation, around, *scope),
         limit=limit,
     )
     return MessagePage(
@@ -1031,6 +1073,7 @@ async def post_message(
     attachment_ids: Sequence[uuid.UUID] = (),
     wakes_assistant: bool = False,
     call: dict[str, str] | None = None,
+    from_global: bool = False,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
 
@@ -1063,6 +1106,7 @@ async def post_message(
         attachment_ids=attachment_ids,
         wakes_assistant=wakes_assistant,
         call=call,
+        integration={"from_global": True} if from_global else None,
     )
     if joining and access.member is not None:
         await conversations.publish_member_added(session, access.conversation, access.member)

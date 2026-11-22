@@ -31,6 +31,9 @@ it('retries the global sidebar list and gives favourite and unread items full-wi
         : Response.json({
             items: [makeRow('general', 'General', 0, true), makeRow('alerts', 'Alerts', 2, false)],
             next_cursor: null,
+            unread_direct: 0,
+            unread_channel: 1,
+            unread_total: 4,
           }),
     )
   })
@@ -53,6 +56,7 @@ it('retries the global sidebar list and gives favourite and unread items full-wi
     expect(alert).toHaveAttribute('href', '/messages/alerts')
     const [all, favourite, unread] = messages.getAllByRole('link')
     expect(all).toHaveAttribute('href', '/messages')
+    expect(within(all!).getByText('4')).toBeVisible()
     expect(favourite).toHaveAttribute('aria-current', 'page')
     expect(unread).toBe(alert)
     expect(attempts).toBe(2)

@@ -1,8 +1,10 @@
 import { Archive, BellOff, Hash, Lock, Users } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
+import type { Schemas } from '@/api/client'
 import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { Avatar } from '@/components/ui/Avatar'
@@ -15,14 +17,16 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useToast } from '@/lib/toast'
-import { useMessageActions } from '../actions'
-import { useOpenAnswerThread } from '../assistant/answering'
+import { localPreviews, useMessageActions } from '../actions'
+import { expectAnswer, useOpenAnswerThread } from '../assistant/answering'
 import { useConversationAction, useConversations, useMembers, useSavedMessages } from '../api'
 import type { Conversation, Message } from '../api'
 import { audienceSentence, useReadable } from '../audience'
 import { EphemeralLines } from '../commands/EphemeralLines'
 import type { ComposerHandle } from '../composer/Composer'
+import { mergedDraftKey } from '../composer/drafts'
 import { lastOwn, inTimeline } from '../timeline'
+import { applyMessage } from '../events'
 import { MessageReferencesProvider, targetsOf } from '../references'
 import type { RowContext } from '../message/MessageRow'
 import { conversationTitle, othersOf } from '../names'
@@ -34,7 +38,12 @@ import { SearchPanel } from './SearchPanel'
 import { TypingLine } from './TypingLine'
 import { useTimeline } from './useTimeline'
 import { LoadError } from '@/components/LoadError'
-import { readGlobalMessages } from '../global/api'
+import {
+  globalKeys,
+  postGlobalWithAttachments,
+  readGlobalMessages,
+  resolveGlobalDestination,
+} from '../global/api'
 import type { GlobalThread } from '../global/api'
 import { MergeExplanation, ThreadHeading } from '../global/ThreadHeading'
 import { PersonProfile, PersonProfileTrigger } from '../global/PersonProfile'
@@ -65,10 +74,19 @@ export function ConversationView({
   const { t: tCommon } = useTranslation()
   const navigate = useNavigate()
   const notify = useToast()
+  const queryClient = useQueryClient()
   const workspace = useCurrentWorkspace()
   const workspaces = useWorkspaces()
   const directory = usePeopleDirectory()
   const { anchor, thread, split } = global
+  const updateThread = useCallback(
+    (updated: GlobalThread) => queryClient.setQueryData(globalKeys.thread(anchor), updated),
+    [anchor, queryClient],
+  )
+  const resolveAttachmentDestination = useCallback(
+    () => resolveGlobalDestination(anchor, updateThread),
+    [anchor, updateThread],
+  )
   const sourceKey = thread.sources.map((source) => source.conversation_id).join(',')
   const people = useMemo(
     () => ({
@@ -87,7 +105,6 @@ export function ConversationView({
     (item) => item.id === conversation.project_id,
   )
   const level = useLevels(workspace.id).data?.find((item) => item.rank === conversation.level_rank)
-  const actions = useMessageActions(conversation, people.me, anchor, sourceKey)
   const join = useConversationAction(conversation.id, 'join')
   const unarchive = useConversationAction(conversation.id, 'unarchive')
   const composer = useRef<ComposerHandle | null>(null)
@@ -114,12 +131,33 @@ export function ConversationView({
   const archived = Boolean(conversation.archived_at)
   const member = Boolean(conversation.membership)
 
-  const [unreadAfter] = useState(() =>
+  const [unreadAfter, setUnreadAfter] = useState(() =>
     Object.fromEntries(
       thread.sources.map((source) => [source.conversation_id, source.last_read_seq]),
     ),
   )
   const readPositions = useRef<Record<string, number>>({})
+  const pausedReads = useRef(new Set<string>())
+  const acceptUnread = useCallback(
+    ({ conversation_id: id, last_read_seq: seq }: Schemas['ReadStateOut']) => {
+      pausedReads.current.add(id)
+      delete readPositions.current[id]
+      setUnreadAfter((current) => (current[id] === seq ? current : { ...current, [id]: seq }))
+    },
+    [],
+  )
+  const resumeReading = useCallback(() => pausedReads.current.clear(), [])
+  const actions = useMessageActions(conversation, people.me, anchor, sourceKey, acceptUnread)
+  useRealtime<Schemas['ReadStateOut']>('read.updated', (state) => {
+    const source = thread.sources.find((item) => item.conversation_id === state.conversation_id)
+    if (
+      source &&
+      state.last_read_seq <
+        Math.max(source.last_read_seq ?? 0, readPositions.current[state.conversation_id] ?? 0)
+    ) {
+      acceptUnread(state)
+    }
+  })
 
   // A new link to a message: look for it again.
   const [linked, setLinked] = useState(target)
@@ -158,23 +196,20 @@ export function ConversationView({
   const say = useCallback((text: string) => notify({ title: text }), [notify])
   const linkTo = useCallback(
     (message: Message) =>
-      paths.messageThread(
-        sourceKey.split(',').includes(message.conversation_id) ? anchor : message.conversation_id,
-        {
-          split,
-          reply: message.thread_root_id ?? undefined,
-          message: message.id,
-        },
-      ),
-    [anchor, split, sourceKey],
+      paths.messageThread(message.conversation_id, {
+        split,
+        reply: message.thread_root_id ?? undefined,
+        message: message.id,
+      }),
+    [split],
   )
   const origin = useCallback(
     (message: Message) => {
-      if (message.conversation_id === conversation.id) return undefined
+      if (thread.sources.length < 2 || message.from_global) return undefined
       return thread.sources.find((item) => item.conversation_id === message.conversation_id)
         ?.workspace_name
     },
-    [conversation.id, thread.sources],
+    [thread.sources],
   )
   const personName = useCallback(
     (id: string, name: string) =>
@@ -254,6 +289,7 @@ export function ConversationView({
       for (const { conversation_id: id, last_read_seq } of thread.sources) {
         const seq = observed[id]
         if (
+          !pausedReads.current.has(id) &&
           last_read_seq !== null &&
           seq !== undefined &&
           seq > Math.max(last_read_seq, readPositions.current[id] ?? 0)
@@ -371,19 +407,30 @@ export function ConversationView({
         global={{
           anchor,
           thread,
-          onRead: () =>
+          onRead: () => {
+            resumeReading()
             markRead(
               Object.fromEntries(
                 thread.sources.map((source) => [source.conversation_id, source.last_seq]),
               ),
-            ),
+            )
+          },
         }}
         onSearch={() => {
           setProfile(null)
           setSearching(true)
           if (showThread) closeThread()
         }}
-        onJump={(message) => void navigate(linkTo(message))}
+        onJump={(message) =>
+          void navigate(
+            paths.messageThread(
+              thread.sources.some((source) => source.conversation_id === message.conversation_id)
+                ? anchor
+                : message.conversation_id,
+              { split, reply: message.thread_root_id ?? undefined, message: message.id },
+            ),
+          )
+        }
       />
       <ThreadHeading thread={thread} title={title} peer={peer} onProfile={showProfile} />
       <MergeExplanation
@@ -437,6 +484,7 @@ export function ConversationView({
               }
               bottomInset={composerHeight}
               onReadToEnd={readToEnd}
+              onLeaveEnd={resumeReading}
               onEscape={() => composer.current?.focus()}
               editRef={startEditing}
               label={t('list.label', { name: title })}
@@ -515,8 +563,21 @@ export function ConversationView({
                   ) : null}
                   <Suspense fallback={<div className="h-16" aria-busy />}>
                     <Composer
-                      key={conversation.id}
                       conversation={conversation}
+                      resolveAttachmentDestination={
+                        thread.needs_destination ? resolveAttachmentDestination : undefined
+                      }
+                      mergedDraft={
+                        conversation.kind === 'channel'
+                          ? undefined
+                          : {
+                              key: mergedDraftKey(
+                                people.me,
+                                thread.participants.map((person) => person.user_id),
+                              ),
+                              sources: thread.sources.map((source) => source.conversation_id),
+                            }
+                      }
                       people={people}
                       channels={channels}
                       placeholder={
@@ -532,6 +593,22 @@ export function ConversationView({
                         composer.current = handle
                       }}
                       onSend={(message) => actions.send(message)}
+                      onSendWithAttachments={
+                        conversation.kind === 'channel'
+                          ? undefined
+                          : async ({ body }, prepare) => {
+                              const { message, previews } = await postGlobalWithAttachments(
+                                anchor,
+                                body,
+                                prepare,
+                                updateThread,
+                              )
+                              for (const [id, url] of Object.entries(previews))
+                                localPreviews.set(id, url)
+                              applyMessage(queryClient, message)
+                              expectAnswer(message)
+                            }
+                      }
                       surface="bar"
                       className={cn(dragging && 'border-secondary ring-2 ring-focus-soft')}
                     />

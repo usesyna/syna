@@ -138,6 +138,7 @@
     "withheld": "This answer is not shown because you cannot read everything it was built from."
   },
   "actions": {
+    "sendFailed": "Could not send the message",
     "replyInThread": "Reply in thread",
     "more": "More actions",
     "edit": "Edit",
@@ -658,6 +659,45 @@
     "hidden": "Shown in this workspace only"
   },
   "global": {
+    "mutedStatus": "Notifications muted",
+    "commonCount_one": "{{count}} space in common",
+    "commonCount_other": "{{count}} spaces in common",
+    "readCount": "{{count}} to read",
+    "markAllRead": "Mark all as read",
+    "markAllFailed": "Could not mark all messages as read",
+    "mergeTitle": "One thread with {{name}}",
+    "mergeMessageCount_one": "{{count}} message",
+    "mergeMessageCount_other": "{{count}} messages",
+    "mergeDetails": {
+      "history": {
+        "label": "History",
+        "body": "Messages appear in date order. Earlier messages show their original workspace."
+      },
+      "unread": {
+        "label": "Unread",
+        "body": "Each workspace keeps its read position. You can pick up from the first unread message."
+      },
+      "pinned": {
+        "label": "Pinned",
+        "body_zero": "No messages are pinned in this thread.",
+        "body_one": "{{count}} pinned message remains available here in its original workspace.",
+        "body_other": "{{count}} pinned messages remain available here in their original workspaces."
+      },
+      "scheduled": {
+        "label": "Scheduled",
+        "body_zero": "You have no messages scheduled in this thread.",
+        "body_one": "Your {{count}} scheduled message keeps its original workspace and send time.",
+        "body_other": "Your {{count}} scheduled messages keep their original workspaces and send times."
+      },
+      "notifications": {
+        "label": "Notifications",
+        "body": "The quietest setting from your workspaces applies to the merged thread."
+      },
+      "readers": {
+        "label": "Who can read it",
+        "body": "Participants can read messages from each workspace they still have access to. Older links still open the original message."
+      }
+    },
     "title": "Messages",
     "allMessages": "All messages",
     "chooseThread": "Select a conversation",

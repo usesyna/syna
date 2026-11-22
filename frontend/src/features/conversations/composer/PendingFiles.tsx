@@ -13,10 +13,12 @@ export function PendingFiles({
   files,
   onRemove,
   onRetry,
+  disabled,
 }: {
   files: PendingFile[]
   onRemove: (localId: string) => void
   onRetry: (localId: string) => void
+  disabled?: boolean
 }) {
   const { t, i18n } = useTranslation('conversations')
   return (
@@ -60,6 +62,7 @@ export function PendingFiles({
           <span className="absolute top-1 right-1 flex flex-col gap-0.5">
             <button
               type="button"
+              disabled={disabled}
               aria-label={t('composer.removeFile', { name: file.name })}
               onClick={() => onRemove(file.localId)}
               className="grid size-5 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg"
@@ -69,6 +72,7 @@ export function PendingFiles({
             {file.state === 'failed' ? (
               <button
                 type="button"
+                disabled={disabled}
                 aria-label={t('composer.retryFile', { name: file.name })}
                 onClick={() => onRetry(file.localId)}
                 className="grid size-5 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg"

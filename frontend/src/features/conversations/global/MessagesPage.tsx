@@ -1,8 +1,9 @@
 import { ArrowLeft, Hash, Lock, MessagesSquare, PenSquare, Users } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
+import { errorMessage } from '@/api/errors'
 import { useMe, useWorkspaces } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Avatar } from '@/components/ui/Avatar'
@@ -19,12 +20,13 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useToast } from '@/lib/toast'
 import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, peerOf } from '../names'
 import { rememberConversation } from '../recent'
 import { ConversationView } from '../view/ConversationView'
 import { MessageListSkeleton } from '../view/MessageList'
-import { useGlobalConversations, useGlobalThread } from './api'
+import { useGlobalConversations, useGlobalThread, useMarkAllGlobalRead } from './api'
 import type { GlobalRow, MessageKind } from './api'
 import { moveMessageSelection } from './listNavigation'
 
@@ -125,6 +127,7 @@ function MessagesList({
   phone: boolean
 }) {
   const { t, i18n } = useTranslation('conversations')
+  const toast = useToast()
   const navigate = useNavigate()
   const me = useMe().data!.user.id
   const label = useWorkspaceLabel()
@@ -144,6 +147,11 @@ function MessagesList({
     unread_only: unread,
     q: settled || undefined,
   })
+  const markAll = useMarkAllGlobalRead()
+  const stats = list.data?.pages[0]
+  const unreadDirect = stats?.unread_direct ?? 0
+  const unreadChannel = stats?.unread_channel ?? 0
+  const counts = { all: unreadDirect + unreadChannel, direct: unreadDirect, channel: unreadChannel }
   const rows = [
     ...new Map(
       list.data?.pages.flatMap((page) =>
@@ -162,27 +170,29 @@ function MessagesList({
   const active = ids.find((id) => id === conversationId || selectedSources?.includes(id))
   const dates = new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
-      const element = event.target
+      const element = event.target instanceof HTMLElement ? event.target : document.activeElement
+      const key = event.key.toLowerCase()
       if (
         event.defaultPrevented ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
-        !(element instanceof HTMLElement) ||
-        element.closest(
-          '[role="dialog"],[role="menu"],input,textarea,select,[contenteditable="true"]',
-        )
+        element?.closest('[role="dialog"],[role="menu"]')
       )
         return
-      const key = event.key.toLowerCase()
       if (key === 'escape' && conversationId) {
         event.preventDefault()
         void navigate(paths.allMessages())
         return
       }
-      if (hidden) return
+      if (
+        hidden ||
+        !(element instanceof HTMLElement) ||
+        element.closest('input,textarea,select,[contenteditable="true"]')
+      )
+        return
       const focusedRow = element.closest<HTMLAnchorElement>('[data-message-list-row]')
       if (key === 'j' || key === 'k') {
         const next = moveMessageSelection(
@@ -245,7 +255,14 @@ function MessagesList({
               <span className="block truncate text-xs text-fg-muted">{row.preview}</span>
             )}
             {c.kind === 'channel' && (
-              <span className="block truncate text-xs text-fg-subtle">{row.workspace_name}</span>
+              <span className="block truncate text-xs text-fg-subtle">
+                {[row.workspace_name, row.project_name].filter(Boolean).join(' · ')}
+              </span>
+            )}
+            {row.common_workspace_count > 0 && (
+              <span className="block truncate text-xs text-fg-subtle">
+                {t('global.commonCount', { count: row.common_workspace_count })}
+              </span>
             )}
           </span>
           <span className="flex flex-col items-end gap-1 text-xs text-fg-subtle">
@@ -260,6 +277,8 @@ function MessagesList({
   return (
     <aside
       ref={root}
+      data-messages-list
+      tabIndex={-1}
       aria-label={t('global.allMessages')}
       className={cn(
         'min-h-0 shrink-0 flex-col border-glass-divider bg-surface',
@@ -269,8 +288,13 @@ function MessagesList({
     >
       <div className="grid shrink-0 gap-2 border-b border-glass-divider p-3">
         <div className="flex items-center justify-between">
-          <h1 className="font-display text-xl font-semibold tracking-heading">
+          <h1 className="flex flex-wrap items-baseline gap-x-2 font-display text-xl font-semibold tracking-heading">
             {t('global.title')}
+            {stats && (
+              <span className="font-sans text-xs font-medium tracking-normal text-fg-muted">
+                {t('global.readCount', { count: stats.unread_total })}
+              </span>
+            )}
           </h1>
           <IconButton
             label={t('sidebar.newMessage')}
@@ -293,7 +317,12 @@ function MessagesList({
             value={kind}
             options={(['all', 'direct', 'channel'] as const).map((value) => ({
               value,
-              label: t(`global.tabs.${value}`),
+              label: (
+                <>
+                  {t(`global.tabs.${value}`)}
+                  {counts[value] > 0 && <Count value={counts[value]} />}
+                </>
+              ),
             }))}
             onValueChange={(value) => {
               setKind(value)
@@ -358,9 +387,28 @@ function MessagesList({
             .filter((group) => group.rows.length > 0)
             .map((group) => (
               <section key={group.label} aria-label={group.label}>
-                <h2 className="px-2 pt-2 pb-1 text-xs font-semibold text-fg-subtle">
-                  {group.label}
-                </h2>
+                <div className="flex items-center justify-between gap-2 px-2 pt-2 pb-1">
+                  <h2 className="text-xs font-semibold text-fg-subtle">{group.label}</h2>
+                  {group === groups[0] && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      loading={markAll.isPending}
+                      onClick={() =>
+                        markAll.mutate(undefined, {
+                          onError: (error) =>
+                            toast({
+                              tone: 'error',
+                              title: t('global.markAllFailed'),
+                              description: errorMessage(error),
+                            }),
+                        })
+                      }
+                    >
+                      {t('global.markAllRead')}
+                    </Button>
+                  )}
+                </div>
                 <ul className="grid gap-0.5">{group.rows.map(renderRow)}</ul>
               </section>
             ))

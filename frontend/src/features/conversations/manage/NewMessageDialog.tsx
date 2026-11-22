@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -42,16 +42,18 @@ export function NewMessageDialog({
   const workspaces = useWorkspaces()
   const [directoryId, setDirectoryId] = useState(workspace.id)
   const directory = workspaces.find((entry) => entry.id === directoryId) ?? workspace
-  const open = useOpenDirect(workspace.id)
+  const open = useOpenDirect(directory.id)
   const [picked, setPicked] = useState<string[]>([])
+  const opener = useRef<HTMLElement | null>(null)
+  const opened = useRef<string | null>(null)
 
   function start(userIds = picked) {
     open.mutate(
       userIds.filter((id) => id !== me),
       {
         onSuccess: (conversation) => {
+          opened.current = conversation.id
           onClose()
-          void navigate(paths.messageThread(conversation.id, { split }))
         },
       },
     )
@@ -59,7 +61,25 @@ export function NewMessageDialog({
 
   return (
     <Dialog open onOpenChange={(value) => (value ? null : onClose())}>
-      <DialogContent className="w-120">
+      <DialogContent
+        className="w-120"
+        onOpenAutoFocus={() => {
+          if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          const id = opened.current
+          if (id) {
+            opened.current = null
+            // Commit the new route before the list receives another keyboard event.
+            void navigate(paths.messageThread(id, { split }), { flushSync: true })
+          }
+          const list =
+            id && split ? document.querySelector<HTMLElement>('[data-messages-list]') : null
+          const focusTarget = list ?? opener.current
+          focusTarget?.focus()
+        }}
+      >
         <DialogHeader title={t('direct.title')} />
         <DialogBody className="grid gap-3">
           <p className="text-sm text-fg-muted">{t('direct.lead')}</p>

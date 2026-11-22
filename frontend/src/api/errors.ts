@@ -31,6 +31,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'messaging.invalid_cursor': 'invalid',
   'conversation.read_only': 'conversationReadOnly',
   'conversation.participants_changed': 'conversationParticipantsChanged',
+  'conversation.write_target_changed': 'conversationWriteTargetChanged',
   'auth.invalid_credentials': 'invalidCredentials',
   'auth.throttled': 'throttled',
   'auth.account_deactivated': 'deactivated',
@@ -99,6 +100,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 type ErrorKey =
   | 'conversationReadOnly'
   | 'conversationParticipantsChanged'
+  | 'conversationWriteTargetChanged'
   | 'pagePreviewChanged'
   | 'pageTreeClearance'
   | 'pageMoveClearance'

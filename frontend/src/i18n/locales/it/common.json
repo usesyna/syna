@@ -184,6 +184,7 @@
     "notFound": "Questo elemento non esiste più, oppure non hai accesso.",
     "conversationReadOnly": "La conversazione è in sola lettura perché un ospite ha perso l’accesso.",
     "conversationParticipantsChanged": "I partecipanti sono cambiati. Riapri la conversazione e riprova.",
+    "conversationWriteTargetChanged": "La destinazione è cambiata durante l’invio. Riprova a inviare la bozza.",
     "conflict": "Nel frattempo qualcosa è cambiato. Ricarica la pagina e riprova.",
     "invalid": "Alcuni dati non sono validi. Controlla i campi e riprova.",
     "server": "Qualcosa è andato storto sul server. Riprova tra poco; se continua a succedere, avvisa chi gestisce Syna.",

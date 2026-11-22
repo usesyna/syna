@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError } from '@/api/client'
 import { isAbort } from '@/api/upload'
 import { MAX_FILE_BYTES } from '@/features/files/limits'
-import { uploadAttachment } from '../api'
+import { attachmentUrl, uploadAttachment } from '../api'
 import type { Attachment } from '../api'
 
 /** A message holds at most this many files (backend MessageCreate). */
@@ -17,6 +18,7 @@ export interface PendingFile {
   state: 'uploading' | 'done' | 'failed'
   progress: number
   attachment: Attachment | null
+  conversationId: string
   error: unknown
 }
 
@@ -29,7 +31,12 @@ let nextId = 1
  * conversation at once, so that sending is instant; what is not sent stays
  * with the draft.
  */
-export function useAttachments(conversationId: string, initial: Attachment[] = []) {
+export function useAttachments(
+  conversationId: string,
+  initial: Attachment[] = [],
+  owners: Record<string, string> = {},
+  resolveDestination?: () => Promise<string>,
+) {
   const [files, setFiles] = useState<PendingFile[]>(() =>
     initial.map((attachment) => ({
       localId: `restored-${attachment.id}`,
@@ -40,11 +47,13 @@ export function useAttachments(conversationId: string, initial: Attachment[] = [
       state: 'done',
       progress: 1,
       attachment,
+      conversationId: owners[attachment.id] ?? conversationId,
       error: null,
     })),
   )
   const controllers = useRef(new Map<string, AbortController>())
   const sources = useRef(new Map<string, File>())
+  const prepared = useRef(new Map<string, { attachment: Attachment; conversationId: string }>())
 
   const update = useCallback((localId: string, change: Partial<PendingFile>) => {
     setFiles((current) =>
@@ -57,18 +66,21 @@ export function useAttachments(conversationId: string, initial: Attachment[] = [
       const controller = new AbortController()
       controllers.current.set(localId, controller)
       update(localId, { state: 'uploading', progress: 0, error: null })
-      uploadAttachment(conversationId, file, {
-        signal: controller.signal,
-        onProgress: (progress) => update(localId, { progress }),
-      })
-        .then((attachment) => update(localId, { state: 'done', progress: 1, attachment }))
+      void (async () => {
+        const destination = resolveDestination ? await resolveDestination() : conversationId
+        const attachment = await uploadAttachment(destination, file, {
+          signal: controller.signal,
+          onProgress: (progress) => update(localId, { progress }),
+        })
+        update(localId, { state: 'done', progress: 1, attachment, conversationId: destination })
+      })()
         .catch((error: unknown) => {
           if (isAbort(error)) return
           update(localId, { state: 'failed', error })
         })
         .finally(() => controllers.current.delete(localId))
     },
-    [conversationId, update],
+    [conversationId, resolveDestination, update],
   )
 
   /** Adds files; returns the ones refused and why. */
@@ -91,6 +103,7 @@ export function useAttachments(conversationId: string, initial: Attachment[] = [
           state: 'uploading',
           progress: 0,
           attachment: null,
+          conversationId,
           error: null,
         })
       })
@@ -100,7 +113,7 @@ export function useAttachments(conversationId: string, initial: Attachment[] = [
       }
       return refused
     },
-    [files.length, start],
+    [conversationId, files.length, start],
   )
 
   const retry = useCallback(
@@ -114,6 +127,7 @@ export function useAttachments(conversationId: string, initial: Attachment[] = [
   const remove = useCallback((localId: string) => {
     controllers.current.get(localId)?.abort()
     sources.current.delete(localId)
+    prepared.current.delete(localId)
     setFiles((current) => {
       const gone = current.find((file) => file.localId === localId)
       if (gone?.preview) URL.revokeObjectURL(gone.preview)
@@ -124,24 +138,37 @@ export function useAttachments(conversationId: string, initial: Attachment[] = [
   /** Empties the tray once the message has left; previews stay with the sent message. */
   const clear = useCallback(() => {
     sources.current.clear()
+    prepared.current.clear()
     setFiles([])
   }, [])
 
-  const reset = useCallback((attachments: Attachment[]) => {
-    setFiles(
-      attachments.map((attachment) => ({
-        localId: `restored-${attachment.id}`,
-        name: attachment.file_name,
-        type: attachment.content_type,
-        size: attachment.size_bytes,
-        preview: null,
-        state: 'done' as const,
-        progress: 1,
-        attachment,
-        error: null,
-      })),
-    )
-  }, [])
+  async function prepare(destination: string) {
+    const ready = files.filter((file) => file.attachment)
+    const attachments: Attachment[] = []
+    const previews: Record<string, string> = {}
+    for (const entry of ready) {
+      const current = prepared.current.get(entry.localId) ?? {
+        attachment: entry.attachment!,
+        conversationId: entry.conversationId,
+      }
+      let { attachment } = current
+      if (current.conversationId !== destination) {
+        let file = sources.current.get(entry.localId)
+        if (!file) {
+          const response = await fetch(attachmentUrl(current.conversationId, attachment.id))
+          if (!response.ok) throw new ApiError(response.status)
+          file = new File([await response.blob()], entry.name, { type: entry.type })
+          sources.current.set(entry.localId, file)
+        }
+        attachment = await uploadAttachment(destination, file, {})
+        prepared.current.set(entry.localId, { attachment, conversationId: destination })
+        update(entry.localId, { attachment, conversationId: destination })
+      }
+      attachments.push(attachment)
+      if (entry.preview) previews[attachment.id] = entry.preview
+    }
+    return { attachments, previews }
+  }
 
   useEffect(() => {
     const running = controllers.current
@@ -150,16 +177,21 @@ export function useAttachments(conversationId: string, initial: Attachment[] = [
     }
   }, [])
 
+  const ready = useMemo(
+    () => files.flatMap((file) => (file.attachment ? [file.attachment] : [])),
+    [files],
+  )
+
   return {
     files,
     add,
     retry,
     remove,
     clear,
-    reset,
+    prepare,
     uploading: files.some((file) => file.state === 'uploading'),
     failed: files.some((file) => file.state === 'failed'),
-    ready: files.filter((file) => file.attachment).map((file) => file.attachment!),
+    ready,
   }
 }
 

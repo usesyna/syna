@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, isApiError, unwrap } from '@/api/client'
+import type { Attachment } from '../api'
 import type { Schemas } from '@/api/client'
 
 export type GlobalThread = Schemas['GlobalThread']
@@ -93,13 +94,67 @@ export function fetchGlobalMessages(
   )
 }
 
-export function postGlobalMessage(id: string, body: Schemas['MessageCreate']) {
+export function postGlobalMessage(id: string, body: Schemas['GlobalMessageCreate']) {
   return unwrap(
     api.POST('/api/v1/global-messages/conversations/{conversation_id}/messages', {
       params: { path: { conversation_id: id } },
       body,
     }),
   )
+}
+
+export async function resolveGlobalDestination(
+  id: string,
+  onThread: (thread: GlobalThread) => void,
+) {
+  let thread = await fetchGlobalThread(id)
+  if (thread.needs_destination) {
+    thread = await openGlobalDirect(
+      thread.target.workspace_id,
+      thread.participants.map((person) => person.user_id),
+    )
+  }
+  onThread(thread)
+  if (!thread.writable) throw new ApiError(409, { code: 'conversation.read_only' })
+  return thread.target.id
+}
+
+export async function postGlobalWithAttachments(
+  id: string,
+  body: string,
+  prepare: (destination: string) => Promise<{
+    attachments: Attachment[]
+    previews: Record<string, string>
+  }>,
+  onThread: (thread: GlobalThread) => void,
+) {
+  async function attempt() {
+    const destination = await resolveGlobalDestination(id, onThread)
+    const { attachments, previews } = await prepare(destination)
+    const message = await postGlobalMessage(id, {
+      body,
+      attachment_ids: attachments.map((item) => item.id),
+      attachment_conversation_id: destination,
+    })
+    return { message, previews }
+  }
+  try {
+    return await attempt()
+  } catch (error) {
+    if (!isApiError(error, 409) || error.code !== 'conversation.write_target_changed') throw error
+    return await attempt()
+  }
+}
+
+export function useMarkAllGlobalRead() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap(api.PUT('/api/v1/global-messages/read')),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: globalKeys.lists })
+      void client.invalidateQueries({ queryKey: globalKeys.threads })
+    },
+  })
 }
 
 export function readGlobalMessages(id: string, positions: Record<string, number>) {

@@ -83,7 +83,7 @@ async def _quietest(
         muted, all_messages = settings[member.user_id]
         if muted:
             continue
-        principal = await principal_of_user(session, member.user_id)
+        principal = await principal_of_user(session, member.user_id, include_active_sessions=True)
         readable = readable_conversations(principal).where(
             Conversation.direct_key == conversation.direct_key,
             Conversation.id != conversation.id,

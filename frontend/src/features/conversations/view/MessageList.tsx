@@ -60,6 +60,7 @@ interface MessageListProps {
   bottomInset: number
   /** The list is read up to its newest message. */
   onReadToEnd: () => void
+  onLeaveEnd: () => void
   /** Escape from a message goes back to writing. */
   onEscape: () => void
   /** Filled with a way to start editing a message, for ↑ in the composer. */
@@ -82,6 +83,7 @@ export function MessageList({
   footer,
   bottomInset,
   onReadToEnd,
+  onLeaveEnd,
   onEscape,
   editRef,
   label,
@@ -344,6 +346,7 @@ export function MessageList({
     const up = element.scrollTop < lastTop.current - 1
     lastTop.current = element.scrollTop
     if (up || distance < EDGE_PX) atBottom.current = distance < EDGE_PX
+    if (up && !atBottom.current) onLeaveEnd()
     if (distance < EDGE_PX) keepLatest.current = false
     setShowLatest(distance > element.clientHeight || timeline.hasNewer || keepLatest.current)
     if (element.scrollTop < LOAD_AHEAD_PX && timeline.hasOlder && !anchor.current) {
@@ -361,7 +364,15 @@ export function MessageList({
     }
     if (distance < LOAD_AHEAD_PX && timeline.hasNewer) void loadNewer()
     readIfAtEnd()
-  }, [timeline.hasOlder, timeline.hasNewer, captureAnchor, loadOlder, loadNewer, readIfAtEnd])
+  }, [
+    timeline.hasOlder,
+    timeline.hasNewer,
+    captureAnchor,
+    loadOlder,
+    loadNewer,
+    onLeaveEnd,
+    readIfAtEnd,
+  ])
 
   useEffect(() => {
     settled.current = onScroll
@@ -379,6 +390,7 @@ export function MessageList({
   }, [readIfAtEnd, lastKey])
 
   async function jumpToLatest() {
+    onLeaveEnd()
     if (timeline.hasNewer) await loadLatest()
     atBottom.current = true
     keepLatest.current = false

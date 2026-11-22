@@ -10,17 +10,17 @@ from syna.auth.principal import PrincipalDep, allow_guests, endpoints_of
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.messaging import conversations, global_messages, messages, reads, search
-from syna.messaging.access import ConversationDep
-from syna.messaging.models import Message, NotifyLevel
+from syna.messaging.access import ConversationDep, readable_ids
+from syna.messaging.models import Conversation, Message, NotifyLevel
 from syna.messaging.routes.messages import PageSize, _one_anchor
 from syna.messaging.schemas import (
     CommonWorkspace,
     GlobalConversationPage,
     GlobalDirectOpen,
+    GlobalMessageCreate,
     GlobalMessagePage,
     GlobalReadPosition,
     GlobalThread,
-    MessageCreate,
     MessageOut,
     MessageSearchPage,
     PreferencesUpdate,
@@ -68,6 +68,12 @@ async def open_global_direct(
     return result
 
 
+@router.put("/read", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_all_global_messages_read(principal: PrincipalDep, session: SessionDep) -> None:
+    await global_messages.mark_all_read(session, principal)
+    await session.commit()
+
+
 @router.get("/people/{person_id}/workspaces-in-common")
 async def workspaces_in_common(
     person_id: uuid.UUID,
@@ -111,7 +117,17 @@ async def list_global_messages(
         around=around,
         limit=limit,
     )
-    return GlobalMessagePage(**page.model_dump(), positions=positions if not page.has_newer else {})
+    return GlobalMessagePage(
+        **page.model_dump(),
+        positions={
+            source_id: positions[source_id]
+            for source_id in await session.scalars(
+                readable_ids(principal).where(Conversation.id.in_(positions))
+            )
+        }
+        if positions and not page.has_newer
+        else {},
+    )
 
 
 @router.post(
@@ -120,7 +136,7 @@ async def list_global_messages(
     responses=responses(404, 409, 422, 429),
 )
 async def post_global_message(
-    payload: MessageCreate,
+    payload: GlobalMessageCreate,
     access: ConversationDep,
     principal: PrincipalDep,
     session: SessionDep,
@@ -163,6 +179,7 @@ async def list_global_pins(
         select(Message)
         .where(
             Message.conversation_id.in_([item.conversation.id for item in allowed]),
+            Message.conversation_id.in_(readable_ids(principal)),
             Message.pinned_at.is_not(None),
         )
         .order_by(Message.pinned_at.desc(), Message.id.desc())

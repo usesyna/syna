@@ -1,16 +1,30 @@
 """The global session view uses each underlying conversation's access and storage."""
 
+import asyncio
+import uuid
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .conftest import Api, Streams, World
+from syna.auth.models import SessionMethod
+from syna.auth.service import create_session
+from syna.messaging import global_messages
+from syna.workspaces.models import Workspace
+
+from .conftest import SESSION_COOKIE, Api, Streams, World
 from .mcp_support import connect, ok
-from .messaging import create_channel, open_direct, post
+from .messaging import add_member, create_channel, open_direct, post
 from .test_exports import build, download, request
 from .test_guests import invite_guest
 from .test_messaging_memory import mirror_now
+from .test_messaging_messages import (
+    storage_dir,  # noqa: F401
+    upload,
+)
 from .test_messaging_realtime import bodies, received
 from .test_messaging_realtime import connect as connect_streams
+from .test_pages import create as create_page
+from .test_scheduled_messages import schedule
 
 BASE = "/global-messages"
 LIST = f"{BASE}/conversations"
@@ -313,3 +327,282 @@ async def test_global_posts_keep_per_conversation_realtime_access(
     assert bodies(frames["owner"])[-2:] == ["Studio before revocation", "Acme after revocation"]
     assert bodies(frames["editor"])[-1:] == ["Acme after revocation"]
     assert bodies(frames["admin"]) == []
+
+
+@pytest.mark.parametrize("surface", ["messages", "pins", "previews"])
+async def test_message_reads_recheck_workspace_access_after_source_resolution(
+    world, pair, monkeypatch, surface
+):
+    other, acme, studio = pair
+    await post(world.owner, acme, "still visible")
+    reached, resume = asyncio.Event(), asyncio.Event()
+    name = "_previews" if surface == "previews" else "sources"
+    original = getattr(global_messages, name)
+
+    async def paused(*args, **kwargs):
+        if surface == "previews":
+            assert studio["id"] in {str(source) for source in args[2]}
+            reached.set()
+            await resume.wait()
+            return await original(*args, **kwargs)
+        result = await original(*args, **kwargs)
+        assert {str(source.conversation.id) for source in result} == {acme["id"], studio["id"]}
+        reached.set()
+        await resume.wait()
+        return result
+
+    monkeypatch.setattr(global_messages, name, paused)
+    path = LIST if surface == "previews" else f"{thread(acme)}/{surface}"
+    async with asyncio.TaskGroup() as tasks:
+        pending = tasks.create_task(world.editor.client.get(path))
+        try:
+            await asyncio.wait_for(reached.wait(), timeout=5)
+            assert (
+                await world.owner.client.delete(f"/workspaces/{other}/members/{world.editor.id}")
+            ).status_code == 204
+            secret = await post(world.owner, studio, "posted after revocation")
+            await data(await world.owner.client.put(f"/messages/{secret['id']}/pin"))
+        finally:
+            resume.set()
+    response = pending.result()
+    result = await data(response)
+    assert "posted after revocation" not in response.text
+    if surface == "messages":
+        assert [message["body"] for message in result["items"]] == ["still visible"]
+        assert studio["id"] not in result["positions"]
+    if surface == "pins":
+        assert result == []
+    if surface == "previews":
+        assert [row["preview"] for row in result["items"]] == ["still visible"]
+
+
+async def test_global_search_matches_redacted_guest_text_before_pagination(api, world):
+    channel = await create_channel(world.owner, world.general, "welcome search", level_rank=0)
+    guest = await invite_guest(api, world.owner, world.acme, "searchguest@example.com", channel)
+    page = await create_page(world.owner, world.general, "Copperfield", private=True)
+    older = await post(world.owner, channel, "Copperfield public match")
+    newer = await post(world.owner, channel, f"Read [Copperfield](/pages/{page['id']}) today")
+    client = guest.client
+    path = f"{thread(channel)}/search"
+    result = await data(await client.get(path, params={"q": "Copperfield", "limit": 1}))
+    assert [message["id"] for message in result["items"]] == [older["id"]]
+    assert not result["has_more"]
+    assert (await data(await client.get(path, params={"q": "Copperfield", "offset": 1})))[
+        "items"
+    ] == []
+    result = await data(await client.get(path, params={"q": "today -Copperfield"}))
+    assert [(message["id"], message["body"]) for message in result["items"]] == [
+        (newer["id"], "Read  today")
+    ]
+
+
+@pytest.mark.parametrize("guest_peer", [False, True], ids=["member", "guest"])
+async def test_write_target_excludes_workspace_that_peer_lost(api, world, guest_peer):
+    other = (await api.create_workspace(world.owner, "Studio"))["id"]
+    if guest_peer:
+        project = (await api.default_project(world.owner, other))["id"]
+        channel = await create_channel(world.owner, project, "welcome", level_rank=0)
+        peer = await invite_guest(api, world.owner, other, "routingguest@example.com", channel)
+        await api.add(world.owner, world.acme, peer)
+    else:
+        peer = world.editor
+        await api.add(world.owner, other, peer)
+    acme = await open_direct(world.owner, world.acme, peer)
+    studio = await open_direct(world.owner, other, peer)
+    await post(world.owner, acme, "acme older")
+    await post(world.owner, studio, "studio newer")
+    client = world.owner.client
+    assert (await client.delete(f"/workspaces/{other}/members/{peer.id}")).status_code == 204
+    result = await data(await client.get(thread(studio)))
+    assert result["writable"]
+    assert result["target"]["id"] == acme["id"]
+    result = await data(
+        await client.post(
+            f"{BASE}/direct", json={"user_ids": [str(peer.id)], "current_workspace_id": other}
+        )
+    )
+    assert result["target"]["id"] == acme["id"]
+    sent = await data(
+        await client.post(f"{thread(studio)}/messages", json={"body": "shared now"}), 201
+    )
+    assert sent["conversation_id"] == acme["id"]
+    assert [
+        item["body"]
+        for item in (await data(await peer.client.get(f"{thread(acme)}/messages")))["items"]
+    ] == ["acme older", "shared now"]
+
+
+async def test_send_starts_new_source_when_only_a_shared_workspace_remains(api, world):
+    studio = (await api.create_workspace(world.owner, "Studio"))["id"]
+    await api.add(world.owner, studio, world.editor)
+    old = await open_direct(world.owner, studio, world.editor)
+    await post(world.owner, old, "Studio history")
+    client = world.owner.client
+    assert (
+        await client.delete(f"/workspaces/{studio}/members/{world.editor.id}")
+    ).status_code == 204
+    result = await data(await client.get(thread(old)))
+    assert result["writable"]
+    assert result["needs_destination"]
+    assert len(result["sources"]) == 1
+    sent = await data(await client.post(f"{thread(old)}/messages", json={"body": "Acme now"}), 201)
+    assert sent["conversation_id"] != old["id"]
+    result = await data(await client.get(thread(old)))
+    assert result["target"]["workspace_id"] == world.acme
+    assert result["target"]["id"] == sent["conversation_id"]
+    assert sent["from_global"] is True
+
+
+async def test_guest_workspace_filter_requires_readable_contact(api, world):
+    other = (await api.create_workspace(world.owner, "Studio"))["id"]
+    await api.add(world.owner, other, world.editor)
+    project = (await api.default_project(world.owner, other))["id"]
+    channel = await create_channel(world.owner, project, "welcome", level_rank=0)
+    guest = await invite_guest(api, world.owner, other, "filterguest@example.com", channel)
+    await api.add(world.owner, world.acme, guest)
+    direct = await open_direct(guest, world.acme, world.editor)
+    client = guest.client
+    common = await data(await client.get(f"{BASE}/people/{world.editor.id}/workspaces-in-common"))
+    assert [space["id"] for space in common] == [world.acme]
+    params = {"workspace_id": other, "kind": "direct"}
+    assert (await data(await client.get(LIST, params=params)))["items"] == []
+
+    await data(await add_member(world.owner, channel, world.editor))
+    [row] = (await data(await client.get(LIST, params=params)))["items"]
+    assert row["conversation"]["id"] == direct["id"]
+    assert row["common_workspace_count"] == 2
+
+
+async def test_active_sso_session_includes_two_step_workspace_in_mute(db, world, pair):
+    other, acme, studio = pair
+    password_client = world.editor.client
+    assert (await data(await password_client.get(thread(acme))))["muted_in"] is None
+    workspace = await db.get(Workspace, uuid.UUID(other))
+    workspace.settings = {**workspace.settings, "require_two_step": True}
+    token = await create_session(db, world.editor.id, method=SessionMethod.OIDC)
+    await db.commit()
+    password_client.cookies.clear()
+    password_client.cookies.set(SESSION_COOKIE, token)
+    # A fresh client would have the same verified SSO session as a browser.
+    await data(
+        await password_client.patch(
+            f"/conversations/{studio['id']}/preferences", json={"muted": True}
+        )
+    )
+    assert (await data(await password_client.get(thread(acme))))["muted_in"] == "Studio"
+    await post(world.owner, acme, "muted for the active SSO session")
+    assert (await data(await password_client.get("/messaging/notifications")))["items"] == []
+    await data(
+        await password_client.patch(
+            f"/conversations/{studio['id']}/preferences", json={"muted": False}
+        )
+    )
+    await post(world.owner, acme, "notifications restored")
+    assert len((await data(await password_client.get("/messaging/notifications")))["items"]) == 1
+
+
+async def test_write_target_skips_workspace_the_peer_cannot_enter_with_two_step(db, world, pair):
+    studio_id, acme, studio = pair
+    await post(world.editor, acme, "Acme history")
+    await post(world.editor, studio, "Last message was in Studio")
+    workspace = await db.get(Workspace, uuid.UUID(studio_id))
+    workspace.settings = {**workspace.settings, "require_two_step": True}
+    token = await create_session(db, world.owner.id, method=SessionMethod.OIDC)
+    await db.commit()
+    client = world.owner.client
+    client.cookies.clear()
+    client.cookies.set(SESSION_COOKIE, token)
+    info = await data(await client.get(thread(studio)))
+    assert info["target"]["id"] == acme["id"]
+    assert {source["conversation_id"] for source in info["sources"]} == {studio["id"], acme["id"]}
+    sent = await data(
+        await client.post(f"{thread(studio)}/messages", json={"body": "Peer can read"}), 201
+    )
+    assert sent["conversation_id"] == acme["id"]
+
+
+async def test_attachment_destination_conflict_leaves_the_original_upload_pending(world, pair):
+    _, acme, studio = pair
+    await post(world.editor, studio, "older in Studio")
+    latest = await post(world.editor, acme, "latest in Acme")
+    owner = world.owner.client
+    original = await data(await upload(world.owner, acme), 201)
+    assert (await world.editor.client.delete(f"/messages/{latest['id']}")).status_code == 204
+
+    path = f"{thread(acme)}/messages"
+    result = await data(
+        await owner.post(
+            path,
+            json={
+                "body": "with a file",
+                "attachment_conversation_id": acme["id"],
+                "attachment_ids": [original["id"]],
+            },
+        ),
+        409,
+    )
+    assert result["code"] == "conversation.write_target_changed"
+    assert (
+        await owner.get(f"/conversations/{acme['id']}/attachments/{original['id']}/content")
+    ).content == b"figures"
+    assert all(
+        message["body"] != "with a file" for message in (await data(await owner.get(path)))["items"]
+    )
+    replacement = await data(await upload(world.owner, studio), 201)
+    sent = await data(
+        await owner.post(
+            path,
+            json={
+                "body": "with a file",
+                "attachment_conversation_id": studio["id"],
+                "attachment_ids": [replacement["id"]],
+            },
+        ),
+        201,
+    )
+    assert sent["conversation_id"] == studio["id"]
+    assert [attachment["id"] for attachment in sent["attachments"]] == [replacement["id"]]
+
+
+async def test_global_mark_all_reads_each_allowed_source(world, pair):
+    _, acme, studio = pair
+    await post(world.editor, acme, "from Acme")
+    await post(world.editor, studio, "from Studio")
+    client = world.owner.client
+    listing = await data(await client.get(LIST, params={"limit": 1}))
+    assert listing["unread_direct"] == 1
+    assert (await client.put(f"{BASE}/read")).status_code == 204
+    info = await data(await client.get(thread(acme)))
+    assert all(source["last_read_seq"] == source["last_seq"] for source in info["sources"])
+    assert (await data(await client.get(LIST)))["unread_direct"] == 0
+
+
+async def test_sidebar_total_includes_unread_outside_the_selected_workspace(api, world, pair):
+    studio, _, _ = pair
+    project = (await api.default_project(world.owner, studio))["id"]
+    channel = await create_channel(world.owner, project, "in Studio", level_rank=0)
+    await post(world.editor, channel, "Unread in Studio")
+    result = await data(
+        await world.owner.client.get(LIST, params={"sidebar": True, "workspace_id": world.acme})
+    )
+    assert result["items"] == []
+    assert result["unread_channel"] == 0
+    assert result["unread_total"] == 1
+
+
+async def test_merge_summary_counts_history_and_pins_and_only_own_scheduled_messages(world, pair):
+    _, acme, studio = pair
+    owner = world.owner.client
+    pinned = await post(world.editor, studio, "Studio pin")
+    await post(world.editor, acme, "Acme history")
+    await data(await owner.put(f"/messages/{pinned['id']}/pin"))
+    await schedule(world.owner, acme, "my scheduled message")
+    await schedule(world.editor, studio, "someone else's scheduled message")
+
+    info = await data(await owner.get(thread(acme)))
+    assert {source["workspace_name"]: source["message_count"] for source in info["sources"]} == {
+        "Acme": 1,
+        "Studio": 1,
+    }
+    assert info["pinned_count"] == 1
+    assert info["scheduled_count"] == 1

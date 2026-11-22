@@ -184,6 +184,7 @@
     "notFound": "This no longer exists, or you don't have access to it.",
     "conversationReadOnly": "This conversation is read only because a guest no longer has access.",
     "conversationParticipantsChanged": "The participants changed. Open the conversation again and retry.",
+    "conversationWriteTargetChanged": "The destination changed while sending. Try sending the draft again.",
     "conflict": "Something changed in the meantime. Reload the page and try again.",
     "invalid": "Some of the details aren't valid. Check the fields and try again.",
     "server": "Something went wrong on the server. Try again in a moment; if it keeps happening, tell whoever runs Syna.",

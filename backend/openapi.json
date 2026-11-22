@@ -12883,6 +12883,11 @@
             "title": "Last Seq",
             "type": "integer"
           },
+          "message_count": {
+            "default": 0,
+            "title": "Message Count",
+            "type": "integer"
+          },
           "unread_count": {
             "title": "Unread Count",
             "type": "integer"
@@ -12903,7 +12908,8 @@
           "workspace_name",
           "unread_count",
           "last_read_seq",
-          "last_seq"
+          "last_seq",
+          "message_count"
         ],
         "title": "GlobalConversation",
         "type": "object"
@@ -12927,11 +12933,26 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "unread_channel": {
+            "title": "Unread Channel",
+            "type": "integer"
+          },
+          "unread_direct": {
+            "title": "Unread Direct",
+            "type": "integer"
+          },
+          "unread_total": {
+            "title": "Unread Total",
+            "type": "integer"
           }
         },
         "required": [
           "items",
-          "next_cursor"
+          "next_cursor",
+          "unread_direct",
+          "unread_channel",
+          "unread_total"
         ],
         "title": "GlobalConversationPage",
         "type": "object"
@@ -12942,6 +12963,10 @@
             "format": "date-time",
             "title": "Activity At",
             "type": "string"
+          },
+          "common_workspace_count": {
+            "title": "Common Workspace Count",
+            "type": "integer"
           },
           "conversation": {
             "$ref": "#/components/schemas/ConversationOut"
@@ -12960,6 +12985,17 @@
               }
             ],
             "title": "Preview"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
           },
           "source_ids": {
             "items": {
@@ -12982,6 +13018,8 @@
           "conversation",
           "source_ids",
           "workspace_name",
+          "project_name",
+          "common_workspace_count",
           "activity_at",
           "unread_count",
           "favourite",
@@ -13019,6 +13057,58 @@
           "user_ids"
         ],
         "title": "GlobalDirectOpen",
+        "type": "object"
+      },
+      "GlobalMessageCreate": {
+        "properties": {
+          "attachment_conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Conversation in which these files were uploaded.",
+            "title": "Attachment Conversation Id"
+          },
+          "attachment_ids": {
+            "description": "Files the caller uploaded to this conversation and has not posted yet.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Attachment Ids",
+            "type": "array"
+          },
+          "body": {
+            "maxLength": 40000,
+            "title": "Body",
+            "type": "string"
+          },
+          "broadcast": {
+            "description": "Also send the reply to the conversation.",
+            "title": "Broadcast",
+            "type": "boolean"
+          },
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reply in the thread of this message.",
+            "title": "Thread Root Id"
+          }
+        },
+        "title": "GlobalMessageCreate",
         "type": "object"
       },
       "GlobalMessagePage": {
@@ -13102,6 +13192,10 @@
             ],
             "title": "Muted In"
           },
+          "needs_destination": {
+            "title": "Needs Destination",
+            "type": "boolean"
+          },
           "notify": {
             "anyOf": [
               {
@@ -13119,6 +13213,11 @@
             "title": "Participants",
             "type": "array"
           },
+          "pinned_count": {
+            "default": 0,
+            "title": "Pinned Count",
+            "type": "integer"
+          },
           "project_name": {
             "anyOf": [
               {
@@ -13129,6 +13228,11 @@
               }
             ],
             "title": "Project Name"
+          },
+          "scheduled_count": {
+            "default": 0,
+            "title": "Scheduled Count",
+            "type": "integer"
           },
           "sources": {
             "items": {
@@ -13151,8 +13255,11 @@
           "sources",
           "project_name",
           "group_workspaces",
+          "pinned_count",
+          "scheduled_count",
           "participants",
           "writable",
+          "needs_destination",
           "muted_in",
           "notify"
         ],
@@ -18399,6 +18506,11 @@
             ],
             "title": "Edited At"
           },
+          "from_global": {
+            "default": false,
+            "title": "From Global",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -18536,6 +18648,7 @@
         },
         "required": [
           "id",
+          "from_global",
           "conversation_id",
           "seq",
           "author_id",
@@ -50095,7 +50208,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MessageCreate"
+                "$ref": "#/components/schemas/GlobalMessageCreate"
               }
             }
           },
@@ -50704,6 +50817,48 @@
           }
         ],
         "summary": "Workspaces In Common",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/global-messages/read": {
+      "put": {
+        "operationId": "mark_all_global_messages_read",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Mark All Global Messages Read",
         "tags": [
           "messaging"
         ]

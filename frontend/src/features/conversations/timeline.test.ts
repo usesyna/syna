@@ -16,6 +16,7 @@ import { buildRows } from './view/rows'
 function message(seq: number, overrides: Partial<Message> = {}): Message {
   return {
     id: `m${seq}`,
+    from_global: false,
     conversation_id: 'c',
     seq,
     author_id: 'ada',
