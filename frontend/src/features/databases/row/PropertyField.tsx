@@ -79,7 +79,15 @@ export function PropertyField({
             {t('cell.empty')}
           </span>
         ) : (
-          <CellDisplay prop={prop} value={value} ctx={cells} wrap onOpenRelation={onOpenRelation} />
+          <CellDisplay
+            prop={prop}
+            value={value}
+            ctx={cells}
+            wrap
+            onOpenRelation={onOpenRelation}
+            // Values line up with the others here, numbers included: only table columns align right.
+            className="ml-0"
+          />
         )}
         {editing ? (
           <CellEditor
