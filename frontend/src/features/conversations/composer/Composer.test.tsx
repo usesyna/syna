@@ -128,7 +128,7 @@ it('switches visible text and attachments with the account and skips unowned dra
 it('adopts attributable legacy channel, reply and merged drafts on opening', () => {
   const source = 'original-dm'
   const reply = `${conversation.id}:root`
-  localStorage.setItem('syna.sidebar.recent.first', '[]')
+  localStorage.setItem('syna.auth.lastAccount', 'first')
   seedDraft(conversation.id, 'Legacy channel draft', 'channel.txt')
   seedDraft(source, 'Legacy DM draft', 'dm.txt')
   writeDraft(reply, {
@@ -165,6 +165,17 @@ it('adopts attributable legacy channel, reply and merged drafts on opening', () 
   expect(screen.getByRole('textbox')).toHaveValue('Legacy DM draft')
   expect(readDraft(merged)?.attachmentOwners).toEqual({ 'dm.txt': source })
   expect(readDraft(source)).toBeNull()
+})
+
+it('never guesses the owner of a legacy draft from per-account keys', () => {
+  localStorage.setItem('syna.sidebar.recent.first', '[]')
+  seedDraft(conversation.id, 'Someone else wrote this', 'theirs.txt')
+
+  rememberSignedInAccount('second')
+  render(composer('second'))
+  expect(screen.getByRole('textbox')).toHaveValue('')
+  expect(screen.queryByText('theirs.txt')).toBeNull()
+  expect(readDraft(conversation.id)).not.toBeNull()
 })
 
 it('keeps live text after a rejected write and clears the warning when retry succeeds', async () => {
