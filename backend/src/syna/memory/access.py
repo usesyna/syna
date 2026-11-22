@@ -54,7 +54,11 @@ def within_conversations_option(
 
 
 def reachable(
-    principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
+    principal: Principal,
+    scope: CTE,
+    item: type[MemoryItem] = MemoryItem,
+    *,
+    correlate_inputs: bool = True,
 ) -> ColumnElement[bool]:
     """The access check of an item: its project, its level, its audience when it has one
     and, for a token, the conversations option."""
@@ -63,7 +67,7 @@ def reachable(
             principal, scope, item.project_id, item.level_rank, audience_id=item.audience_id
         ),
         within_conversations_option(principal, item),
-        derived.active_item(item.id),
+        derived.active_item(item.id, correlate_inputs=correlate_inputs),
     )
 
 
@@ -85,25 +89,33 @@ def readable(
 def evidence_readable(principal: Principal, scope: CTE) -> ColumnElement[bool]:
     """Every evidence item behind the projected fact is currently readable."""
     source = aliased(MemoryItem)
-    readable_sources = (
+    readable_source = (
         select(source.id)
         .join_from(source, scope, readable(principal, scope, source))
-        .correlate(None)
+        .where(source.id == FactEvidence.source_id)
+        .correlate(FactEvidence)
+        .exists()
     )
     return ~(
         select(1)
-        .where(
-            FactEvidence.fact_id == MemoryItem.id, FactEvidence.source_id.not_in(readable_sources)
-        )
+        .where(FactEvidence.fact_id == MemoryItem.id, ~readable_source)
+        .correlate(MemoryItem)
         .exists()
     )
 
 
 def manageable(
-    principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
+    principal: Principal,
+    scope: CTE,
+    item: type[MemoryItem] = MemoryItem,
+    *,
+    correlate_inputs: bool = True,
 ) -> ColumnElement[bool]:
     """Join condition for editors' views (review inbox, trash): any status, editor role."""
-    return and_(reachable(principal, scope, item), scope.c.role.in_(EDITOR_ROLES))
+    return and_(
+        reachable(principal, scope, item, correlate_inputs=correlate_inputs),
+        scope.c.role.in_(EDITOR_ROLES),
+    )
 
 
 def readable_items(

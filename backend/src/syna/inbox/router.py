@@ -19,6 +19,7 @@ from sqlalchemy import (
     null,
     or_,
     select,
+    text,
     true,
     tuple_,
     union_all,
@@ -92,7 +93,7 @@ class InboxCount(BaseModel):
     visible_tasks: int
 
 
-def _facts(principal, scope):
+def _facts(principal, scope, *, correlate_inputs: bool = True):
     return (
         select(
             MemoryItem.id,
@@ -105,7 +106,11 @@ def _facts(principal, scope):
             MemoryItem.created_at,
             MemoryItem.updated_at,
         )
-        .join_from(MemoryItem, scope, access.manageable(principal, scope))
+        .join_from(
+            MemoryItem,
+            scope,
+            access.manageable(principal, scope, correlate_inputs=correlate_inputs),
+        )
         .join(Project, Project.id == MemoryItem.project_id)
         .join(
             ConfidentialityLevel,
@@ -313,6 +318,8 @@ async def inbox_counts(
         func.count().filter(shown, entry.kind == "fact").label("review"),
         func.count().filter(shown, entry.kind == "task").label("visible_tasks"),
     ).group_by(entry.workspace_id)
+    # Compiling the shared visibility predicates costs more than executing them.
+    await session.execute(text("SET LOCAL jit = off"))
     return [InboxCount(**row) for row in (await session.execute(stmt)).mappings()]
 
 
@@ -351,6 +358,7 @@ async def get_inbox(
                 tuple_(entries.c.id, entries.c.kind) > (position.id, position.kind),
             ),
         )
+    await session.execute(text("SET LOCAL jit = off"))
     rows, revision = await feed_page(
         session,
         entries,
@@ -383,7 +391,10 @@ async def get_inbox(
             for n, name in selected
             if (shown := rendered.get(n.id)) and not shown.withheld
         ]
-    facts = _facts(principal, scope).where(MemoryItem.id.in_(ids.get("fact", [])))
+    # Preserve the result order of the existing fact hydration query.
+    facts = _facts(principal, scope, correlate_inputs=False).where(
+        MemoryItem.id.in_(ids.get("fact", []))
+    )
     captures = select(Capture).where(
         Capture.owner_id == principal.user_id, Capture.id.in_(ids.get("capture", []))
     )

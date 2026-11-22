@@ -406,17 +406,18 @@ def _review_inbox(
     scope = permissions.access_scope_cte(
         principal, workspace_id=workspace_id, project_id=project_id
     )
-    reported_at = (
-        select(func.max(MemoryReport.created_at))
+    open_reports = (
+        select(MemoryReport.created_at)
         .where(MemoryReport.item_id == MemoryItem.id, MemoryReport.status == ReportStatus.OPEN)
-        .scalar_subquery()
+        .correlate(MemoryItem)
     )
+    reported_at = open_reports.order_by(MemoryReport.created_at.desc()).limit(1).scalar_subquery()
     stmt = (
         select(MemoryItem)
         .join(scope, access.manageable(principal, scope))
         .where(
             MemoryItem.trashed_at.is_(None),
-            or_(MemoryItem.review_status == ReviewStatus.PENDING, reported_at.is_not(None)),
+            or_(MemoryItem.review_status == ReviewStatus.PENDING, open_reports.exists()),
         )
     )
     if require_evidence:

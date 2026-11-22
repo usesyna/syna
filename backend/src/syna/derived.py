@@ -22,12 +22,14 @@ def inactive(inputs):
     return or_(project.is_(None), ~permissions.active_project(project))
 
 
-def active_item(item_id):
-    return (
-        ~select(item_inputs.c.item_id)
-        .where(item_inputs.c.item_id == item_id, inactive(item_inputs))
-        .exists()
+def active_item(item_id, *, correlate_inputs: bool = True):
+    inputs = select(item_inputs.c.item_id).where(
+        item_inputs.c.item_id == item_id, inactive(item_inputs)
     )
+    # Keep the lookup tied to each candidate before the planner can expand all inputs.
+    if correlate_inputs:
+        inputs = inputs.offset(0)
+    return ~inputs.exists()
 
 
 def hidden_rules(page_id):
