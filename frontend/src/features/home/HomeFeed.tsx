@@ -28,6 +28,7 @@ function ItemLink({ item, numbered }: { item: HomeItem; numbered?: number }) {
   const label = useWorkspaceLabel()
   return (
     <Link
+      data-navigation-intent
       to={item.href}
       className="flex min-w-0 items-start gap-2 rounded-sm py-2 text-sm hover:bg-subtle focus-visible:shadow-focus"
     >
@@ -105,6 +106,7 @@ function Briefing({
                     t('recent.untitled'),
                 })}{' '}
                 <Link
+                  data-navigation-intent
                   to={s.href}
                   aria-label={t('feed.source', { n: i + 1 })}
                   className="rounded-xs bg-secondary-soft px-1 align-super text-xs text-secondary-text"
@@ -150,6 +152,7 @@ export function HomeFeed({
   const client = useQueryClient()
   const query = useQuery({
     queryKey: ['home', userId, workspaceId ?? 'all'],
+    staleTime: 15_000,
     queryFn: () =>
       unwrap(api.GET('/api/v1/me/home', { params: { query: { workspace_id: workspaceId } } })),
   })

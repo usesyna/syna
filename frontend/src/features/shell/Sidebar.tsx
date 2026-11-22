@@ -264,7 +264,7 @@ export function Sidebar({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div data-navigation-intent className="flex min-h-0 flex-1 flex-col">
       <div className="grid gap-1.5 px-2 pt-2 pb-1.5">
         <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">

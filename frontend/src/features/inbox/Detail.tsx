@@ -221,7 +221,7 @@ export function Detail({
         {children}
         {entry.href && (
           <Button asChild size="sm" variant="ghost">
-            <Link to={entry.href}>
+            <Link data-navigation-intent to={entry.href}>
               {t('open')}
               <ArrowUpRight aria-hidden />
             </Link>

@@ -110,6 +110,7 @@ interface Moving {
 /** A row of the sidebar tree; other kinds of content in a project use it too. */
 export const rowClasses = cn(
   'group/row relative flex h-(--row-height) items-center gap-2 rounded-sm pr-1',
+  '[content-visibility:auto] [contain-intrinsic-block-size:var(--row-height)]',
   'text-sm font-medium whitespace-nowrap text-fg-muted',
   'transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover hover:text-fg',
   'has-[a[aria-current=page]]:bg-glass-selected has-[a[aria-current=page]]:font-semibold has-[a[aria-current=page]]:text-fg has-[a[aria-current=page]]:shadow-lifted',

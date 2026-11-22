@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, useState } from 'react'
+import { createContext, useMemo, useState } from 'react'
 import { useMatch } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useMe, useMemberSomewhere } from '@/api/hooks'
@@ -7,6 +7,36 @@ import { useRealtime, useRealtimeStatus } from '@/api/RealtimeProvider'
 import { useInboxVisibility } from './visibility'
 import { entries, type Kind } from './feed'
 import { pageSize, usePagedFeed } from '@/api/usePagedFeed'
+
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+const noCounts: NonNullable<ReturnType<typeof useCounts>['data']> = []
+
+function useCounts(
+  userId: string,
+  hidden: string[],
+  today: string,
+  enabled: boolean,
+  refetchInterval: number | false,
+) {
+  const time_zone = timeZone()
+  return useQuery({
+    queryKey: ['inbox', userId, 'counts', time_zone, today, hidden],
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/me/inbox/counts', { params: { query: { time_zone, hidden } } })),
+    enabled,
+    staleTime: 15_000,
+    refetchInterval,
+    refetchOnWindowFocus: true,
+  })
+}
+
+/** The shell only observes counts. Feed changes belong to the Inbox outlet. */
+export function useInboxCounts() {
+  const userId = useMe().data!.user.id
+  const { hidden, today } = useInboxVisibility(userId)
+  const enabled = useMemberSomewhere()
+  return useCounts(userId, Object.keys(hidden).sort(), today, enabled, false).data ?? noCounts
+}
 
 export function useInbox(workspaceId: string | undefined) {
   const open = Boolean(useMatch('/w/:slug/inbox'))
@@ -19,7 +49,7 @@ export function useInbox(workspaceId: string | undefined) {
   const hiddenIds = Object.keys(hidden).sort()
   const params = {
     workspace_id: workspaceId,
-    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    time_zone: timeZone(),
     hidden: hiddenIds,
     kind: tab === 'all' ? undefined : tab,
   }
@@ -36,31 +66,26 @@ export function useInbox(workspaceId: string | undefined) {
       ),
     { enabled: enabled && open, refetchInterval, refetchOnWindowFocus: true },
   )
-  const counts = useQuery({
-    queryKey: [...key, 'counts', params.time_zone, today, hiddenIds],
-    queryFn: () =>
-      unwrap(
-        api.GET('/api/v1/me/inbox/counts', {
-          params: { query: { time_zone: params.time_zone, hidden: hiddenIds } },
-        }),
-      ),
-    enabled,
-    refetchInterval,
-    refetchOnWindowFocus: true,
-  })
+  const counts = useCounts(me.user.id, hiddenIds, today, enabled, refetchInterval)
   const refresh = () => {
     void client.invalidateQueries({ queryKey: [...key, 'counts'] })
-    void client.invalidateQueries({ queryKey: [...feedKey, 0], exact: true })
+    void client.invalidateQueries({
+      queryKey: [...key, 'feed'],
+      predicate: ({ queryKey }) => queryKey.at(-1) === 0,
+    })
   }
   useRealtime('notification.created', refresh)
   useRealtime('notification.read', refresh)
   useRealtime('notification.invalidated', refresh)
-  const items = query.pages.flatMap((page) => entries(page, page.captures ?? [], me.workspaces))
+  const items = useMemo(
+    () => query.pages.flatMap((page) => entries(page, page.captures ?? [], me.workspaces)),
+    [query.pages, me.workspaces],
+  )
   return {
     items,
     tab,
     setTab,
-    counts: counts.data ?? [],
+    counts: counts.data ?? noCounts,
     hide,
     loading: query.loading,
     error: query.error,

@@ -54,13 +54,20 @@ export function fetchWhiteboard(whiteboardId: string): Promise<Whiteboard> {
   )
 }
 
+export function whiteboardQueryOptions(whiteboardId: string) {
+  return {
+    queryKey: whiteboardKeys.board(whiteboardId),
+    queryFn: () => fetchWhiteboard(whiteboardId),
+    staleTime: 10_000,
+  }
+}
+
 export function useWhiteboard(
   whiteboardId: string | undefined,
   options: { refetchInterval?: number } = {},
 ) {
   return useQuery({
-    queryKey: whiteboardKeys.board(whiteboardId ?? ''),
-    queryFn: () => fetchWhiteboard(whiteboardId!),
+    ...whiteboardQueryOptions(whiteboardId ?? ''),
     enabled: Boolean(whiteboardId),
     refetchInterval: options.refetchInterval,
   })

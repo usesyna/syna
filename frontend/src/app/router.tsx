@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router'
+import { createBrowserRouter, matchRoutes } from 'react-router'
 import type { RouteObject } from 'react-router'
 import { ShellLayout } from '@/features/shell/ShellLayout'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
@@ -38,10 +38,11 @@ export const routes: RouteObject[] = [
       { path: '/', element: <RootRedirect /> },
       ...collect('public'),
       {
+        id: 'signed-in',
         element: <RequireSignIn />,
         children: [
           {
-            element: <ShellLayout />,
+            element: <ShellLayout preloadRoute={preloadRoute} />,
             children: [
               ...collect('shell'),
               {
@@ -57,5 +58,11 @@ export const routes: RouteObject[] = [
     ],
   },
 ]
+
+function preloadRoute(pathname: string) {
+  for (const { route } of matchRoutes(routes, pathname) ?? []) {
+    if (typeof route.lazy === 'function') void route.lazy().catch(() => {})
+  }
+}
 
 export const router = createBrowserRouter(routes)

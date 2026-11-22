@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
+import { dropIdleDocuments } from '@/api/documentCache'
 import { realtimeSessions } from './realtimeSession'
 
 class Socket {
@@ -42,6 +43,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  dropIdleDocuments()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -100,4 +102,24 @@ it('retains the canonical document and its edits across reconnects', () => {
   expect(first.writable()).toBe(false)
   release()
   vi.advanceTimersByTime(1000)
+})
+
+it('keeps a synced document warm without presence and discards it when access changes', () => {
+  const sessions = realtimeSessions('pages')
+  const release = sessions.holdSession('page', vi.fn())
+  const first = sessions.getSession('page')
+  Socket.opened[0]!.onopen?.()
+  Socket.opened[0]!.sync('Cached text')
+
+  release()
+  vi.advanceTimersByTime(1100)
+  expect(first.provider.awareness.getLocalState()).toBeNull()
+  expect(sessions.getSession('page')).toBe(first)
+  expect(first.doc.getArray('blocks').toArray()).toEqual(['Cached text'])
+
+  dropIdleDocuments()
+  const replacement = sessions.getSession('page')
+  expect(replacement).not.toBe(first)
+  expect(replacement.doc.getArray('blocks').toArray()).toEqual([])
+  dropIdleDocuments()
 })

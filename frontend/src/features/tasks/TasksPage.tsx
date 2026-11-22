@@ -101,6 +101,7 @@ function TaskList({ scope }: { scope?: string }) {
           signal,
         }),
       ),
+    staleTime: 30_000,
     refetchInterval: 60_000,
   })
   const query = usePagedFeed([...key, 'rows', params], (cursor, signal) =>
@@ -345,6 +346,7 @@ function TaskList({ scope }: { scope?: string }) {
                       />
                       <Link
                         data-task={row.id}
+                        data-navigation-intent
                         to={pagePaths.page(ws.slug, row.project_slug, row.id)}
                         className="min-w-0 flex-1 rounded-sm focus-visible:shadow-focus"
                       >

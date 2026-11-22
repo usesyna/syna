@@ -13,12 +13,13 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  lazy,
+  Suspense,
   useState,
   useSyncExternalStore,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
-import { TargetPicker } from '@/features/embeds/TargetPicker'
 import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
 import type { RealtimeSession } from '@/features/pages/editor/realtimeSession'
 import { watchSync } from '@/features/pages/page/watchSync'
@@ -47,6 +48,10 @@ declare global {
 
 // The fonts drawn on the board come from this origin (see vite.config.ts), never from a CDN.
 window.EXCALIDRAW_ASSET_PATH = `${import.meta.env.BASE_URL}excalidraw-assets/`
+
+const TargetPicker = lazy(() =>
+  import('@/features/embeds/TargetPicker').then(({ TargetPicker }) => ({ default: TargetPicker })),
+)
 
 const sessions = realtimeSessions('whiteboards')
 
@@ -503,15 +508,17 @@ function BoundCanvas({
           </MainMenu>
         </Excalidraw>
         {cards.picking ? (
-          <TargetPicker
-            workspace={workspace}
-            excludeId={whiteboardId}
-            onClose={() => setPicking(false)}
-            onPick={(target) => {
-              setPicking(false)
-              cards.addCards([target])
-            }}
-          />
+          <Suspense fallback={null}>
+            <TargetPicker
+              workspace={workspace}
+              excludeId={whiteboardId}
+              onClose={() => setPicking(false)}
+              onPick={(target) => {
+                setPicking(false)
+                cards.addCards([target])
+              }}
+            />
+          </Suspense>
         ) : null}
       </div>
     </CardsContext.Provider>

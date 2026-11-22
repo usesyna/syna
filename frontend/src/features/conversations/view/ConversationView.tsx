@@ -1,5 +1,5 @@
 import { Archive, BellOff, Hash, Lock, Users } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -21,10 +21,8 @@ import { useConversationAction, useConversations, useMembers, useSavedMessages }
 import type { Conversation, Message } from '../api'
 import { audienceSentence, useReadable } from '../audience'
 import { EphemeralLines } from '../commands/EphemeralLines'
-import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
 import { lastOwn, inTimeline } from '../timeline'
-import { useTyping } from '../events'
 import { MessageReferencesProvider, targetsOf } from '../references'
 import type { RowContext } from '../message/MessageRow'
 import { conversationTitle, othersOf } from '../names'
@@ -33,10 +31,16 @@ import { ConversationHeader } from './ConversationHeader'
 import { COLUMN, MessageList, MessageListSkeleton } from './MessageList'
 import { ConnectionNotice } from './ConnectionNotice'
 import { SearchPanel } from './SearchPanel'
-import { ThreadPanel } from './ThreadPanel'
 import { TypingLine } from './TypingLine'
 import { useTimeline } from './useTimeline'
 import { LoadError } from '@/components/LoadError'
+
+const Composer = lazy(() =>
+  import('../composer/Composer').then(({ Composer }) => ({ default: Composer })),
+)
+const ThreadPanel = lazy(() =>
+  import('./ThreadPanel').then(({ ThreadPanel }) => ({ default: ThreadPanel })),
+)
 
 interface ConversationViewProps {
   conversation: Conversation
@@ -64,7 +68,6 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
   const actions = useMessageActions(conversation, people.me)
   const join = useConversationAction(conversation.id, 'join')
   const unarchive = useConversationAction(conversation.id, 'unarchive')
-  const typing = useTyping(conversation.id, null, people.me)
   const composer = useRef<ComposerHandle | null>(null)
   const [composerHeight, setComposerHeight] = useState(120)
   const [searching, setSearching] = useState(false)
@@ -303,7 +306,8 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
               start={intro}
               footer={
                 <TypingLine
-                  userIds={typing}
+                  conversationId={conversation.id}
+                  threadId={null}
                   people={people}
                   className="px-4 pl-[4.25rem] sm:px-8 sm:pl-[5.25rem]"
                 />
@@ -378,26 +382,28 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
                       </span>
                     </p>
                   ) : null}
-                  <Composer
-                    conversation={conversation}
-                    people={people}
-                    channels={channels}
-                    placeholder={
-                      conversation.kind === 'channel'
-                        ? t('composer.placeholderChannel', { name: title })
-                        : t('composer.placeholderDirect', { name: title })
-                    }
-                    readable={readable}
-                    // A phone keeps its keyboard down until the person asks for it.
-                    autoFocus={!threadId && !phone}
-                    onEditLast={editLast}
-                    handleRef={(handle) => {
-                      composer.current = handle
-                    }}
-                    onSend={(message) => actions.send(message)}
-                    surface="bar"
-                    className={cn(dragging && 'border-secondary ring-2 ring-focus-soft')}
-                  />
+                  <Suspense fallback={<div className="h-16" aria-busy />}>
+                    <Composer
+                      conversation={conversation}
+                      people={people}
+                      channels={channels}
+                      placeholder={
+                        conversation.kind === 'channel'
+                          ? t('composer.placeholderChannel', { name: title })
+                          : t('composer.placeholderDirect', { name: title })
+                      }
+                      readable={readable}
+                      // A phone keeps its keyboard down until the person asks for it.
+                      autoFocus={!threadId && !phone}
+                      onEditLast={editLast}
+                      handleRef={(handle) => {
+                        composer.current = handle
+                      }}
+                      onSend={(message) => actions.send(message)}
+                      surface="bar"
+                      className={cn(dragging && 'border-secondary ring-2 ring-focus-soft')}
+                    />
+                  </Suspense>
                 </>
               )}
             </div>
@@ -412,14 +418,16 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
           className="overflow-y-hidden"
         >
           {showThread ? (
-            <ThreadPanel
-              key={threadId}
-              conversation={conversation}
-              rootId={threadId!}
-              context={context}
-              onClose={closeThread}
-              target={target}
-            />
+            <Suspense fallback={<MessageListSkeleton />}>
+              <ThreadPanel
+                key={threadId}
+                conversation={conversation}
+                rootId={threadId!}
+                context={context}
+                onClose={closeThread}
+                target={target}
+              />
+            </Suspense>
           ) : null}
         </DockedPanel>
         <DockedPanel

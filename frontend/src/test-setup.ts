@@ -1,5 +1,8 @@
 import '@testing-library/jest-dom/vitest'
-import '@/i18n'
+import i18n, { i18nReady } from '@/i18n'
+
+await i18nReady
+await i18n.loadLanguages(['en', 'it'])
 
 // jsdom lacks a few browser APIs that Radix and cmdk rely on.
 class ResizeObserverStub {

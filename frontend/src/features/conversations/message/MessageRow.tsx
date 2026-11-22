@@ -13,7 +13,7 @@ import {
   SmilePlus,
   Trash2,
 } from 'lucide-react'
-import { memo, useState } from 'react'
+import { lazy, memo, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { AvatarStack } from '@/components/ui/Avatar'
@@ -33,7 +33,6 @@ import { cn } from '@/lib/cn'
 import type { MessageActions } from '../actions'
 import { useRevisions } from '../api'
 import type { Conversation, Message } from '../api'
-import { Composer } from '../composer/Composer'
 import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import { QUICK_REACTIONS } from '../emoji/data'
@@ -52,6 +51,10 @@ import { LinkPreviews } from './LinkPreviews'
 import { MessageBody } from './MessageBody'
 import { Reactions } from './Reactions'
 import { SystemLine } from './SystemLine'
+
+const Composer = lazy(() =>
+  import('../composer/Composer').then(({ Composer }) => ({ default: Composer })),
+)
 
 export interface RowContext {
   conversation: Conversation
@@ -151,19 +154,21 @@ export const MessageRow = memo(function MessageRow({
   if (editing) {
     return (
       <div className={cn('px-4 py-1.5 sm:px-8', compact && 'px-0 sm:px-0')}>
-        <Composer
-          conversation={conversation}
-          people={people}
-          channels={context.channels}
-          placeholder={t('composer.editPlaceholder')}
-          editing={{ markdown: message.body ?? '', onCancel: () => onEditingChange(false) }}
-          readable={context.readable}
-          autoFocus
-          onSend={({ body }) => {
-            if (body !== message.body) actions.edit(message, body)
-            onEditingChange(false)
-          }}
-        />
+        <Suspense fallback={<Skeleton className="h-12" />}>
+          <Composer
+            conversation={conversation}
+            people={people}
+            channels={context.channels}
+            placeholder={t('composer.editPlaceholder')}
+            editing={{ markdown: message.body ?? '', onCancel: () => onEditingChange(false) }}
+            readable={context.readable}
+            autoFocus
+            onSend={({ body }) => {
+              if (body !== message.body) actions.edit(message, body)
+              onEditingChange(false)
+            }}
+          />
+        </Suspense>
       </div>
     )
   }

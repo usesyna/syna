@@ -14,9 +14,10 @@ import {
   Upload,
   UserRound,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
+import { useNavigationIntent } from '@/app/useNavigationIntent'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
@@ -24,7 +25,8 @@ import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
-import { InboxContext, useInbox } from '@/features/inbox/api'
+import { useInboxCounts } from '@/features/inbox/api'
+import { InboxProvider } from '@/features/inbox/InboxProvider'
 import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
@@ -41,7 +43,6 @@ import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
-import { TemplateGallery } from '@/features/pages/templates/TemplateGallery'
 import type { GalleryRequest } from '@/features/pages/templates/TemplateGallery'
 import type { OpenGallery } from '@/features/pages/templates/galleryContext'
 import { usePageCommands } from '@/features/pages/usePageCommands'
@@ -102,6 +103,12 @@ import { useWorkspaceLabel } from './workspaceLabel'
 const SECTIONS: SectionKey[] = SECTION_KEYS.filter((key) => key !== 'sources')
 const PERSONAL_SECTIONS: SectionKey[] = SECTIONS.filter((key) => key !== 'conversations')
 
+const TemplateGallery = lazy(() =>
+  import('@/features/pages/templates/TemplateGallery').then(({ TemplateGallery }) => ({
+    default: TemplateGallery,
+  })),
+)
+
 // ⌘K finds conversations and people too, before pages and memories.
 const ShellPaletteSearch = withConversations(PaletteSearch)
 
@@ -114,7 +121,8 @@ const GuestPaletteSearch = withConversations(NoSearch)
 const GUEST_COMMANDS = /^(conversations-|toggle-sidebar$|account$|sign-out$)/
 
 /** The signed-in app: sidebar, top bar and the page of the current route. */
-export function ShellLayout() {
+export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => void }) {
+  useNavigationIntent(preloadRoute)
   const { t } = useTranslation()
   const { t: tTasks } = useTranslation('tasks')
   const { t: ts } = useTranslation('sidebar')
@@ -290,8 +298,8 @@ export function ShellLayout() {
   useAskShortcut(navigationWorkspace?.slug, !solo)
   const automationShell = useAutomationShell(workspace, pathname)
   const captureShell = useCaptureShell()
-  const inbox = useInbox(solo ? workspace?.id : undefined)
-  const scopedCounts = inbox.counts.filter((row) => !solo || row.workspace_id === workspace?.id)
+  const inboxCounts = useInboxCounts()
+  const scopedCounts = inboxCounts.filter((row) => !solo || row.workspace_id === workspace?.id)
   const inboxCount = scopedCounts.reduce((sum, row) => sum + row.count, 0)
   const notifications = useNotificationCounts()
   // A personal preference: the column the sidebar takes can be given back to the page.
@@ -625,7 +633,7 @@ export function ShellLayout() {
                           (w) => w.workspace_id === item.id && w.unread > 0,
                         ),
                       ) ||
-                      inbox.counts.some((row) => row.count && row.workspace_id === item.id),
+                      inboxCounts.some((row) => row.count && row.workspace_id === item.id),
                   }))}
                   onWorkspaceSelect={selectMode}
                   onCreateWorkspace={() => setCreatingWorkspace(true)}
@@ -717,17 +725,17 @@ export function ShellLayout() {
             <UserMenuSheet {...account} />
             {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
             <ActivityDock />
-            {unknownWorkspace ? (
-              <WorkspaceUnavailable slug={slug!} />
-            ) : guest ? (
-              <GuestGate slug={ws}>
+            <InboxProvider workspaceId={solo ? workspace.id : undefined}>
+              {unknownWorkspace ? (
+                <WorkspaceUnavailable slug={slug!} />
+              ) : guest ? (
+                <GuestGate slug={ws}>
+                  <Outlet />
+                </GuestGate>
+              ) : (
                 <Outlet />
-              </GuestGate>
-            ) : (
-              <InboxContext.Provider value={inbox}>
-                <Outlet />
-              </InboxContext.Provider>
-            )}
+              )}
+            </InboxProvider>
           </AppShell>
         </SidebarArrangementProvider>
       </FavouritesProvider>
@@ -753,7 +761,13 @@ export function ShellLayout() {
       <ConversationsRuntime workspace={workspace} />
       <PhotoDirectory workspace={isPersonal ? undefined : workspace} />
       {gallery && gallery.project.workspace_id === workspace.id ? (
-        <TemplateGallery workspace={workspace} request={gallery} onClose={() => setGallery(null)} />
+        <Suspense fallback={null}>
+          <TemplateGallery
+            workspace={workspace}
+            request={gallery}
+            onClose={() => setGallery(null)}
+          />
+        </Suspense>
       ) : null}
     </ShellPageContext.Provider>
   )

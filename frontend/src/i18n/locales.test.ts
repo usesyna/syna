@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { featureResources, resources } from './index'
+import { resources } from './index'
+import en from './en'
+import itLocales from './it'
 
 /** Every leaf path with the placeholders of its text; plural suffixes are ignored. */
 function leaves(value: unknown, path = ''): Record<string, string[]> {
@@ -22,8 +24,9 @@ function leaves(value: unknown, path = ''): Record<string, string[]> {
 const namespaces: Record<string, [unknown, unknown]> = {
   common: [resources.en.common, resources.it.common],
 }
-for (const [name, strings] of Object.entries(featureResources.en ?? {})) {
-  namespaces[name] = [strings, featureResources.it?.[name]]
+for (const [path, strings] of Object.entries(en)) {
+  const name = path.split('/')[2]!
+  namespaces[name] = [strings, itLocales[path.replace('/en.json', '/it.json')]]
 }
 
 describe('the Italian strings of each namespace', () => {

@@ -10,7 +10,8 @@ import {
   useSyncExternalStore,
 } from 'react'
 import type { ReactNode } from 'react'
-import { queryKeys, useMe } from './hooks'
+import { useMe } from './hooks'
+import { clearSessionData } from './session'
 import { RealtimeClient } from './realtime'
 import type { RealtimeFrame, RealtimeStatus } from './realtime'
 
@@ -45,7 +46,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     () =>
       new RealtimeClient({
         // The session ended: the signed-in layout sends the person to sign in.
-        onSignedOut: () => queryClient.setQueryData(queryKeys.me, null),
+        onSignedOut: () => clearSessionData(queryClient),
       }),
   )
 

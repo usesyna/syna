@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/Dialog'
 import { Input, Textarea } from '@/components/ui/Input'
 import { useToast } from '@/lib/toast'
-import { pageTemplateKey } from './TemplateGallery'
+import { pageTemplateKey } from './keys'
 
 export function SaveTemplateDialog({
   page,

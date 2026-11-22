@@ -1,5 +1,6 @@
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
+import { documentCacheGeneration, registerIdleDocument } from '@/api/documentCache'
 
 /** The shared document of one page or whiteboard and its connection to the server. */
 export interface RealtimeSession {
@@ -11,9 +12,11 @@ export interface RealtimeSession {
 
 interface Entry {
   session: RealtimeSession
+  generation: number
   listeners: Set<() => void>
   users: number
   timer: ReturnType<typeof setTimeout> | null
+  unpark?: () => void
 }
 
 function lengthBytes(length: number) {
@@ -119,10 +122,13 @@ export function sendWritingEdit(
 // A session outlives a quick unmount and mount of its editor (React's strict
 // mode, or leaving the page and coming back at once) without reconnecting.
 const IDLE_MS = 1000
+const WARM_MS = 5 * 60_000
+const MAX_WARM_DOCUMENTS = 2
 
 /** The sessions of one realtime endpoint, such as `pages` or `whiteboards`. */
 export function realtimeSessions(endpoint: string) {
   const entries = new Map<string, Entry>()
+  const parked = new Set<string>()
 
   function realtimeUrl(): string {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -176,18 +182,38 @@ export function realtimeSessions(endpoint: string) {
 
   function entryFor(id: string): Entry {
     let entry = entries.get(id)
+    const generation = documentCacheGeneration()
+    if (entry?.users === 0 && entry.generation !== generation) {
+      discard(id, entry)
+      entry = undefined
+    }
     if (!entry) {
-      const create = () =>
-        createSession(id, () => {
+      const create = () => {
+        const session = createSession(id, () => {
+          if (created.users === 0) {
+            discard(id, created)
+            return
+          }
           const previous = created.session
           created.session = create()
           previous.provider.destroy()
           previous.doc.destroy()
-          if (created.users > 0) created.session.provider.connect()
+          created.session.provider.connect()
           for (const listener of created.listeners) listener()
         })
+        session.provider.on('status', ({ status }: { status: string }) => {
+          if (status === 'disconnected' && created.users === 0 && created.session === session) {
+            // Let the provider finish processing the close before disposing it.
+            queueMicrotask(() => {
+              if (!session.provider.synced && created.session === session) discard(id, created)
+            })
+          }
+        })
+        return session
+      }
       const created: Entry = {
         session: create(),
+        generation,
         listeners: new Set(),
         users: 0,
         timer: null,
@@ -199,13 +225,43 @@ export function realtimeSessions(endpoint: string) {
     return entry
   }
 
+  function discard(id: string, entry: Entry) {
+    if (entry.users > 0 || entries.get(id) !== entry) return
+    entries.delete(id)
+    entry.unpark?.()
+    if (entry.timer) clearTimeout(entry.timer)
+    entry.session.provider.destroy()
+    entry.session.doc.destroy()
+  }
+
   function releaseLater(id: string, entry: Entry): void {
     if (entry.timer) clearTimeout(entry.timer)
+    const remove = registerIdleDocument(() => discard(id, entry))
+    entry.unpark = () => {
+      remove()
+      parked.delete(id)
+      entry.unpark = undefined
+    }
     entry.timer = setTimeout(() => {
       if (entry.users > 0 || entries.get(id) !== entry) return
-      entries.delete(id)
-      entry.session.provider.destroy()
-      entry.session.doc.destroy()
+      const { provider } = entry.session
+      if (
+        !provider.synced ||
+        !provider.wsconnected ||
+        entry.generation !== documentCacheGeneration()
+      ) {
+        discard(id, entry)
+        return
+      }
+      // Keep a small number of synchronized documents warm. Stop advertising
+      // this editor's presence, while the server can still revoke the socket.
+      provider.awareness.setLocalState(null)
+      parked.add(id)
+      if (parked.size > MAX_WARM_DOCUMENTS) {
+        const oldest = parked.values().next().value!
+        discard(oldest, entries.get(oldest)!)
+      }
+      entry.timer = setTimeout(() => discard(id, entry), WARM_MS)
     }, IDLE_MS)
   }
 
@@ -219,6 +275,9 @@ export function realtimeSessions(endpoint: string) {
       const entry = entryFor(id)
       if (entry.timer) clearTimeout(entry.timer)
       entry.timer = null
+      const wasParked = parked.has(id)
+      entry.unpark?.()
+      if (wasParked) entry.session.provider.awareness.setLocalState({})
       entry.listeners.add(listener)
       entry.users += 1
       if (entry.users === 1) entry.session.provider.connect()

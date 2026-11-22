@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { isApiError, onTwoStepRequired, onUnauthorized } from '@/api/client'
 import { queryKeys, useInstance } from '@/api/hooks'
+import { clearSessionData } from '@/api/session'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UploadsProvider } from '@/features/files/UploadsProvider'
 import { applyFontPair } from '@/lib/fontPair'
@@ -24,15 +25,19 @@ export function createQueryClient(): QueryClient {
   })
 }
 
-export function Providers({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(createQueryClient)
-
+export function Providers({
+  children,
+  queryClient,
+}: {
+  children: ReactNode
+  queryClient: QueryClient
+}) {
   // An expired session clears the current user; the signed-in layout then
   // sends the person to sign in and back here afterwards.
   useEffect(
     () =>
       onUnauthorized(() => {
-        if (queryClient.getQueryData(queryKeys.me)) queryClient.setQueryData(queryKeys.me, null)
+        if (queryClient.getQueryData(queryKeys.me)) clearSessionData(queryClient)
       }),
     [queryClient],
   )

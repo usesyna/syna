@@ -373,7 +373,7 @@ test('column menu and toolbar moves preserve the saved position of deleted colum
 
 test('edit cells with the keyboard only', async () => {
   await page.goto(databaseUrl)
-  const newRow = page.getByRole('button', { name: 'New', exact: true }).last()
+  const newRow = grid(page).getByRole('button', { name: 'New', exact: true })
   await newRow.focus()
   await page.keyboard.press('Enter')
   // The title of the new row is open for typing.

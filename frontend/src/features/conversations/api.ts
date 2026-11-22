@@ -119,13 +119,19 @@ export function fetchConversation(conversationId: string) {
   )
 }
 
+export function conversationQueryOptions(conversationId: string) {
+  return {
+    queryKey: conversationKeys.one(conversationId),
+    queryFn: () => fetchConversation(conversationId),
+    staleTime: 60_000,
+  }
+}
+
 export function useConversation(conversationId: string | undefined) {
   const queryClient = useQueryClient()
   return useQuery({
-    queryKey: conversationKeys.one(conversationId ?? ''),
-    queryFn: () => fetchConversation(conversationId!),
+    ...conversationQueryOptions(conversationId ?? ''),
     enabled: Boolean(conversationId),
-    staleTime: 60_000,
     // A conversation listed in the sidebar opens at once.
     placeholderData: () => findListed(queryClient, conversationId),
   })

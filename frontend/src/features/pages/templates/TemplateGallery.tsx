@@ -43,6 +43,7 @@ import { canEditIn } from '@/features/pages/roles'
 import { cn } from '@/lib/cn'
 import { DatabasePresetPreview } from './DatabasePresetPreview'
 import type { GalleryKind, GalleryParent } from './galleryContext'
+import { pageTemplateKey } from './keys'
 
 export type GalleryRequest = { kind: GalleryKind; project: Project; parent?: GalleryParent }
 type Template = components['schemas']['PageTemplateOut']
@@ -62,8 +63,6 @@ const presetIcons: Record<Preset['id'], typeof Table2> = {
   'content-calendar': CalendarDays,
   okrs: Target,
 }
-
-export const pageTemplateKey = (workspaceId: string) => ['page-templates', workspaceId] as const
 
 export function TemplateGallery({
   workspace,

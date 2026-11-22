@@ -1,5 +1,5 @@
 import { AtSign, FolderInput, ListChecks, ShieldCheck } from 'lucide-react'
-import { useContext, useRef, useState } from 'react'
+import { memo, useContext, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { ListLoading } from '@/components/ListLoading'
@@ -49,12 +49,16 @@ export function InboxPage() {
   }
   usePageTitle(t('title'))
   const scope = shell.allWorkspaces ? undefined : shell.workspace.id
+  const items = useMemo(
+    () => (scope ? inbox.items.filter((item) => item.workspace.id === scope) : inbox.items),
+    [inbox.items, scope],
+  )
   if (inbox.error) return <LoadError error={inbox.error} onRetry={inbox.retry} />
   return (
     <>
       <Queue
         key={scope ?? 'all'}
-        items={inbox.items.filter((i) => !scope || i.workspace.id === scope)}
+        items={items}
         hide={inbox.hide}
         drafts={drafts}
         writeDraft={writeDraft}
@@ -80,6 +84,7 @@ function Queue({
   writeDraft: (id: string, body: string) => void
 }) {
   const { t, i18n } = useTranslation(['inbox', 'tasks'])
+  const language = i18n.language
   const { t: noticeText } = useTranslation('notifications')
   const label = useWorkspaceLabel()
   const workspace = useCurrentWorkspace()
@@ -104,18 +109,21 @@ function Queue({
   const [selection, setSelection] = useState<string | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
-  const groups = new Map<string, Entry[]>()
-  for (const item of items) {
-    const key = groupBy === 'type' ? item.kind : item.workspace.id
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key)!.push(item)
-  }
-  const grouped = [...groups.values()].sort(([a], [b]) =>
-    groupBy === 'type'
-      ? kinds.indexOf(a!.kind) - kinds.indexOf(b!.kind)
-      : label(a!.workspace).localeCompare(label(b!.workspace), i18n.language),
-  )
-  const ordered = grouped.flat()
+  const { grouped, ordered } = useMemo(() => {
+    const groups = new Map<string, Entry[]>()
+    for (const item of items) {
+      const key = groupBy === 'type' ? item.kind : item.workspace.id
+      const group = groups.get(key)
+      if (group) group.push(item)
+      else groups.set(key, [item])
+    }
+    const grouped = [...groups.values()].sort(([a], [b]) =>
+      groupBy === 'type'
+        ? kinds.indexOf(a!.kind) - kinds.indexOf(b!.kind)
+        : label(a!.workspace).localeCompare(label(b!.workspace), language),
+    )
+    return { grouped, ordered: grouped.flat() }
+  }, [items, groupBy, label, language])
   const current = ordered.find((i) => i.id === selection) ?? ordered[0]
   const review = current?.kind === 'review' ? current : undefined
   const factQuery = useMemoryItem(review?.id, review?.fact.updated_at)
@@ -284,59 +292,17 @@ function Queue({
                   />
                 </h2>
                 <ul>
-                  {group.map((item) => {
-                    const Icon = icons[item.kind]
-                    const day = item.kind === 'task' && dueDay(item.row)
-                    return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          data-entry={item.id}
-                          aria-current={current?.id === item.id || undefined}
-                          onClick={() => setSelection(item.id)}
-                          className={cn(
-                            'flex w-full items-start gap-2 rounded-sm p-2 text-left hover:bg-subtle focus-visible:shadow-focus',
-                            current?.id === item.id && 'bg-secondary-soft',
-                          )}
-                        >
-                          {item.kind === 'people' && item.notice.actor ? (
-                            <Avatar
-                              name={item.notice.actor}
-                              userId={item.notice.actor_id}
-                              size="sm"
-                              decorative
-                            />
-                          ) : (
-                            <Icon
-                              aria-hidden
-                              className="mt-0.5 size-4 shrink-0 text-secondary-text"
-                            />
-                          )}
-                          <span className="min-w-0">
-                            <span className="line-clamp-2 text-sm font-medium">{title(item)}</span>
-                            <span className="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-subtle">
-                              <WorkspaceMark workspace={item.workspace} />
-                              {[label(item.workspace), item.place]
-                                .filter(Boolean)
-                                .join(' / ')} ·{' '}
-                              {day ? (
-                                <span
-                                  className={day < localDay(new Date()) ? 'text-danger' : undefined}
-                                >
-                                  {t('dueDate', {
-                                    date: formatDate(day + 'T12:00:00', i18n.language),
-                                  })}
-                                </span>
-                              ) : (
-                                formatRelative(item.at, i18n.language)
-                              )}
-                            </span>
-                          </span>
-                        </button>
-                        {phone && current?.id === item.id && detail}
-                      </li>
-                    )
-                  })}
+                  {group.map((item) => (
+                    <li key={item.id}>
+                      <InboxRow
+                        item={item}
+                        title={title(item)}
+                        selected={current?.id === item.id}
+                        onSelect={setSelection}
+                      />
+                      {phone && current?.id === item.id && detail}
+                    </li>
+                  ))}
                 </ul>
               </section>
             )
@@ -358,3 +324,57 @@ function Queue({
     </>
   )
 }
+
+// Browser rendering containment keeps offscreen rows cheap while leaving them
+// available for tabbing, keyboard selection and find-in-page.
+const InboxRow = memo(function InboxRow({
+  item,
+  title,
+  selected,
+  onSelect,
+}: {
+  item: Entry
+  title: string
+  selected: boolean
+  onSelect: (id: string) => void
+}) {
+  const { t, i18n } = useTranslation('inbox')
+  const label = useWorkspaceLabel()
+  const Icon = icons[item.kind]
+  const day = item.kind === 'task' && dueDay(item.row)
+  return (
+    <button
+      type="button"
+      data-entry={item.id}
+      aria-current={selected || undefined}
+      onClick={() => onSelect(item.id)}
+      className={cn(
+        'flex w-full items-start gap-2 rounded-sm p-2 text-left hover:bg-subtle focus-visible:shadow-focus',
+        '[content-visibility:auto] [contain-intrinsic-block-size:auto_var(--space-12)]',
+        selected && 'bg-secondary-soft',
+      )}
+    >
+      {item.kind === 'people' && item.notice.actor ? (
+        <Avatar name={item.notice.actor} userId={item.notice.actor_id} size="sm" decorative />
+      ) : (
+        <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-secondary-text" />
+      )}
+      <span className="min-w-0">
+        <span className="line-clamp-2 text-sm font-medium">{title}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-subtle">
+          <WorkspaceMark workspace={item.workspace} />
+          {[label(item.workspace), item.place].filter(Boolean).join(' / ')} ·{' '}
+          {day ? (
+            <span className={day < localDay(new Date()) ? 'text-danger' : undefined}>
+              {t('dueDate', {
+                date: formatDate(day + 'T12:00:00', i18n.language),
+              })}
+            </span>
+          ) : (
+            formatRelative(item.at, i18n.language)
+          )}
+        </span>
+      </span>
+    </button>
+  )
+})

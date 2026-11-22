@@ -1,3 +1,4 @@
+import { Profiler, useContext } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -7,7 +8,8 @@ import { MemoryRouter, useNavigate } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
-import { InboxContext, useInbox } from './api'
+import { InboxContext, useInbox, useInboxCounts } from './api'
+import { InboxProvider } from './InboxProvider'
 import { entries } from './feed'
 import type { Entry } from './feed'
 import { InboxPage } from './InboxPage'
@@ -466,4 +468,53 @@ it('shows the server tab total when only one review is loaded', async () => {
   await show(items.filter((i) => i.kind === 'review'))
   expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('2')
   expect(screen.getByRole('button', { name: /Mentions and replies/ })).toHaveTextContent('50')
+})
+
+it('does not commit the shell when a refresh changes only the Inbox feed', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  let result = feed
+  vi.stubGlobal('fetch', async (request: Request) =>
+    Response.json(new URL(request.url).pathname.endsWith('/counts') ? [] : result),
+  )
+  const commits = vi.fn()
+  function Feed() {
+    const inbox = useContext(InboxContext)!
+    const task = inbox.items.find((item) => item.kind === 'task')
+    return <p>{task?.title}</p>
+  }
+  function Shell() {
+    const counts = useInboxCounts()
+    return (
+      <>
+        <Profiler id="sidebar" onRender={commits}>
+          <aside>{counts.length}</aside>
+        </Profiler>
+        <InboxProvider workspaceId={workspace.id}>
+          <Feed />
+        </InboxProvider>
+      </>
+    )
+  }
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/w/studio/inbox']}>
+        <Shell />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  try {
+    await screen.findByText('Confirm date')
+    await waitFor(() => {
+      expect(client.getQueriesData({ queryKey: ['inbox', 'ada', 'counts'] })[0]?.[1]).toEqual([])
+    })
+    commits.mockClear()
+    result = { ...feed, tasks: [{ ...feed.tasks[0]!, title: 'Updated task' }] }
+    await act(() => client.invalidateQueries({ queryKey: ['inbox', 'ada', 'feed'] }))
+    await screen.findByText('Updated task')
+    expect(commits).not.toHaveBeenCalled()
+  } finally {
+    view.unmount()
+    client.clear()
+  }
 })

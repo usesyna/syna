@@ -1,12 +1,16 @@
 import { Bookmark, BookmarkPlus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
 import { isCaptureShortcut, onOpenQuickCapture, openQuickCapture } from './events'
 import { capturePaths } from './paths'
-import { QuickCaptureDialog } from './QuickCaptureDialog'
+const QuickCaptureDialog = lazy(() =>
+  import('./QuickCaptureDialog').then(({ QuickCaptureDialog }) => ({
+    default: QuickCaptureDialog,
+  })),
+)
 
 /**
  * What the shell shows of quick capture: palette
@@ -15,7 +19,7 @@ import { QuickCaptureDialog } from './QuickCaptureDialog'
 export function useCaptureShell() {
   const { t } = useTranslation('capture')
   const navigate = useNavigate()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<boolean | null>(null)
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -51,6 +55,10 @@ export function useCaptureShell() {
       onSelect: () => void navigate(capturePaths.inbox),
     },
   ]
-  const dialog = <QuickCaptureDialog open={open} onOpenChange={setOpen} />
+  const dialog = open !== null && (
+    <Suspense fallback={null}>
+      <QuickCaptureDialog open={open} onOpenChange={setOpen} />
+    </Suspense>
+  )
   return { commands, dialog }
 }

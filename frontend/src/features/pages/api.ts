@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -70,13 +70,19 @@ export function usePageChildren(
   })
 }
 
+export function pageQueryOptions(pageId: string) {
+  return queryOptions({
+    queryKey: pageKeys.page(pageId),
+    queryFn: ({ signal }) =>
+      unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } }, signal })),
+    staleTime: 10_000,
+  })
+}
+
 export function usePage(pageId: string | undefined, options: { refetchInterval?: number } = {}) {
   return useQuery({
-    queryKey: pageKeys.page(pageId ?? ''),
-    queryFn: () =>
-      unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId! } } })),
+    ...pageQueryOptions(pageId ?? ''),
     enabled: Boolean(pageId),
-    staleTime: 10_000,
     refetchInterval: options.refetchInterval,
   })
 }

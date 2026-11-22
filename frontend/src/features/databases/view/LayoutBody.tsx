@@ -1,11 +1,26 @@
+import { lazy, Suspense } from 'react'
+import { ListLoading } from '@/components/ListLoading'
 import type { Layout } from '../model/types'
-import { BoardView } from '../board/BoardView'
-import { ChartView } from '../chart/ChartView'
-import { CalendarView } from '../calendar/CalendarView'
-import { GalleryView } from '../gallery/GalleryView'
-import { ListView } from '../list/ListView'
 import { TableView } from '../table/TableView'
-import { TimelineView } from '../timeline/TimelineView'
+
+const BoardView = lazy(() =>
+  import('../board/BoardView').then(({ BoardView }) => ({ default: BoardView })),
+)
+const ChartView = lazy(() =>
+  import('../chart/ChartView').then(({ ChartView }) => ({ default: ChartView })),
+)
+const CalendarView = lazy(() =>
+  import('../calendar/CalendarView').then(({ CalendarView }) => ({ default: CalendarView })),
+)
+const GalleryView = lazy(() =>
+  import('../gallery/GalleryView').then(({ GalleryView }) => ({ default: GalleryView })),
+)
+const ListView = lazy(() =>
+  import('../list/ListView').then(({ ListView }) => ({ default: ListView })),
+)
+const TimelineView = lazy(() =>
+  import('../timeline/TimelineView').then(({ TimelineView }) => ({ default: TimelineView })),
+)
 
 /** The rows of the open view, in its layout. */
 export function LayoutBody({
@@ -17,6 +32,14 @@ export function LayoutBody({
   scroller: HTMLElement | null
   chartSettings?: { open: boolean; onClose: () => void; embedded?: boolean }
 }) {
+  return (
+    <Suspense fallback={<ListLoading className="px-6" />}>
+      <View layout={layout} scroller={scroller} chartSettings={chartSettings} />
+    </Suspense>
+  )
+}
+
+function View({ layout, scroller, chartSettings }: Parameters<typeof LayoutBody>[0]) {
   switch (layout) {
     case 'board':
       return <BoardView />

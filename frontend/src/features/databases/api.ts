@@ -1,5 +1,6 @@
 import {
   infiniteQueryOptions,
+  queryOptions,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -27,17 +28,24 @@ export const databaseKeys = {
     ['databases', databaseId, 'picker', search] as const,
 }
 
-export function useDatabase(databaseId: string | undefined) {
-  return useQuery({
-    queryKey: databaseKeys.detail(databaseId ?? ''),
-    queryFn: () =>
+export function databaseQueryOptions(databaseId: string) {
+  return queryOptions({
+    queryKey: databaseKeys.detail(databaseId),
+    queryFn: ({ signal }) =>
       unwrap(
         api.GET('/api/v1/databases/{database_id}', {
-          params: { path: { database_id: databaseId! } },
+          params: { path: { database_id: databaseId } },
+          signal,
         }),
       ),
-    enabled: Boolean(databaseId),
     staleTime: 15_000,
+  })
+}
+
+export function useDatabase(databaseId: string | undefined) {
+  return useQuery({
+    ...databaseQueryOptions(databaseId ?? ''),
+    enabled: Boolean(databaseId),
   })
 }
 

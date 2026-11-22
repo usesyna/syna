@@ -5,7 +5,7 @@ import {
   memoryCitation,
   pageMention,
   whiteboardMention,
-} from '@/features/pages/editor/ReferenceChips'
+} from '@/features/pages/editor/referenceSpecs'
 import { useConversation } from '../api'
 import { Mention } from '../message/MessageBody'
 import { usePeopleDirectory } from '../people'

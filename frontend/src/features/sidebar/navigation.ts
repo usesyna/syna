@@ -1,9 +1,10 @@
+import { dropIdleDocuments } from '@/api/documentCache'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { statusKeys } from '@/features/account/status/api'
 import { notificationKeys } from '@/features/notifications/api'
 import { type QueryKey, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { queryKeys, useProjectNames } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { conversationKeys } from '@/features/conversations/api'
@@ -141,6 +142,7 @@ export function useSidebarContents(
   const client = useQueryClient()
   const hasConnected = useRef(false)
   function refreshAccess(workspaceId?: string, projectScopeChanged = true) {
+    dropIdleDocuments()
     for (const queryKey of [
       ['home'],
       ['inbox'],
@@ -152,6 +154,12 @@ export function useSidebarContents(
       notificationKeys.counts,
     ])
       void client.resetQueries({ queryKey })
+    // Recheck open documents in place so the route can report a revocation.
+    // Inactive documents must be loaded again before they are shown.
+    for (const queryKey of [['pages'], ['databases'], ['whiteboards']]) {
+      client.removeQueries({ queryKey, type: 'inactive' })
+      void client.invalidateQueries({ queryKey })
+    }
     const scoped: QueryKey[] = [
       workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list'],
     ]
@@ -224,6 +232,13 @@ export function useSidebarContents(
   const { navigation, live } = useSidebarData(me, solo, current)
   const now = useMuteClock(live.data?.conversations)
   const names = useProjectNames()
+  const projects = useMemo(
+    () =>
+      names(navigation.data?.projects ?? []).filter((project) =>
+        workspaces.some((workspace) => workspace.id === project.workspace_id),
+      ),
+    [names, navigation.data?.projects, workspaces],
+  )
   const directories = new Map<string, DirectoryEntry[]>()
   for (const person of live.data?.participants ?? []) {
     const people = directories.get(person.workspace_id) ?? []
@@ -250,15 +265,13 @@ export function useSidebarContents(
     solo,
   )
   return {
-    projects: names(navigation.data?.projects ?? []).filter((p) =>
-      workspaces.some((w) => w.id === p.workspace_id),
-    ),
+    projects,
     complete: navigation.isSuccess,
     pending: navigation.isPending,
     failed: navigation.isError,
     retry: () => void navigation.refetch(),
     conversationsError: live.isError,
-    conversationsFetching: live.isFetching,
+    conversationsFetching: live.isError && live.isFetching,
     retryConversations: () => void live.refetch(),
     favourites: stars,
     threads,

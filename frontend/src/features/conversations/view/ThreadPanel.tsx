@@ -13,7 +13,6 @@ import { useThreadQuestions } from '../assistant/answering'
 import { EphemeralLines } from '../commands/EphemeralLines'
 import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
-import { useTyping } from '../events'
 import { StartCallButton } from '@/features/calls/StartCall'
 import { MessageRow } from '../message/MessageRow'
 import { sameAuthor } from '../message/author'
@@ -43,7 +42,6 @@ export function ThreadPanel({
   const [editingId, setEditingId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const composer = useRef<ComposerHandle | null>(null)
-  const typing = useTyping(conversation.id, rootId, people.me)
   const title =
     conversation.kind === 'channel'
       ? `#${conversation.name}`
@@ -174,7 +172,12 @@ export function ThreadPanel({
           </>
         )}
       </div>
-      <TypingLine userIds={typing} people={people} className="px-4" />
+      <TypingLine
+        conversationId={conversation.id}
+        threadId={rootId}
+        people={people}
+        className="px-4"
+      />
       {thread && !conversation.archived_at ? (
         <div className="shrink-0 px-3 pb-3">
           <EphemeralLines

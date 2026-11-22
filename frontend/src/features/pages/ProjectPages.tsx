@@ -123,6 +123,7 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
             return (
               <li key={page.id} className="border-b border-border last:border-b-0">
                 <Link
+                  data-navigation-intent
                   to={pagePaths.page(workspace.slug, project.slug, page.id)}
                   className="flex items-center gap-3 rounded-sm px-2 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle"
                 >

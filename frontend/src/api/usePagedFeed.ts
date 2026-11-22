@@ -1,5 +1,5 @@
 import { hashKey, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 export const pageSize = 50
 
@@ -24,6 +24,7 @@ export function usePagedFeed<T extends FeedPage>(
     queryKey: firstKey,
     queryFn: () => fetchPage(undefined),
     enabled,
+    staleTime: 15_000,
     refetchInterval,
     refetchOnWindowFocus,
   })
@@ -31,7 +32,7 @@ export function usePagedFeed<T extends FeedPage>(
   const [older, setOlder] = useState<{ start: string; cursors: string[] }>({ start, cursors: [] })
   const cursors = older.start === start ? older.cursors : []
   if (older.start !== start) setOlder({ start, cursors: [] })
-  const rest = useQueries({
+  const { pages: continuations, failed: failedContinuation } = useQueries({
     queries: cursors.map((cursor) => ({
       queryKey: [...key, start, cursor],
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
@@ -47,14 +48,20 @@ export function usePagedFeed<T extends FeedPage>(
       staleTime: 'static',
       gcTime: 0,
     })),
+    combine: (results) => ({
+      pages: results.flatMap(({ data }) => (data ? [data] : [])),
+      failed: results.find((query) => query.isError),
+    }),
   })
-  const pages = enabled
-    ? [first, ...rest].flatMap(({ data }) =>
-        data && data.revision === first.data?.revision ? [data] : [],
-      )
-    : []
+  const pages = useMemo(
+    () =>
+      first.data && enabled
+        ? [first.data, ...continuations.filter((page) => page.revision === first.data?.revision)]
+        : [],
+    [first.data, continuations, enabled],
+  )
   const next = pages.at(-1)?.next_cursor
-  const failed = [first, ...rest].find((query) => query.isError)
+  const failed = first.isError ? first : failedContinuation
   return {
     pages,
     loading: first.isPending,

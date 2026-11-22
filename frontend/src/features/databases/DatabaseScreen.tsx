@@ -58,7 +58,6 @@ import {
   visibleProperties,
 } from './model/viewState'
 import type { Adhoc } from './model/viewState'
-import { RowPeek } from './row/RowPeek'
 import {
   OpenRowContext,
   RevealRowContext,
@@ -80,6 +79,7 @@ import { AdhocBar } from './view/AdhocBar'
 import { LayoutBody } from './view/LayoutBody'
 
 const ImportDialog = lazy(() => import('./csv/ImportDialog'))
+const RowPeek = lazy(() => import('./row/RowPeek').then(({ RowPeek }) => ({ default: RowPeek })))
 
 /** A database page: its title, its views, and the rows of the open view. */
 export function DatabaseScreen({
@@ -588,14 +588,16 @@ function DatabaseView({
           </div>
 
           {openRowId && rowMode !== 'full' && leavingPreview !== location.key ? (
-            <RowPeek
-              userId={me.id}
-              mode={rowMode}
-              rowId={openRowId}
-              position={position}
-              onStep={stepRow}
-              onClose={closeRow}
-            />
+            <Suspense fallback={null}>
+              <RowPeek
+                userId={me.id}
+                mode={rowMode}
+                rowId={openRowId}
+                position={position}
+                onStep={stepRow}
+                onClose={closeRow}
+              />
+            </Suspense>
           ) : null}
           {moving ? (
             <MoveDialog

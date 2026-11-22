@@ -1,51 +1,62 @@
 import i18n from 'i18next'
-import type { ResourceLanguage } from 'i18next'
+import type { BackendModule } from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
+import english from './en'
 import enCommon from './locales/en/common.json'
 import itCommon from './locales/it/common.json'
 
 export const SUPPORTED_LANGUAGES = ['en', 'it'] as const
 export type Language = (typeof SUPPORTED_LANGUAGES)[number]
 
+// English is the fallback for every language, so it ships with the entry.
 export const resources = {
-  en: { common: enCommon },
+  en: {
+    ...Object.fromEntries(
+      Object.entries(english).map(([path, strings]) => [path.split('/')[2]!, strings]),
+    ),
+    common: enCommon,
+    features: {},
+  },
   it: { common: itCommon },
 } as const
 
-/*
- * Every feature owns a namespace named after its folder:
- * src/features/<feature>/locales/<language>.json. They are picked up here, so
- * adding a feature never touches this file. Its types are declared next to
- * the strings, in src/features/<feature>/i18n.d.ts.
- */
-const featureFiles = import.meta.glob<ResourceLanguage>('../features/*/locales/*.json', {
-  eager: true,
-  import: 'default',
-})
-
-export const featureResources: Record<string, Record<string, ResourceLanguage>> = {}
-for (const [path, strings] of Object.entries(featureFiles)) {
-  const match = /features\/([^/]+)\/locales\/([^/]+)\.json$/.exec(path)
-  if (!match) continue
-  const [, namespace, language] = match as unknown as [string, string, string]
-  featureResources[language] ??= {}
-  featureResources[language][namespace] = strings
+// Load the other language's feature namespaces together so features can look
+// up one another's translations synchronously after a language change.
+const backend: BackendModule = {
+  type: 'backend',
+  init() {},
+  read(language, namespace, done) {
+    if (language !== 'it' || namespace !== 'features') {
+      done(null, {})
+      return
+    }
+    void import('./it').then(
+      ({ default: files }) => {
+        for (const [path, strings] of Object.entries(files)) {
+          const feature = path.split('/')[2]!
+          i18n.addResourceBundle(language, feature, strings)
+        }
+        done(null, {})
+      },
+      (error: unknown) => done(error as Error, false),
+    )
+  },
 }
 
-void i18n
+export const i18nReady = i18n
   .use(LanguageDetector)
   .use(initReactI18next)
+  .use(backend)
   .init({
-    resources: {
-      en: { ...featureResources.en, ...resources.en },
-      it: { ...featureResources.it, ...resources.it },
-    },
+    resources,
+    partialBundledLanguages: true,
+    load: 'languageOnly',
     supportedLngs: SUPPORTED_LANGUAGES,
     nonExplicitSupportedLngs: true,
     fallbackLng: 'en',
     defaultNS: 'common',
-    ns: ['common', ...Object.keys(featureResources.en ?? {})],
+    ns: ['common', 'features'],
     interpolation: { escapeValue: false },
     detection: {
       // In development, ?lang=it switches the language for screenshots.

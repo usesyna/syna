@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
@@ -9,6 +10,9 @@ import type { Workspace } from '@/api/hooks'
 export function useWorkspaceLabel(): (workspace: Workspace) => string {
   const { t } = useTranslation('shell')
   const userName = useMe().data?.user.name
-  return (workspace) =>
-    workspace.kind === 'personal' && workspace.name === userName ? t('personal') : workspace.name
+  return useCallback(
+    (workspace) =>
+      workspace.kind === 'personal' && workspace.name === userName ? t('personal') : workspace.name,
+    [t, userName],
+  )
 }

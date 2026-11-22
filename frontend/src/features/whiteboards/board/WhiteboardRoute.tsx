@@ -47,7 +47,6 @@ import type { Whiteboard } from '../api'
 import { MoveWhiteboardDialog } from '../MoveWhiteboardDialog'
 import { whiteboardPaths } from '../paths'
 import { useWhiteboardActions } from '../useWhiteboardActions'
-import { CardPeek } from '../cards/CardPeek'
 import type { CardTarget } from '../cards/links'
 import type { BoardPerson } from './binding'
 import { BoardTitle } from './BoardTitle'
@@ -58,6 +57,9 @@ import './whiteboard.css'
 
 // Excalidraw and its fonts load with the first board opened, in their own chunk.
 const WhiteboardCanvas = lazy(() => import('./WhiteboardCanvas'))
+const CardPeek = lazy(() =>
+  import('../cards/CardPeek').then(({ CardPeek }) => ({ default: CardPeek })),
+)
 
 // Picks up renames, level changes and trashing by other people.
 const REFRESH_MS = 20_000
@@ -413,16 +415,18 @@ function BoardView({
       </ToolPage>
 
       {peek ? (
-        <CardPeek
-          key={peek.id}
-          target={peek}
-          workspace={workspace}
-          onClose={() => {
-            setPeek(null)
-            // What was written beside the board shows on its card.
-            void queryClient.invalidateQueries({ queryKey: whiteboardKeys.cards(board.id) })
-          }}
-        />
+        <Suspense fallback={null}>
+          <CardPeek
+            key={peek.id}
+            target={peek}
+            workspace={workspace}
+            onClose={() => {
+              setPeek(null)
+              // What was written beside the board shows on its card.
+              void queryClient.invalidateQueries({ queryKey: whiteboardKeys.cards(board.id) })
+            }}
+          />
+        </Suspense>
       ) : null}
       {moving ? (
         <MoveWhiteboardDialog
