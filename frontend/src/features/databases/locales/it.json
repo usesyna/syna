@@ -52,6 +52,7 @@
     "hiddenShort": "Nascosto",
     "choices": "Opzioni visibili a chi risponde",
     "fixedValue": "Valore fisso",
+    "hiddenPersonNeedsAttention": "Le risposte pubbliche vengono salvate senza i valori Persona nascosti che includono membri non attivi. Scegli membri attivi come valori fissi o rimuovi i campi interessati, poi salva.",
     "default": "Valore predefinito",
     "peopleInternal": "I campi Persona sono visibili solo nel modulo interno.",
     "choose": "Scegli un’opzione",

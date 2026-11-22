@@ -44,6 +44,7 @@ class FormEditorState(BaseModel):
     settings: FormSettings
     public_url: str | None
     public_active: bool
+    needs_attention: bool
 
 
 class FormChoice(BaseModel):

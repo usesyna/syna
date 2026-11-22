@@ -59,7 +59,12 @@ function setup() {
   }))
   const publish = vi.fn()
   function Editor() {
-    const [state, setState] = useState<State>({ settings, public_url: null, public_active: false })
+    const [state, setState] = useState<State>({
+      settings,
+      public_url: null,
+      public_active: false,
+      needs_attention: false,
+    })
     return (
       <FormBuilder
         state={state}

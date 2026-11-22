@@ -1,6 +1,8 @@
 """Forms grant submission access without granting read access to the database."""
 
+import asyncio
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
@@ -10,10 +12,15 @@ from pydantic import HttpUrl
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import permissions, ratelimit
 from syna.databases import forms, rows
-from syna.databases.form_routes import address_limiter, form_limiter, internal_limiter
-from syna.databases.models import DatabaseForm
+from syna.databases.form_routes import (
+    accepted_address_limiter,
+    address_limiter,
+    form_limiter,
+    internal_limiter,
+)
+from syna.databases.models import DatabaseForm, DatabaseRow
 from syna.notifications.models import Notification
 from syna.sharing.limits import public_limiter
 
@@ -23,7 +30,13 @@ from .database_support import add_property, create_database, create_row, option_
 
 @pytest.fixture(autouse=True)
 def form_limits():
-    limiters = (public_limiter, address_limiter, form_limiter, internal_limiter)
+    limiters = (
+        public_limiter,
+        address_limiter,
+        accepted_address_limiter,
+        form_limiter,
+        internal_limiter,
+    )
     for limiter in limiters:
         limiter.clear()
     yield
@@ -315,6 +328,43 @@ async def test_malformed_public_submissions_are_throttled_before_buffering(
     assert second.headers["Cache-Control"] == "no-store"
 
 
+async def test_delayed_public_body_counts_in_its_acceptance_window(
+    world: World, anonymous: AsyncClient, intake: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = await publish(world.editor, intake["manager"]) + "/submissions"
+    now = 100.0
+    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(monotonic=lambda: now))
+    reading = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_body():
+        reading.set()
+        await release.wait()
+        yield b'{"values":{"title":"Delayed response"}}'
+
+    async with asyncio.TaskGroup() as group:
+        delayed = group.create_task(
+            anonymous.post(
+                path, content=delayed_body(), headers={"Content-Type": "application/json"}
+            )
+        )
+        try:
+            await asyncio.wait_for(reading.wait(), timeout=5)
+            now += 61
+            for index in range(10):
+                response = await anonymous.post(
+                    path, json={"values": {"title": f"Response {index}"}}
+                )
+                assert response.status_code == 201, response.text
+        finally:
+            release.set()
+
+    throttled = delayed.result()
+    assert throttled.status_code == 429, throttled.text
+    assert int(throttled.headers["Retry-After"]) > 0
+    assert len((await run_query(world.editor, intake["database"]))["rows"]) == 11
+
+
 @pytest.mark.parametrize("public", [False, True], ids=["internal", "public"])
 async def test_submission_rechecks_accepting_after_preflight(
     world: World,
@@ -492,6 +542,55 @@ async def test_public_form_applies_hidden_assignee_without_exposing_it(
     result = await run_query(world.editor, intake["database"])
     row = next(row for row in result["rows"] if row["title"] == "Assigned feedback")
     assert row["values"][person_id] == [assignee]
+
+
+async def test_removed_hidden_assignee_is_omitted_and_marks_public_form_for_review(
+    world: World, anonymous: AsyncClient, intake: dict, db: AsyncSession
+) -> None:
+    editor = world.editor.client
+    manager = intake["manager"]
+    person_id = intake["person"]["id"]
+    assignee = str(world.viewer.id)
+    settings = {**intake["settings"], "notify_user_ids": [str(world.admin.id)]}
+    settings["fields"][-1] = {
+        "property_id": person_id,
+        "property_type": "person",
+        "hidden": True,
+        "default": [assignee, str(world.owner.id)],
+    }
+    saved = await editor.put(manager, json=settings)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["needs_attention"] is False
+    path = await publish(world.editor, manager)
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{assignee}")
+    assert removed.status_code == 204, removed.text
+    shown = await anonymous.get(path)
+    assert shown.status_code == 200, shown.text
+    receipt = await anonymous.post(
+        f"{path}/submissions", json={"values": {"title": "Unassigned feedback"}}
+    )
+    assert receipt.status_code == 201, receipt.text
+    for response in (shown, receipt):
+        assert "needs_attention" not in response.json()
+        assert person_id not in response.text
+        assert assignee not in response.text
+    result = await run_query(world.editor, intake["database"])
+    row = next(row for row in result["rows"] if row["title"] == "Unassigned feedback")
+    assert row["values"][person_id] == []
+    stored = await db.get(DatabaseRow, uuid.UUID(row["id"]))
+    assert stored is not None
+    assert person_id not in stored.values
+    form = await db.get(DatabaseForm, uuid.UUID(manager.rsplit("/", 1)[1]))
+    assert form is not None
+    assert form.needs_attention
+    state = await editor.get(manager)
+    assert state.status_code == 200, state.text
+    assert state.json()["needs_attention"]
+    assert state.json()["public_active"]
+    settings["fields"][-1]["default"] = [str(world.owner.id)]
+    repaired = await editor.put(manager, json=settings)
+    assert repaired.status_code == 200, repaired.text
+    assert repaired.json()["needs_attention"] is False
 
 
 async def test_removed_hidden_assignee_returns_a_generic_submission_error(

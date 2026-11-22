@@ -136,6 +136,7 @@ class DatabaseForm(Base):
     confirmed_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    needs_attention: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class DatabaseTemplate(UpdatedAtMixin, Base):

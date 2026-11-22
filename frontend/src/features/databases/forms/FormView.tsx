@@ -34,7 +34,11 @@ function EditForm({ databaseId, viewId }: { databaseId: string; viewId: string }
   const state = useQuery({ queryKey: key, queryFn: () => readFormSettings(databaseId, viewId) })
   if (state.isPending) return <ListLoading className="py-6" />
   if (state.isError) return <LoadError error={state.error} onRetry={state.refetch} />
-  const people = members.map((member) => ({ id: member.user_id, name: member.name }))
+  const people = members
+    .filter(
+      (member) => member.status === 'active' && member.account_active && member.role !== 'guest',
+    )
+    .map((member) => ({ id: member.user_id, name: member.name }))
   if (!people.some((person) => person.id === me.id)) people.unshift(me)
   return (
     <FormBuilder

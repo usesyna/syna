@@ -32,6 +32,7 @@ from syna.workspaces.models import Role
 
 router = APIRouter(tags=["database forms"])
 address_limiter = RateLimiter(10, 60)
+accepted_address_limiter = RateLimiter(10, 60)
 form_limiter = RateLimiter(60, 60)
 internal_limiter = RateLimiter(60, 60)
 MANAGE = "/databases/{database_id}/forms/{view_id}"
@@ -48,13 +49,17 @@ def _throttle(wait: int | None, code: str = "public_link.throttled") -> None:
         )
 
 
+def _client_address(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 class PublicFormSubmissionRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
         handler = super().get_route_handler()
 
         async def limited(request: Request) -> Response:
             # FastAPI parses the body before dependencies and the endpoint.
-            _throttle(address_limiter.hit(request.client.host if request.client else "unknown"))
+            _throttle(address_limiter.hit(_client_address(request)))
             return await handler(request)
 
         return limited
@@ -169,12 +174,13 @@ async def read_public_database_form(token: str, session: SessionDep) -> PublicFo
     responses=responses(404, 422, 429),
 )
 async def submit_public_database_form(
-    token: str, payload: FormSubmission, session: SessionDep
+    token: str, payload: FormSubmission, session: SessionDep, request: Request
 ) -> FormReceipt:
     opened = await _public_form(session, token)
     _throttle(form_limiter.hit(str(opened.view_id)))
     try:
         opened = await forms.lock_submission(session, opened, token=token)
+        _throttle(accepted_address_limiter.hit(_client_address(request)))
         return await forms.submit(session, opened, payload.values)
     except ApiError as error:
         if error.status_code == 404:

@@ -12920,6 +12920,10 @@
       },
       "FormEditorState": {
         "properties": {
+          "needs_attention": {
+            "title": "Needs Attention",
+            "type": "boolean"
+          },
           "public_active": {
             "title": "Public Active",
             "type": "boolean"
@@ -12942,7 +12946,8 @@
         "required": [
           "settings",
           "public_url",
-          "public_active"
+          "public_active",
+          "needs_attention"
         ],
         "title": "FormEditorState",
         "type": "object"

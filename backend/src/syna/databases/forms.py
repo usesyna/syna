@@ -46,7 +46,7 @@ from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
 from syna.security import hash_token, new_token
 from syna.sharing import service as sharing
-from syna.workspaces.models import Role
+from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
 PUBLIC_TYPES = frozenset(
@@ -244,7 +244,12 @@ async def editor_state(
         token = decrypt(form.token_encrypted)
         url = f"{get_settings().public_base_url.rstrip('/')}/share/form/{token}"
         active = await _public_editor(session, view, found.page, form, settings) is not None
-    return FormEditorState(settings=settings, public_url=url, public_active=active)
+    return FormEditorState(
+        settings=settings,
+        public_url=url,
+        public_active=active,
+        needs_attention=form is not None and form.needs_attention,
+    )
 
 
 async def _record(
@@ -272,17 +277,25 @@ async def save(
     if settings.redirect_url:
         settings.redirect_url = checked_url(settings.redirect_url.strip())
     people = await _people(session, found.page.workspace_id)
-    inputs = _project(view.name, settings, Schema(database.properties), people=people)
+    schema = Schema(database.properties)
+    inputs = _project(view.name, settings, schema, people=people)
+    people_ids = {person.id for person in people}
+    if any(
+        set(inputs.hidden[field.property_id]) - people_ids
+        for field in settings.fields
+        if field.hidden and field.property_type is T.PERSON
+    ):
+        raise invalid()
     await rows.check_references(
         session,
         found.principal,
         found.page.workspace_id,
-        Schema(database.properties),
+        schema,
         inputs.hidden,
     )
     if settings.enabled and not inputs.content.fields:
         raise invalid()
-    if set(map(str, settings.notify_user_ids)) - {person.id for person in people}:
+    if set(map(str, settings.notify_user_ids)) - people_ids:
         raise invalid()
     if form is None:
         form = DatabaseForm(id=view.id)
@@ -298,6 +311,7 @@ async def save(
         except ApiError:
             form.confirmed_digest = None
     form.settings = settings.model_dump(mode="json")
+    form.needs_attention = False
     await _record(session, "update", found.page, view.id)
     await session.commit()
     return await editor_state(session, found, view_id)
@@ -547,6 +561,37 @@ async def submit(
         **projection.hidden,
         **{field.id: visible.get(field.id, field.default) for field in projection.content.fields},
     }
+    if submitter is None:
+        fixed_people = {
+            field.property_id: {uuid.UUID(value) for value in projection.hidden[field.property_id]}
+            for field in opened.settings.fields
+            if field.hidden and field.property_type is T.PERSON
+        }
+        if fixed_people:
+            user_ids = set().union(*fixed_people.values())
+            # Keep membership removal ordered with the reference check in create_row.
+            members = permissions.workspace_members_with_access(editor.page.workspace_id)
+            active = set(
+                await session.scalars(
+                    members.with_only_columns(WorkspaceMember.user_id)
+                    .where(WorkspaceMember.user_id.in_(user_ids))
+                    .with_for_update(read=True, of=WorkspaceMember)
+                )
+            )
+            stale_fields = [key for key, assignees in fixed_people.items() if assignees - active]
+            for key in stale_fields:
+                raw.pop(key)
+            if stale_fields:
+                marked = await session.scalar(
+                    update(DatabaseForm)
+                    .where(
+                        DatabaseForm.id == opened.view_id, DatabaseForm.needs_attention.is_(False)
+                    )
+                    .values(needs_attention=True)
+                    .returning(DatabaseForm.id)
+                )
+                if marked is not None:
+                    await _record(session, "mark_needs_attention", editor.page, opened.view_id)
     try:
         row_id = await rows.create_row(
             session,

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { Button, IconButton } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Checkbox, Switch } from '@/components/ui/Checkbox'
 import {
   Dialog,
@@ -140,6 +141,11 @@ export function FormBuilder({
         <h2 id={`${sectionId}-fields`} className="text-lg font-semibold">
           {t('forms.fields')}
         </h2>
+        {state.needs_attention && (
+          <Callout tone="warning" className="text-sm">
+            {t('forms.hiddenPersonNeedsAttention')}
+          </Callout>
+        )}
         <FormField label={t('forms.description')}>
           <Textarea
             value={draft.description ?? ''}
@@ -519,7 +525,11 @@ function FieldSettings({
           default: null,
           choices,
         }}
-        value={field.default}
+        value={
+          field.hidden && property.type === 'person' && Array.isArray(field.default)
+            ? field.default.filter((id) => choices.some((choice) => choice.id === id))
+            : field.default
+        }
         onChange={(value) => update({ default: value })}
       />
       {property.type === 'person' && (

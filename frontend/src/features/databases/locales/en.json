@@ -52,6 +52,7 @@
     "hiddenShort": "Hidden",
     "choices": "Choices shown to respondents",
     "fixedValue": "Fixed value",
+    "hiddenPersonNeedsAttention": "Public responses are saved without hidden Person values that reference inactive members. Choose active members as fixed values or remove the affected fields, then save.",
     "default": "Default value",
     "peopleInternal": "People fields appear on the internal form only.",
     "choose": "Choose an option",
