@@ -36,6 +36,7 @@ export interface CollaborativeEditorProps {
   controlsRef: RefObject<EditorControls | null>
   /** Called once the controls are in place. */
   onReady?: () => void
+  onContentChange?: (hasContent: boolean) => void
   /** Stores a pasted, dropped or chosen file and resolves to its URL. */
   uploadFile: (file: File) => Promise<string>
 }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { Locator } from '@playwright/test'
 import { addMember, createWorkspace, signedIn, signInAdmin } from './support'
 
 test('create a private page and confirm its project audience', async ({ page }) => {
@@ -41,6 +42,70 @@ test('create a private page and confirm its project audience', async ({ page }) 
   await expect(page.getByText('Only you can see this page')).toHaveCount(0)
   await page.goto(url)
   await expect(page.getByRole('button', { name: 'My private pages' })).toHaveCount(0)
+})
+
+test('the private banner leaves page header actions reachable across layouts', async ({ page }) => {
+  await signInAdmin(page.request)
+  const workspace = await createWorkspace(page.request, 'Private Layout', 'private-layout')
+  const projectResponse = await page.request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
+    data: { name: 'Notes', default_level_rank: 10 },
+  })
+  expect(projectResponse.ok()).toBe(true)
+  const project = await projectResponse.json()
+  await page.goto(`/w/${workspace.slug}/p/${project.slug}`)
+  await page.getByRole('button', { name: 'New private page', exact: true }).click()
+
+  const banner = page.getByText('Only you can see this page', { exact: true }).locator('..')
+  const action = (name: string) => page.getByRole('button', { name, exact: true })
+  const title = page.getByRole('textbox', { name: 'Title', exact: true })
+  const assertBelowBanner = async (...items: Locator[]) => {
+    await expect(banner.getByRole('button', { name: 'Share' })).toBeVisible()
+    const bannerBox = (await banner.boundingBox())!
+    for (const item of items) {
+      await expect(item).toBeVisible()
+      await expect(item).toBeInViewport({ ratio: 1 })
+      const box = (await item.boundingBox())!
+      expect(box.y).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height)
+    }
+  }
+  const assertActions = async (...names: string[]) => {
+    const buttons = names.map(action)
+    await assertBelowBanner(title, ...buttons)
+    for (const button of buttons) await button.click({ trial: true })
+  }
+
+  await assertActions('Add icon', 'Add cover')
+  const id = new URL(page.url()).pathname.split('/').at(-1)
+  const fullWidth = await page.request.patch(`/api/v1/pages/${id}`, { data: { full_width: true } })
+  expect(fullWidth.ok()).toBe(true)
+  expect((await fullWidth.json()).full_width).toBe(true)
+  await page.reload()
+  await assertActions('Add icon', 'Add cover')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await assertActions('Add icon', 'Add cover')
+  const iconPicker = page.getByRole('dialog', { name: 'Icon' })
+  await action('Add icon').click()
+  await iconPicker.getByRole('group', { name: 'Suggested' }).getByRole('option').first().click()
+  await assertActions('Change icon', 'Add cover')
+  await action('Change icon').click()
+  await iconPicker.getByRole('button', { name: 'Remove' }).click()
+
+  await action('Add cover').click()
+  await action('Pine').click()
+  await assertActions('Add icon', 'Change cover')
+  await action('Change cover').click()
+  await expect(page.getByRole('group', { name: 'Colours' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  const editor = page.locator('.bn-editor[contenteditable=true]')
+  await expect(editor).toBeVisible()
+  await expect(action('Unverified')).toHaveCount(0)
+  await expect(action('Mark as reviewed')).toHaveCount(0)
+  await editor.click()
+  await page.keyboard.insertText('A note ready for review')
+  await expect(action('Unverified')).toBeVisible()
+  await expect(action('Mark as reviewed')).toBeVisible()
 })
 
 test('an editor sees a filtered collaboration session as read only', async ({ page, browser }) => {

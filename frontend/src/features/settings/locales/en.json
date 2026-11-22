@@ -619,6 +619,8 @@
     "workspaceSection": "Delete this workspace",
     "workspaceExplanation": "You can restore it from the trash for 30 days. After that, Syna deletes it with all its content.",
     "deleteWorkspace": "Delete workspace…",
+    "projectSection": "Delete this project",
+    "projectExplanation": "You can restore the project from the trash for 30 days. After that, Syna deletes it with all its content.",
     "deleteProject": "Delete project…",
     "projectMenu": "Project actions",
     "projectSettings": "Project settings",

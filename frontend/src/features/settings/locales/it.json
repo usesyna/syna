@@ -619,6 +619,8 @@
     "workspaceSection": "Eliminare lo spazio",
     "workspaceExplanation": "Puoi ripristinarlo dal cestino per 30 giorni. Poi Syna lo elimina con tutto il contenuto.",
     "deleteWorkspace": "Elimina lo spazio…",
+    "projectSection": "Eliminare il progetto",
+    "projectExplanation": "Puoi ripristinare il progetto dal cestino per 30 giorni. Poi Syna lo elimina con tutto il contenuto.",
     "deleteProject": "Elimina progetto…",
     "projectMenu": "Azioni del progetto",
     "projectSettings": "Impostazioni del progetto",

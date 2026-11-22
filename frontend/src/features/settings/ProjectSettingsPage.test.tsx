@@ -36,8 +36,15 @@ const project = {
   page_display: { full_width: null, show_subpages: null, show_backlinks: null },
 } as Project
 
-function renderProject(path: string) {
-  let saved = project
+function renderProject(
+  path: string,
+  {
+    workspaceRole = workspace.role,
+    projectRole = project.role,
+  }: { workspaceRole?: Workspace['role']; projectRole?: Project['role'] } = {},
+) {
+  const currentWorkspace = { ...workspace, role: workspaceRole }
+  let saved = { ...project, role: projectRole }
   const requests: string[] = []
   const updates: Partial<Project>[] = []
   vi.stubGlobal(
@@ -66,7 +73,7 @@ function renderProject(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.me, {
     user: { id: 'u1', name: 'Kate Bell' },
-    workspaces: [workspace],
+    workspaces: [currentWorkspace],
   } as Me)
   const router = createMemoryRouter(
     [
@@ -74,7 +81,7 @@ function renderProject(path: string) {
         path: '/settings',
         element: (
           <>
-            <SettingsSidebar appWorkspace={workspace} />
+            <SettingsSidebar appWorkspace={currentWorkspace} />
             <SettingsShell />
           </>
         ),
@@ -88,7 +95,7 @@ function renderProject(path: string) {
     <QueryClientProvider client={client}>
       <ShellPageContext.Provider
         value={{
-          workspace,
+          workspace: currentWorkspace,
           setTitle: () => {},
           topBarSlots: { level: null, presence: null, actions: null },
         }}
@@ -109,6 +116,31 @@ describe('personal project settings', () => {
     await i18n.changeLanguage('en')
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it('opens the shared project trash dialog from General settings', async () => {
+    const user = userEvent.setup()
+    renderProject('/settings/w/personal/p/notes', { projectRole: 'admin' })
+    const section = await screen.findByRole('region', { name: 'Delete this project' })
+    const trigger = within(section).getByRole('button', { name: 'Delete project…' })
+    await user.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'Delete Notes?' })
+    expect(within(dialog).getByRole('button', { name: 'Move to trash' })).toBeDisabled()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(dialog).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
+  it.each([
+    { workspaceRole: 'admin', projectRole: 'admin' },
+    { workspaceRole: 'owner', projectRole: 'editor' },
+  ] as const)(
+    'hides project deletion for a $workspaceRole with project role $projectRole',
+    async (roles) => {
+      renderProject('/settings/w/personal/p/notes', roles)
+      await screen.findByRole('heading', { name: 'Settings of Notes' })
+      expect(screen.queryByRole('region', { name: 'Delete this project' })).not.toBeInTheDocument()
+    },
+  )
 
   it('edits personal settings without displaying or requesting people settings', async () => {
     const user = userEvent.setup()

@@ -1,3 +1,5 @@
+import type { PageBlock } from './schema'
+
 /** A block of the editor as far as walking the document goes: its type, id and children. */
 export interface BlockLike {
   id: string
@@ -32,4 +34,24 @@ export function columnListOf(
     current = parentOf(current.id)
   }
   return null
+}
+
+/** Empty paragraphs and column wrappers alone do not make a page ready for review. */
+export function hasPageContent(blocks: readonly PageBlock[]): boolean {
+  return blocks.some((block) => {
+    if (block.type === 'column' || block.type === 'columnList') {
+      return hasPageContent(block.children ?? [])
+    }
+    if (block.type !== 'paragraph') return true
+    const { content } = block
+    const hasInline =
+      typeof content === 'string'
+        ? Boolean(content.trim())
+        : content?.some((inline) =>
+            typeof inline === 'string'
+              ? Boolean(inline.trim())
+              : inline.type !== 'text' || Boolean(inline.text?.trim()),
+          )
+    return Boolean(hasInline) || hasPageContent(block.children ?? [])
+  })
 }

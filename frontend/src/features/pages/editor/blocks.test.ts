@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { columnListOf, findBlock } from './blocks'
+import { columnListOf, findBlock, hasPageContent } from './blocks'
 import type { BlockLike } from './blocks'
 
 const block = (id: string, type = 'paragraph', children: BlockLike[] = []): BlockLike => ({
@@ -43,5 +43,30 @@ describe('columnListOf', () => {
     expect(columnListOf('nested', parentOf)).toBe('row')
     expect(columnListOf('intro', parentOf)).toBeNull()
     expect(columnListOf('end', parentOf)).toBeNull()
+  })
+})
+
+describe('page content for review', () => {
+  it('ignores the empty editor, blank paragraphs and empty columns', () => {
+    expect(hasPageContent([])).toBe(false)
+    expect(
+      hasPageContent([
+        { type: 'paragraph', content: [] },
+        { type: 'paragraph', content: [{ type: 'text', text: '  ', styles: {} }] },
+        { type: 'columnList', children: [{ type: 'column', children: [{ type: 'paragraph' }] }] },
+      ]),
+    ).toBe(false)
+  })
+
+  it('counts text in nested blocks and non-text blocks', () => {
+    expect(
+      hasPageContent([
+        {
+          type: 'columnList',
+          children: [{ type: 'column', children: [{ type: 'paragraph', content: 'Read this' }] }],
+        },
+      ]),
+    ).toBe(true)
+    expect(hasPageContent([{ type: 'image', props: { url: '/image.png' } }])).toBe(true)
   })
 })

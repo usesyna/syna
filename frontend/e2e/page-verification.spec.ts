@@ -17,6 +17,10 @@ test('an editor assigns an owner and verifies again from the page header', async
     })
   ).json()
   const pageId = pageData.id as string
+  const content = await request.put(`/api/v1/pages/${pageId}/content`, {
+    data: { base_version: 0, text: 'Keep receipts for all expenses.' },
+  })
+  expect(content.ok()).toBe(true)
 
   await page.goto(`/w/${workspace.slug}/p/${project.slug}/pages/${pageId}`)
   await page.getByRole('button', { name: 'Unverified', exact: true }).click()

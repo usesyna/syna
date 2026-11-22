@@ -190,6 +190,9 @@ function PageView({
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [people, setPeople] = useState<PagePerson[]>([])
   const [writable, setWritable] = useState(false)
+  const [liveHasContent, setLiveHasContent] = useState(false)
+  const [snapshotHasContent, setSnapshotHasContent] = useState(false)
+  const hasContent = status.kind === 'snapshot' ? snapshotHasContent : liveHasContent
   const [titlePending, setTitlePending] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
@@ -307,6 +310,41 @@ function PageView({
         i18n.language,
       )
     : ''
+
+  const metadata = (
+    <span className="text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
+      {editedBy ? (
+        <Trans
+          t={tCommon}
+          i18nKey="page.edited"
+          values={{ time: timeAgo(page.updated_at, i18n.language), name: editedBy }}
+          components={{ b: <b /> }}
+        />
+      ) : (
+        t('page.edited', { time: timeAgo(page.updated_at, i18n.language) })
+      )}
+      {createdBy && !isPersonal ? (
+        <>
+          <DotSeparator className="mx-1.5 align-middle" />
+          <Trans
+            t={tCommon}
+            i18nKey="page.created"
+            values={{ name: createdBy, date: shortDate(page.created_at, i18n.language) }}
+            components={{ b: <b /> }}
+          />
+        </>
+      ) : null}
+      {hasContent && page.kind === 'doc' && !trashed ? (
+        <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
+      ) : null}
+      <DotSeparator className="mx-1.5 align-middle" />
+      <SyncIndicator
+        status={shownStatus}
+        readOnly={!canEdit || !writable}
+        uploadProgress={uploadProgress}
+      />
+    </span>
+  )
 
   return (
     <CommentsProvider
@@ -502,30 +540,13 @@ function PageView({
           onOpenChange={setCoverOpen}
         />
         <div className="group/header relative">
-          {page.icon ? (
-            canEdit && !closed ? (
-              <IconPicker
-                value={page.icon}
-                onChange={setIcon}
-                open={iconOpen}
-                onOpenChange={setIconOpen}
-              >
-                <button
-                  type="button"
-                  aria-label={t('icon.change')}
-                  className="mb-2 -ml-1 grid min-h-14 min-w-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted focus-visible:shadow-focus focus-visible:outline-none"
-                >
-                  {page.icon}
-                </button>
-              </IconPicker>
-            ) : (
-              <span aria-hidden className="mb-2 block text-4xl leading-none">
-                {page.icon}
-              </span>
-            )
-          ) : null}
           {canEdit && !closed && (!page.icon || (page.kind === 'doc' && !page.cover)) ? (
-            <div className="absolute -top-8 -left-2 flex items-center gap-0.5">
+            <div
+              className={cn(
+                'flex flex-wrap items-center gap-0.5',
+                page.private ? '-ml-2 mb-2' : 'absolute -top-8 -left-2',
+              )}
+            >
               {page.icon ? null : (
                 <IconPicker
                   value={null}
@@ -549,6 +570,28 @@ function PageView({
               ) : null}
             </div>
           ) : null}
+          {page.icon ? (
+            canEdit && !closed ? (
+              <IconPicker
+                value={page.icon}
+                onChange={setIcon}
+                open={iconOpen}
+                onOpenChange={setIconOpen}
+              >
+                <button
+                  type="button"
+                  aria-label={t('icon.change')}
+                  className="mb-2 -ml-1 grid min-h-14 min-w-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted focus-visible:shadow-focus focus-visible:outline-none"
+                >
+                  {page.icon}
+                </button>
+              </IconPicker>
+            ) : (
+              <span aria-hidden className="mb-2 block text-4xl leading-none">
+                {page.icon}
+              </span>
+            )
+          ) : null}
           <TitleField
             page={page}
             editable={canEdit && !closed}
@@ -562,42 +605,14 @@ function PageView({
             }
           />
         </div>
-        {!isRow ? (
-          <PageVerification page={page} userId={me.user.id} canEdit={canEdit} closed={closed}>
-            <span className="text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
-              {editedBy ? (
-                <Trans
-                  t={tCommon}
-                  i18nKey="page.edited"
-                  values={{ time: timeAgo(page.updated_at, i18n.language), name: editedBy }}
-                  components={{ b: <b /> }}
-                />
-              ) : (
-                t('page.edited', { time: timeAgo(page.updated_at, i18n.language) })
-              )}
-              {createdBy && !isPersonal ? (
-                <>
-                  <DotSeparator className="mx-1.5 align-middle" />
-                  <Trans
-                    t={tCommon}
-                    i18nKey="page.created"
-                    values={{ name: createdBy, date: shortDate(page.created_at, i18n.language) }}
-                    components={{ b: <b /> }}
-                  />
-                </>
-              ) : null}
-              {page.kind === 'doc' && !trashed ? (
-                <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
-              ) : null}
-              <DotSeparator className="mx-1.5 align-middle" />
-              <SyncIndicator
-                status={shownStatus}
-                readOnly={!canEdit || !writable}
-                uploadProgress={uploadProgress}
-              />
-            </span>
-          </PageVerification>
-        ) : null}
+        {!isRow &&
+          (hasContent ? (
+            <PageVerification page={page} userId={me.user.id} canEdit={canEdit} closed={closed}>
+              {metadata}
+            </PageVerification>
+          ) : (
+            <div className="mt-3">{metadata}</div>
+          ))}
 
         {isRow ? (
           <Suspense fallback={null}>
@@ -649,7 +664,11 @@ function PageView({
           fallback={<EditorSkeleton />}
           replacement={
             status.kind === 'snapshot' ? (
-              <RedactedDocument pageId={page.id} onRestored={resumeEditing} />
+              <RedactedDocument
+                pageId={page.id}
+                onRestored={resumeEditing}
+                onContentChange={setSnapshotHasContent}
+              />
             ) : undefined
           }
           offlineUpdates={offlineUpdates}
@@ -667,6 +686,7 @@ function PageView({
           onStatus={onStatus}
           onWriteCapability={setWritable}
           onPeople={onPeople}
+          onContentChange={isRow ? undefined : setLiveHasContent}
           controlsRef={controlsRef}
           onReady={onReady}
           uploadFile={uploadFile}
@@ -705,7 +725,15 @@ function PageView({
   )
 }
 
-function RedactedDocument({ pageId, onRestored }: { pageId: string; onRestored: () => void }) {
+function RedactedDocument({
+  pageId,
+  onRestored,
+  onContentChange,
+}: {
+  pageId: string
+  onRestored: () => void
+  onContentChange: (hasContent: boolean) => void
+}) {
   const snapshot = useQuery({
     queryKey: [...pageKeys.page(pageId), 'redacted-content'],
     queryFn: ({ signal }) =>
@@ -724,9 +752,16 @@ function RedactedDocument({ pageId, onRestored }: { pageId: string; onRestored: 
   useEffect(() => {
     if (restored) onRestored()
   }, [restored, onRestored])
+  useEffect(() => () => onContentChange(false), [onContentChange])
   if (snapshot.isError) return <LoadError error={snapshot.error} onRetry={snapshot.refetch} />
   if (!snapshot.isFetchedAfterMount || !snapshot.data?.snapshot_only) return <EditorSkeleton />
-  return <RevisionDocument content={snapshot.data.content ?? null} text={snapshot.data.text} />
+  return (
+    <RevisionDocument
+      content={snapshot.data.content ?? null}
+      text={snapshot.data.text}
+      onContentChange={onContentChange}
+    />
+  )
 }
 
 function EditorSkeleton() {

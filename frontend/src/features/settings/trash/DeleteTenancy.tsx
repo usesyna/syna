@@ -357,6 +357,36 @@ export function WorkspaceTrashLink() {
   )
 }
 
+export function ProjectTrashSection({ project }: { project: Project }) {
+  const { t } = useTranslation('settings')
+  const workspace = useCurrentWorkspace()
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const title = useId()
+  if (workspace.role !== 'owner') return null
+  return (
+    <section className="mt-12 border-t border-border pt-8" aria-labelledby={title}>
+      <h2 id={title} className="font-display text-xl font-semibold tracking-heading">
+        {t('trash.projectSection')}
+      </h2>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-fg-muted">{t('trash.projectExplanation')}</p>
+        <Button ref={trigger} onClick={() => setOpen(true)}>
+          <Trash2 aria-hidden />
+          {t('trash.deleteProject')}
+        </Button>
+      </div>
+      {open ? (
+        <ProjectTrashDialog
+          project={project}
+          close={() => setOpen(false)}
+          focusTrigger={() => trigger.current?.focus()}
+        />
+      ) : null}
+    </section>
+  )
+}
+
 function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   const id = useId()
   return (

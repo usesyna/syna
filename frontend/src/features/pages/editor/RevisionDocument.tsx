@@ -3,10 +3,11 @@ import { en, it } from '@blocknote/core/locales'
 import { _prosemirrorJSONToBlocks } from '@blocknote/core/yjs'
 import { BlockNoteView } from '@blocknote/mantine'
 import '@blocknote/mantine/style.css'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import './editor.css'
 import { withPlainAnchors } from '@/features/comments/anchor'
+import { hasPageContent } from './blocks'
 import { pageExtensions, pageSchema } from './schema'
 import type { PageBlock } from './schema'
 import { editorTheme } from './theme'
@@ -16,10 +17,15 @@ interface RevisionDocumentProps {
   content: Record<string, unknown> | null
   /** The plain text of the same version, shown when the content cannot be laid out. */
   text: string
+  onContentChange?: (hasContent: boolean) => void
 }
 
 /** A past version of a page, laid out like the page itself and read-only. */
-export default function RevisionDocument({ content, text }: RevisionDocumentProps) {
+export default function RevisionDocument({
+  content,
+  text,
+  onContentChange,
+}: RevisionDocumentProps) {
   const { i18n } = useTranslation()
   const language = i18n.resolvedLanguage === 'it' ? 'it' : 'en'
   const editor = useMemo(() => {
@@ -45,6 +51,10 @@ export default function RevisionDocument({ content, text }: RevisionDocumentProp
       initialContent: blocks.length ? blocks : undefined,
     })
   }, [content, text, language])
+
+  useEffect(() => {
+    onContentChange?.(hasPageContent(editor.document))
+  }, [editor, onContentChange])
 
   return (
     <BlockNoteView

@@ -47,6 +47,7 @@ import { ExportSection } from '@/features/exports/ExportSection'
 import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { settingsKeys, useAccess, useProjectMembers } from './api'
 import type { ProjectMember } from './api'
+import { ProjectTrashSection } from './trash/DeleteTenancy'
 
 type Visibility = Schemas['ProjectVisibility']
 type VisibilityChange = Schemas['ProjectVisibilityChange']
@@ -118,6 +119,7 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
         <ProjectMembers project={project} />
       )}
       <ExportSection workspaceId={project.workspace_id} project={project} />
+      <ProjectTrashSection key={project.id} project={project} />
     </>
   )
 }

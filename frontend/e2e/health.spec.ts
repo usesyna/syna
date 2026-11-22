@@ -33,6 +33,10 @@ test.beforeAll(async ({ browser }) => {
     })
   ).json()) as { id: string }
   guideId = guide.id
+  const content = await context.request.put(`/api/v1/pages/${guideId}/content`, {
+    data: { base_version: 0, text: 'Keep receipts for all expenses.' },
+  })
+  expect(content.ok()).toBe(true)
   await context.request.post(`/api/v1/projects/${project.id}/pages`, {
     data: { title: 'Fresh page', kind: 'doc' },
   })

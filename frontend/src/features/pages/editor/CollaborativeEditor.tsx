@@ -20,6 +20,7 @@ import { WhiteboardOverlay } from '@/features/embeds/WhiteboardOverlay'
 import { watchSync } from '../page/watchSync'
 import './editor.css'
 import { BlockSideMenu } from './BlockMenu'
+import { hasPageContent } from './blocks'
 import { getSession, holdSession } from './realtimeSession'
 import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
@@ -129,6 +130,7 @@ function BoundEditor({
   onPeople,
   controlsRef,
   onReady,
+  onContentChange,
   uploadFile,
 }: CollaborativeEditorProps & { session: RealtimeSession }) {
   const { i18n } = useTranslation('pages')
@@ -162,6 +164,14 @@ function BoundEditor({
   }, [provider, editor, user.id, user.name, color, canEdit])
 
   const createSubPage = useCreateSubPage(editor as unknown as PageEditor, pageId)
+
+  useEffect(() => {
+    if (!onContentChange) return
+    const report = () => onContentChange(hasPageContent(editor.document))
+    const stop = editor.onChange(report, true)
+    report()
+    return stop
+  }, [editor, onContentChange])
 
   // Connection, saving and presence, reported to the page around the editor.
   useEffect(() => {

@@ -15,6 +15,13 @@ test('an owner moves a project and workspace to the trash and restores them', as
   await page.getByRole('button', { name: 'Project actions' }).click()
   await page.getByRole('menuitem', { name: 'Delete project…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Delete Release Notes?' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.goto(`/settings/w/${workspace.slug}/p/${project.slug}`)
+  const section = page.getByRole('region', { name: 'Delete this project' })
+  await section.getByRole('button', { name: 'Delete project…' }).click()
   const moveProject = dialog.getByRole('button', { name: 'Move to trash' })
   const name = dialog.getByRole('textbox', { name: 'Type Release Notes to confirm' })
   await expect(dialog.getByRole('button', { name: 'Export first' })).toBeVisible()
