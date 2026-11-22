@@ -29,7 +29,15 @@ import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import type { PeopleDirectory } from '../people'
 import { PendingFiles } from './PendingFiles'
-import { draftKey, findDraft, findMergedDraft, removeRestoredDraft, writeDraft } from './drafts'
+import {
+  draftKey,
+  findDraft,
+  findLegacyDraft,
+  findMergedDraft,
+  legacyDraftKey,
+  removeRestoredDraft,
+  writeDraft,
+} from './drafts'
 import type { Draft, MergedDraft } from './drafts'
 import { blocksToMarkdown, markdownToBlocks, mentionedUsers } from './markdown'
 import type { Block } from './markdown'
@@ -155,12 +163,16 @@ function ComposerEditor({
   const hint = askable && !rootId ? t('composer.placeholderSyna', { placeholder }) : placeholder
   const [restored] = useState(() => {
     if (!draft) return null
-    return mergedDraft ? findMergedDraft(mergedDraft) : findDraft(draft, [])
+    return mergedDraft
+      ? findMergedDraft(mergedDraft)
+      : (findDraft(draft, []) ??
+          findLegacyDraft(people.me, [legacyDraftKey(conversation.id, rootId)]))
   })
   const saved = restored?.draft ?? null
   const attachmentOwner =
-    mergedDraft?.sources.find((source) => draftKey(people.me, source) === restored?.source) ??
-    conversation.id
+    mergedDraft?.sources.find(
+      (source) => source === restored?.source || draftKey(people.me, source) === restored?.source,
+    ) ?? conversation.id
   const pendingMigration = useRef(restored?.source === draft ? null : restored)
   const attachments = useAttachments(
     conversation.id,
@@ -387,7 +399,7 @@ function ComposerEditor({
     const message = collect()
     if (!message) return
     if (onSendWithAttachments && message.attachments.length) {
-      void sendAsync('send', (isMounted) =>
+      void sendAsync('send', message.attachments, (isMounted) =>
         onSendWithAttachments(message, attachments.prepare, isMounted),
       )
       return
@@ -428,7 +440,7 @@ function ComposerEditor({
     if (pendingSendRef.current) return
     const message = collect()
     if (!message) return
-    void sendAsync('schedule', (isMounted) =>
+    void sendAsync('schedule', message.attachments, (isMounted) =>
       scheduler.send(message, at, attachments.prepare, isMounted),
     )
   }
@@ -440,14 +452,23 @@ function ComposerEditor({
 
   async function sendAsync(
     mode: NonNullable<typeof pendingSend>,
+    submitted: Attachment[],
     deliver: (isMounted: () => boolean) => Promise<void | boolean>,
   ) {
     const isCurrent = currentDraft()
+    const submittedText = blocksToMarkdown(document())
     pendingSendRef.current = mode
     setPendingSend(mode)
     const restoreFocus = mode === 'send' && editor.isFocused()
     try {
-      if ((await deliver(() => mounted.current)) !== false && isCurrent()) clear()
+      if ((await deliver(() => mounted.current)) !== false && mounted.current) {
+        if (isCurrent()) clear()
+        else {
+          if (submittedText && submittedText === blocksToMarkdown(document()))
+            editor.replaceBlocks(editor.document, [{ type: 'paragraph' }])
+          attachments.discardSent(submitted)
+        }
+      }
     } catch (error) {
       if (mounted.current)
         notify({ tone: 'error', title: t('actions.sendFailed'), description: errorMessage(error) })

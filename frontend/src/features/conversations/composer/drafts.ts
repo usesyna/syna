@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { legacyDraftAccount } from '@/api/accountHistory'
 import type { Attachment } from '../api'
 import type { AttachmentCopy } from './useAttachments'
 
@@ -14,6 +15,7 @@ export interface Draft {
   attachments: Attachment[]
   attachmentOwners?: Record<string, string>
   attachmentCopies?: Record<string, AttachmentCopy[]>
+  owner?: string
   savedAt: number
 }
 
@@ -22,9 +24,11 @@ const PREFIX = 'syna.draft.'
 const MAX_AGE_MS = 30 * 24 * 3600_000
 
 export function draftKey(me: string, conversationId: string, rootId: string | null = null): string {
-  // The old conversation and reply keys have no owner and cannot be recovered safely.
-  const key = `account:${me}:${conversationId}`
-  return rootId ? `${key}:${rootId}` : key
+  return `account:${me}:${legacyDraftKey(conversationId, rootId)}`
+}
+
+export function legacyDraftKey(conversationId: string, rootId: string | null = null): string {
+  return rootId ? `${conversationId}:${rootId}` : conversationId
 }
 
 export function mergedDraftKey(me: string, identity: string): string {
@@ -76,7 +80,7 @@ export function findMergedDraft({ key, me, sources, legacyKeys }: MergedDraft): 
   } catch {
     // Storage can be unavailable.
   }
-  return findDraft(key, [...candidates])
+  return newestDraft(findDraft(key, [...candidates]), findLegacyDraft(me, sources))
 }
 
 export function findDraft(key: string, sources: string[]): Restored | null {
@@ -85,9 +89,24 @@ export function findDraft(key: string, sources: string[]): Restored | null {
   let latest: Restored | null = null
   for (const source of sources) {
     const draft = readDraft(source)
-    if (draft && (!latest || draft.savedAt > latest.draft.savedAt)) latest = { draft, source }
+    if (draft) latest = newestDraft(latest, { draft, source })
   }
   return latest
+}
+
+export function findLegacyDraft(me: string, sources: string[]): Restored | null {
+  const account = legacyDraftAccount()
+  let latest: Restored | null = null
+  for (const source of sources) {
+    const draft = readDraft(source)
+    if (draft && (draft.owner === undefined ? account === me : draft.owner === me))
+      latest = newestDraft(latest, { draft, source })
+  }
+  return latest
+}
+
+function newestDraft(first: Restored | null, second: Restored | null): Restored | null {
+  return second && (!first || second.draft.savedAt > first.draft.savedAt) ? second : first
 }
 
 export function removeRestoredDraft({ source, draft }: Restored): boolean {

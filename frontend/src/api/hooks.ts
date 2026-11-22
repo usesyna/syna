@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { rememberSignedInAccount } from './accountHistory'
 import { api, isApiError, unwrap } from './client'
 import type { Schemas } from './client'
 
@@ -44,6 +45,7 @@ export const meQuery = {
       const request = api.GET('/api/v1/auth/me')
       const me = await unwrap(request)
       const { response } = await request
+      rememberSignedInAccount(me.user.id)
       return { ...me, realtimeCursor: response.headers.get('Syna-Realtime-Cursor') }
     } catch (error) {
       if (isApiError(error, 401)) return null

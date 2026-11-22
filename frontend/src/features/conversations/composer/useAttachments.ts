@@ -162,6 +162,19 @@ export function useAttachments(
     setFiles([])
   }, [])
 
+  function discardSent(submitted: Attachment[]) {
+    if (!submitted.length) return
+    const sent = new Set(submitted.map(({ id }) => id))
+    const sentFiles = new Set<string>()
+    for (const file of files) {
+      if (!file.attachment || !sent.has(file.attachment.id)) continue
+      sentFiles.add(file.localId)
+      sources.current.delete(file.localId)
+      prepared.current.delete(file.localId)
+    }
+    setFiles((current) => current.filter((file) => !sentFiles.has(file.localId)))
+  }
+
   async function prepare(destination: string) {
     const ready = files.filter((file) => file.attachment)
     const attachments: Attachment[] = []
@@ -207,6 +220,7 @@ export function useAttachments(
     retry,
     remove,
     clear,
+    discardSent,
     prepare,
     uploading: files.some((file) => file.state === 'uploading'),
     failed: files.some((file) => file.state === 'failed'),

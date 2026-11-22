@@ -1,14 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { rememberSignedInAccount } from '@/api/accountHistory'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { Attachment, Conversation } from '../api'
 import type { RunResult } from '../commands/useSlashCommands'
 import type { PeopleDirectory } from '../people'
 import { Composer } from './Composer'
 import type { Outgoing } from './Composer'
-import { draftKey, readDraft, writeDraft } from './drafts'
+import { draftKey, mergedDraftKey, readDraft, writeDraft } from './drafts'
 import { blocksToMarkdown, markdownToBlocks } from './markdown'
 import type { Block } from './markdown'
 import type { MessageEditor } from './schema'
@@ -74,7 +75,7 @@ vi.mock('@blocknote/mantine', () => ({
 const conversation = { id: 'shared-channel', kind: 'channel' } as Conversation
 const key = draftKey('first', conversation.id)
 
-function composer(me = 'first') {
+function composer(me = 'first', props?: Partial<ComponentProps<typeof Composer>>) {
   return (
     <TooltipProvider>
       <Composer
@@ -83,6 +84,7 @@ function composer(me = 'first') {
         channels={[]}
         onSend={vi.fn()}
         placeholder="Message"
+        {...props}
       />
     </TooltipProvider>
   )
@@ -121,6 +123,48 @@ it('switches visible text and attachments with the account and skips unowned dra
   view.rerender(composer())
   expect(screen.getByRole('textbox')).toHaveValue('First account draft')
   expect(screen.getByText('private.txt')).toBeVisible()
+})
+
+it('adopts attributable legacy channel, reply and merged drafts on opening', () => {
+  const source = 'original-dm'
+  const reply = `${conversation.id}:root`
+  localStorage.setItem('syna.sidebar.recent.first', '[]')
+  seedDraft(conversation.id, 'Legacy channel draft', 'channel.txt')
+  seedDraft(source, 'Legacy DM draft', 'dm.txt')
+  writeDraft(reply, {
+    owner: 'second',
+    blocks: markdownToBlocks('Legacy reply'),
+    attachments: [],
+  })
+
+  // A different account signing in first after the upgrade cannot claim the old draft.
+  rememberSignedInAccount('second')
+  const view = render(composer('second'))
+  expect(screen.getByRole('textbox')).toHaveValue('')
+  expect(readDraft(conversation.id)).not.toBeNull()
+
+  rememberSignedInAccount('first')
+  view.rerender(composer())
+  expect(screen.getByRole('textbox')).toHaveValue('Legacy channel draft')
+  expect(readDraft(key)?.attachments[0]?.id).toBe('channel.txt')
+  expect(readDraft(conversation.id)).toBeNull()
+
+  view.rerender(composer('first', { rootId: 'root' }))
+  expect(screen.getByRole('textbox')).toHaveValue('')
+  view.rerender(composer('second', { rootId: 'root' }))
+  expect(screen.getByRole('textbox')).toHaveValue('Legacy reply')
+  expect(readDraft(draftKey('second', conversation.id, 'root'))).not.toBeNull()
+  expect(readDraft(reply)).toBeNull()
+
+  const merged = mergedDraftKey('first', 'group')
+  view.rerender(
+    composer('first', {
+      mergedDraft: { key: merged, me: 'first', sources: [source], legacyKeys: [] },
+    }),
+  )
+  expect(screen.getByRole('textbox')).toHaveValue('Legacy DM draft')
+  expect(readDraft(merged)?.attachmentOwners).toEqual({ 'dm.txt': source })
+  expect(readDraft(source)).toBeNull()
 })
 
 it('keeps live text after a rejected write and clears the warning when retry succeeds', async () => {
@@ -185,7 +229,7 @@ it.each([true, false])(
   },
 )
 
-it('keeps attachments added while a schedule request is pending', async () => {
+it('keeps later edits and files while dropping attachments already scheduled', async () => {
   let finish!: (ok: boolean) => void
   schedule.mockReturnValueOnce(
     new Promise<boolean>((resolve) => {
@@ -199,15 +243,18 @@ it('keeps attachments added while a schedule request is pending', async () => {
     size_bytes: 5,
   }
   uploadAttachment.mockResolvedValueOnce(attachment)
+  seedDraft(key, 'Scheduled text', 'submitted.txt')
   const { container } = render(composer())
-  typeMessage('Scheduled text')
   fireEvent.click(screen.getByRole('button', { name: 'Schedule' }))
+  typeMessage('Later text')
   fireEvent.change(container.querySelector('input[type="file"]')!, {
     target: { files: [new File(['later'], attachment.file_name)] },
   })
   await act(async () => finish(true))
 
-  expect(schedule.mock.lastCall?.[0].attachments).toEqual([])
+  expect(schedule.mock.lastCall?.[0].attachments).toMatchObject([{ id: 'submitted.txt' }])
+  expect(screen.getByRole('textbox')).toHaveValue('Later text')
+  expect(screen.queryByText('submitted.txt')).toBeNull()
   expect(screen.getByText(attachment.file_name)).toBeVisible()
   expect(readDraft(key)?.attachments).toEqual([attachment])
 })
