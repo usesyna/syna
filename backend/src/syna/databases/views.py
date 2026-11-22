@@ -39,7 +39,12 @@ from syna import events, permissions
 from syna.databases import calculations, query
 from syna.databases.access import DatabaseAccess, conflict, load_database, not_found
 from syna.databases.charts import clean_chart
-from syna.databases.models import DETACHED_VIEW_OPTIONS, DatabaseView, DatabaseViewLayout
+from syna.databases.models import (
+    DETACHED_VIEW_OPTIONS,
+    DatabaseForm,
+    DatabaseView,
+    DatabaseViewLayout,
+)
 from syna.databases.properties import PropertyType, Schema, invalid
 from syna.errors import ApiError
 from syna.workspaces.models import Role
@@ -543,7 +548,10 @@ async def update_view(
     if changes.get("name") is not None:
         view.name = _name(changes["name"])
     if changes.get("layout") is not None:
-        view.layout = DatabaseViewLayout(changes["layout"])
+        layout = DatabaseViewLayout(changes["layout"])
+        if layout != view.layout and DatabaseViewLayout.FORM in (layout, view.layout):
+            raise invalid("Create a separate view to change between forms and other layouts")
+        view.layout = layout
     repair = changes.get("repair_missing_properties", False)
     move = changes.get("move_visible_property")
     wrap = changes.get("set_property_wrap_limit")
@@ -654,6 +662,12 @@ async def delete_view(session: AsyncSession, found: DatabaseAccess, view: Databa
         raise conflict("A database keeps at least one view")
     await _record(session, found, "database_view.delete", view, audit=True)
     view.deleted_at = datetime.now(UTC)
+    if view.layout is DatabaseViewLayout.FORM and (
+        form := await session.get(DatabaseForm, view.id)
+    ):
+        form.settings = {**form.settings, "enabled": False}
+        form.token_hash = form.token_encrypted = form.confirmed_digest = None
+        form.confirmed_by_id = None
     view.filter_revision += 1
     await session.flush()
 

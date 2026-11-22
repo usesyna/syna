@@ -247,6 +247,7 @@ class DatabaseRowOut(BaseModel):
     updated_at: datetime
     updated_by_id: uuid.UUID | None
     trashed_at: datetime | None
+    public_form_submission: bool = False
     values: dict[str, Any]
 
 

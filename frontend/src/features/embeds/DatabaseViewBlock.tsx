@@ -557,15 +557,19 @@ export function EmbeddedView({
               </Link>
             </div>
             <ViewTabs view={view} onSelect={selectView} />
-            <Toolbar
-              embedded
-              chartSettings={{
-                open: chartSettingsOpen,
-                onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
-              }}
-            />
-            <ViewRepairNotice key={view.id} />
-            <AdhocBar />
+            {view.layout !== 'form' && (
+              <>
+                <Toolbar
+                  embedded
+                  chartSettings={{
+                    open: chartSettingsOpen,
+                    onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
+                  }}
+                />
+                <ViewRepairNotice key={view.id} />
+                <AdhocBar />
+              </>
+            )}
             {ui.noted ? (
               <p className="flex items-center gap-2 pb-1 text-xs text-fg-subtle" role="status">
                 <span className="min-w-0 flex-1">{t('database.sameView')}</span>

@@ -48,6 +48,7 @@ function row(id: string, points: number): Row {
     updated_at: date,
     updated_by_id: null,
     trashed_at: null,
+    public_form_submission: false,
     values: { points },
   }
 }

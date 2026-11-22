@@ -9,7 +9,6 @@ import { isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import type { paths } from '@/api/schema'
 import { iconSm } from '@/components/ui/icon'
-import { Mark } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { coverBackground } from '@/features/pages/coverTokens'
 import { cn } from '@/lib/cn'
@@ -18,6 +17,7 @@ import { applyPalette } from '@/lib/palette'
 import { listsSubpages, PublicDocument } from './Document'
 import type { DocNode } from './Document'
 import { PublicChartBlock } from './PublicChartBlock'
+import { PublicFooter, PublicFrame } from './PublicFrame'
 import './public.css'
 
 type PublicPageData = Schemas['PublicPage']
@@ -78,7 +78,7 @@ export function PublicPage() {
       <meta name="robots" content="noindex, nofollow" />
       <meta name="referrer" content="no-referrer" />
       {shared.isPending ? (
-        <Frame>
+        <PublicFrame>
           <DocumentTitle value={t('public.loadingTitle')} />
           <div aria-busy className="grid gap-4 pt-2">
             <span className="sr-only">{t('public.loading')}</span>
@@ -87,56 +87,13 @@ export function PublicPage() {
             <Skeleton className="w-11/12" />
             <Skeleton className="w-4/5" />
           </div>
-        </Frame>
+        </PublicFrame>
       ) : shared.isError ? (
         <Unavailable throttled={isApiError(shared.error, 429)} />
       ) : (
         <SharedView token={token} data={shared.data} />
       )}
-      <footer className="mt-auto pt-16 pb-8">
-        <p
-          className={cn(
-            'mx-auto flex w-full items-center gap-1.5 px-5 text-xs text-fg-subtle sm:px-10',
-            shared.data?.full_width
-              ? 'max-w-full xl:px-24'
-              : 'max-w-[calc(var(--measure)+var(--space-12)*2)]',
-          )}
-        >
-          <Mark size={14} />
-          {t('public.publishedWith')}
-        </p>
-      </footer>
-    </div>
-  )
-}
-
-function Frame({
-  nav,
-  wide = false,
-  children,
-}: {
-  nav?: ReactNode
-  /** The page was set to full width by its editors. */
-  wide?: boolean
-  children: ReactNode
-}) {
-  return (
-    <div
-      className={cn(
-        'mx-auto grid w-full gap-x-14 px-5 pt-10 sm:px-10 sm:pt-16',
-        wide && 'max-w-full xl:px-24',
-        nav
-          ? [
-              !wide && 'max-w-[calc(var(--measure)+16rem+var(--space-12)*2)]',
-              wide
-                ? 'lg:grid-cols-[13rem_minmax(0,1fr)]'
-                : 'lg:grid-cols-[13rem_minmax(0,var(--measure))]',
-            ]
-          : !wide && 'max-w-[calc(var(--measure)+var(--space-12)*2)]',
-      )}
-    >
-      {nav}
-      <main className="min-w-0">{children}</main>
+      <PublicFooter wide={shared.data?.full_width} />
     </div>
   )
 }
@@ -160,7 +117,7 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
   const tree = data.pages.length > 1
 
   return (
-    <Frame
+    <PublicFrame
       wide={data.full_width}
       nav={
         tree ? (
@@ -232,7 +189,7 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
           </section>
         ) : null}
       </article>
-    </Frame>
+    </PublicFrame>
   )
 }
 
@@ -314,7 +271,7 @@ function PageTree({
 function Unavailable({ throttled }: { throttled: boolean }) {
   const { t } = useTranslation('sharing')
   return (
-    <Frame>
+    <PublicFrame>
       <DocumentTitle value={t('public.goneTitle')} />
       <div className="grid max-w-110 gap-3 pt-6">
         <Link2Off aria-hidden className="size-6 text-fg-subtle" />
@@ -325,7 +282,7 @@ function Unavailable({ throttled }: { throttled: boolean }) {
           {throttled ? t('public.throttledBody') : t('public.goneBody')}
         </p>
       </div>
-    </Frame>
+    </PublicFrame>
   )
 }
 

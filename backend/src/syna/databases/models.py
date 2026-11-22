@@ -81,6 +81,7 @@ class DatabaseRow(Base):
     # Manual order inside the database; a row moved between two others takes the midpoint.
     position: Mapped[float | None] = mapped_column(Double)
     number: Mapped[int | None] = mapped_column(Integer)
+    public_form_submission: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class DatabaseViewLayout(enum.StrEnum):
@@ -91,6 +92,7 @@ class DatabaseViewLayout(enum.StrEnum):
     GALLERY = "gallery"
     TIMELINE = "timeline"
     CHART = "chart"
+    FORM = "form"
 
 
 DETACHED_VIEW_OPTIONS = "_detached_options"
@@ -114,6 +116,26 @@ class DatabaseView(UpdatedAtMixin, Base):
     @property
     def active_config(self) -> dict[str, Any]:
         return {key: value for key, value in self.config.items() if key != DETACHED_VIEW_OPTIONS}
+
+
+class DatabaseForm(Base):
+    """Configuration and submission capability owned by a form view."""
+
+    __tablename__ = "database_forms"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("database_views.id", ondelete="CASCADE"), primary_key=True, sort_order=-1
+    )
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    editor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    project_id: Mapped[uuid.UUID] = mapped_column()
+    level_rank: Mapped[int] = mapped_column(Integer)
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    token_encrypted: Mapped[str | None] = mapped_column(Text)
+    confirmed_digest: Mapped[str | None] = mapped_column(String(64))
+    confirmed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
 
 
 class DatabaseTemplate(UpdatedAtMixin, Base):

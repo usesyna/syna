@@ -523,7 +523,7 @@ function SettingsMenu() {
         <div role="group" aria-label={t('settings.layout')}>
           <p className="mb-1.5 text-xs font-semibold text-fg-subtle">{t('settings.layout')}</p>
           <div className="grid grid-cols-3 gap-1">
-            {LAYOUTS.map((layout) => {
+            {LAYOUTS.filter((layout) => layout !== 'form').map((layout) => {
               const Icon = LAYOUT_ICONS[layout]
               return (
                 <button

@@ -133,6 +133,8 @@
     "unreadBody": "Nothing unread. Mentions and replies will appear here as they come."
   },
   "kinds": {
+    "database_form_submission": "New form response",
+    "database_form_submission_place": "New form response “{{place}}”",
     "page_verification_expired": "Your page verification expired",
     "page_verification_expired_place": "Verification expired for “{{place}}”",
     "mention": "mentioned you",

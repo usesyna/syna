@@ -27,6 +27,7 @@ from syna.workspaces.models import Project
 from .conftest import BACKEND_DIR, Actor, Api, World
 from .database_support import create_row, run_query, update_row
 from .mcp_support import connect, ok
+from .migration_support import historical_downgrade
 from .search_support import note, run_jobs
 from .test_pages import create, write
 from .test_sharing import cite, paragraph, person, store, t
@@ -624,7 +625,7 @@ async def test_existing_preset_rules_survive_migration(world: World, db: AsyncSe
     assert response.status_code == 201
     database_id = uuid.UUID(response.json()["id"])
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, "a66bb5fed2b0")
+    await asyncio.to_thread(historical_downgrade, config, "a66bb5fed2b0")
     try:
         legacy = (
             await db.execute(

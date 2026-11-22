@@ -1364,3 +1364,27 @@ async def test_an_error_quoting_stored_text_is_labelled_untrusted(api: Api, worl
     assert injected in refused.error["message"]
     assert refused.data["untrusted_content"] is True
     assert refused.text.startswith(content.UNTRUSTED_PREFACE)
+
+
+async def test_read_only_tools_list_forms_and_read_configuration_in_scope(api: Api, world: World):
+    database = await create_database(world.editor, world.general, "Intake", level_rank=0)
+    path = f"/databases/{database['id']}"
+    created = await world.editor.client.post(
+        f"{path}/views", json={"name": "Report", "layout": "form"}
+    )
+    assert created.status_code == 201, created.text
+    view = created.json()["id"]
+    changed = await world.editor.client.put(
+        f"{path}/forms/{view}",
+        json={"fields": [{"property_id": "title", "property_type": "title", "label": "Subject"}]},
+    )
+    assert changed.status_code == 200, changed.text
+    async with connect(await token(api, world.viewer, read_only=True)) as client:
+        listed = await ok(client, "list_database_forms", database_id=database["id"])
+        assert listed.data["forms"] == [{"id": view, "name": "Report"}]
+        configured = await ok(client, "get_database_form", database_id=database["id"], view_id=view)
+        assert configured.data["settings"]["fields"][0]["label"] == "Subject"
+        assert "public_url" not in configured.data
+    async with connect(await token(api, world.outsider, read_only=True)) as client:
+        refused = await call(client, "get_database_form", database_id=database["id"], view_id=view)
+        assert refused.is_error

@@ -1,4 +1,13 @@
-import { BarChart3, CalendarDays, ChartGantt, Kanban, LayoutGrid, List, Table2 } from 'lucide-react'
+import {
+  BarChart3,
+  CalendarDays,
+  ChartGantt,
+  ClipboardList,
+  Kanban,
+  LayoutGrid,
+  List,
+  Table2,
+} from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Database, Layout, Property, ViewConfig } from '../model/types'
 import { CHART_DIMENSIONS, DATE_TYPES, DEFAULT_CHART, GROUPABLE_TYPES } from '../model/types'
@@ -11,6 +20,7 @@ export const LAYOUTS: Layout[] = [
   'calendar',
   'timeline',
   'chart',
+  'form',
 ]
 
 export const LAYOUT_ICONS: Record<Layout, LucideIcon> = {
@@ -21,6 +31,7 @@ export const LAYOUT_ICONS: Record<Layout, LucideIcon> = {
   calendar: CalendarDays,
   timeline: ChartGantt,
   chart: BarChart3,
+  form: ClipboardList,
 }
 
 /** The property a board groups by when nothing is chosen: a status, else a select, else a person. */

@@ -728,6 +728,8 @@ async def create_page(
     level_rank: int | None,
     private: bool = False,
     full_width: bool | None = None,
+    author_id: uuid.UUID | None = None,
+    anonymous_author: bool = False,
 ) -> Page:
     """Create a page. It takes the level of its parent, or of the project at the root.
 
@@ -743,6 +745,8 @@ async def create_page(
         level_rank=level_rank,
         full_width=full_width,
         private=private,
+        author_id=author_id,
+        anonymous_author=anonymous_author,
     )
     return page
 
@@ -759,6 +763,8 @@ async def create_pages(
     defer_mirror: bool = False,
     private: bool = False,
     full_width: bool | None = None,
+    author_id: uuid.UUID | None = None,
+    anonymous_author: bool = False,
 ) -> list[Page]:
     """Create pages ``(title, icon)`` side by side, last under the parent, in one write.
 
@@ -822,8 +828,8 @@ async def create_pages(
             audience_id=audience_id,
             level_rank=level_rank,
             position=first + index,
-            created_by_id=access.user_id,
-            updated_by_id=access.user_id,
+            created_by_id=None if anonymous_author else author_id or access.user_id,
+            updated_by_id=None if anonymous_author else author_id or access.user_id,
         )
         for index, (title, icon) in enumerate(entries)
     ]

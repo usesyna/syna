@@ -86,6 +86,7 @@ class RowData:
     updated_at: datetime
     updated_by_id: uuid.UUID | None
     trashed_at: datetime | None
+    public_form_submission: bool = False
 
 
 def rows_select() -> Select:
@@ -107,6 +108,9 @@ def rows_select() -> Select:
             Page.updated_at,
             Page.updated_by_id,
             Page.trashed_at,
+            func.coalesce(DatabaseRow.public_form_submission, False).label(
+                "public_form_submission"
+            ),
         )
         .select_from(Page)
         .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
@@ -131,6 +135,7 @@ def row_from(record: Any) -> RowData:
         updated_at=record.updated_at,
         updated_by_id=record.updated_by_id,
         trashed_at=record.trashed_at,
+        public_form_submission=record.public_form_submission,
     )
 
 

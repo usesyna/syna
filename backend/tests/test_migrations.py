@@ -21,6 +21,7 @@ from syna.db import Base, engine
 from syna.models import include_name
 
 from .conftest import BACKEND_DIR, World, wait_for_waiters
+from .migration_support import FORMS_REVISION, historical_downgrade
 from .test_sharing import allow, page, publish
 
 DEPENDENCY_REVISION = "b14988f9832e"
@@ -85,8 +86,8 @@ async def test_dependency_migration_during_living_block_write(
     )
     new_input_id = uuid.uuid4()
     try:
-        if not downgrade:
-            await asyncio.to_thread(command.downgrade, config, DEPENDENCY_PARENT)
+        source = DEPENDENCY_REVISION if downgrade else DEPENDENCY_PARENT
+        await asyncio.to_thread(historical_downgrade, config, source)
 
         async with engine.connect() as worker:
             await worker.execute(text("SET LOCAL statement_timeout = '5s'"))
@@ -115,12 +116,12 @@ async def test_dependency_migration_during_living_block_write(
             )
             assert await connection.scalar(read_view, {"page_id": page_id}) == new_input_id
     finally:
-        await asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def test_dependency_upgrade_retries_view_lock_timeout() -> None:
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, DEPENDENCY_PARENT)
+    await asyncio.to_thread(historical_downgrade, config, DEPENDENCY_PARENT)
 
     try:
         async with engine.connect() as reader:
@@ -142,13 +143,13 @@ async def test_dependency_upgrade_retries_view_lock_timeout() -> None:
                 == DEPENDENCY_REVISION
             )
     finally:
-        await asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def test_dependency_upgrade_attempts_view_lock_once_after_an_earlier_revision() -> None:
     older_revision = "4da178fc5270"
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, older_revision)
+    await asyncio.to_thread(historical_downgrade, config, older_revision)
 
     try:
         async with engine.connect() as reader:
@@ -173,12 +174,12 @@ async def test_dependency_upgrade_attempts_view_lock_once_after_an_earlier_revis
                 == older_revision
             )
     finally:
-        await asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def test_dependency_upgrade_times_out_on_locked_version_stamp() -> None:
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, DEPENDENCY_PARENT)
+    await asyncio.to_thread(historical_downgrade, config, DEPENDENCY_PARENT)
 
     try:
         async with engine.connect() as blocker:
@@ -205,7 +206,7 @@ async def test_dependency_upgrade_times_out_on_locked_version_stamp() -> None:
                 == DEPENDENCY_PARENT
             )
     finally:
-        await asyncio.to_thread(command.upgrade, config, DEPENDENCY_REVISION)
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 @pytest.mark.parametrize("downgrade", [False, True], ids=["upgrade", "downgrade"])
@@ -265,3 +266,9 @@ async def test_tenancy_downgrade_requires_resolving_trash(world: World, kind: st
     async with engine.connect() as connection:
         await connection.run_sync(downgrade)
         await connection.rollback()
+
+
+def test_forms_migration_is_forward_only() -> None:
+    config = Config(BACKEND_DIR / "alembic.ini", output_buffer=StringIO())
+    with pytest.raises(NotImplementedError, match="forward-only"):
+        command.downgrade(config, f"{FORMS_REVISION}:3469ccbc93da", sql=True)

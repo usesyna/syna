@@ -683,6 +683,8 @@ async def create_row(
     before_id: uuid.UUID | None = None,
     after_id: uuid.UUID | None = None,
     full_width: bool | None = None,
+    author_id: uuid.UUID | None = None,
+    public_form_submission: bool = False,
 ) -> uuid.UUID:
     """Create a row; returns its id.
 
@@ -730,6 +732,8 @@ async def create_row(
         parent_id=found.id,
         level_rank=level_rank,
         full_width=full_width,
+        author_id=author_id,
+        anonymous_author=public_form_submission,
     )
     if template is not None:
         await dependencies.inherit(session, found.page, page.id)
@@ -742,7 +746,16 @@ async def create_row(
     number = database.next_number
     database.next_number = number + 1
     stored = {key: value for key, value in raw.items() if not is_empty(value)}
-    session.add(DatabaseRow(id=page.id, values=stored, version=0, position=position, number=number))
+    session.add(
+        DatabaseRow(
+            id=page.id,
+            values=stored,
+            version=0,
+            position=position,
+            number=number,
+            public_form_submission=public_form_submission,
+        )
+    )
     await session.flush()
     await _sync_two_way(session, schema, page.id, {}, stored)
     if body:

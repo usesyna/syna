@@ -4,6 +4,9 @@ import { ListLoading } from '@/components/ListLoading'
 import type { Layout } from '../model/types'
 import { TableView } from '../table/TableView'
 
+const FormView = lazyWithRecovery(() =>
+  import('../forms/FormView').then(({ FormView }) => ({ default: FormView })),
+)
 const BoardView = lazyWithRecovery(() =>
   import('../board/BoardView').then(({ BoardView }) => ({ default: BoardView })),
 )
@@ -42,6 +45,8 @@ export function LayoutBody({
 
 function View({ layout, scroller, chartSettings }: Parameters<typeof LayoutBody>[0]) {
   switch (layout) {
+    case 'form':
+      return <FormView />
     case 'board':
       return <BoardView />
     case 'list':

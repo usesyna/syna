@@ -59,6 +59,7 @@ PHRASES = {
         "comment_thread_opened": "opened a comment thread",
         "comment_thread_resolved": "resolved a comment thread",
         "claude_code_tasks": "reported new tasks from Claude Code",
+        "database_form_submission": "submitted a form",
         "page_verification_expired": "needs to be verified again",
     },
     "it": {
@@ -73,6 +74,7 @@ PHRASES = {
         "comment_thread_opened": "ha aperto un thread di commenti",
         "comment_thread_resolved": "ha risolto un thread di commenti",
         "claude_code_tasks": "ha segnalato nuove attività da Claude Code",
+        "database_form_submission": "ha inviato una risposta al modulo",
         "page_verification_expired": "va verificata di nuovo",
     },
 }
@@ -81,6 +83,7 @@ _TEXT = {
     "en": {
         "someone": "Someone",
         "page_verification": "Page verification expired",
+        "database_form_submission": "New form response",
         "the_page": "The page",
         "default_phrase": "notified you",
         "in": " in {place}",
@@ -104,6 +107,7 @@ _TEXT = {
     "it": {
         "someone": "Qualcuno",
         "page_verification": "Verifica della pagina scaduta",
+        "database_form_submission": "Nuova risposta al modulo",
         "the_page": "La pagina",
         "default_phrase": "ti ha notificato",
         "in": " in {place}",
@@ -335,6 +339,8 @@ def headline(language: str, who: str | None, kind: str, place: str | None) -> st
     where = text["in"].format(place=place) if place else ""
     if kind == "page_verification_expired":
         return text["page_verification"] + where
+    if kind == "database_form_submission":
+        return text[kind] + where
     return f"{who or text['someone']} {_phrase(language, kind)}{where}"
 
 

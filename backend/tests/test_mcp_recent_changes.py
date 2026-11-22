@@ -23,6 +23,7 @@ from syna.workspaces.models import Project, Workspace
 from .conftest import Api, World
 from .database_support import create_database, create_row
 from .mcp_support import Result, call, connect, ok
+from .migration_support import historical_downgrade
 from .search_support import note
 from .test_mcp_conversations import revoke
 from .test_memory_service import Connection
@@ -798,7 +799,7 @@ async def test_recent_changes_rejects_previous_generation_after_sequence_recreat
 
         config = alembic_config()
         try:
-            await asyncio.to_thread(command.downgrade, config, BEFORE_RECENT_CHANGES)
+            await asyncio.to_thread(historical_downgrade, config, BEFORE_RECENT_CHANGES)
         finally:
             await asyncio.to_thread(command.upgrade, config, "head")
 

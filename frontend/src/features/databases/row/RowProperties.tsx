@@ -61,6 +61,9 @@ export function RowProperties({
 
   return (
     <section aria-label={t('row.properties')} className="grid gap-0.5">
+      {row.public_form_submission && (
+        <p className="mb-2 text-xs text-fg-subtle">{t('forms.publicSubmission')}</p>
+      )}
       {shown.map((prop) => (
         <PropertyField
           key={prop.id}

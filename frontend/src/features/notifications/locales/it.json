@@ -133,6 +133,8 @@
     "unreadBody": "Nessuna notifica da leggere. Menzioni e risposte compariranno qui appena arrivano."
   },
   "kinds": {
+    "database_form_submission": "Nuova risposta al modulo",
+    "database_form_submission_place": "Nuova risposta al modulo «{{place}}»",
     "page_verification_expired": "La verifica della tua pagina è scaduta",
     "page_verification_expired_place": "La verifica di «{{place}}» è scaduta",
     "mention": "ti ha menzionato",

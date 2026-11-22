@@ -26,6 +26,7 @@ const row = (id: string, title: string): Row => ({
   updated_at: '2026-11-17T00:00:00Z',
   updated_by_id: null,
   trashed_at: null,
+  public_form_submission: false,
   values: {},
 })
 

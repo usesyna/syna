@@ -146,7 +146,10 @@ async def on_row_update(session: AsyncSession, event: events.Event) -> None:
     for rule in rules:
         if rule.action.get("database_id") != str(event.payload["database_id"]):
             continue
-        if values.get(rule.trigger["property"]) != rule.trigger["to"]:
+        if (
+            rule.trigger["property"] not in values
+            or values[rule.trigger["property"]] != rule.trigger["to"]
+        ):
             continue
         for row_id in event.payload.get("row_ids", [event.target_id]):
             if (
@@ -174,7 +177,10 @@ async def on_workspace_create(session: AsyncSession, event: events.Event) -> Non
 
 events.subscribe(on_memory_event, actions=MEMORY_ACTIONS)
 events.subscribe(on_page_event, actions=["page.change_content"])
-events.subscribe(on_row_update, actions=["database_row.update", "database_row.bulk_update"])
+events.subscribe(
+    on_row_update,
+    actions=["database_row.create", "database_row.update", "database_row.bulk_update"],
+)
 events.subscribe(on_workspace_create, actions=["workspace.create"])
 
 

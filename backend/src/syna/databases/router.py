@@ -39,6 +39,7 @@ from syna.databases.assigned import (
     task_facets,
     task_feed,
 )
+from syna.databases.form_routes import router as form_router
 from syna.databases.models import DatabaseTemplate, DatabaseView
 from syna.databases.properties import Property, Schema
 from syna.databases.query import QuerySpec, query
@@ -119,6 +120,7 @@ async def _conflict_on_deadlock() -> AsyncIterator[None]:
 
 
 router = APIRouter(tags=["databases"], dependencies=[Depends(_conflict_on_deadlock)])
+router.include_router(form_router)
 
 
 def _database(

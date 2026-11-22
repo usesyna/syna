@@ -2843,6 +2843,40 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/database-forms/{view_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read Internal Database Form */
+    get: operations['read_internal_database_form']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/database-forms/{view_id}/submissions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Submit Internal Database Form */
+    post: operations['submit_internal_database_form']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/database-rows/{row_id}': {
     parameters: {
       query?: never
@@ -3101,6 +3135,76 @@ export interface paths {
      * @description The rows the caller can read as CSV, filtered and ordered like the view if one is given.
      */
     get: operations['export_database_csv']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/forms/{view_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Database Form */
+    get: operations['get_database_form']
+    /** Save Database Form */
+    put: operations['save_database_form']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/forms/{view_id}/accepting': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /** Set Database Form Accepting */
+    patch: operations['set_database_form_accepting']
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/forms/{view_id}/public-link': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Publish Database Form Link */
+    post: operations['publish_database_form_link']
+    /** Revoke Database Form Link */
+    delete: operations['revoke_database_form_link']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/forms/{view_id}/public-preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Preview Database Form Link */
+    get: operations['preview_database_form_link']
     put?: never
     post?: never
     delete?: never
@@ -6553,6 +6657,40 @@ export interface paths {
      *     ``whiteboard.level_below_parent``.
      */
     post: operations['create_whiteboard']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/public/forms/{token}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read Public Database Form */
+    get: operations['read_public_database_form']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/public/forms/{token}/submissions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Submit Public Database Form */
+    post: operations['submit_public_database_form']
     delete?: never
     options?: never
     head?: never
@@ -12678,6 +12816,11 @@ export interface components {
        * Format: uuid
        */
       project_id: string
+      /**
+       * Public Form Submission
+       * @default false
+       */
+      public_form_submission: boolean
       role: components['schemas']['Role']
       /** Title */
       title: string
@@ -12760,6 +12903,11 @@ export interface components {
        * Format: uuid
        */
       project_id: string
+      /**
+       * Public Form Submission
+       * @default false
+       */
+      public_form_submission: boolean
       /** Title */
       title: string
       /** Trashed At */
@@ -12857,6 +13005,11 @@ export interface components {
        * Format: uuid
        */
       project_id: string
+      /**
+       * Public Form Submission
+       * @default false
+       */
+      public_form_submission: boolean
       role: components['schemas']['Role']
       /** Title */
       title: string
@@ -13018,7 +13171,8 @@ export interface components {
      * DatabaseViewLayout
      * @enum {string}
      */
-    DatabaseViewLayout: 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart'
+    DatabaseViewLayout:
+      'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart' | 'form'
     /** DatabaseViewMove */
     DatabaseViewMove: {
       /** Before Id */
@@ -13653,6 +13807,174 @@ export interface components {
        * @description The text was cut at the character limit.
        */
       truncated: boolean
+    }
+    /** FormAccepting */
+    FormAccepting: {
+      /** Enabled */
+      enabled: boolean
+    }
+    /** FormChoice */
+    FormChoice: {
+      /** Id */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** FormContent */
+    FormContent: {
+      /** Description */
+      description: string
+      /** Fields */
+      fields: components['schemas']['FormField'][]
+      /** Title */
+      title: string
+    }
+    /** FormEditorState */
+    FormEditorState: {
+      /** Public Active */
+      public_active: boolean
+      /** Public Url */
+      public_url: string | null
+      settings: components['schemas']['FormSettings']
+    }
+    /** FormField */
+    FormField: {
+      /** Choices */
+      choices: components['schemas']['FormChoice'][]
+      /** Default */
+      default: unknown
+      /** Help Text */
+      help_text: string
+      /** Id */
+      id: string
+      /** Label */
+      label: string
+      /** Required */
+      required: boolean
+      type: components['schemas']['PropertyType']
+    }
+    /** FormFieldSettings */
+    FormFieldSettings: {
+      /** Default */
+      default: unknown
+      /**
+       * Help Text
+       * @default
+       */
+      help_text: string
+      /**
+       * Hidden
+       * @default false
+       */
+      hidden: boolean
+      /**
+       * Label
+       * @default
+       */
+      label: string
+      /** Option Ids */
+      option_ids: string[]
+      /** Property Id */
+      property_id: string
+      property_type: components['schemas']['PropertyType']
+      /**
+       * Required
+       * @default false
+       */
+      required: boolean
+    }
+    /** FormFieldSettings */
+    FormFieldSettingsInput: {
+      /** Default */
+      default?: unknown
+      /** Help Text */
+      help_text?: string
+      /** Hidden */
+      hidden?: boolean
+      /** Label */
+      label?: string
+      /** Option Ids */
+      option_ids?: string[]
+      /** Property Id */
+      property_id: string
+      property_type: components['schemas']['PropertyType']
+      /** Required */
+      required?: boolean
+    }
+    /** FormPreview */
+    FormPreview: {
+      /** Digest */
+      digest: string
+      form: components['schemas']['FormContent']
+      /** Level Rank */
+      level_rank: number
+    }
+    /** FormPublish */
+    FormPublish: {
+      /** Confirm */
+      confirm: boolean
+      /** Digest */
+      digest: string
+    }
+    /** FormReceipt */
+    FormReceipt: {
+      /** Confirmation */
+      confirmation: string
+      /** Redirect Url */
+      redirect_url: string | null
+    }
+    /** FormSettings */
+    FormSettings: {
+      /**
+       * Allow Internal
+       * @default false
+       */
+      allow_internal: boolean
+      /**
+       * Confirmation
+       * @default
+       */
+      confirmation: string
+      /**
+       * Description
+       * @default
+       */
+      description: string
+      /**
+       * Enabled
+       * @default false
+       */
+      enabled: boolean
+      /** Fields */
+      fields: components['schemas']['FormFieldSettings'][]
+      /** Notify User Ids */
+      notify_user_ids: string[]
+      /** Redirect Url */
+      redirect_url: string | null
+    }
+    /** FormSettings */
+    FormSettingsInput: {
+      /** Allow Internal */
+      allow_internal?: boolean
+      /** Confirmation */
+      confirmation?: string
+      /** Description */
+      description?: string
+      /** Enabled */
+      enabled?: boolean
+      /** Fields */
+      fields?: components['schemas']['FormFieldSettingsInput'][]
+      /** Notify User Ids */
+      notify_user_ids?: string[]
+      /** Redirect Url */
+      redirect_url?: string | null
+    }
+    /** FormSubmission */
+    FormSubmission: {
+      /** Values */
+      values: {
+        [key: string]: unknown
+      }
     }
     /** GainedProject */
     GainedProject: {
@@ -15052,6 +15374,17 @@ export interface components {
       icon: string
       /** Name */
       name: string
+    }
+    /** InternalFormReceipt */
+    InternalFormReceipt: {
+      /** Confirmation */
+      confirmation: string
+      /** Redirect Url */
+      redirect_url: string | null
+      /** Values */
+      values: {
+        [key: string]: unknown
+      }
     }
     /**
      * InviteAccept
@@ -18252,6 +18585,16 @@ export interface components {
        * @description An image cover served by the link: /public/shares/{token}/attachments/{id}.
        */
       url: string | null
+    }
+    /** PublicForm */
+    PublicForm: {
+      appearance: components['schemas']['PublicAppearance']
+      /** Description */
+      description: string
+      /** Fields */
+      fields: components['schemas']['FormField'][]
+      /** Title */
+      title: string
     }
     /**
      * PublicLinkCreate
@@ -31566,6 +31909,126 @@ export interface operations {
       }
     }
   }
+  read_internal_database_form: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FormContent']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  submit_internal_database_form: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FormSubmission']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InternalFormReceipt']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_database_row: {
     parameters: {
       query?: never
@@ -32481,6 +32944,379 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_database_form: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FormEditorState']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  save_database_form: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FormSettingsInput']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FormEditorState']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_database_form_accepting: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FormAccepting']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FormEditorState']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  publish_database_form_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FormPublish']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FormEditorState']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  revoke_database_form_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_database_form_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FormPreview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -43724,6 +44560,108 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  read_public_database_form: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        token: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PublicForm']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  submit_public_database_form: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        token: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FormSubmission']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FormReceipt']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

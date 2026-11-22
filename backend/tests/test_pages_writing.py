@@ -44,7 +44,7 @@ from .conftest import BACKEND_DIR, PASSWORD, Actor, Api, World
 from .database_support import create_database, create_row
 from .mcp_support import connect as connect_mcp
 from .mcp_support import ok
-from .migration_support import run_migration
+from .migration_support import historical_downgrade, run_migration
 from .search_support import imported, note, run_jobs
 from .test_exports import build, request
 from .test_imports import run_import
@@ -1119,7 +1119,7 @@ async def test_migrate_legacy_answers_and_keep_nested_blocks(world, db):
     db.add(template)
     await db.commit()
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, "c3439d323acf")
+    await asyncio.to_thread(historical_downgrade, config, "c3439d323acf")
     try:
         await db.execute(
             text(
@@ -1201,7 +1201,7 @@ async def test_migration_marks_converted_answers_and_withholds_existing_public_l
     assert copy_revision.status_code == 201, copy_revision.text
 
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, "ee42eb066cd1")
+    await asyncio.to_thread(historical_downgrade, config, "ee42eb066cd1")
     try:
         block_id = uuid.uuid4()
         await db.execute(
@@ -1267,7 +1267,7 @@ async def test_migration_marks_template_snapshots_with_recorded_answer_blocks(wo
     ordinary = await save_template(owner, source, "Ordinary template")
 
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, "ee42eb066cd1")
+    await asyncio.to_thread(historical_downgrade, config, "ee42eb066cd1")
     try:
         await db.execute(
             text(
@@ -1320,7 +1320,7 @@ async def test_migration_protects_previously_converted_legacy_answers(
     if with_insertion_audit:
         await write(owner, ordinary, "Unrelated paragraph.")
     config = Config(BACKEND_DIR / "alembic.ini")
-    await asyncio.to_thread(command.downgrade, config, "ee42eb066cd1")
+    await asyncio.to_thread(historical_downgrade, config, "ee42eb066cd1")
     try:
         workspace_id = uuid.UUID(world.acme)
         if with_insertion_audit:

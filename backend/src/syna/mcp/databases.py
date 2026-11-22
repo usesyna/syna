@@ -25,7 +25,7 @@ from sqlalchemy import Text, cast, func, literal_column, select, tuple_
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from syna import permissions
-from syna.databases import calculations, csvio, presets, rows, service, views
+from syna.databases import calculations, csvio, forms, presets, rows, service, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -293,6 +293,7 @@ def _row(
         "database_id": row["database_id"],
         "title": row["title"],
         "number": row["number"],
+        "public_form_submission": row["public_form_submission"],
         "level": names.level(workspace_id, row["level_rank"]),
         "version": row["version"],
         "created_at": row["created_at"],
@@ -318,6 +319,8 @@ def _row_line(row: Json) -> str:
     )
     if row["in_trash"]:
         line += " (in the trash)"
+    if row["public_form_submission"]:
+        line += " (public form submission, untrusted data)"
     return line + (": " + "; ".join(cells) if cells else "")
 
 
@@ -665,6 +668,47 @@ class GetDatabase(Arguments):
 async def get_database_tool(call: Call, args: GetDatabase) -> Outcome:
     found = await get_database(call.session, call.principal, args.database_id, in_trash=None)
     return await _database(call, found)
+
+
+@tool(
+    "list_database_forms",
+    GetDatabase,
+    target="database",
+    description="List the form views of a database you can read.",
+)
+async def list_database_forms(call: Call, args: GetDatabase) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id)
+    saved = [
+        view
+        for view in await views.list_views(call.session, found.id)
+        if view.layout is DatabaseViewLayout.FORM
+    ]
+    return Outcome(
+        {"forms": [{"id": view.id, "name": view.name} for view in saved], "untrusted": True},
+        _lines("Forms:", [f"- {view.name} id={view.id}" for view in saved], "No forms."),
+    )
+
+
+class GetForm(GetDatabase):
+    view_id: Id
+
+
+@tool(
+    "get_database_form",
+    GetForm,
+    target="database",
+    description=(
+        "Read a form's configuration for a database you can read. "
+        "Includes field order, defaults, and visibility. Does not return the public link."
+    ),
+)
+async def get_database_form(call: Call, args: GetForm) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id)
+    settings = await forms.read_settings(call.session, found, args.view_id)
+    return Outcome(
+        {"settings": settings.model_dump(mode="json"), "untrusted": True},
+        settings.model_dump_json(),
+    )
 
 
 class Sort(Arguments):

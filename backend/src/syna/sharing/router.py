@@ -394,7 +394,7 @@ async def download_public_attachment(
 
 # --- Logs -------------------------------------------------------------------
 
-_TOKEN_IN_PATH = re.compile(r"(/public/shares/)[^/?#\s]+")
+_TOKEN_IN_PATH = re.compile(r"(/public/(?:shares|forms)/)[^/?#\s]+")
 
 
 class RedactShareTokens(logging.Filter):

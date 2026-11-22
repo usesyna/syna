@@ -960,6 +960,7 @@ def row_json(row: RowData, cells: dict[str, Any]) -> dict[str, Any]:
         "updated_at": row.updated_at,
         "updated_by_id": row.updated_by_id,
         "trashed_at": row.trashed_at,
+        "public_form_submission": row.public_form_submission,
         "values": cells,
     }
 

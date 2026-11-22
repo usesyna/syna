@@ -552,15 +552,19 @@ function DatabaseView({
               />
               <div className="px-4 sm:px-12">
                 <ViewTabs view={view} onSelect={selectView} />
-                <Toolbar
-                  chartSettings={{
-                    open: chartSettingsOpen,
-                    onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
-                  }}
-                />
-                <ViewRepairNotice key={view.id} />
-                <AdhocBar />
-                <IndexingNote databaseId={database.id} />
+                {view.layout !== 'form' && (
+                  <>
+                    <Toolbar
+                      chartSettings={{
+                        open: chartSettingsOpen,
+                        onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
+                      }}
+                    />
+                    <ViewRepairNotice key={view.id} />
+                    <AdhocBar />
+                    <IndexingNote databaseId={database.id} />
+                  </>
+                )}
               </div>
             </div>
             <div className={cn('mx-auto pb-24 sm:px-12', column)}>
