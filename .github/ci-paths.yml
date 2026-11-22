@@ -13,6 +13,8 @@ backend:
   - '.github/backend-test-durations.json'
   - '.github/scripts/smoke_image.sh'
   - 'backend/**'
+  - 'frontend/package.json'
+  - 'frontend/pnpm-lock.yaml'
   - 'packages/**'
   - 'connectors/**'
 frontend:

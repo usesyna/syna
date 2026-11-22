@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from syna.icons import Icon
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryKind
 from syna.memory.schemas import RelatedItem
@@ -15,7 +16,7 @@ from syna.pages.models import (
     VerificationState,
 )
 from syna.workspaces.models import Role
-from syna.workspaces.schemas import ContentMoveChange, Icon, ProjectPageDisplay, VerificationDays
+from syna.workspaces.schemas import ContentMoveChange, ProjectPageDisplay, VerificationDays
 
 CoverToken = Literal["pine", "rose", "ochre", "indigo", "clay", "slate"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]

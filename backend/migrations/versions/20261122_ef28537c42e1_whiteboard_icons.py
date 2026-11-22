@@ -17,5 +17,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Keep icons when rolling back to an application version that ignores the column.
-    pass
+    op.drop_column("whiteboards", "icon")

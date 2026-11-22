@@ -26,6 +26,7 @@ from .database_support import create_database, create_row
 from .messaging import create_channel, post
 from .migration_support import FORMS_REVISION, historical_downgrade, run_migration
 from .test_sharing import allow, page, publish
+from .test_whiteboards import create as create_whiteboard
 
 DEPENDENCY_REVISION = "b14988f9832e"
 DEPENDENCY_PARENT = "293f75cd8af6"
@@ -415,6 +416,33 @@ async def test_forms_migration_downgrades_without_losing_ordinary_rows(world: Wo
                 await connection.execute(text("UPDATE database_views SET layout = 'form'"))
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_whiteboard_icon_downgrade_drops_the_column(world: World) -> None:
+    board = await create_whiteboard(world.owner, world.general, "Roadmap", icon="🚀")
+    config = Config(BACKEND_DIR / "alembic.ini")
+    previous = "73a8da5c18b4"
+    try:
+        await asyncio.to_thread(command.downgrade, config, previous)
+        async with engine.connect() as connection:
+            assert (
+                await connection.scalar(text("SELECT version_num FROM alembic_version")) == previous
+            )
+            assert not await connection.scalar(
+                text("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = current_schema() AND table_name = 'whiteboards'
+                        AND column_name = 'icon'
+                    )
+                    """)
+            )
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    restored = await world.owner.client.get(f"/whiteboards/{board['id']}")
+    assert restored.status_code == 200, restored.text
+    assert (restored.json()["title"], restored.json()["icon"]) == ("Roadmap", None)
 
 
 @pytest.mark.parametrize("retained", ["form view", "public submission provenance"])

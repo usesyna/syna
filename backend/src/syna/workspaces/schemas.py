@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
 
+from syna.icons import Icon
 from syna.permissions import UNLIMITED_CLEARANCE
 from syna.workspaces.models import (
     FactReviewMode,
@@ -15,7 +16,6 @@ from syna.workspaces.models import (
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=63)]
-Icon = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 ClearanceRank = Annotated[

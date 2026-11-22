@@ -167,6 +167,12 @@ jobs:
           done
           exit 1
       - run: uv sync --locked
+      - name: Install the emoji data used by the picker
+        run: |
+          version=$(node -p "require('./frontend/package.json').dependencies['emojibase-data']")
+          archive=$(npm pack --silent --pack-destination "$RUNNER_TEMP" "emojibase-data@$version")
+          mkdir -p frontend/node_modules/emojibase-data
+          tar -xf "$RUNNER_TEMP/$archive" --strip-components=1 -C frontend/node_modules/emojibase-data
       - name: Tests of this shard
         env:
           # pg_dump and pg_restore of the server's version, for the backup tests.
