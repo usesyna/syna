@@ -6331,6 +6331,46 @@ export interface paths {
     patch: operations['update_project']
     trace?: never
   }
+  '/api/v1/projects/{project_id}/activity': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Project Activity
+     * @description Count readable pages updated and facts verified over the last seven days.
+     */
+    get: operations['project_activity']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/activity/{kind}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Project Activity Items
+     * @description List the readable items behind an activity count, most recent first.
+     */
+    get: operations['project_activity_items']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/ask/suggestions': {
     parameters: {
       query?: never
@@ -8870,6 +8910,30 @@ export interface components {
       input?: {
         [key: string]: unknown
       }
+    }
+    /** ActivityItem */
+    ActivityItem: {
+      /**
+       * Activity At
+       * Format: date-time
+       */
+      activity_at: string
+      /** Excerpt */
+      excerpt: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string | null
+    }
+    /** ActivityItems */
+    ActivityItems: {
+      /** Items */
+      items: components['schemas']['ActivityItem'][]
+      /** Next Offset */
+      next_offset: number | null
     }
     /**
      * AdminConfirmation
@@ -18422,6 +18486,13 @@ export interface components {
        * @description Size of the interface text, in percent of the default.
        */
       text_size?: (90 | 100 | 110 | 125) | null
+    }
+    /** ProjectActivity */
+    ProjectActivity: {
+      /** Facts Verified */
+      facts_verified: number
+      /** Pages Updated */
+      pages_updated: number
     }
     /** ProjectCreate */
     ProjectCreate: {
@@ -43635,6 +43706,126 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  project_activity: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ProjectActivity']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  project_activity_items: {
+    parameters: {
+      query?: {
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        kind: 'pages' | 'facts'
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ActivityItems']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

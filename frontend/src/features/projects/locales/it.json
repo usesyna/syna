@@ -31,6 +31,22 @@
     "ask": "Chiedi a Syna",
     "askAbout": "Chiedi su questo progetto"
   },
+  "activity": {
+    "period": "Ultimi 7 giorni",
+    "empty": "Nessuna modifica recente",
+    "pagesCount_one": "{{formatted}} pagina aggiornata",
+    "pagesCount_other": "{{formatted}} pagine aggiornate",
+    "factsCount_one": "{{formatted}} fatto verificato",
+    "factsCount_other": "{{formatted}} fatti verificati",
+    "pagesTitle": "Pagine aggiornate",
+    "factsTitle": "Fatti verificati",
+    "pagesEmpty": "Nessuna pagina aggiornata negli ultimi 7 giorni.",
+    "factsEmpty": "Nessun fatto verificato negli ultimi 7 giorni.",
+    "loading": "Caricamento delle attività recenti",
+    "error": "Impossibile caricare le attività recenti.",
+    "previous": "Indietro",
+    "next": "Avanti"
+  },
   "tabs": {
     "site": "Sito",
     "projectLabel": "Sezioni di {{name}}",

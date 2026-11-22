@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, select
 
@@ -21,7 +21,7 @@ from syna.permissions import (
     require_project_role,
     require_workspace_role,
 )
-from syna.workspaces import service
+from syna.workspaces import activity, service
 from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.schemas import (
     ProjectCreate,
@@ -192,6 +192,32 @@ async def create_project(
 async def get_project(access: AsProjectMember, session: SessionDep) -> ProjectOut:
     project = await session.get_one(Project, access.project_id)
     return service.project_out(project, access.role)
+
+
+@router.get("/projects/{project_id}/activity", responses=responses(404))
+async def project_activity(
+    access: AsProjectMember, principal: PrincipalDep, session: SessionDep, response: Response
+) -> activity.ProjectActivity:
+    """Count readable pages updated and facts verified over the last seven days."""
+    response.headers["Cache-Control"] = "no-store"
+    return await activity.summary(session, principal, access.project_id)
+
+
+@router.get("/projects/{project_id}/activity/{kind}", responses=responses(404))
+async def project_activity_items(
+    kind: activity.ActivityKind,
+    access: AsProjectMember,
+    principal: PrincipalDep,
+    session: SessionDep,
+    response: Response,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> activity.ActivityItems:
+    """List the readable items behind an activity count, most recent first."""
+    response.headers["Cache-Control"] = "no-store"
+    return await activity.details(
+        session, principal, access.project_id, kind, limit=limit, offset=offset
+    )
 
 
 @router.patch("/projects/{project_id}", responses=responses(409))

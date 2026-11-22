@@ -174,6 +174,8 @@ it('refreshes conversations independently and drops access-dependent data before
       ['inbox', 'me', 'counts'],
       ['notifications', 'counts'],
       ['project-directory', 'me'],
+      ['project-activity', 'handbook'],
+      ['project-activity', 'handbook', 'pages', 0],
     ]
     const projects = ['workspaces', '0', 'projects']
     const contents = { workspace_id: '0', project_scope_changed: false }

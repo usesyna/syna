@@ -31,6 +31,22 @@
     "ask": "Ask Syna",
     "askAbout": "Ask about this project"
   },
+  "activity": {
+    "period": "Last 7 days",
+    "empty": "No recent changes",
+    "pagesCount_one": "{{formatted}} page updated",
+    "pagesCount_other": "{{formatted}} pages updated",
+    "factsCount_one": "{{formatted}} fact verified",
+    "factsCount_other": "{{formatted}} facts verified",
+    "pagesTitle": "Updated pages",
+    "factsTitle": "Verified facts",
+    "pagesEmpty": "No pages updated in the last 7 days.",
+    "factsEmpty": "No facts verified in the last 7 days.",
+    "loading": "Loading recent activity",
+    "error": "Could not load recent activity.",
+    "previous": "Previous",
+    "next": "Next"
+  },
   "tabs": {
     "site": "Site",
     "projectLabel": "Sections of {{name}}",

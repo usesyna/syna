@@ -11,6 +11,7 @@ import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/
 import { creatableScopes } from '@/features/sources/access'
 import { sourcePaths } from '@/features/sources/paths'
 import { paths } from '@/lib/paths'
+import { ProjectActivity } from './ProjectActivity'
 import { useProjectScope } from './scope'
 
 /** The Overview tab of a project: its pages and boards, and how content gets in. */
@@ -39,6 +40,12 @@ export function ProjectHomePage() {
           <p className="mb-8 max-w-(--measure) text-fg-muted">{t('home.default')}</p>
         ) : null}
 
+        <ProjectActivity
+          key={project.id}
+          projectId={project.id}
+          projectSlug={project.slug}
+          workspaceSlug={workspace.slug}
+        />
         <ProjectPages
           workspace={workspace}
           project={project}

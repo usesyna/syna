@@ -149,6 +149,7 @@ export function useSidebarContents(
       ['tasks'],
       ['memory'],
       ['project-directory'],
+      ['project-activity'],
       ['sidebar', 'contents'],
       ['favourites'],
       notificationKeys.counts,
