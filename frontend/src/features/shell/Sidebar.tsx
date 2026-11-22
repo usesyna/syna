@@ -313,11 +313,15 @@ export function Sidebar({
         </button>
         {unified && workspace.id !== 'all' && (
           <button
-            className="flex items-center justify-between rounded-sm bg-glass-selected px-2 py-1 text-xs text-secondary-text"
+            className="flex min-w-0 items-center gap-2 rounded-sm bg-glass-selected px-2 py-1 text-xs whitespace-nowrap text-secondary-text"
             onClick={() => onWorkspaceSelect?.('all')}
           >
-            <span>{tSidebar('solo', { name: workspace.name })}</span>
-            {tSidebar('allSpaces')} <Kbd>⌥0</Kbd>
+            <span className="min-w-0 flex-1 truncate text-left">
+              {tSidebar('solo', { name: workspace.name })}
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              {tSidebar('allSpaces')} <Kbd>⌥0</Kbd>
+            </span>
           </button>
         )}
       </div>
