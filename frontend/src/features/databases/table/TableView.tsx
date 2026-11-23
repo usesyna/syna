@@ -154,7 +154,13 @@ function widthOf(prop: Property, widths: Record<string, number>): number {
 }
 
 /** The table layout: a spreadsheet of the rows, edited in place, read from the keyboard. */
-export function TableView({ scroller }: { scroller: HTMLElement | null }) {
+export function TableView({
+  scroller,
+  horizontalScroller = scroller,
+}: {
+  scroller: HTMLElement | null
+  horizontalScroller?: HTMLElement | null
+}) {
   const { t } = useTranslation('databases')
   const context = useDatabaseContext()
   const { database, canEdit, actions, cells, me } = context
@@ -243,6 +249,26 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
 
   // --- Columns ---------------------------------------------------------------
 
+  const [viewportWidth, setViewportWidth] = useState(0)
+  useLayoutEffect(() => {
+    if (!horizontalScroller) return
+    const measure = () => setViewportWidth(horizontalScroller.clientWidth)
+    measure()
+    // A width change can rewrap rows and resize the viewport itself.
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    })
+    observer.observe(horizontalScroller)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [horizontalScroller])
+  // Leave room to see the scrolling cells beside the pinned title in narrow views.
+  const titleWidthLimit =
+    viewportWidth > 0 ? Math.max(1, Math.floor(((viewportWidth - GUTTER) * 2) / 3)) : Infinity
   const [liveWidths, setLiveWidths] = useState<Record<string, number>>({})
   const columns = useMemo(() => {
     const widths = { ...config.property_widths, ...liveWidths }
@@ -250,11 +276,15 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     return visible.map((prop) => {
       const lineLimit = columnWrapLimit(config, prop)
       const wraps = lineLimit === undefined ? config.wrap_cells : lineLimit !== 1
-      const column = { prop, width: widthOf(prop, widths), left, wraps, lineLimit }
+      const width = Math.min(
+        widthOf(prop, widths),
+        prop.type === 'title' ? titleWidthLimit : Infinity,
+      )
+      const column = { prop, width, left, wraps, lineLimit }
       left += column.width
       return column
     })
-  }, [visible, config, liveWidths])
+  }, [visible, config, liveWidths, titleWidthLimit])
   const wrappedColumns = columns.filter((column) => column.wraps)
   const variableHeight = wrappedColumns.length > 0
   const columnsRef = useRef(columns)
@@ -288,6 +318,27 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const pressedCell = useRef<CellPos | null>(null)
 
   // --- Virtual rows (flat) ---------------------------------------------------
+
+  useLayoutEffect(() => {
+    const header = headerRef.current
+    if (!header || !scroller || !horizontalScroller || scroller === horizontalScroller) return
+    // Sticky positioning uses the table's horizontal viewport. Follow the page's
+    // vertical scroll while keeping the header bounded by the bottom of the grid.
+    const positionHeader = () => {
+      const top = scroller.getBoundingClientRect().top + scroller.clientTop
+      header.style.top = `${Math.max(0, top - horizontalScroller.getBoundingClientRect().top)}px`
+    }
+    positionHeader()
+    scroller.addEventListener('scroll', positionHeader, { passive: true })
+    const observer = new ResizeObserver(positionHeader)
+    observer.observe(scroller.firstElementChild ?? scroller)
+    observer.observe(horizontalScroller)
+    return () => {
+      scroller.removeEventListener('scroll', positionHeader)
+      observer.disconnect()
+      header.style.removeProperty('top')
+    }
+  }, [scroller, horizontalScroller])
 
   const [scrollMargin, setScrollMargin] = useState(0)
   useLayoutEffect(() => {
@@ -334,7 +385,10 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   // Mounted rows resize automatically. When a saved column layout changes, discard heights
   // from offscreen rows and immediately remeasure the mounted ones in the new layout.
   const rowLayout = wrappedColumns
-    .map(({ prop, lineLimit }) => `${prop.id}:${widthOf(prop, saved.property_widths)}:${lineLimit}`)
+    .map(({ prop, lineLimit }) => {
+      const width = widthOf(prop, saved.property_widths)
+      return `${prop.id}:${prop.type === 'title' ? Math.min(width, titleWidthLimit) : width}:${lineLimit}`
+    })
     .join(',')
   const indexOfRow = useEffectEvent((id: string, index: number) =>
     flatRows[index]?.id === id ? index : flatRows.findIndex((row) => row.id === id),
@@ -419,15 +473,16 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }
       const column = columnsRef.current[pos.col]
-      if (!scroller || !column || pos.col === 0) return
+      if (!horizontalScroller || !column || pos.col === 0) return
       const pinned = GUTTER + (columnsRef.current[0]?.width ?? 0)
       const left = column.left
       const right = left + column.width
-      if (left - scroller.scrollLeft < pinned) scroller.scrollLeft = left - pinned
-      else if (right - scroller.scrollLeft > scroller.clientWidth)
-        scroller.scrollLeft = right - scroller.clientWidth
+      if (left - horizontalScroller.scrollLeft < pinned)
+        horizontalScroller.scrollLeft = left - pinned
+      else if (right - horizontalScroller.scrollLeft > horizontalScroller.clientWidth)
+        horizontalScroller.scrollLeft = right - horizontalScroller.clientWidth
     },
-    [grouped, virtualizer, scroller, database.id],
+    [grouped, virtualizer, horizontalScroller, database.id],
   )
 
   useLayoutEffect(() => {
@@ -753,7 +808,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     },
     [history, write, focusGrid, replayHistory, show, t],
   )
-  const fill = useFillDrag(store, gridRef, scroller, applyFill)
+  const fill = useFillDrag(store, gridRef, scroller, horizontalScroller, applyFill)
   const onFillDown = useCallback(
     (event: PointerEvent) => {
       if (!history.busy) {
@@ -1688,7 +1743,11 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                 type="button"
                 onClick={() => void addRow()}
                 className="sticky left-0 flex h-9 w-full max-w-[min(100%,var(--add-width))] cursor-pointer items-center gap-2 border-b border-border pl-3 text-sm text-fg-subtle transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg"
-                style={{ '--add-width': `${scroller?.clientWidth ?? 800}px` } as CSSProperties}
+                style={
+                  {
+                    '--add-width': `${viewportWidth || 800}px`,
+                  } as CSSProperties
+                }
               >
                 <Plus aria-hidden className="size-3.5" />
                 {t('rows.new')}

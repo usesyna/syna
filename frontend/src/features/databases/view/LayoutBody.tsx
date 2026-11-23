@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { ListLoading } from '@/components/ListLoading'
 import type { Layout } from '../model/types'
@@ -30,20 +30,33 @@ const TimelineView = lazyWithRecovery(() =>
 export function LayoutBody({
   layout,
   scroller,
+  scrollWithPage,
   chartSettings,
 }: {
   layout: Layout
   scroller: HTMLElement | null
+  scrollWithPage?: boolean
   chartSettings?: { open: boolean; onClose: () => void; embedded?: boolean }
 }) {
   return (
     <Suspense fallback={<ListLoading className="px-6" />}>
-      <View layout={layout} scroller={scroller} chartSettings={chartSettings} />
+      <View
+        layout={layout}
+        scroller={scroller}
+        scrollWithPage={scrollWithPage}
+        chartSettings={chartSettings}
+      />
     </Suspense>
   )
 }
 
-function View({ layout, scroller, chartSettings }: Parameters<typeof LayoutBody>[0]) {
+function View({
+  layout,
+  scroller,
+  scrollWithPage,
+  chartSettings,
+}: Parameters<typeof LayoutBody>[0]) {
+  const [tableScroller, setTableScroller] = useState<HTMLDivElement | null>(null)
   switch (layout) {
     case 'form':
       return <FormView />
@@ -60,6 +73,16 @@ function View({ layout, scroller, chartSettings }: Parameters<typeof LayoutBody>
     case 'timeline':
       return <TimelineView />
     default:
-      return <TableView scroller={scroller} />
+      return scrollWithPage ? (
+        <div
+          ref={setTableScroller}
+          className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          data-database-table-scroller=""
+        >
+          <TableView scroller={scroller} horizontalScroller={tableScroller} />
+        </div>
+      ) : (
+        <TableView scroller={scroller} />
+      )
   }
 }

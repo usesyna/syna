@@ -12,6 +12,7 @@ export function useFillDrag(
   store: GridStore,
   grid: RefObject<HTMLDivElement | null>,
   scroller: HTMLElement | null,
+  horizontalScroller: HTMLElement | null,
   apply: (plan: ReturnType<typeof planFill>) => void,
 ) {
   const stop = useRef<(() => void) | null>(null)
@@ -65,15 +66,18 @@ export function useFillDrag(
       }
 
       const trackScroll = () => {
-        const box = scroller?.getBoundingClientRect()
-        if (box && scroller) {
+        if (scroller && horizontalScroller) {
+          const box = scroller.getBoundingClientRect()
+          const horizontalBox =
+            scroller === horizontalScroller ? box : horizontalScroller.getBoundingClientRect()
           const inset = 28
-          const dx = x < box.left + inset ? -14 : x > box.right - inset ? 14 : 0
+          const dx = x < horizontalBox.left + inset ? -14 : x > horizontalBox.right - inset ? 14 : 0
           const dy = y < box.top + inset ? -14 : y > box.bottom - inset ? 14 : 0
-          const beforeX = scroller.scrollLeft
+          const beforeX = horizontalScroller.scrollLeft
           const beforeY = scroller.scrollTop
-          if (dx || dy) scroller.scrollBy(dx, dy)
-          if (scroller.scrollLeft !== beforeX || scroller.scrollTop !== beforeY) show()
+          if (dx) horizontalScroller.scrollLeft += dx
+          if (dy) scroller.scrollTop += dy
+          if (horizontalScroller.scrollLeft !== beforeX || scroller.scrollTop !== beforeY) show()
         }
         frame = requestAnimationFrame(trackScroll)
       }
@@ -143,6 +147,6 @@ export function useFillDrag(
       show()
       frame = requestAnimationFrame(trackScroll)
     },
-    [store, grid, scroller, apply],
+    [store, grid, scroller, horizontalScroller, apply],
   )
 }

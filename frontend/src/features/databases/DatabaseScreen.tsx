@@ -585,7 +585,7 @@ function DatabaseView({
 
           <div
             ref={setScroller}
-            className="relative h-full overflow-auto overscroll-x-contain"
+            className="relative h-full min-w-0 overflow-x-hidden overflow-y-auto"
             data-database-scroller=""
             data-undo-scope={databaseUndoScope(database.id)}
           >
@@ -603,7 +603,7 @@ function DatabaseView({
               </Suspense>
             ) : (
               <>
-                <div className={cn('sticky left-0 mx-auto w-full', column)}>
+                <div className={cn('mx-auto w-full', column)}>
                   <Header
                     database={database}
                     canEdit={canEdit}
@@ -659,7 +659,7 @@ function DatabaseView({
                     )}
                   </div>
                 </div>
-                <div className={cn('mx-auto pb-24 sm:px-12', column)}>
+                <div className={cn('mx-auto w-full min-w-0 pb-24 sm:px-12', column)}>
                   <RowNavigationContext.Provider value={reportRows}>
                     <RevealRowContext.Provider value={revealRequest}>
                       <OpenRowContext.Provider value={rowMode === 'side' ? openRowId : null}>
@@ -668,6 +668,7 @@ function DatabaseView({
                         >
                           <LayoutBody
                             scroller={scroller}
+                            scrollWithPage
                             layout={view.layout}
                             chartSettings={{ open: chartSettingsOpen, onClose: closeChartSettings }}
                           />
@@ -675,7 +676,7 @@ function DatabaseView({
                       </OpenRowContext.Provider>
                     </RevealRowContext.Provider>
                   </RowNavigationContext.Provider>
-                  <div className="sticky left-0 px-4 sm:px-0">
+                  <div className="px-4 sm:px-0">
                     <PageSections workspace={workspace} page={page} />
                   </div>
                 </div>
@@ -820,7 +821,7 @@ function Header({
           className="block w-full bg-transparent font-display text-3xl leading-tight font-bold tracking-display text-fg caret-accent outline-none placeholder:text-fg-disabled sm:text-4xl"
         />
       ) : (
-        <h1 className="font-display text-3xl leading-tight font-bold tracking-display sm:text-4xl">
+        <h1 className="font-display text-3xl leading-tight font-bold tracking-display wrap-anywhere sm:text-4xl">
           {database.title || <span className="text-fg-subtle">{t('untitled')}</span>}
         </h1>
       )}
@@ -837,7 +838,7 @@ function Header({
           className="mt-2 block w-full max-w-(--measure) resize-none bg-transparent text-md leading-normal text-fg-muted caret-accent outline-none placeholder:text-fg-disabled"
         />
       ) : database.description ? (
-        <p className="mt-2 max-w-(--measure) text-md leading-normal whitespace-pre-wrap text-fg-muted">
+        <p className="mt-2 max-w-(--measure) text-md leading-normal wrap-anywhere whitespace-pre-wrap text-fg-muted">
           {database.description}
         </p>
       ) : null}

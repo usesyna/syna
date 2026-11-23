@@ -135,6 +135,130 @@ test.afterAll(async () => {
   await adaContext?.close()
 })
 
+test('a wide table scrolls independently of the database page and its sub-pages', async () => {
+  const database = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    {
+      title: 'Exam results',
+      properties: Array.from({ length: 8 }, (_, index) => ({
+        name: `Exam ${index + 1}`,
+        type: 'text',
+      })),
+    },
+  )
+  await json(adaContext.request, 'post', `/api/v1/databases/${database.id}/rows`, {
+    title: 'First result',
+  })
+
+  const pageScroller = page.locator('[data-database-scroller]')
+  const tableScroller = page.locator('[data-database-table-scroller]')
+  const title = pageScroller.locator('[data-field="title"]')
+  const subpages = pageScroller.getByRole('region', { name: /Sub-pages/ })
+  const pinned = cell(page, 'First result', 0)
+  const scrolling = cell(page, 'First result', 1)
+  const left = (locator: Locator) =>
+    locator.evaluate((element) => element.getBoundingClientRect().left)
+  const viewport = page.viewportSize()!
+
+  try {
+    for (const [fullWidth, width] of [
+      [false, 1600],
+      [true, 1600],
+      [true, 390],
+    ] as const) {
+      await test.step(`full width ${fullWidth}, viewport ${width}px`, async () => {
+        await page.setViewportSize({ ...viewport, width })
+        await json(adaContext.request, 'patch', `/api/v1/pages/${database.id}`, {
+          full_width: fullWidth,
+          show_subpages: true,
+        })
+        await page.goto(`${projectPath}/pages/${database.id}`)
+        await expect(subpages.getByRole('link', { name: 'First result' })).toBeVisible()
+        await expect(pinned).toBeInViewport()
+        const initial = await Promise.all([title, subpages, pinned, scrolling].map(left))
+
+        const bounds = (await tableScroller.boundingBox())!
+        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 16)
+        await page.mouse.wheel(220, 0)
+        await expect
+          .poll(() => tableScroller.evaluate((element) => element.scrollLeft))
+          .toBeGreaterThan(0)
+        await expect.poll(() => left(scrolling)).toBeLessThan(initial[3]!)
+
+        expect(await page.evaluate(() => window.scrollX)).toBe(0)
+        expect(
+          await pageScroller.evaluate((element) => ({
+            left: element.scrollLeft,
+            overflow: element.scrollWidth - element.clientWidth,
+          })),
+        ).toEqual({ left: 0, overflow: 0 })
+        for (const [index, locator] of [title, subpages, pinned].entries()) {
+          expect(await left(locator)).toBeCloseTo(initial[index]!, 0)
+        }
+      })
+    }
+  } finally {
+    await page.setViewportSize(viewport)
+  }
+})
+
+test('an inline table scrolls independently of its document on desktop and phone', async () => {
+  const doc = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/pages`,
+    { title: 'Exam notes' },
+  )
+  const url = `${projectPath}/pages/${doc.id}`
+  await page.goto(url)
+  const editor = page.locator('.bn-editor')
+  await expect(editor).toHaveAttribute('contenteditable', 'true')
+  await editor.locator('.bn-inline-content').first().click()
+  await page.keyboard.type('/database')
+  await page.getByRole('option', { name: /Database – inline/ }).click()
+  const embed = editor.locator('[data-content-type="databaseView"]')
+  await expect(embed.getByRole('tab', { name: 'Table' })).toBeVisible()
+  const id = await embed.getAttribute('data-database-id')
+  for (let column = 1; column <= 5; column++) {
+    await json(adaContext.request, 'post', `/api/v1/databases/${id}/properties`, {
+      name: `Exam ${column}`,
+      type: 'text',
+    })
+  }
+
+  const tableScroller = embed.locator('[data-embed-scroller]')
+  const viewport = page.viewportSize()!
+  try {
+    for (const [fullWidth, width] of [
+      [false, 1600],
+      [true, 1600],
+      [true, 390],
+    ] as const) {
+      await page.setViewportSize({ ...viewport, width })
+      await json(adaContext.request, 'patch', `/api/v1/pages/${doc.id}`, { full_width: fullWidth })
+      await page.goto(url)
+      await expect(embed.getByRole('columnheader', { name: 'Exam 5' })).toBeVisible()
+      const bounds = (await tableScroller.boundingBox())!
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 16)
+      await page.mouse.wheel(220, 0)
+      await expect
+        .poll(() => tableScroller.evaluate((element) => element.scrollLeft))
+        .toBeGreaterThan(0)
+      expect(
+        await page.locator('main').evaluate((element) => ({
+          left: element.scrollLeft,
+          overflow: element.scrollWidth - element.clientWidth,
+        })),
+      ).toEqual({ left: 0, overflow: 0 })
+      expect(await page.evaluate(() => window.scrollX)).toBe(0)
+    }
+  } finally {
+    await page.setViewportSize(viewport)
+  }
+})
+
 test('Sub-pages shows readable chips and creates a child at the row level', async ({ browser }) => {
   const database = await json<{ id: string }>(
     adaContext.request,
@@ -1069,6 +1193,11 @@ test('several thousand rows scroll without the page growing', async () => {
 
   // Scroll through the whole table: rows come in as needed, the DOM stays small.
   const scroller = page.locator('[data-database-scroller]')
+  const headerTop = () =>
+    rendered.first().evaluate((element) => element.getBoundingClientRect().top)
+  await scroller.evaluate((element) => element.scrollTo(0, element.clientHeight))
+  await expect.poll(headerTop).toBeCloseTo((await scroller.boundingBox())!.y, 0)
+  await scroller.evaluate((element) => element.scrollTo(0, 0))
   for (let step = 0; step < 12; step += 1) {
     await scroller.evaluate((element) => element.scrollBy(0, element.scrollHeight / 10))
     await page.waitForTimeout(150)

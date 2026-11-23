@@ -192,7 +192,7 @@ function DatabaseEmbed(props: EmbedProps) {
   return (
     <div
       ref={ref}
-      className="syna-embed w-full py-1"
+      className="syna-embed w-full min-w-0 max-w-full py-1"
       data-embed="database"
       contentEditable={false}
       suppressContentEditableWarning
@@ -598,7 +598,10 @@ export function EmbeddedView({
             ) : null}
             <div
               ref={setScroller}
-              className={cn('relative min-w-0 overscroll-x-contain', scrollClasses(view.layout))}
+              className={cn(
+                'relative w-full min-w-0 overscroll-x-contain',
+                scrollClasses(view.layout),
+              )}
               data-embed-scroller=""
             >
               <RowNavigationContext.Provider value={reportRows}>
