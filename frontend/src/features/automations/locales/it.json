@@ -263,6 +263,7 @@
     "repeated_failures": "Si è fermata dopo diversi errori di fila.",
     "block_removed": "Il blocco che teneva aggiornato è stato tolto dalla pagina.",
     "project_merged": "Un progetto su cui la regola filtrava è stato spostato dentro un altro progetto, quindi ora la regola copre tutto quel progetto. Controllala prima di riprenderla.",
+    "project_workspace_moved": "Controlla questa regola dopo lo spostamento del progetto in un altro spazio.",
     "database_moved": "Il database è stato spostato in un altro progetto. Aggiorna la configurazione della regola prima di riprenderla.",
     "unknown": "È in pausa."
   },

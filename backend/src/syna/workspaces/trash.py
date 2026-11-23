@@ -116,7 +116,12 @@ def _not_found() -> ApiError:
 
 
 async def _authorize(
-    session: AsyncSession, principal: permissions.Principal, kind: TrashKind, target_id: uuid.UUID
+    session: AsyncSession,
+    principal: permissions.Principal,
+    kind: TrashKind,
+    target_id: uuid.UUID,
+    *,
+    project_workspace_role: Role = Role.OWNER,
 ) -> None:
     permissions.ensure_browser_session(principal)
     if kind == "workspace":
@@ -124,7 +129,7 @@ async def _authorize(
     else:
         project = await permissions.require_project_access(session, principal, target_id)
         await permissions.require_workspace_access(
-            session, principal, project.workspace_id, Role.OWNER
+            session, principal, project.workspace_id, project_workspace_role
         )
 
 
@@ -135,8 +140,11 @@ async def _active_target(
     target_id: uuid.UUID,
     *,
     lock: bool = False,
+    project_workspace_role: Role = Role.OWNER,
 ) -> Target:
-    await _authorize(session, principal, kind, target_id)
+    await _authorize(
+        session, principal, kind, target_id, project_workspace_role=project_workspace_role
+    )
     model = _model(kind)
     stmt = select(model).where(model.id == target_id, model.trashed_at.is_(None))
     if lock:
@@ -149,7 +157,9 @@ async def _active_target(
         await session.execute(
             select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(key_share=True)
         )
-        await _authorize(session, principal, kind, target_id)
+        await _authorize(
+            session, principal, kind, target_id, project_workspace_role=project_workspace_role
+        )
         stmt = stmt.with_for_update(key_share=True).execution_options(populate_existing=True)
     target = await session.scalar(stmt)
     if target is None:
@@ -350,6 +360,8 @@ async def move_to_trash(
     kind: TrashKind,
     target_id: uuid.UUID,
     confirmation: TrashConfirmation,
+    *,
+    project_workspace_role: Role = Role.OWNER,
 ) -> TrashEntry:
     if kind == "workspace":
         # Concurrent requests by the same owner must agree on which is their last workspace.
@@ -357,7 +369,14 @@ async def move_to_trash(
         await session.execute(
             select(User.id).where(User.id == principal.user_id).with_for_update(key_share=True)
         )
-    target = await _active_target(session, principal, kind, target_id, lock=True)
+    target = await _active_target(
+        session,
+        principal,
+        kind,
+        target_id,
+        lock=True,
+        project_workspace_role=project_workspace_role,
+    )
     if confirmation.name != target.name:
         raise ApiError(409, "trash.name_mismatch", "Type the exact name to confirm")
     workspace_id = _workspace_id(target)

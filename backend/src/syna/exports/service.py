@@ -298,6 +298,19 @@ async def still_covered(session: AsyncSession, principal: Principal, export: Exp
     level = contents["level_rank"]
     if level is not None and any(clearances[project] < level for project in project_ids):
         return False
+    if await session.scalar(
+        select(AuditEvent.id)
+        .where(
+            AuditEvent.workspace_id == export.workspace_id,
+            AuditEvent.created_at >= export.created_at,
+            AuditEvent.action == "project.merged_into",
+            AuditEvent.target_id.in_(contents["project_ids"]),
+            AuditEvent.details.has_key("target_workspace_id"),
+        )
+        .limit(1)
+    ):
+        # Restoring the empty project must not restore old download grants.
+        return False
     if "page_ids" in contents:
         # Recheck the actual rows: pages and facts can gain a private audience after packing.
         for ids, stmt, column in (

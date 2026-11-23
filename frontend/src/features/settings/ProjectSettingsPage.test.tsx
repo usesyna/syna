@@ -45,6 +45,7 @@ function renderProject(
     defaultOptions = null,
     merge = false,
     mergeConflict,
+    crossWorkspace = false,
     projectName = project.name,
   }: {
     workspaceRole?: Workspace['role']
@@ -52,10 +53,12 @@ function renderProject(
     defaultOptions?: Schemas['TrashSummary']['default_project_options']
     merge?: boolean
     mergeConflict?: Schemas['ErrorResponse']
+    crossWorkspace?: boolean
     projectName?: string
   } = {},
 ) {
   const currentWorkspace = { ...workspace, role: workspaceRole }
+  const destinationWorkspace = { ...workspace, id: 'w2', slug: 'studio', name: 'Studio' }
   let saved = {
     ...project,
     name: projectName,
@@ -88,7 +91,8 @@ function renderProject(
         ]
       }
       if (pathname.endsWith('/projects/p1/merge-into/preview')) {
-        const destination = searchParams.get('target_project_id')
+        const destination =
+          searchParams.get('target_project_id') ?? searchParams.get('target_workspace_id')
         previewTargets.push(destination)
         if (destination === 'blocked') {
           return Response.json(
@@ -112,13 +116,42 @@ function renderProject(
             forms: 0,
             sites: 0,
           },
+          blockers:
+            destination === 'elsewhere'
+              ? [{ code: 'relations', count: null, names: ['External database'], rank: null }]
+              : [],
+          level_mapping:
+            destination === 'w2'
+              ? [
+                  {
+                    source_rank: 10,
+                    source_name: 'Internal',
+                    target_rank: 20,
+                    target_name: 'Restricted',
+                    count: 2,
+                  },
+                ]
+              : [],
+          people_not_in_destination:
+            destination === 'w2' ? [{ user_id: 'u3', name: 'Alex Bell' }] : [],
+          people_not_in_destination_count: destination === 'w2' ? 1 : 0,
           gained_total: 1,
           gained_access: [{ role: 'editor', clearance_rank: 10, count: 1 }],
         } satisfies Schemas['ProjectMergePreview']
       }
       if (pathname.endsWith('/projects/p1/merge-into') && request.method === 'POST') {
         mergeRequests.push((await request.json()) as Schemas['ProjectMergeInput'])
-        body = { container_page_id: 'container', target_project_id: 'target' }
+        body = crossWorkspace
+          ? {
+              container_page_id: null,
+              target_project_id: 'new-project',
+              target_project_slug: 'notes',
+            }
+          : {
+              container_page_id: 'container',
+              target_project_id: 'target',
+              target_project_slug: 'archive',
+            }
       }
       if (pathname.endsWith('/levels')) {
         body = [
@@ -162,7 +195,7 @@ function renderProject(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.me, {
     user: { id: 'u1', name: 'Kate Bell' },
-    workspaces: [currentWorkspace],
+    workspaces: crossWorkspace ? [currentWorkspace, destinationWorkspace] : [currentWorkspace],
   } as Me)
   const router = createMemoryRouter(
     [
@@ -251,6 +284,36 @@ describe('personal project settings', () => {
       expect(router.state.location.pathname).toBe('/w/personal/p/archive/pages/container'),
     )
     expect(mergeRequests).toEqual([{ target_project_id: 'target', confirm_name: 'Notes' }])
+  })
+
+  it('shows workspace blockers and moves into a new project', async () => {
+    const user = userEvent.setup()
+    const { mergeRequests, router } = renderProject('/settings/w/personal/p/notes', {
+      merge: true,
+      crossWorkspace: true,
+      workspaceRole: 'admin',
+      projectRole: 'admin',
+    })
+    await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Move into another project' }))
+    const target = await dialog.findByRole('combobox', { name: 'Destination project' })
+    const submit = dialog.getByRole('button', { name: 'Move project' })
+    const studio = within(dialog.getByRole('group', { name: 'Studio' }))
+    const existing = await studio.findByRole('option', { name: 'Elsewhere' })
+    await user.selectOptions(target, existing)
+    expect(await dialog.findByRole('alert')).toHaveTextContent('External database')
+    expect(submit).toBeDisabled()
+
+    await user.selectOptions(
+      target,
+      studio.getByRole('option', { name: 'As a new project in Studio' }),
+    )
+    expect(await dialog.findByText('Internal → Restricted')).toBeInTheDocument()
+    expect(dialog.getByText(/Alex Bell/)).toBeInTheDocument()
+    await user.type(dialog.getByRole('textbox', { name: 'Type “Notes” to confirm' }), 'Notes')
+    await user.click(submit)
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/w/studio/p/notes'))
+    expect(mergeRequests).toEqual([{ target_workspace_id: 'w2', confirm_name: 'Notes' }])
   })
 
   it('uses the stored name for confirmation when the default project name is translated', async () => {

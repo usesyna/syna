@@ -139,7 +139,10 @@ export function StateNote({
         <span className="text-xs text-fg-subtle">{t('fix.askAdminOwner')}</span>
       )
     } else if (
-      (code === 'repeated_failures' || code === 'database_moved' || code === 'project_merged') &&
+      (code === 'repeated_failures' ||
+        code === 'database_moved' ||
+        code === 'project_merged' ||
+        code === 'project_workspace_moved') &&
       rule.can_edit
     ) {
       fix = (
@@ -167,7 +170,8 @@ export function StateNote({
   const detail =
     rule.state === 'paused' &&
     rule.pause_code !== 'database_moved' &&
-    rule.pause_code !== 'project_merged'
+    rule.pause_code !== 'project_merged' &&
+    rule.pause_code !== 'project_workspace_moved'
       ? rule.pause_reason
       : null
   return (

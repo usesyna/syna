@@ -745,6 +745,7 @@ async def create_project(
     default_level_rank: int,
     fact_review_mode: FactReviewMode,
     icon: str | None = None,
+    include_name_in_audit: bool = True,
 ) -> Project:
     await ensure_level_exists(session, actor.workspace_id, default_level_rank)
     permissions.ensure_can_assign_level(actor, default_level_rank)
@@ -774,7 +775,7 @@ async def create_project(
         target_type="project",
         target_id=project.id,
         metadata={
-            "name": name,
+            **({"name": name} if include_name_in_audit else {}),
             "visibility": visibility,
             "default_level_rank": default_level_rank,
         },

@@ -198,14 +198,25 @@ async def get_project(access: AsProjectMember, session: SessionDep) -> ProjectOu
 @router.get("/projects/{project_id}/merge-into/preview", responses=responses(403, 404, 409))
 async def preview_project_merge(
     project_id: uuid.UUID,
-    target_project_id: uuid.UUID,
     principal: SessionPrincipalDep,
     session: SessionDep,
     response: Response,
+    destination: Annotated[project_merge.ProjectMergeDestination, Query()],
 ) -> project_merge.ProjectMergePreview:
     """Preview the readable, active content and the access gained in the destination."""
     response.headers["Cache-Control"] = "no-store"
-    preview = await project_merge.merge_project(session, principal, project_id, target_project_id)
+    try:
+        preview = await project_merge.merge_project(
+            session,
+            principal,
+            project_id,
+            destination.target_project_id,
+            target_workspace_id=destination.target_workspace_id,
+        )
+    except OperationalError as error:
+        if getattr(error.orig, "sqlstate", None) not in {"40P01", "55P03"}:
+            raise
+        raise project_merge.busy_error() from error
     assert isinstance(preview, project_merge.ProjectMergePreview)
     return preview
 
@@ -217,13 +228,14 @@ async def merge_project(
     principal: SessionPrincipalDep,
     session: SessionDep,
 ) -> project_merge.ProjectMerged:
-    """Move the project into a new page and place the empty project in the trash."""
+    """Move the project into an existing or new destination and trash the empty source."""
     try:
         merged = await project_merge.merge_project(
             session,
             principal,
             project_id,
             payload.target_project_id,
+            target_workspace_id=payload.target_workspace_id,
             confirm_name=payload.confirm_name,
         )
         assert isinstance(merged, project_merge.ProjectMerged)

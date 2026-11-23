@@ -124,8 +124,13 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
       )}
       <ExportSection workspaceId={project.workspace_id} project={project} />
       <ProjectTrashSection key={`trash-${project.id}`} project={project}>
-        <ProjectMergeAction project={project} />
+        {isAdminRole(project.role) && <ProjectMergeAction project={project} />}
       </ProjectTrashSection>
+      {workspace.role === 'admin' && isAdminRole(project.role) ? (
+        <div className="mt-12 border-t border-border pt-8">
+          <ProjectMergeAction project={project} />
+        </div>
+      ) : null}
     </>
   )
 }

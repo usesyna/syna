@@ -668,7 +668,12 @@ async def rebind_moved_databases(
 
 
 async def retarget_project_rules(
-    session: AsyncSession, workspace_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    *,
+    cross_workspace: bool = False,
 ) -> list[AutomationRule]:
     """Update project references across the workspace and return the rules to move."""
     source, target = str(source_id), str(target_id)
@@ -690,37 +695,82 @@ async def retarget_project_rules(
     )
     for rule in rules:
         changed = []
+        original_projects = [
+            id_
+            for settings in (rule.conditions, rule.action)
+            for id_ in (settings.get("project_ids") or [])
+        ]
         for field in ("conditions", "action"):
             settings = getattr(rule, field)
             projects = settings.get("project_ids") or []
-            if source in projects:
+            if cross_workspace and rule.project_id == source_id:
+                # Only references to the moving project are meaningful in the destination.
+                replacement = [target] if source in projects else []
+            elif cross_workspace:
+                replacement = [id_ for id_ in projects if id_ != source]
+            else:
                 replacement = list(
                     dict.fromkeys(target if id_ == source else id_ for id_ in projects)
                 )
+            if replacement != projects:
                 setattr(rule, field, {**settings, "project_ids": replacement})
                 changed.append(field)
         if changed and rule.project_id != source_id:
             await _emit(session, "update", rule, changed=changed)
-            # The filter now covers everything in the target, not only what moved: its
-            # owner reviews the wider scope before the rule runs again.
             await engine.pause(
                 session,
                 rule,
-                engine.PAUSE_PROJECT_MERGED,
-                "A project it filtered on was moved into another project.",
+                engine.PAUSE_PROJECT_WORKSPACE_MOVED
+                if cross_workspace
+                else engine.PAUSE_PROJECT_MERGED,
+                "A project was removed from its filters after moving to another workspace."
+                if cross_workspace
+                else "A project it filtered on was moved into another project.",
+            )
+        if (
+            cross_workspace
+            and rule.project_id == source_id
+            and any(original != source for original in original_projects)
+        ):
+            await engine.pause(
+                session,
+                rule,
+                engine.PAUSE_PROJECT_WORKSPACE_MOVED,
+                "Review the project filters after moving this rule to another workspace.",
             )
     await session.flush()
     return [rule for rule in rules if rule.project_id == source_id]
 
 
 async def move_project_rules(
-    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID, rules: list[AutomationRule]
+    session: AsyncSession,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    rules: list[AutomationRule],
+    *,
+    workspace_id: uuid.UUID | None = None,
 ) -> None:
     """Move the remaining rules after the page move has rebound database-specific rules."""
     for rule in rules:
         if rule.project_id != source_id:
             continue
         rule.project_id = target_id
+        if workspace_id is not None:
+            rule.workspace_id = workspace_id
+            if any(
+                rule.conditions.get(key) is not None for key in ("min_level_rank", "max_level_rank")
+            ):
+                rule.conditions = {
+                    **rule.conditions,
+                    "min_level_rank": None,
+                    "max_level_rank": None,
+                }
+                await engine.pause(
+                    session,
+                    rule,
+                    engine.PAUSE_PROJECT_WORKSPACE_MOVED,
+                    "Review the confidentiality filters in the destination workspace.",
+                )
         owner, code, reason = await engine.owner_access(session, rule)
         if owner is not None:
             try:
@@ -1108,7 +1158,9 @@ async def list_runs(
     of more than ``HISTORY_SCAN`` hidden runs ends their history.
     """
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
-    stmt = select(AutomationRun).where(AutomationRun.rule_id == rule.id)
+    stmt = select(AutomationRun).where(
+        AutomationRun.rule_id == rule.id, AutomationRun.workspace_id == rule.workspace_id
+    )
     if outcome is not None:
         stmt = stmt.where(AutomationRun.status == OUTCOMES[outcome])
     item_rules = {rule.id} if rule.action["type"] in ITEM_ACTIONS else set()

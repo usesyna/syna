@@ -13,7 +13,7 @@ export function FormAlert({ children, className }: { children: ReactNode; classN
       )}
     >
       <TriangleAlert aria-hidden className="mt-px" />
-      <p>{children}</p>
+      <div className="min-w-0 wrap-anywhere">{children}</div>
     </div>
   )
 }

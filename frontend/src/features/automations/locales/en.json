@@ -263,6 +263,7 @@
     "repeated_failures": "It stopped after failing several times in a row.",
     "block_removed": "The block it kept up to date was removed from its page.",
     "project_merged": "A project this rule filtered on was moved into another project, so it now covers that whole project. Review the rule before resuming it.",
+    "project_workspace_moved": "This rule needs review after a project moved to another workspace.",
     "database_moved": "The database moved to another project. Update the rule’s configuration before resuming it.",
     "unknown": "It is paused."
   },

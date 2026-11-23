@@ -372,8 +372,11 @@ async def _complete_config(
             if str(target_uuid) != str(previous.config.get("database_id")):
                 raise invalid("The related database of a relation cannot change: add a new one")
         else:
-            target = await _related_database(session, principal, target_uuid)
-            if target.page.workspace_id != found.page.workspace_id:
+            # Serialize a new relation with a workspace move of either database.
+            # Even a one-way relation needs a lock on its destination page.
+            same_workspace = await _relation_within_workspace(session, found.id, target_uuid)
+            await _related_database(session, principal, target_uuid)
+            if not same_workspace:
                 raise invalid("A relation stays inside its workspace")
         cleaned["database_id"] = str(target_uuid)
     elif prop.type is T.ROLLUP:
@@ -390,6 +393,22 @@ async def _complete_config(
         if allowed and target_prop.type not in allowed | COMPUTED:
             raise invalid(f"{cleaned['function']} cannot read a {target_prop.type.value} property")
     return cleaned
+
+
+async def _relation_within_workspace(
+    session: AsyncSession, database_id: uuid.UUID, related_id: uuid.UUID
+) -> bool:
+    locations = dict(
+        (
+            await session.execute(
+                select(Page.id, Page.workspace_id)
+                .where(Page.id.in_({database_id, related_id}))
+                .order_by(Page.id)
+                .with_for_update(read=True)
+            )
+        ).all()
+    )
+    return locations.get(database_id) == locations.get(related_id)
 
 
 async def _related_database(
@@ -719,6 +738,10 @@ async def restore_property(
         raise not_found("Deleted property")
     if prop.type is T.SUB_PAGES and schema.has_sub_pages():
         raise invalid("A database can have only one Sub-pages property")
+    if prop.type is T.RELATION and not await _relation_within_workspace(
+        session, found.id, uuid.UUID(prop.config["database_id"])
+    ):
+        raise invalid("The related database is no longer available in this workspace")
     prop.deleted_at = None
     prop.name = _unique_name(schema, prop.name, exclude=prop.id)
     await _save(session, database, schema, restored=prop.id)
@@ -1145,6 +1168,12 @@ async def undo_conversion(
     ):
         raise _conversion_undo_conflict()
 
+    restored = Property.load(backup["before"])
+    if restored.type is T.RELATION and not await _relation_within_workspace(
+        session, found.id, uuid.UUID(restored.config["database_id"])
+    ):
+        raise invalid("The related database is no longer available in this workspace")
+
     rows = (
         await session.execute(
             select(DatabaseRow.id, DatabaseRow.values)
@@ -1172,7 +1201,6 @@ async def undo_conversion(
     for template in templates:
         if template.id in template_updates:
             template.values = template_updates[template.id]
-    restored = Property.load(backup["before"])
     restored.name = current.name
     await views.suspend_property_filters(
         session, found.id, property_id, restore=backup.get("filters")

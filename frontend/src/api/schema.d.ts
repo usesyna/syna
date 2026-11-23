@@ -6691,7 +6691,7 @@ export interface paths {
     put?: never
     /**
      * Merge Project
-     * @description Move the project into a new page and place the empty project in the trash.
+     * @description Move the project into an existing or new destination and trash the empty source.
      */
     post: operations['merge_project']
     delete?: never
@@ -10643,6 +10643,17 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** Blocker */
+    Blocker: {
+      /** Code */
+      code: string
+      /** Count */
+      count: number | null
+      /** Names */
+      names: string[]
+      /** Rank */
+      rank: number | null
     }
     /** Body_add_custom_emoji */
     Body_add_custom_emoji: {
@@ -16242,6 +16253,19 @@ export interface components {
       /** Rank */
       rank: number
     }
+    /** LevelMapping */
+    LevelMapping: {
+      /** Count */
+      count: number
+      /** Source Name */
+      source_name: string
+      /** Source Rank */
+      source_rank: number
+      /** Target Name */
+      target_name: string | null
+      /** Target Rank */
+      target_rank: number | null
+    }
     /** LevelOut */
     LevelOut: {
       /** Color */
@@ -18691,6 +18715,16 @@ export interface components {
       /** New Password */
       new_password: string
     }
+    /** Person */
+    Person: {
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
     /** PreferencesUpdate */
     PreferencesUpdate: {
       /**
@@ -18884,19 +18918,32 @@ export interface components {
     ProjectMergeInput: {
       /** Confirm Name */
       confirm_name: string
+      /** Target Project Id */
+      target_project_id?: string | null
       /**
-       * Target Project Id
-       * Format: uuid
+       * Target Workspace Id
+       * @description Create a new project in this workspace.
        */
-      target_project_id: string
+      target_workspace_id?: string | null
     }
     /** ProjectMergePreview */
     ProjectMergePreview: {
+      /** Blockers */
+      blockers: components['schemas']['Blocker'][]
       counts: components['schemas']['ProjectMergeCounts']
       /** Gained Access */
       gained_access: components['schemas']['AudienceGain'][]
       /** Gained Total */
       gained_total: number
+      /** Level Mapping */
+      level_mapping: components['schemas']['LevelMapping'][]
+      /** People Not In Destination */
+      people_not_in_destination: components['schemas']['Person'][]
+      /**
+       * People Not In Destination Count
+       * @default 0
+       */
+      people_not_in_destination_count: number
       /**
        * Source Name
        * @description The exact project name required to confirm the move.
@@ -18905,16 +18952,15 @@ export interface components {
     }
     /** ProjectMerged */
     ProjectMerged: {
-      /**
-       * Container Page Id
-       * Format: uuid
-       */
-      container_page_id: string
+      /** Container Page Id */
+      container_page_id: string | null
       /**
        * Target Project Id
        * Format: uuid
        */
       target_project_id: string
+      /** Target Project Slug */
+      target_project_slug: string
     }
     /** ProjectOut */
     ProjectOut: {
@@ -46035,8 +46081,10 @@ export interface operations {
   }
   preview_project_merge: {
     parameters: {
-      query: {
-        target_project_id: string
+      query?: {
+        target_project_id?: string | null
+        /** @description Create a new project in this workspace. */
+        target_workspace_id?: string | null
       }
       header?: never
       path: {

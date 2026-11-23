@@ -1,4 +1,4 @@
-"""A project can become a page tree in another project of the same workspace."""
+"""Project moves keep content and recheck access in its destination."""
 
 import asyncio
 import uuid
@@ -15,29 +15,35 @@ from syna.audit.models import AuditEvent
 from syna.auth.models import UserSession
 from syna.automations.models import AutomationRule
 from syna.claude_code.models import ClaudeCodeDatabase, ClaudeCodeInstall, ClaudeCodeReceipt
+from syna.comments.models import CommentThread
 from syna.connections import service as connections
 from syna.connections.models import Connection, ConnectionScope
 from syna.databases.models import DatabaseForm
+from syna.favourites.models import Favourite
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, TrashReason
-from syna.pages import dependencies
-from syna.pages.models import ContentDependency, Page
+from syna.pages import dependencies, realtime
+from syna.pages.models import ContentDependency, Page, PageRevision, PageRevisionKind
+from syna.realtime.models import RealtimeEvent
 from syna.sites.models import PublicSite, site_slug_reservations
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
+from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import trash
 from syna.workspaces.models import Project
 
 from .automation_support import create_rule
 from .conftest import Api, World
 from .connection_fakes import install
-from .database_support import create_database, create_row
-from .messaging import create_channel
+from .database_support import add_property, create_database, create_row, get_row
+from .messaging import add_member, create_channel, post
 from .search_support import imported, note
 from .test_automations_living import add_block
+from .test_comments import open_thread
 from .test_connections_engine import TOKEN, WEBHOOK_SECRET, connect
 from .test_pages import create as create_page
+from .test_pages_realtime import Collaborator, Server
 from .test_sharing import allow
 from .test_sites import publish
 from .test_whiteboards import create as create_board
@@ -124,6 +130,10 @@ async def test_project_merge_moves_content_and_restores_an_empty_project(
         },
         "gained_total": 0,
         "gained_access": [],
+        "blockers": [],
+        "level_mapping": [],
+        "people_not_in_destination": [],
+        "people_not_in_destination_count": 0,
     }
     response = await owner.client.post(
         route(world.general),
@@ -665,7 +675,7 @@ async def test_merge_can_be_retried_after_a_connection_write(
 @pytest.mark.parametrize(
     ("refusal", "expected"),
     [
-        ("cross_workspace", "project.merge_workspace"),
+        ("same_workspace_new", "project.merge_new_workspace"),
         ("membership", "permission.role_required"),
         ("owner_required", "permission.role_required"),
         ("name", "trash.name_mismatch"),
@@ -678,8 +688,8 @@ async def test_merge_refuses_without_writing(
     source = await api.create_project(world.owner, world.acme, "Source")
     target, actor, name = world.general, world.owner, source["name"]
     root = await create_page(world.owner, source["id"], "Visible root")
-    if refusal == "cross_workspace":
-        target = world.other_general
+    if refusal == "same_workspace_new":
+        pass
     elif refusal == "membership":
         # A workspace owner is always an admin in their own projects. Use a reachable
         # destination elsewhere in which the source owner is a viewer.
@@ -698,8 +708,13 @@ async def test_merge_refuses_without_writing(
         )
         assert shown.status_code == 409
         assert shown.json()["code"] == expected
+    destination = (
+        {"target_workspace_id": world.acme}
+        if refusal == "same_workspace_new"
+        else {"target_project_id": target}
+    )
     result = await actor.client.post(
-        route(source["id"]), json={"target_project_id": target, "confirm_name": name}
+        route(source["id"]), json={**destination, "confirm_name": name}
     )
     assert result.status_code == (403 if refusal in ("membership", "owner_required") else 409), (
         result.text
@@ -713,3 +728,322 @@ async def test_merge_refuses_without_writing(
     )
     assert (await db.get_one(Page, uuid.UUID(root["id"]))).project_id == uuid.UUID(source["id"])
     assert (await db.get_one(Project, uuid.UUID(source["id"]))).trashed_at is None
+
+
+@pytest.mark.parametrize("as_new", [False, True])
+async def test_cross_workspace_move(
+    world: World, api: Api, db: AsyncSession, monkeypatch, as_new: bool
+):
+    owner = world.owner
+    operator = owner
+    if as_new:
+        operator = await api.join(
+            owner, world.acme, "operator@example.com", role="admin", clearance_rank=20
+        )
+        await api.add(owner, world.other, operator, role="admin", clearance_rank=30)
+    install(monkeypatch)
+    level = await owner.client.post(
+        f"/workspaces/{world.acme}/levels",
+        json={"rank": 15, "name": "Team only", "color": "#135790"},
+    )
+    assert level.is_success, level.text
+    source = await api.create_project(
+        owner,
+        world.acme,
+        "Field notes",
+        icon="📚",
+        fact_review_mode="queue",
+        default_level_rank=15,
+    )
+    source_id = source["id"]
+    root = await create_page(owner, source_id, "Sequoia notes", level_rank=15)
+    board = await create_board(owner, source_id, parent_page_id=root["id"], level_rank=15)
+    database = await create_database(
+        owner, source_id, "Places", parent_id=root["id"], level_rank=15
+    )
+    related = await create_database(owner, source_id, "Tasks", level_rank=15)
+    relation = await add_property(owner, related, "Place", "relation", database_id=database["id"])
+    person = await add_property(owner, related, "Assigned to", "person")
+    place = await create_row(owner, database, "Garden")
+    task = await create_row(
+        owner,
+        related,
+        "Dig",
+        values={relation["id"]: [place["id"]], person["id"]: [str(world.viewer.id)]},
+    )
+    memo = await note(db, owner, source_id, "Sequoia", "Sequoia fieldwork", level_rank=15)
+    connection = await connections.create_connection(
+        db,
+        owner.principal,
+        uuid.UUID(world.acme),
+        connector_key="fake",
+        name="Field feed",
+        scope=ConnectionScope.PERSONAL,
+        project_id=uuid.UUID(source_id),
+        level_rank=15,
+        private=False,
+        secrets={"token": TOKEN, "webhook_secret": WEBHOOK_SECRET},
+    )
+    revision = PageRevision(
+        page_id=uuid.UUID(root["id"]),
+        kind=PageRevisionKind.AUTO,
+        title="Earlier notes",
+        state=b"",
+        page_version=0,
+        level_rank=15,
+    )
+    db.add(revision)
+    await db.commit()
+    ciphertext = connection.secrets
+    thread = await open_thread(world.admin, root["id"])
+    attachment = await owner.client.post(
+        f"/projects/{source_id}/attachments",
+        data={"level_rank": "15"},
+        files={"file": ("notes.txt", b"Field notes")},
+    )
+    assert attachment.is_success, attachment.text
+    attachment_id = attachment.json()["id"]
+    channel = await create_channel(owner, source_id, "fieldwork", level_rank=15)
+    await post(owner, channel, "Sequoia fieldwork")
+    if as_new:
+        response = await add_member(owner, channel, operator)
+        assert response.is_success, response.text
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Move with the project",
+        project_id=source_id,
+        trigger={"type": "manual"},
+        conditions={"project_ids": [source_id]},
+        action={"type": "summarise"},
+    )
+    external_rule = await create_rule(
+        owner,
+        world.acme,
+        name="Filter on the project",
+        trigger={"type": "manual"},
+        conditions={"project_ids": [source_id, world.general]},
+        action={"type": "summarise"},
+    )
+    reader = await api.join(owner, world.acme, "source@example.com", clearance_rank=20)
+    assert (await reader.client.get(f"/pages/{root['id']}")).is_success
+    assert (await reader.client.get(f"/conversations/{channel['id']}/messages")).is_success
+    for actor in (owner, reader):
+        favourite = await actor.client.post(
+            f"/workspaces/{world.acme}/favourites", json={"kind": "page", "target_id": root["id"]}
+        )
+        assert favourite.is_success, favourite.text
+    params = (
+        {"target_workspace_id": world.other}
+        if as_new
+        else {"target_project_id": world.other_general}
+    )
+    response = await operator.client.get(f"{route(source_id)}/preview", params=params)
+    assert response.is_success, response.text
+    preview = response.json()
+    assert preview["blockers"] == []
+    assert preview["gained_total"] >= 1
+    assert preview["people_not_in_destination_count"] == 2
+    assert {person["user_id"] for person in preview["people_not_in_destination"]} == {
+        str(world.viewer.id),
+        str(world.admin.id),
+    }
+    assert (
+        next(row for row in preview["level_mapping"] if row["source_rank"] == 15)["target_rank"]
+        == 20
+    )
+    response = await operator.client.post(
+        route(source_id), json={**params, "confirm_name": "Field notes"}
+    )
+    assert response.is_success, response.text
+    result = response.json()
+    project_id = result["target_project_id"]
+    if as_new:
+        assert result["container_page_id"] is None
+        project = (await world.outsider.client.get(f"/projects/{project_id}")).json()
+        assert [
+            project[key]
+            for key in ("name", "icon", "visibility", "fact_review_mode", "default_level_rank")
+        ] == ["Field notes", "📚", "workspace", "queue", 20]
+    else:
+        assert project_id == world.other_general
+        container = await world.outsider.client.get(f"/pages/{result['container_page_id']}")
+        assert container.json()["title"] == "Field notes"
+    opened = (await world.outsider.client.get(f"/pages/{root['id']}")).json()
+    assert opened["project_id"] == project_id
+    assert opened["parent_id"] == result["container_page_id"]
+    assert opened["level_rank"] == 20
+    moved_board = await db.get_one(Whiteboard, uuid.UUID(board["id"]))
+    assert moved_board.workspace_id == uuid.UUID(world.other)
+    assert moved_board.parent_page_id == uuid.UUID(root["id"])
+    assert moved_board.level_rank == 20
+    row = await get_row(world.outsider, task)
+    assert row["values"][relation["id"]][0]["title"] == "Garden"
+    for path in (
+        f"/conversations/{channel['id']}/messages",
+        f"/pages/{root['id']}",
+        f"/whiteboards/{board['id']}",
+        f"/attachments/{attachment_id}",
+        f"/comment-threads/{thread['thread']['id']}/comments",
+    ):
+        assert (await world.outsider.client.get(path)).is_success
+        assert (await reader.client.get(path)).status_code == 404
+    await db.refresh(connection)
+    assert connection.workspace_id == uuid.UUID(world.other)
+    assert connection.project_id == uuid.UUID(project_id)
+    assert connection.level_rank == 20
+    assert connection.secrets == ciphertext
+    await db.refresh(revision)
+    assert revision.level_rank == 20
+    discussion = await db.get_one(CommentThread, uuid.UUID(thread["thread"]["id"]))
+    assert discussion.workspace_id == uuid.UUID(world.other)
+    favourites = (
+        await db.execute(
+            select(Favourite.user_id, Favourite.workspace_id).where(
+                Favourite.page_id == uuid.UUID(root["id"])
+            )
+        )
+    ).all()
+    assert favourites == [(owner.id, uuid.UUID(world.other))]
+    assert (await db.get_one(Project, uuid.UUID(source_id))).trashed_at is not None
+    for item, workspace_id, filters in (
+        (rule, world.other, [project_id]),
+        (external_rule, world.acme, [world.general]),
+    ):
+        row = await db.get_one(AutomationRule, uuid.UUID(item["id"]))
+        assert row.workspace_id == uuid.UUID(workspace_id)
+        assert row.conditions["project_ids"] == filters
+        assert row.paused_at is not None
+    for actor, found in ((world.outsider, True), (reader, False)):
+        search = await actor.client.get("/search", params={"q": "Sequoia"})
+        assert search.is_success, search.text
+        assert (str(memo.id) in search.text) == found
+
+
+@pytest.mark.parametrize(
+    "blocker",
+    ["level", "private_audience", "relations", "incoming_relation", "connections", "channels"],
+)
+async def test_cross_workspace_blockers(
+    world: World, api: Api, db: AsyncSession, monkeypatch, blocker
+):
+    owner = world.owner
+    source = await api.create_project(owner, world.acme, "Moving project")
+    source_id = source["id"]
+    if blocker == "level":
+        level = await owner.client.post(
+            f"/workspaces/{world.acme}/levels",
+            json={"rank": 45, "name": "Sensitive", "color": "#135790"},
+        )
+        assert level.is_success, level.text
+        await create_page(owner, source_id, "High page", level_rank=45)
+    elif blocker == "private_audience":
+        await create_page(owner, source_id, "Private", private=True)
+    elif blocker in {"relations", "incoming_relation"}:
+        inside = await create_database(owner, source_id, "Inside")
+        outside = await create_database(owner, world.general, "Outside")
+        left, right = (inside, outside) if blocker == "relations" else (outside, inside)
+        relation = await add_property(owner, left, "Relation", "relation", database_id=right["id"])
+    elif blocker == "connections":
+        install(monkeypatch)
+        await connections.create_connection(
+            db,
+            world.admin.principal,
+            uuid.UUID(world.acme),
+            connector_key="fake",
+            name="Source only",
+            scope=ConnectionScope.PERSONAL,
+            project_id=uuid.UUID(source_id),
+            level_rank=10,
+            private=False,
+            config={},
+            secrets={},
+        )
+        await db.commit()
+    else:
+        channel = await create_channel(owner, source_id, "source-only", level_rank=0)
+        response = await add_member(owner, channel, world.viewer)
+        assert response.is_success, response.text
+    params = {"target_workspace_id": world.other}
+    preview = await owner.client.get(f"{route(source_id)}/preview", params=params)
+    assert preview.is_success, preview.text
+    code = "relations" if blocker == "incoming_relation" else blocker
+    matching = [row for row in preview.json()["blockers"] if row["code"] == code]
+    assert matching, preview.json()
+    if blocker == "level":
+        assert matching[0]["names"] == ["Sensitive"]
+        assert matching[0]["count"] >= 1
+    if code == "relations":
+        assert matching[0]["names"] == ["Inside", "Outside"]
+    if blocker == "channels":
+        assert matching[0]["names"] == ["source-only"]
+    result = await owner.client.post(
+        route(source_id), json={**params, "confirm_name": source["name"]}
+    )
+    assert result.status_code == 409, result.text
+    assert result.json()["params"]["blockers"] == preview.json()["blockers"]
+    assert (await db.get_one(Project, uuid.UUID(source_id))).trashed_at is None
+    if code == "relations":
+        property_path = f"/databases/{left['id']}/properties/{relation['id']}"
+        deleted = await owner.client.delete(property_path)
+        assert deleted.is_success, deleted.text
+        moved = await owner.client.post(
+            route(source_id), json={**params, "confirm_name": source["name"]}
+        )
+        assert moved.is_success, moved.text
+        restored = await owner.client.post(f"{property_path}/restore")
+        assert restored.status_code == 422, restored.text
+
+
+async def test_cross_workspace_move_requires_management_in_both_workspaces(world: World, api: Api):
+    await api.add(world.owner, world.other, world.admin, role="viewer", clearance_rank=30)
+    for params in (
+        {"target_workspace_id": world.other},
+        {"target_project_id": world.other_general},
+    ):
+        for method in ("get", "post"):
+            response = (
+                await world.admin.client.get(f"{route(world.general)}/preview", params=params)
+                if method == "get"
+                else await world.admin.client.post(
+                    route(world.general), json={**params, "confirm_name": "General"}
+                )
+            )
+            assert response.status_code == 403, response.text
+
+
+async def test_cross_workspace_move_rechecks_open_rooms(
+    world: World,
+    api: Api,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create_page(world.owner, world.general, "Shared notes")
+    board = await create_board(world.owner, world.general, parent_page_id=page["id"])
+    server = Server()
+    await server.start()
+    try:
+        page_room = await Collaborator.join(server, world.admin, page)
+        server.url = server.url.replace("/realtime/pages", "/realtime/whiteboards")
+        board_room = await Collaborator.join(server, world.admin, board)
+        await asyncio.wait_for(page_room.synced.wait(), 5)
+        await asyncio.wait_for(board_room.synced.wait(), 5)
+        moved = await world.owner.client.post(
+            route(world.general),
+            json={"target_project_id": world.other_general, "confirm_name": "General"},
+        )
+        assert moved.is_success, moved.text
+        assert await page_room.closed() == 4403
+        assert await board_room.closed() == 4403
+        assert (await api.default_project(world.owner, world.acme))["id"] != world.general
+        change_workspaces = set(
+            await db.scalars(
+                select(RealtimeEvent.workspace_id).where(RealtimeEvent.type == "tenancy.changed")
+            )
+        )
+        assert {uuid.UUID(world.acme), uuid.UUID(world.other)} <= change_workspaces
+    finally:
+        await server.stop()
+        await realtime.rooms.shutdown()
+        await board_rooms.shutdown()

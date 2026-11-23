@@ -262,7 +262,7 @@ async def move_site(
     site: PublicSite,
     workspace_id: uuid.UUID,
     target_id: uuid.UUID,
-    container_id: uuid.UUID,
+    container_id: uuid.UUID | None,
 ) -> None:
     """Transfer the current address and require review of the new publication scope."""
     if site.published_at is not None:

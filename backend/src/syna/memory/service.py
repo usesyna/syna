@@ -14,7 +14,7 @@ from itertools import batched
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, String, and_, delete, or_, select, update
+from sqlalchemy import ColumnElement, String, and_, case, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -1636,7 +1636,12 @@ async def set_audience(
 
 
 async def move_project_items(
-    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID
+    session: AsyncSession,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    level_ranks: dict[int, int] | None = None,
 ) -> list[uuid.UUID]:
     """Move all mirrors, facts, sources, and their evidence edges in one SQL statement."""
     evidence = (
@@ -1645,11 +1650,19 @@ async def move_project_items(
         .values(project_id=target_id)
         .cte("moved_evidence")
     )
+
+    values = {"project_id": target_id, "updated_at": MemoryItem.updated_at}
+    if workspace_id is not None:
+        assert level_ranks is not None
+        values["workspace_id"] = workspace_id
+        values["level_rank"] = case(
+            level_ranks, value=MemoryItem.level_rank, else_=MemoryItem.level_rank
+        )
     return list(
         await session.scalars(
             update(MemoryItem)
             .where(MemoryItem.project_id == source_id)
-            .values(project_id=target_id, updated_at=MemoryItem.updated_at)
+            .values(**values)
             .add_cte(evidence)
             .returning(MemoryItem.id)
         )

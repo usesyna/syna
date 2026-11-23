@@ -3,12 +3,12 @@
 import uuid
 from collections import defaultdict
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Select, case, delete, exists, func, null, select, union, union_all, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import events, permissions
+from syna import events, permissions, realtime
 from syna.ask.models import AskConversation, AskUnanswered
 from syna.automations import service as automations
 from syna.automations.models import (
@@ -35,7 +35,7 @@ from syna.storage.models import Attachment
 from syna.templates.models import PageTemplate
 from syna.whiteboards import service as boards
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces import service, trash
+from syna.workspaces import project_transfer, service, trash
 from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.schemas import AudienceGain
 
@@ -51,8 +51,20 @@ _PROJECT_RECORDS = (
 )
 
 
-class ProjectMergeInput(BaseModel):
-    target_project_id: uuid.UUID
+class ProjectMergeDestination(BaseModel):
+    target_project_id: uuid.UUID | None = None
+    target_workspace_id: uuid.UUID | None = Field(
+        default=None, description="Create a new project in this workspace."
+    )
+
+    @model_validator(mode="after")
+    def validate_destination(self):
+        if (self.target_project_id is None) == (self.target_workspace_id is None):
+            raise ValueError("Choose exactly one destination.")
+        return self
+
+
+class ProjectMergeInput(ProjectMergeDestination):
     confirm_name: str = Field(max_length=120)
 
 
@@ -72,23 +84,38 @@ class ProjectMergePreview(BaseModel):
     counts: ProjectMergeCounts
     gained_total: int
     gained_access: list[AudienceGain]
+    level_mapping: list[project_transfer.LevelMapping] = Field(default_factory=list)
+    blockers: list[project_transfer.Blocker] = Field(default_factory=list)
+    people_not_in_destination: list[project_transfer.Person] = Field(default_factory=list)
+    people_not_in_destination_count: int = 0
 
 
 class ProjectMerged(BaseModel):
-    container_page_id: uuid.UUID
+    container_page_id: uuid.UUID | None
     target_project_id: uuid.UUID
+    target_project_slug: str
 
 
-async def _authorize(session, principal, source_id, target_id):
+async def _authorize(session, principal, source_id, target_id, new_workspace_id):
     source = await permissions.require_project_access(session, principal, source_id, Role.ADMIN)
-    # The workspace owner can trash a project. Moving it has the same requirement.
-    await permissions.require_workspace_access(session, principal, source.workspace_id, Role.OWNER)
-    target = await permissions.require_project_access(session, principal, target_id, Role.ADMIN)
-    if source.workspace_id != target.workspace_id:
-        raise ApiError(409, "project.merge_workspace", "Choose a project in the same workspace")
-    if source_id == target_id:
+    target = (
+        await permissions.require_project_access(session, principal, target_id, Role.ADMIN)
+        if target_id
+        else None
+    )
+    workspace_id = target.workspace_id if target else new_workspace_id
+    cross_workspace = source.workspace_id != workspace_id
+    await permissions.require_workspace_access(
+        session, principal, source.workspace_id, Role.ADMIN if cross_workspace else Role.OWNER
+    )
+    destination = await permissions.require_workspace_access(
+        session, principal, workspace_id, Role.ADMIN
+    )
+    if target_id == source_id:
         raise ApiError(409, "project.merge_self", "Choose a different project")
-    return source, target
+    if target is None and not cross_workspace:
+        raise ApiError(409, "project.merge_new_workspace", "Choose a different workspace")
+    return source, target, destination
 
 
 def _site_conflict() -> ApiError:
@@ -129,7 +156,12 @@ def _matching_receipt(target_id: uuid.UUID, receipt):
 
 
 async def _check_conflicts(
-    session: AsyncSession, source: Project, target: Project, user_id: uuid.UUID
+    session: AsyncSession,
+    source: Project,
+    target: Project,
+    user_id: uuid.UUID | None,
+    *,
+    ranks: dict[int, int] | None = None,
 ) -> PublicSite | None:
     personal = await session.scalar(
         select(func.count())
@@ -140,7 +172,7 @@ async def _check_conflicts(
             Connection.owner_id != user_id,
         )
     )
-    if personal:
+    if user_id is not None and personal:
         subject = (
             "1 personal connection belongs"
             if personal == 1
@@ -193,7 +225,14 @@ async def _check_conflicts(
                 database,
                 (database.project_id == target.id)
                 & (database.kind == ClaudeCodeDatabase.kind)
-                & (database.level_rank == ClaudeCodeDatabase.level_rank),
+                & (
+                    database.level_rank
+                    == (
+                        project_transfer.mapped_rank(ClaudeCodeDatabase, ranks)
+                        if ranks
+                        else ClaudeCodeDatabase.level_rank
+                    )
+                ),
             )
             .where(ClaudeCodeDatabase.project_id == source.id)
             .order_by(ClaudeCodeDatabase.level_rank, ClaudeCodeDatabase.kind)
@@ -214,8 +253,20 @@ async def _check_conflicts(
             exists().where(
                 ClaudeCodeReceipt.project_id == source.id,
                 ClaudeCodeReceipt.page_id.is_not(None),
-                *_matching_receipt(target.id, receipt),
-                ClaudeCodeReceipt.page_id.is_distinct_from(receipt.page_id),
+                receipt.project_id == target.id,
+                receipt.user_id == ClaudeCodeReceipt.user_id,
+                receipt.key == ClaudeCodeReceipt.key,
+                receipt.level_rank
+                == (
+                    project_transfer.mapped_rank(ClaudeCodeReceipt, ranks)
+                    if ranks
+                    else ClaudeCodeReceipt.level_rank
+                ),
+                (
+                    ClaudeCodeReceipt.page_id.is_distinct_from(receipt.page_id)
+                    if not ranks
+                    else True
+                ),
             )
         )
     ):
@@ -231,9 +282,7 @@ def _forms(project_id: uuid.UUID) -> Select:
     )
 
 
-async def _preview(
-    session, principal, source, target, container_level, site
-) -> ProjectMergePreview:
+async def _preview_counts(session, principal, source, site) -> ProjectMergeCounts:
     page_kinds = list(
         await session.scalars(
             pages.visible_pages(principal, project_id=source.id)
@@ -273,7 +322,7 @@ async def _preview(
             )
         )
     )
-    counts = ProjectMergeCounts(
+    return ProjectMergeCounts(
         pages=page_kinds.count(PageKind.DOC),
         databases=page_kinds.count(PageKind.DATABASE),
         whiteboards=await session.scalar(active_boards.with_only_columns(func.count())),
@@ -283,6 +332,12 @@ async def _preview(
         forms=forms or 0,
         sites=int(site is not None),
     )
+
+
+async def _preview(
+    session, principal, source, target, container_level, site
+) -> ProjectMergePreview:
+    counts = await _preview_counts(session, principal, source, site)
     # The counts describe what the caller can read. Access gains use only the levels
     # and audiences of what moves, including rows the caller cannot currently read.
     moving_levels = await session.execute(
@@ -500,7 +555,9 @@ async def _move_project_records(session, source, target, container, site, forms,
         await sites.move_site(session, site, source.workspace_id, target.id, container.id)
 
 
-async def _ensure_empty(session: AsyncSession, source_id: uuid.UUID) -> None:
+async def _ensure_empty(
+    session: AsyncSession, source_id: uuid.UUID, *, cross_workspace: bool = False
+) -> None:
     """Refuse to trash the project if a writer added anything after it was moved."""
     await session.flush()
     # A pending insert may already hold a foreign-key lock even if its row is
@@ -522,7 +579,11 @@ async def _ensure_empty(session: AsyncSession, source_id: uuid.UUID) -> None:
                         AutomationRule,
                         DatabaseForm,
                         PublicSite,
-                        *_PROJECT_RECORDS,
+                        *(
+                            model
+                            for model in _PROJECT_RECORDS
+                            if not (cross_workspace and model is ClaudeCodeInstall)
+                        ),
                     )
                 )
             ).exists()
@@ -535,27 +596,50 @@ async def merge_project(
     session: AsyncSession,
     principal: permissions.Principal,
     source_id: uuid.UUID,
-    target_id: uuid.UUID,
+    target_id: uuid.UUID | None,
     *,
+    target_workspace_id: uuid.UUID | None = None,
     confirm_name: str | None = None,
 ) -> ProjectMergePreview | ProjectMerged:
     """Preview or move both projects under the same workspace and tree locks."""
     permissions.ensure_browser_session(principal)
     if principal.session_id is None:
         raise ApiError(403, "auth.session_required", "This endpoint requires a browser session")
-    source_access, _ = await _authorize(session, principal, source_id, target_id)
+    source_access, _, destination = await _authorize(
+        session, principal, source_id, target_id, target_workspace_id
+    )
+    workspace_ids = sorted({source_access.workspace_id, destination.workspace_id})
     await session.execute(
         select(Workspace.id)
-        .where(Workspace.id == source_access.workspace_id)
+        .where(Workspace.id.in_(workspace_ids))
+        .order_by(Workspace.id)
         .with_for_update(key_share=True)
     )
-    await pages.lock_tree(session, source_id, target_id)
-    await permissions.lock_membership(session, principal, source_access.workspace_id)
-    source_access, target_access = await _authorize(session, principal, source_id, target_id)
+    await pages.lock_tree(session, source_id, *([target_id] if target_id else []))
+    for workspace_id in workspace_ids:
+        await permissions.lock_membership(session, principal, workspace_id)
+    source_access, target_access, destination = await _authorize(
+        session, principal, source_id, target_id, target_workspace_id
+    )
     source = await session.get_one(Project, source_id, populate_existing=True)
-    target = await session.get_one(Project, target_id, populate_existing=True)
+    target = (
+        await session.get_one(Project, target_id, populate_existing=True) if target_id else None
+    )
     if confirm_name is not None and confirm_name != source.name:
         raise ApiError(409, "trash.name_mismatch", "Type the exact name to confirm")
+    if len(workspace_ids) == 2:
+        return await _transfer(
+            session,
+            principal,
+            source,
+            source_access,
+            target,
+            target_access,
+            destination,
+            confirm_name,
+        )
+    assert target is not None
+    assert target_access is not None
 
     await pages.ensure_project_tree_movable(session, source.id)
     roots = (
@@ -652,4 +736,170 @@ async def merge_project(
                 "retained_ids": [*dependency_ids, *items, *binding_ids],
             },
         )
-    return ProjectMerged(container_page_id=container.id, target_project_id=target.id)
+    return ProjectMerged(
+        container_page_id=container.id,
+        target_project_id=target.id,
+        target_project_slug=target.slug,
+    )
+
+
+async def _transfer(
+    session, principal, source, source_access, target, target_access, destination, confirm_name
+) -> ProjectMergePreview | ProjectMerged:
+    if confirm_name is not None:
+        await project_transfer.lock_content(session, source, destination.workspace_id)
+    plan = await project_transfer.plan_transfer(
+        session, principal, source, source_access, target, destination
+    )
+    site = await sites.project_site(session, source.id)
+    floor = await project_transfer.container_level(session, source)
+    initial_rank = source.default_level_rank if target is None else floor
+    if plan.ranks.get(initial_rank, 0) > (
+        target_access.clearance_rank if target_access else destination.clearance_rank
+    ):
+        plan.blockers.append(project_transfer.Blocker(code="destination_clearance"))
+    if target is not None:
+        try:
+            await _check_conflicts(session, source, target, None, ranks=plan.ranks)
+        except ApiError as error:
+            plan.blockers.append(project_transfer.Blocker(code=error.code))
+    visible_site = (
+        site if site is not None and site.level_rank <= source_access.clearance_rank else None
+    )
+    counts = await _preview_counts(session, principal, source, visible_site)
+    preview = ProjectMergePreview(
+        source_name=source.name,
+        counts=counts,
+        gained_access=plan.gains,
+        gained_total=sum(gain.count for gain in plan.gains),
+        level_mapping=plan.levels,
+        blockers=plan.blockers,
+        people_not_in_destination=plan.people,
+        people_not_in_destination_count=len(plan.people),
+    )
+    if confirm_name is None:
+        return preview
+    if plan.blockers:
+        reasons = {
+            "level": "A source confidentiality level has no equivalent in the destination",
+            "private_audience": "Make private content non-private first",
+            "source_clearance": "Someone with higher source clearance must move this project",
+            "destination_clearance": "Higher destination clearance is required",
+            "claude_levels": "Mapped levels would combine integration configurations or receipts",
+            "automation_blocks": "Living blocks are linked to a rule or scope outside the move",
+            "relations": "Remove database relations crossing the project boundary",
+            "connections": "Connection owners need access to the destination",
+            "connection_items": "A connection and its imported items span projects",
+            "channels": "Channel members need membership in the destination workspace",
+            "channel_integrations": "Disconnect workspace bots and webhooks from moving channels",
+            "derived": "Some content depends on restricted or external sources",
+            "imports_running": "Wait for running imports to finish",
+            "project.merge_site": "Both projects have a public site",
+            "project.merge_ingest": "Both projects have imports with the same source identifier",
+            "project.merge_questions": "Both projects have matching knowledge health entries",
+            "project.merge_claude_database": "Integration database configurations conflict",
+            "project.merge_claude_receipts": "The destination has conflicting integration receipts",
+        }
+        detail = ". ".join(
+            dict.fromkeys(reasons.get(block.code, block.code) for block in plan.blockers)
+        )
+        raise ApiError(
+            409,
+            "project.merge_blocked",
+            f"{detail}.",
+            params={"blockers": [block.model_dump(mode="json") for block in plan.blockers]},
+        )
+
+    with raise_on_unique(
+        {
+            "uq_memory_items_ingest_external_id": _ingest_conflict,
+            "uq_ask_unanswered_workspace_id_project_id_kind_normalized": _question_conflict,
+            "uq_public_sites_project_id": _site_conflict,
+            "uq_claude_code_databases_project_id_level_rank_kind": lambda: ApiError(
+                409,
+                "project.merge_claude_database",
+                "Confidentiality mapping would merge Claude Code database configurations.",
+            ),
+            "uq_claude_code_receipts_project_id_user_id_level_rank_key": _receipt_conflict,
+        }
+    ):
+        return await _apply_transfer(
+            session, principal, source, target, target_access, destination, plan, site, confirm_name
+        )
+
+
+async def _apply_transfer(
+    session, principal, source, target, target_access, destination, plan, site, confirm_name
+) -> ProjectMerged:
+    container = None
+    if target is None:
+        target = await service.create_project(
+            session,
+            destination,
+            name=source.name,
+            slug=None,
+            icon=source.icon,
+            visibility=source.visibility,
+            default_level_rank=plan.ranks[source.default_level_rank],
+            fact_review_mode=source.fact_review_mode,
+            include_name_in_audit=False,
+        )
+    else:
+        floor = await project_transfer.container_level(session, source)
+        container = await pages.create_page(
+            session,
+            principal,
+            target_access,
+            title=source.name,
+            icon=source.icon,
+            kind=PageKind.DOC,
+            parent_id=None,
+            level_rank=plan.ranks[floor],
+        )
+    container_id = container.id if container is not None else None
+    rules = await automations.retarget_project_rules(
+        session, source.workspace_id, source.id, target.id, cross_workspace=True
+    )
+    moved_ids = await project_transfer.move_content(
+        session, source, target, plan.ranks, container_id
+    )
+    items = await memory.move_project_items(
+        session, source.id, target.id, workspace_id=target.workspace_id, level_ranks=plan.ranks
+    )
+    await move_project_connections(
+        session, source.id, target.id, None, workspace_id=target.workspace_id, ranks=plan.ranks
+    )
+    await automations.move_project_rules(
+        session, source.id, target.id, rules, workspace_id=target.workspace_id
+    )
+    await project_transfer.move_automation_state(session, source, target)
+    if site is not None:
+        site.level_rank = plan.ranks[site.level_rank]
+        await sites.move_site(session, site, source.workspace_id, target.id, container_id)
+    await memory.publish_project_move(session, items, source.id)
+    await _ensure_empty(session, source.id, cross_workspace=True)
+    await trash.move_to_trash(
+        session,
+        principal,
+        "project",
+        source.id,
+        trash.TrashConfirmation(name=confirm_name),
+        project_workspace_role=Role.ADMIN,
+    )
+    await events.emit(
+        session,
+        "project.merged_into",
+        workspace_id=source.workspace_id,
+        target_type="project",
+        target_id=source.id,
+        metadata={"target_project_id": target.id, "target_workspace_id": target.workspace_id},
+        payload={"source_ids": moved_ids, "retained_ids": moved_ids},
+    )
+    await realtime.publish(
+        session, "tenancy.changed", {}, realtime.to_workspace(target.workspace_id)
+    )
+    return ProjectMerged(
+        container_page_id=container_id,
+        target_project_id=target.id,
+        target_project_slug=target.slug,
+    )

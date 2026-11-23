@@ -123,6 +123,7 @@ def _own(principal: Principal) -> list[ColumnElement[bool]]:
 
 
 async def _visible(session: AsyncSession, principal: Principal) -> list[ColumnElement[bool]]:
+    scope = permissions.access_scope(principal).subquery()
     conditions = [
         *_own(principal),
         or_(
@@ -131,7 +132,7 @@ async def _visible(session: AsyncSession, principal: Principal) -> list[ColumnEl
         ),
         or_(
             AskConversation.project_id.is_(None),
-            permissions.active_project(AskConversation.project_id),
+            AskConversation.project_id.in_(select(scope.c.project_id)),
         ),
     ]
     held = await permissions.workspaces_requiring_two_step(session, principal)

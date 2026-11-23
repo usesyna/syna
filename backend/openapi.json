@@ -4366,6 +4366,51 @@
         "title": "BindingOut",
         "type": "object"
       },
+      "Blocker": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          }
+        },
+        "required": [
+          "code",
+          "count",
+          "names",
+          "rank"
+        ],
+        "title": "Blocker",
+        "type": "object"
+      },
       "Body_add_custom_emoji": {
         "properties": {
           "image": {
@@ -18082,6 +18127,53 @@
         "title": "LevelCreate",
         "type": "object"
       },
+      "LevelMapping": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_rank": {
+            "title": "Source Rank",
+            "type": "integer"
+          },
+          "target_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          },
+          "target_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Rank"
+          }
+        },
+        "required": [
+          "source_rank",
+          "source_name",
+          "target_rank",
+          "target_name",
+          "count"
+        ],
+        "title": "LevelMapping",
+        "type": "object"
+      },
       "LevelOut": {
         "properties": {
           "color": {
@@ -23989,6 +24081,25 @@
         "title": "PasswordChange",
         "type": "object"
       },
+      "Person": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "title": "Person",
+        "type": "object"
+      },
       "PreferencesUpdate": {
         "properties": {
           "muted": {
@@ -24521,13 +24632,32 @@
             "type": "string"
           },
           "target_project_id": {
-            "format": "uuid",
-            "title": "Target Project Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Project Id"
+          },
+          "target_workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Create a new project in this workspace.",
+            "title": "Target Workspace Id"
           }
         },
         "required": [
-          "target_project_id",
           "confirm_name"
         ],
         "title": "ProjectMergeInput",
@@ -24535,6 +24665,13 @@
       },
       "ProjectMergePreview": {
         "properties": {
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
           "counts": {
             "$ref": "#/components/schemas/ProjectMergeCounts"
           },
@@ -24549,6 +24686,25 @@
             "title": "Gained Total",
             "type": "integer"
           },
+          "level_mapping": {
+            "items": {
+              "$ref": "#/components/schemas/LevelMapping"
+            },
+            "title": "Level Mapping",
+            "type": "array"
+          },
+          "people_not_in_destination": {
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "title": "People Not In Destination",
+            "type": "array"
+          },
+          "people_not_in_destination_count": {
+            "default": 0,
+            "title": "People Not In Destination Count",
+            "type": "integer"
+          },
           "source_name": {
             "description": "The exact project name required to confirm the move.",
             "title": "Source Name",
@@ -24559,7 +24715,11 @@
           "source_name",
           "counts",
           "gained_total",
-          "gained_access"
+          "gained_access",
+          "level_mapping",
+          "blockers",
+          "people_not_in_destination",
+          "people_not_in_destination_count"
         ],
         "title": "ProjectMergePreview",
         "type": "object"
@@ -24567,19 +24727,31 @@
       "ProjectMerged": {
         "properties": {
           "container_page_id": {
-            "format": "uuid",
-            "title": "Container Page Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container Page Id"
           },
           "target_project_id": {
             "format": "uuid",
             "title": "Target Project Id",
             "type": "string"
+          },
+          "target_project_slug": {
+            "title": "Target Project Slug",
+            "type": "string"
           }
         },
         "required": [
           "container_page_id",
-          "target_project_id"
+          "target_project_id",
+          "target_project_slug"
         ],
         "title": "ProjectMerged",
         "type": "object"
@@ -70403,7 +70575,7 @@
     },
     "/api/v1/projects/{project_id}/merge-into": {
       "post": {
-        "description": "Move the project into a new page and place the empty project in the trash.",
+        "description": "Move the project into an existing or new destination and trash the empty source.",
         "operationId": "merge_project",
         "parameters": [
           {
@@ -70521,11 +70693,37 @@
           {
             "in": "query",
             "name": "target_project_id",
-            "required": true,
+            "required": false,
             "schema": {
-              "format": "uuid",
-              "title": "Target Project Id",
-              "type": "string"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Project Id"
+            }
+          },
+          {
+            "description": "Create a new project in this workspace.",
+            "in": "query",
+            "name": "target_workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Create a new project in this workspace.",
+              "title": "Target Workspace Id"
             }
           }
         ],

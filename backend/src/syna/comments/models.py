@@ -29,7 +29,7 @@ class CommentThread(Base):
     The target is ``(target_type, target_id)`` without a foreign key: who can
     see the thread is decided by the target at every request (see
     ``syna.comments.targets``), and the thread goes when the target is purged.
-    Only the workspace, which a target never leaves, is stored.
+    The stored workspace follows the target when a project moves.
     """
 
     __tablename__ = "comment_threads"
