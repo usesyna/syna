@@ -410,7 +410,7 @@ class DatabaseSort(BaseModel):
 
 
 class DatabaseGroupKey(BaseModel):
-    key: str | None = Field(description="An option id, a user id, or null for no value.")
+    key: str | None = Field(description="An option, user or related row id, or null for no value.")
 
 
 class DatabaseQuery(BaseModel):
@@ -443,10 +443,20 @@ class DatabaseQuery(BaseModel):
     )
 
 
+class DatabaseRelationGroupLabel(BaseModel):
+    id: uuid.UUID
+    title: str
+    icon: str | None
+
+
 class DatabaseGroup(BaseModel):
     key: str | None
     count: int
     hidden: bool
+    relation: DatabaseRelationGroupLabel | None = Field(
+        default=None,
+        description="The title and icon of the readable row this relation group represents.",
+    )
 
 
 class DatabaseQueryResult(BaseModel):

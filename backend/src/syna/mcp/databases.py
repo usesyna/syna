@@ -35,7 +35,7 @@ from syna.databases.access import (
 )
 from syna.databases.access import get_row as get_row_access
 from syna.databases.assigned import assigned_rows
-from syna.databases.compute import Used
+from syna.databases.compute import Computer, Used
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import (
     MAX_LIST,
@@ -344,8 +344,8 @@ def _property_line(prop: Property) -> str:
     return f"- {prop.name} ({prop.type}{detail}) id={prop.id}"
 
 
-def _view(view: DatabaseView, schema: Schema) -> Json:
-    config = view.active_config
+async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> Json:
+    config = await views.visible_config(computer, schema, view.active_config)
     return {
         "id": view.id,
         "name": view.name,
@@ -383,7 +383,9 @@ def _groups(
             **group,
             "name": None
             if group["key"] is None
-            else options.get(group["key"]) or users.get(group["key"]),
+            else (group.get("relation") or {}).get("title")
+            or options.get(group["key"])
+            or users.get(group["key"]),
         }
         for group in groups[:MAX_GROUPS]
     ]
@@ -503,6 +505,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     schema = Schema(found.database.properties)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     saved = await views.list_views(call.session, page.id)
+    computer = Computer(call.session, Reader(call.principal))
     level = names.level_name(page.workspace_id, page.level_rank)
     data = {
         "database": {
@@ -521,7 +524,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         },
         "properties": [_property(prop) for prop in schema.active],
         "deleted_properties": [_property(prop) for prop in schema.all if prop.deleted_at],
-        "views": [_view(view, schema) for view in saved],
+        "views": [await _view(view, schema, computer) for view in saved],
     }
     description = (found.database.description or "").strip()
     lines = [
@@ -741,8 +744,8 @@ class QueryDatabase(Arguments):
     )
     group_by: PropertyRef | None = Field(
         default=None,
-        description="Group by a select, multi-select, status or person property instead of "
-        "the view's grouping: the result lists the groups with their counts.",
+        description="Group by a select, multi-select, status, person or relation property. "
+        "This replaces the view's grouping and returns the groups with their counts.",
     )
     group: GroupKey | None = Field(
         default=None, description="Only the rows of this group (the counts cover all groups)."
@@ -1644,7 +1647,7 @@ async def restore_property(call: Call, args: PropertyTarget) -> Outcome:
 VIEW_CONFIG_HELP = (
     "Only the keys given change. visible_properties: properties in display order, or null for "
     'all; filter: as in query_database; sorts: [{"property", "direction"}]; group_by: a '
-    "select, multi-select, status or person property (boards are grouped by it); "
+    "select, multi-select, status, person or relation property (boards are grouped by it); "
     "group_order and hidden_groups: group keys; hide_empty_groups: true or false; "
     "date_property: the date of calendars and timelines; cover: what a gallery card shows "
     '("body" or a files property); card_size: small, medium or large; wrap_cells: true or '
@@ -1690,12 +1693,13 @@ async def _view_outcome(
 ) -> Outcome:
     saved = await views.list_views(call.session, found.id)
     schema = Schema(found.database.properties)
+    computer = Computer(call.session, Reader(call.principal))
     return Outcome(
         {
             "database_id": found.id,
             "schema_version": found.database.schema_version,
-            "view": _view(view, schema),
-            "views": [_view(v, schema) for v in saved],
+            "view": await _view(view, schema, computer),
+            "views": [await _view(v, schema, computer) for v in saved],
         },
         "\n".join(
             [
@@ -1837,8 +1841,9 @@ async def delete_view(call: Call, args: DeleteView) -> Outcome:
     )
     remaining = await views.list_views(call.session, found.id)
     schema = Schema(found.database.properties)
+    computer = Computer(call.session, Reader(call.principal))
     return Outcome(
-        {"database_id": found.id, "views": [_view(v, schema) for v in remaining]},
+        {"database_id": found.id, "views": [await _view(v, schema, computer) for v in remaining]},
         "\n".join(["Deleted the view. Views left:", *(_view_line(v, schema) for v in remaining)]),
     )
 

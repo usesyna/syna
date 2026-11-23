@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { flattenRows, useRows } from '../api'
 import { useDatabaseContext } from '../context'
-import type { GroupKey, Property, Row } from '../model/types'
+import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { orderGroups } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
@@ -134,7 +134,7 @@ function Grouped({
         <Section
           key={String(group.key)}
           groupProp={groupProp}
-          groupKey={group.key}
+          group={group}
           order={index}
           open={!collapsed.has(group.key)}
           toggle={() =>
@@ -145,7 +145,6 @@ function Grouped({
               return next
             })
           }
-          count={group.count}
           render={render}
           skeleton={skeleton}
         />
@@ -156,24 +155,23 @@ function Grouped({
 
 function Section({
   groupProp,
-  groupKey,
+  group,
   open,
   toggle,
   order,
-  count,
   render,
   skeleton,
 }: {
   groupProp: Property
-  groupKey: GroupKey
+  group: QueryGroup
   open: boolean
   toggle: () => void
   order: number
-  count: number
   render: (rows: Row[], key: string) => ReactNode
   skeleton: ReactNode
 }) {
   const { t } = useTranslation('databases')
+  const { key: groupKey, count } = group
   const { database, canEdit, learnUsers } = useDatabaseContext()
   const { spec } = useViewControls()
   const newRow = useNewRow()
@@ -206,7 +204,7 @@ function Section({
           className="flex h-7 cursor-pointer items-center gap-1.5 rounded-sm pr-2 pl-1 text-sm font-semibold hover:bg-muted"
         >
           <Chevron aria-hidden className="size-3.5 text-fg-subtle" />
-          <GroupLabel prop={groupProp} groupKey={groupKey} />
+          <GroupLabel prop={groupProp} group={group} />
           <span className="text-xs font-medium text-fg-subtle tabular-nums">{count}</span>
         </button>
         {canEdit ? (

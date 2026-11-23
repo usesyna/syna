@@ -9387,6 +9387,17 @@
             ],
             "title": "Key"
           },
+          "relation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRelationGroupLabel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title and icon of the readable row this relation group represents."
+          },
           "results": {
             "description": "The calculations over the rows of this group, in the order of `results`.",
             "items": {
@@ -9400,6 +9411,7 @@
           "key",
           "count",
           "hidden",
+          "relation",
           "results"
         ],
         "title": "DatabaseCalculationGroup",
@@ -9714,12 +9726,24 @@
               }
             ],
             "title": "Key"
+          },
+          "relation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRelationGroupLabel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title and icon of the readable row this relation group represents."
           }
         },
         "required": [
           "key",
           "count",
-          "hidden"
+          "hidden",
+          "relation"
         ],
         "title": "DatabaseGroup",
         "type": "object"
@@ -9735,7 +9759,7 @@
                 "type": "null"
               }
             ],
-            "description": "An option id, a user id, or null for no value.",
+            "description": "An option, user or related row id, or null for no value.",
             "title": "Key"
           }
         },
@@ -10627,6 +10651,37 @@
           "filter_revision"
         ],
         "title": "DatabaseQueryResult",
+        "type": "object"
+      },
+      "DatabaseRelationGroupLabel": {
+        "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "icon"
+        ],
+        "title": "DatabaseRelationGroupLabel",
         "type": "object"
       },
       "DatabaseRowCreate": {

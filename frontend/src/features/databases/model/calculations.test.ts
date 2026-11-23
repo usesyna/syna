@@ -116,8 +116,8 @@ describe('the results of a group', () => {
       results: [],
       filter_revision: null,
       groups: [
-        { key: 'a', count: 1, hidden: false, results: [result({ value: 1 })] },
-        { key: null, count: 2, hidden: false, results: [result({ value: 2 })] },
+        { key: 'a', count: 1, hidden: false, relation: null, results: [result({ value: 1 })] },
+        { key: null, count: 2, hidden: false, relation: null, results: [result({ value: 2 })] },
       ],
     }
     expect(groupResults(calculations, null)?.[0]?.value).toBe(2)

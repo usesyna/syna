@@ -40,6 +40,7 @@ from syna.databases.assigned import (
     task_facets,
     task_feed,
 )
+from syna.databases.compute import Computer
 from syna.databases.form_routes import router as form_router
 from syna.databases.models import DatabaseTemplate, DatabaseView
 from syna.databases.properties import Property, Schema
@@ -167,8 +168,8 @@ def _property(prop: Property) -> DatabasePropertyOut:
     return DatabasePropertyOut.model_validate(prop.dump())
 
 
-def _view(view: DatabaseView, schema: Schema) -> DatabaseViewOut:
-    config = view.active_config
+async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> DatabaseViewOut:
+    config = await views.visible_config(computer, schema, view.active_config)
     return DatabaseViewOut(
         id=view.id,
         database_id=view.database_id,
@@ -212,7 +213,7 @@ async def _database_out(
         properties=[_property(prop) for prop in schema.active],
         deleted_properties=[_property(prop) for prop in schema.all if prop.deleted_at],
         schema_version=found.database.schema_version,
-        views=[_view(view, schema) for view in await views.list_views(session, page.id)],
+        views=await _views(session, found, schema),
         templates=[
             await _template(session, principal, schema, t)
             for t in await rows.list_templates(session, page.id)
@@ -599,8 +600,16 @@ async def _view_and_database(
 async def list_database_views(
     found: ReadableDatabase, session: SessionDep
 ) -> list[DatabaseViewOut]:
-    schema = Schema(found.database.properties)
-    return [_view(view, schema) for view in await views.list_views(session, found.id)]
+    return await _views(session, found, Schema(found.database.properties))
+
+
+async def _views(
+    session: SessionDep, found: DatabaseAccess, schema: Schema
+) -> list[DatabaseViewOut]:
+    computer = Computer(session, Reader(found.principal))
+    return [
+        await _view(view, schema, computer) for view in await views.list_views(session, found.id)
+    ]
 
 
 @router.post("/databases/{database_id}/views", status_code=status.HTTP_201_CREATED)
@@ -611,7 +620,9 @@ async def create_database_view(
         session, found, name=payload.name, layout=payload.layout, config=payload.config
     )
     await session.commit()
-    return _view(view, Schema(found.database.properties))
+    return await _view(
+        view, Schema(found.database.properties), Computer(session, Reader(found.principal))
+    )
 
 
 @router.post("/database-views/{view_id}/duplicate", status_code=status.HTTP_201_CREATED)
@@ -620,7 +631,7 @@ async def duplicate_database_view(
 ) -> DatabaseViewOut:
     _, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     view = await views.duplicate_view(session, found, view_id, payload.name)
-    out = _view(view, Schema(found.database.properties))
+    out = await _view(view, Schema(found.database.properties), Computer(session, Reader(principal)))
     await session.commit()
     return out
 
@@ -633,7 +644,7 @@ async def update_database_view(
     view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     view = await views.update_view(session, found, view, payload.model_dump(exclude_unset=True))
     await session.refresh(view)
-    out = _view(view, Schema(found.database.properties))
+    out = await _view(view, Schema(found.database.properties), Computer(session, Reader(principal)))
     await session.commit()
     return out
 
@@ -645,8 +656,7 @@ async def move_database_view(
     view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     await views.move_view(session, found, view, payload.before_id)
     await session.commit()
-    schema = Schema(found.database.properties)
-    return [_view(item, schema) for item in await views.list_views(session, found.id)]
+    return await _views(session, found, Schema(found.database.properties))
 
 
 @router.delete(
@@ -706,7 +716,9 @@ async def restore_database_view(
         change_history.response_headers(response, str(view_id), replay)
         await replay.save()
     await session.refresh(view)
-    out = _view(view, Schema(found.database.properties))
+    out = await _view(
+        view, Schema(found.database.properties), Computer(session, Reader(found.principal))
+    )
     await session.commit()
     return out
 

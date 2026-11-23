@@ -49,7 +49,7 @@ interface Dragging {
   pointer: boolean
 }
 
-/** The board layout: a column per option or person, cards moved between them. */
+/** The board layout: a column per group, with cards moved between them. */
 export function BoardView() {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions, cells, openRow } = useDatabaseContext()
@@ -59,14 +59,17 @@ export function BoardView() {
   const announce = useAnnounce()
   const groupProp = database.properties.find((prop) => prop.id === config.group_by)
   const usable = groupProp && GROUPABLE_TYPES.has(groupProp.type)
+  const canArrangeGroups =
+    canEdit && (groupProp?.type !== 'relation' || config.group_by === saved.group_by)
   const groupsQuery = useRows(database.id, spec, { pageSize: 1, enabled: Boolean(usable) })
   const groups = useMemo(
     () => orderGroups(groupsQuery.data?.pages[0]?.groups ?? [], config),
     [groupsQuery.data, config],
   )
-  // "No value" is a column only while some card has no value.
+  // Keep an empty relation column available for removing a link by dropping a card.
   const shown = groups.filter(
-    (group) => !group.hidden && !(group.key === null && group.count === 0),
+    (group) =>
+      !group.hidden && !(group.key === null && group.count === 0 && groupProp?.type !== 'relation'),
   )
   useReportEmptyView(
     !usable ||
@@ -90,8 +93,11 @@ export function BoardView() {
   )
 
   const nameOf = useCallback(
-    (key: GroupKey) => (groupProp ? groupName(groupProp, key, cells.userName, t as never) : ''),
-    [groupProp, cells.userName, t],
+    (key: GroupKey) => {
+      const group = groups.find((item) => item.key === key)
+      return groupProp && group ? groupName(groupProp, group, cells.userName, t) : ''
+    },
+    [groupProp, groups, cells.userName, t],
   )
 
   /** The cards of a column as the DOM shows them, the moved one left out. */
@@ -108,6 +114,8 @@ export function BoardView() {
     (state: Dragging) => {
       if (!groupProp) return
       const { row, fromKey, target } = state
+      const destination = groups.find((item) => item.key === target.key)
+      if (!destination) return
       const cards = cardsOf(target.key, row.id)
       const beforeId = cards[target.index]?.dataset.cardId ?? null
       const afterId = target.index > 0 ? (cards[target.index - 1]?.dataset.cardId ?? null) : null
@@ -118,9 +126,9 @@ export function BoardView() {
       const value =
         fromKey === target.key
           ? row.values[groupProp.id]
-          : groupValue(groupProp.type, row.values[groupProp.id], fromKey, target.key)
+          : groupValue(groupProp.type, row.values[groupProp.id], fromKey, destination)
       const moved: Row = { ...row, values: { ...row.values, [groupProp.id]: value } }
-      relocateRow(queryClient, database.id, moved, groupProp.id, fromKey, target.key, beforeId)
+      relocateRow(queryClient, database.id, row, moved, groupProp.id, target.key, beforeId)
       if (fromKey !== target.key || !sorted)
         void actions.editCell(
           row,
@@ -128,15 +136,14 @@ export function BoardView() {
           value,
           sorted ? undefined : { before_id: beforeId, after_id: afterId },
         )
+      const title = row.title || t('untitled')
       announce(
-        t('board.dropped', {
-          title: row.title || t('untitled'),
-          group: nameOf(target.key),
-          position: target.index + 1,
-        }),
+        groupProp.type === 'relation' && target.key === null && Array.isArray(value) && value.length
+          ? t('board.removedFrom', { title, group: nameOf(fromKey) })
+          : t('board.dropped', { title, group: nameOf(target.key), position: target.index + 1 }),
       )
     },
-    [groupProp, cardsOf, queryClient, database.id, actions, sorted, announce, t, nameOf],
+    [groupProp, groups, cardsOf, queryClient, database.id, actions, sorted, announce, t, nameOf],
   )
 
   // --- Pointer dragging ---------------------------------------------------------
@@ -392,6 +399,7 @@ export function BoardView() {
               width={width}
               properties={properties}
               dragging={dragging}
+              canArrangeGroups={canArrangeGroups}
               first={index === 0}
               last={index === shown.length - 1}
               onPointerDown={startPointer}
@@ -414,9 +422,9 @@ export function BoardView() {
                 key={String(group.key)}
                 className="flex h-8 items-center gap-2 rounded-sm px-1 text-sm hover:bg-subtle"
               >
-                <GroupLabel prop={groupProp} groupKey={group.key} />
+                <GroupLabel prop={groupProp} group={group} />
                 <span className="text-xs text-fg-subtle tabular-nums">{group.count}</span>
-                {canEdit ? (
+                {canArrangeGroups ? (
                   <Button
                     size="xs"
                     variant="ghost"
@@ -459,6 +467,7 @@ interface ColumnProps {
   width: number
   properties: Property[]
   dragging: Dragging | null
+  canArrangeGroups: boolean
   first: boolean
   last: boolean
   onPointerDown: (event: ReactPointerEvent<HTMLElement>, row: Row, key: GroupKey) => void
@@ -474,6 +483,7 @@ const BoardColumn = memo(function BoardColumn({
   width,
   properties,
   dragging,
+  canArrangeGroups,
   first,
   last,
   onPointerDown,
@@ -482,7 +492,8 @@ const BoardColumn = memo(function BoardColumn({
   onHide,
 }: ColumnProps) {
   const { t } = useTranslation('databases')
-  const { database, canEdit, actions, learnUsers, openRow } = useDatabaseContext()
+  const { database, canEdit, actions, cells, learnUsers, openRow } = useDatabaseContext()
+  const name = groupName(groupProp, group, cells.userName, t)
   const titleProperty = database.properties.find((prop) => prop.type === 'title')
   const { spec } = useViewControls()
   const newRow = useNewRow()
@@ -525,7 +536,7 @@ const BoardColumn = memo(function BoardColumn({
       data-board-column={String(group.key)}
       aria-label={t('board.column', {
         count: group.count,
-        name: groupName(groupProp, group.key, () => undefined, t as never),
+        name,
       })}
       className={cn(
         // No fill of its own: the cards carry the border, the column only its header.
@@ -535,47 +546,47 @@ const BoardColumn = memo(function BoardColumn({
       style={{ width }}
     >
       <header className="group/column flex h-9 items-center gap-1.5 px-1.5">
-        <GroupLabel prop={groupProp} groupKey={group.key} />
+        <GroupLabel prop={groupProp} group={group} />
         <span className="text-xs font-medium text-fg-subtle tabular-nums">{group.count}</span>
         <span className="flex-1" />
         {canEdit ? (
           <>
             <BoardCalculationButton />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <IconButton
-                  size="xs"
-                  label={t('board.columnActions')}
-                  icon={<Ellipsis aria-hidden className="size-3.5" />}
-                  className="opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-                />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  icon={<ChevronLeft aria-hidden />}
-                  disabled={first}
-                  onSelect={() => onMove(-1)}
-                >
-                  {t('board.moveLeft')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<ChevronRight aria-hidden />}
-                  disabled={last}
-                  onSelect={() => onMove(1)}
-                >
-                  {t('board.moveRight')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem icon={<EyeOff aria-hidden />} onSelect={onHide}>
-                  {t('board.hide')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {canArrangeGroups ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton
+                    size="xs"
+                    label={t('board.columnActions')}
+                    icon={<Ellipsis aria-hidden className="size-3.5" />}
+                    className="opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    icon={<ChevronLeft aria-hidden />}
+                    disabled={first}
+                    onSelect={() => onMove(-1)}
+                  >
+                    {t('board.moveLeft')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<ChevronRight aria-hidden />}
+                    disabled={last}
+                    onSelect={() => onMove(1)}
+                  >
+                    {t('board.moveRight')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem icon={<EyeOff aria-hidden />} onSelect={onHide}>
+                    {t('board.hide')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
             <IconButton
               size="xs"
-              label={t('board.addIn', {
-                name: groupName(groupProp, group.key, () => undefined, t as never),
-              })}
+              label={t('board.addIn', { name })}
               icon={<Plus aria-hidden className="size-3.5" />}
               onClick={() => void addCard()}
             />

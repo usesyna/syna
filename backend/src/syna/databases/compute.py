@@ -454,7 +454,9 @@ class Computer:
 
     async def related(self, row: RowData, relation: Property) -> list[RowData]:
         """The readable rows a relation cell points to; hidden ones are left out silently."""
-        ids = _uuids(row.values.get(relation.id))
+        return await self.related_rows(relation, _uuids(row.values.get(relation.id)))
+
+    async def related_rows(self, relation: Property, ids: Sequence[uuid.UUID]) -> list[RowData]:
         await self.load_rows(ids)
         target = relation.config.get("database_id")
         rows = [

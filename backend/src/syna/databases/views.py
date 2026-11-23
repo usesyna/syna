@@ -8,9 +8,9 @@ an update replaces only the keys it names:
 * ``filter``: a filter tree (see ``syna.databases.query.clean_filter``) or null.
   Conditions marked ``needs_repair`` after a conversion suspend the filter.
 * ``sorts``: ``[{"property": id, "direction": "ascending" | "descending"}]``.
-* ``group_by``: a select, multi-select, status or person property, or null;
+* ``group_by``: a select, multi-select, status, person or relation property, or null;
   boards are grouped by it.
-* ``group_order``: group keys (option ids, user ids, null for "no value") in
+* ``group_order``: group keys (option, user or related row ids, null for "no value") in
   display order, the board column order; ``hidden_groups``: keys not shown;
   ``hide_empty_groups``: leave out groups without rows.
 * ``date_property``: the date shown by calendars and timelines.
@@ -32,7 +32,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, permissions
@@ -45,6 +45,7 @@ from syna.databases.access import (
     recheck_schema_edit,
 )
 from syna.databases.charts import clean_chart
+from syna.databases.compute import Computer, _uuids
 from syna.databases.models import (
     DETACHED_VIEW_OPTIONS,
     Database,
@@ -78,6 +79,7 @@ _DEFAULTS: dict[str, Any] = {
     "chart": None,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
+_GROUP_KEY_OPTIONS = ("group_order", "hidden_groups")
 # Saved conditions awaiting repair after a conversion still count toward the limits.
 _QUERY_OPTIONS: dict[str, Callable[..., Any]] = {
     "filter": lambda node, schema, **kwargs: query.clean_filter(
@@ -209,6 +211,38 @@ def has_missing_properties(config: dict[str, Any], schema: Schema) -> bool:
     return _prune_config(config, lambda property_id: schema.get(property_id) is None) != config
 
 
+async def visible_config(
+    computer: Computer, schema: Schema, config: dict[str, Any]
+) -> dict[str, Any]:
+    """Hide unreadable relation keys from the saved group order and hidden groups."""
+    prop = schema.get(config.get("group_by") or "")
+    if prop is None or prop.type is not T.RELATION:
+        return config
+    ids = _uuids([key for option in _GROUP_KEY_OPTIONS for key in config.get(option, [])])
+    readable = {str(row.id) for row in await computer.related_rows(prop, ids)}
+    return {
+        **config,
+        **{
+            option: [key for key in config.get(option, []) if key is None or key in readable]
+            for option in _GROUP_KEY_OPTIONS
+        },
+    }
+
+
+async def clear_relation_group_keys(
+    session: AsyncSession, database_id: uuid.UUID, property_id: str
+) -> None:
+    """Discard related row IDs when a group's property stops being a relation."""
+    await session.execute(
+        update(DatabaseView)
+        .where(
+            DatabaseView.database_id == database_id,
+            DatabaseView.config["group_by"].astext == property_id,
+        )
+        .values(config=DatabaseView.config.op("||")({option: [] for option in _GROUP_KEY_OPTIONS}))
+    )
+
+
 def _restorable_config(view: DatabaseView) -> tuple[dict[str, Any], set[str]]:
     detached = view.config.get(DETACHED_VIEW_OPTIONS, {})
     return {**view.active_config, **detached.get("options", {})}, set(
@@ -319,6 +353,10 @@ def clean_config(
     """The full configuration of a view: ``previous`` with the keys of ``config`` replaced."""
 
     result = {**default_config(), **(previous or {})}
+    if "group_by" in config and config["group_by"] != result["group_by"]:
+        old_group = schema.get(result["group_by"] or "")
+        if old_group is not None and old_group.type is T.RELATION:
+            result.update(group_order=[], hidden_groups=[])
     for key, value in config.items():
         if key not in _DEFAULTS:
             raise invalid(f"Unknown view option {key!r}")
@@ -351,7 +389,7 @@ def clean_config(
             value = query.clean_sorts(value, schema)
         elif key == "group_by":
             value = _property(schema, value, query.GROUPABLE, "group_by")
-        elif key in ("group_order", "hidden_groups"):
+        elif key in _GROUP_KEY_OPTIONS:
             value = _keys(value, key)
         elif key == "date_property":
             value = _property(schema, value, _DATE_TYPES, "date_property")

@@ -74,7 +74,7 @@ from syna.databases.properties import (
     is_empty,
 )
 from syna.errors import ApiError
-from syna.pages.models import Page
+from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
 from syna.storage.models import Attachment
 
@@ -162,7 +162,7 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.BUTTON: (),
 }
 NOT_SORTABLE = frozenset({T.RELATION, T.FILES})
-GROUPABLE = frozenset({T.SELECT, T.STATUS, T.MULTI_SELECT, T.PERSON})
+GROUPABLE = frozenset({T.SELECT, T.STATUS, T.MULTI_SELECT, T.PERSON, T.RELATION})
 RELATIVE_DATES = {
     "today": timedelta(0),
     "tomorrow": timedelta(days=1),
@@ -850,17 +850,46 @@ def _after(keys: Sequence[_Key], last: Sequence[Any]) -> ColumnElement[bool]:
 # --- Groups -----------------------------------------------------------------
 
 
-def _group_condition(prop: Property, key: str | None) -> ColumnElement[bool]:
+def _relation_group_keys(prop: Property, reader: Reader, values: ColumnElement[Any]) -> Select:
+    """The readable keys of a relation cell, with the same scope as Computer.related."""
+    items = func.jsonb_array_elements_text(values).table_valued("value")
+    target = Page.__table__.alias("related_group_row")
+    return (
+        select(cast(target.c.id, Text).label("value"))
+        .select_from(
+            items.join(
+                target,
+                target.c.id
+                == case((func.pg_input_is_valid(items.c.value, "uuid"), cast(items.c.value, Uuid))),
+            )
+        )
+        .where(
+            target.c.kind == PageKind.ROW,
+            target.c.parent_id == uuid.UUID(prop.config["database_id"]),
+            target.c.trashed_at.is_(None),
+            reader.page_visible(
+                target.c.id, target.c.project_id, target.c.level_rank, target.c.audience_id
+            ),
+        )
+    )
+
+
+def _group_condition(prop: Property, key: str | None, reader: Reader) -> ColumnElement[bool]:
     stored = DatabaseRow.values[prop.id]
     if prop.type in (T.SELECT, T.STATUS):
         return stored.astext.is_(None) if key is None else _bool(stored.astext == key)
+    if prop.type is T.RELATION:
+        related = _relation_group_keys(prop, reader, _list(prop)).correlate(DatabaseRow)
+        if key is None:
+            return ~related.exists()
+        return related.where(related.selected_columns.value == key).exists()
     if key is None:
         return func.jsonb_array_length(_list(prop)) == 0
     return _bool(DatabaseRow.values.contains({prop.id: [key]}))
 
 
 async def _group_counts(
-    session: AsyncSession, matching: Select, prop: Property
+    session: AsyncSession, matching: Select, prop: Property, reader: Reader
 ) -> dict[str | None, int]:
     stored = DatabaseRow.values[prop.id]
     if prop.type in (T.SELECT, T.STATUS):
@@ -870,7 +899,10 @@ async def _group_counts(
         rows_ = matching.with_only_columns(
             Page.id.label("id"), _list(prop).label("elements")
         ).subquery()
-        items = func.jsonb_array_elements_text(rows_.c.elements).table_valued("value").lateral()
+        if prop.type is T.RELATION:
+            items = _relation_group_keys(prop, reader, rows_.c.elements).correlate(rows_).lateral()
+        else:
+            items = func.jsonb_array_elements_text(rows_.c.elements).table_valued("value").lateral()
         statement = (
             select(items.c.value, func.count(func.distinct(rows_.c.id)))
             .select_from(rows_.outerjoin(items, true()))
@@ -886,18 +918,33 @@ async def groups_of(
     prop: Property,
     config: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
-    counts = await _group_counts(session, matching, prop)
+    counts = await _group_counts(session, matching, prop, computer.reader)
+    labels: dict[str, dict[str, Any]] = {}
     if prop.type is T.PERSON:
         people = [uuid.UUID(key) for key in counts if key is not None]
         await computer.load_users(people)
         known = sorted(people, key=lambda user: (computer.users.get(user, "").casefold(), user))
         keys: list[str | None] = [None, *(str(user) for user in known)]
+    elif prop.type is T.RELATION:
+        ids = [uuid.UUID(key) for key in counts if key is not None]
+        related = []
+        for batch in itertools.batched(ids, REFERENCE_BATCH):
+            related.extend(await computer.related_rows(prop, batch))
+        related.sort(key=lambda row: (row.title.casefold(), row.id))
+        labels = {
+            str(row.id): {"id": str(row.id), "title": row.title, "icon": row.icon}
+            for row in related
+        }
+        keys = [None, *labels]
     else:
         keys = [None, *(option["id"] for option in prop.options)]
     preferred = [key for key in config.get("group_order") or [] if key in keys]
     keys = preferred + [key for key in keys if key not in preferred]
     hidden = set(config.get("hidden_groups") or [])
     groups = [{"key": key, "count": counts.get(key, 0), "hidden": key in hidden} for key in keys]
+    for group in groups:
+        if group["key"] in labels:
+            group["relation"] = labels[group["key"]]
     if config.get("hide_empty_groups"):
         groups = [group for group in groups if group["count"]]
     return groups
@@ -915,7 +962,7 @@ class QuerySpec:
     no filter then means no condition at all. ``sorts`` and ``group_by``
     replace those of the view when given. ``use_view_group`` controls whether an
     absent ``group_by`` inherits the saved grouping. ``group`` limits the rows (not the
-    group counts) to one group: ``{"key": <option id, user id or null>}``.
+    group counts) to one group: ``{"key": <option id, user id, related row id or null>}``.
     """
 
     view_id: uuid.UUID | None = None
@@ -1049,7 +1096,9 @@ async def plan_for_reader(
         and spec.group_by is not None
         and (group_prop is None or group_prop.type not in GROUPABLE)
     ):
-        raise invalid("Rows can be grouped by a select, multi-select, status or person property")
+        raise invalid(
+            "Rows can be grouped by a select, multi-select, status, person or relation property"
+        )
     if group_prop is not None and group_prop.type not in GROUPABLE:
         group_prop = None
 
@@ -1173,7 +1222,9 @@ async def query(
         if spec.group is not None:
             key = spec.group.get("key")
             matching = matching.where(
-                _group_condition(compiled.group_prop, None if key is None else str(key))
+                _group_condition(
+                    compiled.group_prop, None if key is None else str(key), computer.reader
+                )
             )
             compiled.matching = matching
     chart = None

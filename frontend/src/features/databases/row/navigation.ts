@@ -165,7 +165,7 @@ export function useRowPosition(
   const groupType = properties?.find((prop) => prop.id === queries?.[0]?.spec.group_by)?.type
   const overlapping =
     Boolean(queries && queries.filter((query) => query.group != null).length > 1) &&
-    (groupType === 'multi_select' || groupType === 'person')
+    (groupType === 'multi_select' || groupType === 'person' || groupType === 'relation')
   const position = useQuery({
     queryKey: [
       ...databaseKeys.rowNavigation(databaseId ?? ''),

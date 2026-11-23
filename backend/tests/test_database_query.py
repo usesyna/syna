@@ -15,6 +15,7 @@ from .database_support import (
     add_property,
     create_database,
     create_row,
+    get_row,
     option_id,
     run_query,
     titles,
@@ -375,9 +376,9 @@ async def test_views_of_each_layout(world: World, catalog: dict, layout: str) ->
     assert [row["title"] for row in result["rows"]] == ["Alien", "Dune", "Contact"]
     kind = props["Kind"]
     assert result["groups"] == [
-        {"key": None, "count": 0, "hidden": False},
-        {"key": option_id(kind, "Book"), "count": 1, "hidden": False},
-        {"key": option_id(kind, "Film"), "count": 2, "hidden": False},
+        {"key": None, "count": 0, "hidden": False, "relation": None},
+        {"key": option_id(kind, "Book"), "count": 1, "hidden": False, "relation": None},
+        {"key": option_id(kind, "Film"), "count": 2, "hidden": False, "relation": None},
     ]
 
 
@@ -423,9 +424,9 @@ async def test_groups_by_people_and_multi_select_count_each_value(
     database, props = catalog["database"], catalog["props"]
     people = await run_query(world.editor, database, group_by=props["Owner"]["id"])
     assert people["groups"] == [
-        {"key": None, "count": 2, "hidden": False},
-        {"key": str(world.admin.id), "count": 2, "hidden": False},
-        {"key": str(world.editor.id), "count": 1, "hidden": False},
+        {"key": None, "count": 2, "hidden": False, "relation": None},
+        {"key": str(world.admin.id), "count": 2, "hidden": False, "relation": None},
+        {"key": str(world.editor.id), "count": 1, "hidden": False, "relation": None},
     ]
     tags = props["Tags"]
     grouped = await run_query(
@@ -437,6 +438,212 @@ async def test_groups_by_people_and_multi_select_count_each_value(
         f"/databases/{database['id']}/query", json={"group_by": props["Price"]["id"]}
     )
     assert bad.status_code == 422
+
+
+@pytest.fixture
+async def relation_groups(world: World) -> dict:
+    actor = world.owner
+    projects = await create_database(actor, world.general, "Projects")
+    alpha = await create_row(actor, projects, "alpha", icon="🌱")
+    tied = await create_row(actor, projects, "ALPHA")
+    zulu = await create_row(actor, projects, "Zulu")
+    secret = await create_row(actor, projects, "Restricted project", level_rank=20)
+    tasks = await create_database(actor, world.general, "Tasks")
+    prop = (await add_property(actor, tasks, "Project", "relation", database_id=projects["id"]))[
+        "id"
+    ]
+    shared = await create_row(
+        actor, tasks, "Shared", values={prop: [alpha["id"], zulu["id"], secret["id"]]}
+    )
+    other = await create_row(actor, tasks, "Other", values={prop: [tied["id"], alpha["id"]]})
+    hidden = await create_row(actor, tasks, "Private link", values={prop: [secret["id"]]})
+    empty = await create_row(actor, tasks, "Empty")
+    return {
+        "database": tasks,
+        "prop": prop,
+        "alpha": alpha,
+        "tied": tied,
+        "zulu": zulu,
+        "secret": secret,
+        "shared": shared,
+        "other": other,
+        "hidden": hidden,
+        "empty": empty,
+    }
+
+
+async def test_group_by_relation_respects_visibility_filters_and_view_options(
+    world: World, relation_groups: dict
+) -> None:
+    actor = world.editor
+    data = relation_groups
+    database, prop = data["database"], data["prop"]
+    alpha, tied, zulu, secret = (data[key]["id"] for key in ("alpha", "tied", "zulu", "secret"))
+
+    result = await run_query(actor, database, group_by=prop, limit=1)
+    assert result["total"] == 4
+    assert result["groups"] == [
+        {"key": None, "count": 2, "hidden": False, "relation": None},
+        *sorted(
+            [
+                {
+                    "key": alpha,
+                    "count": 2,
+                    "hidden": False,
+                    "relation": {"id": alpha, "title": "alpha", "icon": "🌱"},
+                },
+                {
+                    "key": tied,
+                    "count": 1,
+                    "hidden": False,
+                    "relation": {"id": tied, "title": "ALPHA", "icon": None},
+                },
+            ],
+            key=lambda group: group["key"],
+        ),
+        {
+            "key": zulu,
+            "count": 1,
+            "hidden": False,
+            "relation": {"id": zulu, "title": "Zulu", "icon": None},
+        },
+    ]
+    assert secret not in str(result)
+    assert "Restricted project" not in str(result)
+    assert await titles(actor, database, group_by=prop, group={"key": None}) == [
+        "Private link",
+        "Empty",
+    ]
+    assert await titles(actor, database, group_by=prop, group={"key": zulu}) == ["Shared"]
+    alpha_group = await run_query(actor, database, group_by=prop, group={"key": alpha})
+    assert [row["title"] for row in alpha_group["rows"]] == ["Shared", "Other"]
+    assert alpha_group["groups"] == result["groups"]
+    for unavailable in (secret, data["empty"]["id"], "invalid"):
+        filtered = await run_query(actor, database, group_by=prop, group={"key": unavailable})
+        assert filtered["total"] == 0
+        assert filtered["rows"] == []
+
+    owner = await run_query(world.owner, database, group_by=prop)
+    assert next(group for group in owner["groups"] if group["key"] == secret)["count"] == 2
+    assert owner["groups"][0]["count"] == 1
+
+    response = await world.owner.client.post(
+        f"/databases/{database['id']}/views",
+        json={
+            "name": "By project",
+            "layout": "table",
+            "config": {
+                "group_by": prop,
+                "group_order": [zulu, secret],
+                "hidden_groups": [alpha, secret],
+                "hide_empty_groups": True,
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    view_id = response.json()["id"]
+    assert response.json()["config"]["group_order"] == [zulu, secret]
+    listed = await actor.client.get(f"/databases/{database['id']}/views")
+    assert listed.status_code == 200, listed.text
+    saved = next(view["config"] for view in listed.json() if view["id"] == view_id)
+    assert saved["group_order"] == [zulu]
+    assert saved["hidden_groups"] == [alpha]
+    narrowed = await run_query(actor, database, view_id=view_id, search="Shared")
+    assert [(group["key"], group["hidden"]) for group in narrowed["groups"]] == [
+        (zulu, False),
+        (alpha, True),
+    ]
+    calculated = await actor.client.post(
+        f"/databases/{database['id']}/calculations",
+        json={"view_id": view_id, "calculations": {"title": "count"}},
+    )
+    assert calculated.status_code == 200, calculated.text
+    assert {
+        group["key"]: group["results"][0]["value"] for group in calculated.json()["groups"]
+    } == {
+        None: 2,
+        alpha: 2,
+        tied: 1,
+        zulu: 1,
+    }
+
+    conversion_url = f"/databases/{database['id']}/properties/{prop}/convert"
+    preview = await world.owner.client.post(
+        conversion_url, json={"type": "number", "dry_run": True}
+    )
+    assert preview.status_code == 200, preview.text
+    converted = await world.owner.client.post(
+        conversion_url,
+        json={
+            "type": "number",
+            "preview_token": preview.json()["preview_token"],
+            "confirm_loss": True,
+        },
+    )
+    assert converted.status_code == 200, converted.text
+    listed = await actor.client.get(f"/databases/{database['id']}/views")
+    assert listed.status_code == 200, listed.text
+    saved = next(view["config"] for view in listed.json() if view["id"] == view_id)
+    assert saved["group_order"] == saved["hidden_groups"] == []
+
+
+async def test_relation_board_move_preserves_other_links_and_validates_destination(
+    world: World, relation_groups: dict
+) -> None:
+    actor = world.editor
+    data = relation_groups
+    database, prop, shared = data["database"], data["prop"], data["shared"]
+    alpha, tied, zulu, secret = (data[key]["id"] for key in ("alpha", "tied", "zulu", "secret"))
+    response = await actor.client.post(
+        f"/databases/{database['id']}/views",
+        json={"name": "Board", "layout": "board", "config": {"group_by": prop}},
+    )
+    assert response.status_code == 201, response.text
+    view_id = response.json()["id"]
+
+    async def move(value: list[str], before: dict) -> dict:
+        current = await get_row(actor, shared)
+        response = await actor.client.post(
+            f"/databases/{database['id']}/rows/spreadsheet",
+            json={
+                "cells": [
+                    {
+                        "row_id": shared["id"],
+                        "property_id": prop,
+                        "expected_version": current["version"],
+                        "expected_value": [row["id"] for row in current["values"][prop]],
+                        "value": value,
+                    }
+                ],
+                "placement": {"row_id": shared["id"], "before_id": before["id"]},
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    for unavailable in (secret, data["other"]["id"]):
+        failed = await move([zulu, unavailable], data["other"])
+        assert failed["skipped"] == [0]
+        assert failed["updated"] == []
+
+    moved = await move([zulu, tied], data["other"])
+    assert moved["skipped"] == []
+    assert [row["id"] for row in moved["updated"][0]["row"]["values"][prop]] == [zulu, tied]
+    assert await titles(actor, database, view_id=view_id, group={"key": tied}) == [
+        "Shared",
+        "Other",
+    ]
+    assert await titles(actor, database, view_id=view_id, group={"key": alpha}) == ["Other"]
+
+    removed = await move([zulu], data["empty"])
+    assert removed["skipped"] == []
+    assert await titles(actor, database, view_id=view_id, group={"key": zulu}) == ["Shared"]
+    assert await titles(actor, database, view_id=view_id, group={"key": tied}) == ["Other"]
+
+    cleared = await move([], data["empty"])
+    assert cleared["skipped"] == []
+    assert "Shared" in await titles(actor, database, view_id=view_id, group={"key": None})
+    assert [row["id"] for row in (await get_row(world.owner, shared))["values"][prop]] == [secret]
 
 
 async def test_view_management(world: World, catalog: dict) -> None:

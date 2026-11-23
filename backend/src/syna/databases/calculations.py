@@ -19,7 +19,7 @@ Grouped views
 When the view is grouped (or the request names ``group_by``), the answer lists
 the groups of the query (:func:`~syna.databases.query.groups_of`: key, count of
 readable rows, hidden) and, for each, the same calculations over the rows of
-the group. A row of a multi-select or person property counts in each of its
+the group. A row of a multi-select, person or relation property counts in each of its
 groups, as in the group counts.
 
 Functions
@@ -277,7 +277,10 @@ async def _memberships(
     positions: list[list[int]] = [[] for _ in groups]
     try:
         for position, row in enumerate(loaded):
-            keys = _group_keys(prop, row)
+            if prop.type is T.RELATION:
+                keys = {str(item.id) for item in await computer.related(row, prop)} or {None}
+            else:
+                keys = _group_keys(prop, row)
             computer.charge(len(keys))
             for key in keys:
                 number = index.get(key)

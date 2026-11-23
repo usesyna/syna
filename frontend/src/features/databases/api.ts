@@ -8,7 +8,7 @@ import {
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import type { Database, GroupKey, QueryResult, Row, RowDetail } from './model/types'
+import type { Database, GroupKey, QueryGroup, QueryResult, Row, RowDetail } from './model/types'
 import type { QuerySpec } from './model/viewState'
 
 /** Query keys of the databases domain. Everything starts with 'databases'. */
@@ -323,6 +323,20 @@ export function removeRows(queryClient: QueryClient, databaseId: string, rowIds:
   refreshCalculations(queryClient, databaseId)
 }
 
+function groupItemKey(item: unknown): string {
+  return item && typeof item === 'object' && 'id' in item ? String(item.id) : String(item)
+}
+
+function groupKeys(value: unknown): Set<GroupKey> {
+  return new Set(
+    Array.isArray(value)
+      ? value.length
+        ? value.map(groupItemKey)
+        : [null]
+      : [value == null ? null : String(value)],
+  )
+}
+
 function adjustGroups(
   groups: QueryResult['groups'],
   rows: Row[],
@@ -334,13 +348,9 @@ function adjustGroups(
   if (!groups || !groupBy) return groups
   const counts = new Map<string | null, number>()
   for (const row of rows) {
-    const value = row.values[groupBy]
-    const keys = Array.isArray(value)
-      ? value.length
-        ? value.map(String)
-        : [null]
-      : [value == null ? null : String(value)]
-    for (const item of keys) counts.set(item, (counts.get(item) ?? 0) + 1)
+    for (const item of groupKeys(row.values[groupBy])) {
+      counts.set(item, (counts.get(item) ?? 0) + 1)
+    }
   }
   return groups.map((group) => ({
     ...group,
@@ -364,13 +374,7 @@ export function insertRow(
     const spec = key[3] as { group_by?: string | null } | undefined
     const group = key[4]
     if (group !== '*' && spec?.group_by) {
-      const value = row.values[spec.group_by]
-      const keys = Array.isArray(value)
-        ? value.length
-          ? value.map(String)
-          : [null]
-        : [value == null ? null : String(value)]
-      if (!keys.includes(group as string | null)) continue
+      if (!groupKeys(row.values[spec.group_by]).has(group as GroupKey)) continue
     }
     let placed = false
     let pages = data.pages.map((page) => {
@@ -609,24 +613,26 @@ export function hasPendingWrites(): boolean {
 }
 
 /**
- * Moves a row between the cached groups of a property, as a drop on a board
- * does: out of the lists of its old group, into the list of its new one
- * before `beforeId`, with the counts following.
+ * Updates a board card's group memberships and places it before `beforeId`
+ * in the destination column.
  */
 export function relocateRow(
   queryClient: QueryClient,
   databaseId: string,
+  previous: Row,
   row: Row,
   groupBy: string,
-  fromKey: string | null,
-  toKey: string | null,
+  toKey: GroupKey,
   beforeId: string | null,
 ): void {
-  const moving = fromKey !== toKey
+  const before = groupKeys(previous.values[groupBy])
+  const after = groupKeys(row.values[groupBy])
   for (const [key, data] of rowLists(queryClient, databaseId)) {
     if (!data || !data.pages.length) continue
     const spec = key[3] as { group_by?: string | null } | undefined
-    const group = key[4] as string | null
+    const group = key[4] as GroupKey
+    const wasMember = before.has(group)
+    const isMember = after.has(group)
     let pages = data.pages
     if (spec?.group_by !== groupBy) {
       pages = pages.map((page) => ({
@@ -638,14 +644,17 @@ export function relocateRow(
         ...page,
         rows: page.rows.map((item) => (item.id === row.id ? row : item)),
         groups:
-          index === 0 && moving && page.groups
+          index === 0 && page.groups
             ? page.groups.map((item) => ({
                 ...item,
-                count: item.count + (item.key === toKey ? 1 : 0) - (item.key === fromKey ? 1 : 0),
+                count: Math.max(
+                  0,
+                  item.count + Number(after.has(item.key)) - Number(before.has(item.key)),
+                ),
               }))
             : page.groups,
       }))
-    } else if (group !== fromKey && group !== toKey) {
+    } else if (group !== toKey && wasMember === isMember) {
       pages = pages.map((page) => ({
         ...page,
         rows: page.rows.map((item) => (item.id === row.id ? row : item)),
@@ -656,10 +665,10 @@ export function relocateRow(
         pages = pages.map((page, index) => ({
           ...page,
           rows: page.rows.filter((item) => item.id !== row.id),
-          total: index === 0 && moving ? Math.max(0, page.total - 1) : page.total,
+          total: index === 0 && !isMember ? Math.max(0, page.total - 1) : page.total,
         }))
       }
-      if (group === toKey) {
+      if (isMember) {
         let placed = false
         pages = pages.map((page) => {
           if (placed || !beforeId) return page
@@ -674,7 +683,7 @@ export function relocateRow(
             index === last ? { ...page, rows: [...page.rows, row] } : page,
           )
         }
-        if (moving) {
+        if (!wasMember) {
           pages = pages.map((page, index) =>
             index === 0 ? { ...page, total: page.total + 1 } : page,
           )
@@ -690,12 +699,14 @@ export function relocateRow(
 export function groupValue(
   type: string,
   current: unknown,
-  fromKey: string | null,
-  toKey: string | null,
+  fromKey: GroupKey,
+  destination: QueryGroup,
 ): unknown {
-  if (type === 'select' || type === 'status') return toKey
-  const list = Array.isArray(current) ? current.map(String) : []
-  const without = fromKey === null ? list : list.filter((item) => item !== fromKey)
-  if (toKey === null) return []
-  return without.includes(toKey) ? without : [...without, toKey]
+  const { key, relation } = destination
+  if (type === 'select' || type === 'status') return key
+  const list = Array.isArray(current) ? current : []
+  const without = list.filter((item) => groupItemKey(item) !== fromKey)
+  if (key === null) return type === 'relation' ? without : []
+  if (without.some((item) => groupItemKey(item) === key)) return without
+  return [...without, relation ?? key]
 }

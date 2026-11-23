@@ -319,10 +319,11 @@
   },
   "group": {
     "title": "Group by",
-    "nothing": "Add a select, status or person property to group by it.",
+    "nothing": "Add a select, multi-select, status, person or relation property to group by it.",
     "remove": "Don't group",
     "byProperty": "Group by this",
     "none": "No {{name}}",
+    "noRelatedRows": "No related rows",
     "unknown": "Removed option"
   },
   "types": {
@@ -762,10 +763,11 @@
     "lifted": "Picked up “{{title}}”. Use the arrows to move it, Space to drop it, Escape to cancel.",
     "over": "Over {{group}}, position {{position}} of {{count}}",
     "dropped": "“{{title}}” moved to {{group}}, position {{position}}",
+    "removedFrom": "“{{title}}” removed from {{group}}",
     "cancelled": "Move cancelled",
     "setupTitle": "Choose the columns of the board",
-    "setup": "A board makes a column for each option of a select or status, or for each person.",
-    "setupNone": "Add a select, status or person property: a board makes a column for each of its values.",
+    "setup": "Each option, person or related row gets its own column.",
+    "setupNone": "Add a select, multi-select, status, person or relation property to create columns.",
     "choose": "Group by…"
   },
   "calendar": {

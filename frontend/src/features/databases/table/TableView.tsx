@@ -79,7 +79,7 @@ import type { CellPos } from '../model/grid'
 import { groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
 import { columnWrapLimit, isEditable } from '../model/types'
-import type { GroupKey, Property, PropertyType, Row, WrapLimit } from '../model/types'
+import type { GroupKey, Property, PropertyType, QueryGroup, Row, WrapLimit } from '../model/types'
 import { defaultColumnWidth } from '../model/layout'
 import { cellValue, sameCellValue, writeValueOf } from '../model/values'
 import { orderGroups } from '../model/viewState'
@@ -1655,8 +1655,7 @@ export function TableView({
                     key={String(section.group.key)}
                     api={api}
                     groupProp={groupProp}
-                    groupKey={section.group.key}
-                    count={section.group.count}
+                    group={section.group}
                     order={order}
                     start={section.start}
                     collapsed={collapsed.has(section.group.key)}
@@ -2210,8 +2209,7 @@ function TableSkeleton({ template, columns }: { template: string; columns: numbe
 function GroupSection({
   api,
   groupProp,
-  groupKey,
-  count,
+  group,
   order,
   start,
   collapsed,
@@ -2225,8 +2223,7 @@ function GroupSection({
 }: {
   api: TableApi
   groupProp: Property
-  groupKey: GroupKey
-  count: number
+  group: QueryGroup
   order: number
   start: number
   collapsed: boolean
@@ -2240,6 +2237,7 @@ function GroupSection({
   onAdd?: () => void
 }) {
   const { t } = useTranslation('databases')
+  const { key: groupKey, count } = group
   const { database, learnUsers } = useDatabaseContext()
   const { spec } = useViewControls()
   const query = useRows(database.id, spec, {
@@ -2273,7 +2271,7 @@ function GroupSection({
             className="flex h-7 cursor-pointer items-center gap-1.5 rounded-sm pr-2 pl-1 text-sm font-semibold hover:bg-muted"
           >
             <Chevron aria-hidden className="size-3.5 text-fg-subtle" />
-            <GroupLabel prop={groupProp} groupKey={groupKey} />
+            <GroupLabel prop={groupProp} group={group} />
             <span className="text-xs font-medium text-fg-subtle tabular-nums">{count}</span>
           </button>
           {onAdd ? (

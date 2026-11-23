@@ -12706,6 +12706,8 @@ export interface components {
       hidden: boolean
       /** Key */
       key: string | null
+      /** @description The title and icon of the readable row this relation group represents. */
+      relation: components['schemas']['DatabaseRelationGroupLabel'] | null
       /**
        * Results
        * @description The calculations over the rows of this group, in the order of `results`.
@@ -12832,12 +12834,14 @@ export interface components {
       hidden: boolean
       /** Key */
       key: string | null
+      /** @description The title and icon of the readable row this relation group represents. */
+      relation: components['schemas']['DatabaseRelationGroupLabel'] | null
     }
     /** DatabaseGroupKey */
     DatabaseGroupKey: {
       /**
        * Key
-       * @description An option id, a user id, or null for no value.
+       * @description An option, user or related row id, or null for no value.
        */
       key: string | null
     }
@@ -13189,6 +13193,18 @@ export interface components {
       total: number
       /** Users */
       users: components['schemas']['DatabaseUser'][]
+    }
+    /** DatabaseRelationGroupLabel */
+    DatabaseRelationGroupLabel: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
     }
     /** DatabaseRowCreate */
     DatabaseRowCreate: {

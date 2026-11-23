@@ -244,9 +244,9 @@ describe('properties of a view', () => {
 describe('groups', () => {
   it('follow the order of the view and mark the hidden ones', () => {
     const groups = [
-      { key: null, count: 1, hidden: false },
-      { key: 'x', count: 0, hidden: false },
-      { key: 'y', count: 4, hidden: false },
+      { key: null, count: 1, hidden: false, relation: null },
+      { key: 'x', count: 0, hidden: false, relation: null },
+      { key: 'y', count: 4, hidden: false, relation: null },
     ]
     const ordered = orderGroups(groups, {
       ...DEFAULT_CONFIG,

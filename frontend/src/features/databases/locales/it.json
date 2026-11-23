@@ -319,10 +319,11 @@
   },
   "group": {
     "title": "Raggruppa per",
-    "nothing": "Aggiungi una proprietà di selezione, stato o persona per raggruppare.",
+    "nothing": "Aggiungi una proprietà di selezione, selezione multipla, stato, persona o relazione per raggruppare.",
     "remove": "Non raggruppare",
     "byProperty": "Raggruppa per questa",
     "none": "Senza {{name}}",
+    "noRelatedRows": "Nessuna riga collegata",
     "unknown": "Opzione rimossa"
   },
   "types": {
@@ -762,10 +763,11 @@
     "lifted": "Hai preso «{{title}}». Usa le frecce per spostarla, Spazio per lasciarla, Esc per annullare.",
     "over": "Su {{group}}, posizione {{position}} di {{count}}",
     "dropped": "«{{title}}» spostata in {{group}}, posizione {{position}}",
+    "removedFrom": "«{{title}}» rimossa da {{group}}",
     "cancelled": "Spostamento annullato",
     "setupTitle": "Scegli le colonne della bacheca",
-    "setup": "Una bacheca crea una colonna per ogni opzione di una selezione o di uno stato, oppure per ogni persona.",
-    "setupNone": "Aggiungi una proprietà di selezione, stato o persona: la bacheca crea una colonna per ciascuno dei suoi valori.",
+    "setup": "Ogni opzione, persona o riga collegata ha una colonna.",
+    "setupNone": "Aggiungi una proprietà di selezione, selezione multipla, stato, persona o relazione per creare le colonne.",
     "choose": "Raggruppa per…"
   },
   "calendar": {

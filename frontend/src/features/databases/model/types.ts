@@ -236,6 +236,7 @@ export const GROUPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>(
   'multi_select',
   'status',
   'person',
+  'relation',
 ])
 
 export const DATE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
