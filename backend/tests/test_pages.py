@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs
+from syna import change_history, events, jobs
 from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.errors import ApiError
@@ -2052,3 +2052,223 @@ async def test_selective_restore_and_compare_respect_revision_level(
     assert await level_of(world.owner, page) == 0
     response = await world.viewer.client.get(f"{url}/content")
     assert response.json()["text"] == "Public plan"
+
+
+async def test_tree_move_receipt_restores_order_and_checks_actor_and_changes(world: World) -> None:
+    editor = world.editor
+    root = f"/projects/{world.general}/pages"
+    first = await create(editor, world.general, "First")
+    # The next physical sibling is private to another person. Its position is not exposed.
+    await create(world.owner, world.general, "Private", private=True)
+    parent = await create(editor, world.general, "Parent")
+    page_id = first["id"]
+    url = f"/pages/{page_id}/move"
+
+    async def move(**target):
+        response = await editor.client.post(url, json={**target, "remember": True})
+        assert response.status_code == 200, response.text
+        token = response.json()["undo_token"]
+        assert token
+        return {"parent_id": None, "undo_token": token}
+
+    undo = await move(parent_id=parent["id"])
+    assert await titles(editor.client, root) == ["Parent"]
+    assert (await world.owner.client.post(url, json=undo)).status_code == 409
+    assert (await editor.client.post(url, json=undo)).status_code == 200
+    assert await titles(editor.client, root) == ["First", "Parent"]
+    assert await titles(world.owner.client, root) == ["First", "Private", "Parent"]
+    assert (await editor.client.post(url, json=undo)).status_code == 409
+
+    undo = await move(parent_id=None)
+    assert await titles(editor.client, root) == ["Parent", "First"]
+    other = await world.owner.client.post(url, json={"parent_id": parent["id"]})
+    assert other.status_code == 200, other.text
+    assert (await editor.client.post(url, json=undo)).status_code == 409
+    assert await titles(editor.client, f"/pages/{parent['id']}/children") == ["First"]
+
+
+async def test_tree_move_receipt_respects_changed_clearance(world: World) -> None:
+    editor = world.editor
+    first = await create(editor, world.general, "First")
+    parent = await create(editor, world.general, "Parent")
+    url = f"/pages/{first['id']}/move"
+    moved = await editor.client.post(url, json={"parent_id": parent["id"], "remember": True})
+    assert moved.status_code == 200, moved.text
+    raised = await world.owner.client.put(f"/pages/{parent['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200, raised.text
+    result = await editor.client.post(
+        url, json={"parent_id": None, "undo_token": moved.json()["undo_token"]}
+    )
+    assert result.status_code == 404
+    assert "First" not in result.text
+
+
+async def test_move_undo_refuses_a_descendant_that_became_private(world: World, api: Api) -> None:
+    actor = world.editor
+    granted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{actor.id}", json={"clearance_rank": 30}
+    )
+    assert granted.status_code == 200, granted.text
+    destination = await api.create_project(world.owner, world.acme, "Destination")
+    parent = await create(actor, world.general, "Parent")
+    child = await create(world.owner, world.general, "Child", parent_id=parent["id"])
+    url = f"/pages/{parent['id']}/move"
+    moved = await actor.client.post(
+        url, json={"project_id": destination["id"], "parent_id": None, "remember": True}
+    )
+    assert moved.status_code == 200, moved.text
+    privacy = await world.owner.client.put(
+        f"/pages/{child['id']}/privacy", json={"mode": "author", "confirm": True}
+    )
+    assert privacy.status_code == 200, privacy.text
+    refused = await actor.client.post(
+        url, json={"parent_id": None, "undo_token": moved.json()["undo_token"]}
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "page.move_history_changed"
+    saved = (await world.owner.client.get(f"/pages/{child['id']}")).json()
+    assert saved["parent_id"] == parent["id"]
+    assert saved["project_id"] == destination["id"]
+
+
+async def test_move_undo_ignores_new_hidden_siblings(world: World) -> None:
+    folder = await create(world.editor, world.general, "Folder")
+    page = await create(world.editor, world.general, "Page", parent_id=folder["id"])
+    url = f"/pages/{page['id']}/move"
+    moved = await world.editor.client.post(url, json={"parent_id": None, "remember": True})
+    assert moved.status_code == 200, moved.text
+    await create(world.owner, world.general, "Private", parent_id=folder["id"], private=True)
+    undone = await world.editor.client.post(
+        url, json={"parent_id": None, "undo_token": moved.json()["undo_token"]}
+    )
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["parent_id"] == folder["id"]
+    assert await titles(world.editor.client, f"/pages/{folder['id']}/children") == ["Page"]
+
+
+async def test_reorder_undo_ignores_a_new_private_child(world: World) -> None:
+    actor = world.editor
+    folder = await create(actor, world.general, "Folder")
+    first = await create(actor, world.general, "First", parent_id=folder["id"])
+    await create(actor, world.general, "Second", parent_id=folder["id"])
+    url = f"/pages/{first['id']}/move"
+    moved = await actor.client.post(url, json={"parent_id": folder["id"], "remember": True})
+    assert moved.status_code == 200, moved.text
+    await create(world.owner, world.general, "Private", parent_id=first["id"], private=True)
+    assert await titles(actor.client, f"/pages/{first['id']}/children") == []
+
+    undone = await actor.client.post(
+        url, json={"parent_id": None, "undo_token": moved.json()["undo_token"]}
+    )
+    assert undone.status_code == 200, undone.text
+    assert await titles(actor.client, f"/pages/{folder['id']}/children") == ["First", "Second"]
+
+
+async def test_consecutive_reorder_undo_rebases_renumbered_siblings(world: World) -> None:
+    actor = world.editor
+    a, b, c = [await create(actor, world.general, name) for name in ("A", "B", "C")]
+    root = f"/projects/{world.general}/pages"
+
+    async def move(page, order, *, token=None, replay=None):
+        response = await actor.client.post(
+            f"/pages/{page['id']}/move",
+            json={"parent_id": None, "remember": True, "undo_token": token},
+            headers={change_history.REPLAY_HEADER: replay} if replay else {},
+        )
+        assert response.status_code == 200, response.text
+        assert await titles(actor.client, root) == order
+        return response.json()
+
+    first = await move(a, ["B", "C", "A"])
+    second = await move(b, ["C", "A", "B"])
+    undone_b = await move(b, ["B", "C", "A"], token=second["undo_token"])
+    undone_a = await move(
+        a, ["A", "B", "C"], token=first["undo_token"], replay=undone_b["undo_replay"]
+    )
+    redone_a = await move(a, ["B", "C", "A"], token=undone_a["undo_token"])
+    await move(b, ["C", "A", "B"], token=undone_b["undo_token"], replay=redone_a["undo_replay"])
+
+    remembered = await move(c, ["A", "B", "C"])
+    other = await world.owner.client.post(f"/pages/{a['id']}/move", json={"parent_id": None})
+    assert other.status_code == 200, other.text
+    refused = await actor.client.post(
+        f"/pages/{c['id']}/move", json={"parent_id": None, "undo_token": remembered["undo_token"]}
+    )
+    assert refused.status_code == 409, refused.text
+
+
+async def test_reorder_undo_preserves_a_collaborators_confidentiality_change(world: World) -> None:
+    actor = world.editor
+    granted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{actor.id}", json={"clearance_rank": 30}
+    )
+    assert granted.status_code == 200, granted.text
+    folder = await create(actor, world.general, "Confidential", level_rank=30)
+    sibling = await create(actor, world.general, "Sibling")
+    page = await create(actor, world.general, "Page", parent_id=folder["id"])
+    page_url = f"/pages/{page['id']}"
+    reorder_url = f"/pages/{sibling['id']}/move"
+
+    moved = await actor.client.post(f"{page_url}/move", json={"parent_id": None, "remember": True})
+    assert moved.status_code == 200, moved.text
+    reordered = await actor.client.post(reorder_url, json={"parent_id": None, "remember": True})
+    assert reordered.status_code == 200, reordered.text
+    lowered = await world.owner.client.put(
+        f"{page_url}/level", json={"level_rank": 10, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+
+    undone = await actor.client.post(
+        reorder_url,
+        json={
+            "parent_id": None,
+            "before_id": page["id"],
+            "undo_token": reordered.json()["undo_token"],
+        },
+    )
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["undo_replay"]
+    assert await titles(actor.client, f"/projects/{world.general}/pages") == [
+        "Confidential",
+        "Sibling",
+        "Page",
+    ]
+    refused = await actor.client.post(
+        f"{page_url}/move",
+        headers={change_history.REPLAY_HEADER: undone.json()["undo_replay"]},
+        json={"parent_id": folder["id"], "undo_token": moved.json()["undo_token"]},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "page.move_history_changed"
+    assert await level_of(actor, page) == 10
+
+
+async def test_move_undo_reports_the_same_conflict_for_hidden_and_visible_changes(
+    world: World, api: Api
+) -> None:
+    actor = world.editor
+    granted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{actor.id}", json={"clearance_rank": 30}
+    )
+    assert granted.status_code == 200, granted.text
+    destination = (await api.create_project(world.owner, world.acme, "Destination"))["id"]
+
+    async def moved_page(title):
+        page = await create(actor, world.general, title)
+        url = f"/pages/{page['id']}/move"
+        moved = await actor.client.post(
+            url, json={"project_id": destination, "parent_id": None, "remember": True}
+        )
+        assert moved.status_code == 200, moved.text
+        return page["id"], url, {"parent_id": None, "undo_token": moved.json()["undo_token"]}
+
+    hidden_parent, hidden_url, hidden_undo = await moved_page("Parent")
+    visible_parent, visible_url, visible_undo = await moved_page("Other parent")
+    await create(world.owner, destination, "Private", parent_id=hidden_parent, private=True)
+    await create(world.owner, destination, "Visible", parent_id=visible_parent)
+    assert await titles(actor.client, f"/pages/{hidden_parent}/children") == []
+    hidden = await actor.client.post(hidden_url, json=hidden_undo)
+    visible = await actor.client.post(visible_url, json=visible_undo)
+    assert hidden.status_code == visible.status_code == 409
+    assert hidden.json() == visible.json()
+    assert hidden.json()["detail"] == change_history.MESSAGE

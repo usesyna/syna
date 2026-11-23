@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -23,6 +24,19 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, query_expression
 
 from syna.db import Base, ChangeSequence, string_enum
+
+
+class UndoCheckpoint(Base):
+    """Short-lived sequence changes in a remembered action and its replay."""
+
+    __tablename__ = "undo_checkpoints"
+    __table_args__ = (Index(None, "actor_id", "expires_at"),)
+
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Older checkpoints stored only the preceding sequence.
+    previous: Mapped[dict[str, tuple[int | None, int | None] | int | None]] = mapped_column(JSONB)
+    replayed: Mapped[dict[str, tuple[int | None, int | None]]] = mapped_column(JSONB)
 
 
 class ContentDependency(Base):
@@ -82,6 +96,9 @@ class Page(ChangeSequence, Base):
     (``level_rank >= parent.level_rank``), so whoever can open a page can open
     all its ancestors. A trigger rejects containment cycles.
     """
+
+    # Separate from recent changes. History selects this explicitly for older data migrations.
+    tree_change_seq: Mapped[int | None] = mapped_column(BigInteger, deferred=True)
 
     __tablename__ = "pages"
     __table_args__ = (

@@ -131,6 +131,75 @@ async def test_transition_preview_write_audit_and_undo(world, api):
         assert [item["id"] for item in listed.data["automations"]] == [rule["id"]]
 
 
+@pytest.mark.parametrize("undo_automation", [False, True])
+async def test_automation_write_invalidates_the_rule_owners_undo_receipt(world, undo_automation):
+    editor = world.editor
+    await only_defaults(world.acme)
+    database = await create_database(editor, world.general)
+    stage = (await add_property(editor, database, "Stage", "text"))["id"]
+    completed = (await add_property(editor, database, "Completed", "checkbox"))["id"]
+    row = await create_row(editor, database, values={stage: "open", completed: False})
+    await rule_for(
+        world,
+        database,
+        "Record completion",
+        {"type": "property_changed", "property": stage, "from_value": "open", "to": "done"},
+        set_value(completed, True),
+    )
+
+    url = f"/databases/{database['id']}/rows/spreadsheet"
+    cell = {"row_id": row["id"], "property_id": stage}
+    edit = await editor.client.post(
+        url,
+        json={
+            "remember": True,
+            "cells": [
+                {
+                    **cell,
+                    "expected_version": row["version"],
+                    "expected_value": "open",
+                    "value": "done",
+                }
+            ],
+        },
+    )
+    assert edit.status_code == 200, edit.text
+    saved = edit.json()
+    [updated] = saved["updated"]
+    await run_due()
+    assert (await get_row(editor, row))["values"][completed] is True
+
+    if undo_automation:
+        history = f"/database-rows/{row['id']}/automation-history"
+        response = await editor.client.get(history)
+        assert response.status_code == 200, response.text
+        [change] = response.json()
+        reverted = await editor.client.post(f"{history}/{change['id']}/undo")
+        assert reverted.status_code == 204, reverted.text
+
+    current = await get_row(editor, row)
+    assert current["values"][completed] is (not undo_automation)
+    for revision in (updated["row"]["history_revision"], None):
+        undo = await editor.client.post(
+            url,
+            json={
+                "undo_tokens": saved["undo_tokens"],
+                "cells": [
+                    {
+                        **cell,
+                        "expected_version": current["version"],
+                        "expected_history_revision": revision,
+                        "expected_value": "done",
+                        "value": "open",
+                    }
+                ],
+            },
+        )
+        assert undo.status_code == 200, undo.text
+        assert undo.json()["skipped"] == [0]
+    assert (await get_row(editor, row))["values"] == current["values"]
+
+
 async def test_created_button_chain_limit_and_no_self_loop(world):
     await only_defaults(world.acme)
     database = await create_database(world.editor, world.general)

@@ -14,9 +14,11 @@ import { useDatabase, useRow } from '../api'
 import { DatabaseContext, useDatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import type { Database, Property, Row } from '../model/types'
-import { cellValue, writeValueOf } from '../model/values'
+import { cellValue } from '../model/values'
 import type { PasteContext } from '../model/values'
 import { useDatabaseActions } from '../useDatabaseActions'
+import { databaseUndoScope } from '../context'
+import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { AddProperty, usePlaceInView } from '../properties/AddProperty'
 import type { PropertySetup } from '../properties/AddProperty'
 import { PropertyDialog } from '../properties/PropertyDialog'
@@ -54,13 +56,6 @@ export function RowProperties({
   const hidden = fold && !showEmpty ? properties.filter(empty) : []
   const shown = properties.filter((prop) => !hidden.includes(prop))
 
-  const change = (prop: Property, display: unknown) =>
-    void actions.updateRow(
-      row,
-      { values: { [prop.id]: writeValueOf(prop, display) } },
-      { values: { [prop.id]: display } },
-    )
-
   return (
     <section aria-label={t('row.properties')} className="grid gap-0.5">
       {row.public_form_submission && (
@@ -74,7 +69,7 @@ export function RowProperties({
           editable={editable}
           rowLevel={row.level_rank}
           row={row}
-          onChange={(display) => change(prop, display)}
+          onChange={(display) => void actions.editCell(row, prop, display)}
           onOpenRelation={(target) => openRow(target, 'page')}
         />
       ))}
@@ -163,7 +158,10 @@ export function RowPageProperties({
   if (!row.data || !database.data) return null
   return (
     <RowDatabaseProvider workspace={workspace} project={project} database={database.data}>
-      <div className="mt-6 border-b border-border pb-4">
+      <div
+        data-undo-scope={databaseUndoScope(database.data.id)}
+        className="mt-6 border-b border-border pb-4"
+      >
         {showDatabaseLink ? (
           <Link
             to={pagePaths.page(workspace.slug, project.slug, database.data.id)}
@@ -203,6 +201,10 @@ function RowDatabaseProvider({
   const me = useMe().data!.user
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useDatabaseActions(database)
+  useHistoryShortcut(databaseUndoScope(database.id), actions.historyAction, {
+    enabled: roleCanEdit(database.role) && !database.trashed_at,
+    fallback: true,
+  })
   const memberList = useMemo(() => members.data ?? [], [members.data])
   const cells = useMemo<PasteContext>(() => {
     const names = new Map(memberList.map((member) => [member.user_id, member.name]))

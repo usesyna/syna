@@ -30,13 +30,14 @@ import { usePageActions } from '@/features/pages/usePageActions'
 import { useMembers } from '@/features/people/api'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
+import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useDatabase } from './api'
 import { useDatabaseRules } from './automation/api'
 import { AutomationPreviewContext, EMPTY_AUTOMATION_PREVIEW } from './automation/preview'
 import type { PreviewRow } from './automation/rules'
 import { Announcer } from './components/Announcer'
-import { DatabaseContext, useDatabaseContext } from './context'
+import { DatabaseContext, databaseUndoScope, useDatabaseContext } from './context'
 import type { DatabaseContextValue } from './context'
 import { defaultLeaf, filterNeedsRepair } from './model/filters'
 import { viewConfig } from './model/types'
@@ -128,6 +129,10 @@ function DatabaseView({
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const trashed = database.trashed_at !== null
   const canEdit = roleCanEdit(database.role) && !trashed
+  useHistoryShortcut(databaseUndoScope(database.id), actions.historyAction, {
+    enabled: canEdit,
+    fallback: true,
+  })
   const automationRules = useDatabaseRules(database.id, !trashed && database.role !== 'guest')
   const activeAutomations = automationRules.data?.filter((rule) => rule.state === 'active').length
   const automationParam = params.get('automations')
@@ -582,6 +587,7 @@ function DatabaseView({
             ref={setScroller}
             className="relative h-full overflow-auto overscroll-x-contain"
             data-database-scroller=""
+            data-undo-scope={databaseUndoScope(database.id)}
           >
             {automationMode === 'history' || automationMode === 'rules' ? (
               <Suspense fallback={<Skeleton className="mx-auto mt-6 w-1/2" />}>

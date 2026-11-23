@@ -21,10 +21,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base
+from syna.db import Base, ChangeStamp
 
 
-class Attachment(Base):
+class Attachment(ChangeStamp, Base):
     __tablename__ = "attachments"
     __table_args__ = (
         ForeignKeyConstraint(

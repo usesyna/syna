@@ -1,5 +1,8 @@
 {
   "untitled": "Untitled",
+  "history": {
+    "conflict": "This changed since; undo is no longer available"
+  },
   "undo": "Undo",
   "cancel": "Cancel",
   "database": {

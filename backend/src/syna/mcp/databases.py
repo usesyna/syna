@@ -1118,7 +1118,7 @@ class RowBatch(Arguments):
 )
 async def trash_rows(call: Call, args: RowBatch) -> Outcome:
     found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
-    trashed = await rows.bulk_trash(call.session, call.principal, found, args.row_ids)
+    trashed, _ = await rows.bulk_trash(call.session, call.principal, found, args.row_ids)
     # People who have one of these pages open are checked again once the trash is committed.
     after_outer_commit(
         call.session, f"mcp-trash-rows:{uuid.uuid4()}", lambda: rooms.recheck(trashed)

@@ -287,3 +287,29 @@ async def test_sidebar_batch_returns_each_thread_once_and_only_its_peers(world, 
     )
     assert refreshed.status_code == 200
     assert refreshed.json() == {**data, "favourites": [], "projects": []}
+
+
+async def test_sidebar_undo_requires_the_revision_returned_to_the_tab(world: World) -> None:
+    actor = world.owner
+    url = f"/workspaces/{world.acme}/sidebar"
+    hidden = {"layout": {"hidden_tools": ["inbox"]}, "expected_updated_at": None}
+    first = await actor.client.put(url, json=hidden)
+    assert first.status_code == 200, first.text
+    first_at = first.json()["updated_at"]
+    assert (await actor.client.put(url, json=hidden)).status_code == 409
+
+    other_tab = await actor.client.put(url, json={"layout": {"hidden_tools": ["tasks"]}})
+    assert other_tab.status_code == 200, other_tab.text
+    assert (
+        await actor.client.delete(url, params={"expected_updated_at": first_at})
+    ).status_code == 409
+    assert (
+        await actor.client.put(url, json={"layout": {}, "expected_updated_at": first_at})
+    ).status_code == 409
+    assert (await actor.client.get(url)).json()["layout"]["hidden_tools"] == ["tasks"]
+
+    second_at = other_tab.json()["updated_at"]
+    assert (
+        await actor.client.delete(url, params={"expected_updated_at": second_at})
+    ).status_code == 204
+    assert (await actor.client.get(url)).json()["updated_at"] is None

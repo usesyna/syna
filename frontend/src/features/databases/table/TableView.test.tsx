@@ -11,7 +11,7 @@ import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import { viewConfig } from '../model/types'
 import type { Property, QueryResult, Row, View } from '../model/types'
-import { clearOffer, offerUndo } from '../undoOffer'
+import { clearOffer, offerUndo, takeOffer } from '../undoOffer'
 import type { DatabaseActions } from '../useDatabaseActions'
 import { ViewControlsContext } from '../viewContext'
 import type { ViewControls } from '../viewContext'
@@ -100,7 +100,7 @@ function setup(initial: Row[]) {
     database: { id: 'db', properties },
     project: { id: 'project' },
     canEdit: true,
-    actions: { writeCells },
+    actions: { writeCells, replayHistory: () => takeOffer('db') },
     cells: { locale: 'en', userName: () => undefined, userIdByName: () => undefined },
     me: { id: 'editor', name: 'Editor' },
     learnUsers: () => {},
@@ -150,7 +150,7 @@ beforeEach(async () => {
 
 afterEach(clearOffer)
 
-it('uses the toast undo from an untouched cell and leaves native undo to a draft', async () => {
+it('reserves undo for the text field until focus returns to the grid', async () => {
   const { writeCells } = setup([row('First', 1)])
   const restore = vi.fn()
   const dismiss = vi.fn()
@@ -163,7 +163,10 @@ it('uses the toast undo from an untouched cell and leaves native undo to a draft
   fireEvent.keyDown(draft, { key: 'Escape' })
 
   const untouched = edit(0, 0).getByRole('textbox')
-  expect(fireEvent.keyDown(untouched, { key: 'z', metaKey: true })).toBe(false)
+  expect(fireEvent.keyDown(untouched, { key: 'z', metaKey: true })).toBe(true)
+  expect(restore).not.toHaveBeenCalled()
+  fireEvent.keyDown(untouched, { key: 'Escape' })
+  expect(fireEvent.keyDown(screen.getByRole('grid'), { key: 'z', metaKey: true })).toBe(false)
   await waitFor(() => expect(restore).toHaveBeenCalledOnce())
   expect(dismiss).toHaveBeenCalledOnce()
   expect(writeCells).not.toHaveBeenCalled()
@@ -225,9 +228,18 @@ describe('table edits during a refresh or another write', () => {
       ...emptyResult,
       updated: [
         {
-          row: { ...first, title: 'Renamed', version: 2, role: 'editor', users: [] },
+          row: {
+            ...first,
+            title: 'Renamed',
+            version: 2,
+            role: 'editor',
+            users: [],
+            history_revision: 'after',
+          },
           previous: first,
+          previous_history_revision: 'before',
           previous_values: { title: first.title },
+          previous_placement: null,
         },
       ],
     })

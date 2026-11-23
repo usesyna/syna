@@ -26,7 +26,12 @@ from .automation_support import create_rule, only_defaults, waiting_jobs
 from .conftest import BACKEND_DIR, World, wait_for_waiters
 from .database_support import add_property, create_database, create_row
 from .messaging import create_channel, post
-from .migration_support import FORMS_REVISION, historical_downgrade, run_migration
+from .migration_support import (
+    FORMS_REVISION,
+    UNDO_CHANGE_SEQUENCES,
+    historical_downgrade,
+    run_migration,
+)
 from .test_sharing import allow, page, publish
 from .test_whiteboards import create as create_whiteboard
 
@@ -47,6 +52,7 @@ def head_revision() -> str:
 
 BEFORE_ROW_AUTOMATIONS = "0232a25af531"
 ROW_AUTOMATIONS = "9bb0b37eac17"
+UNDO_CHECKPOINTS = "c1c97a7badb0"
 
 INSERT_SITE = text("""
     INSERT INTO public_sites (
@@ -208,22 +214,25 @@ async def test_row_automation_upgrade_scrubs_legacy_pause_reasons(world, db):
     db.add_all([failures, owner])
     await db.commit()
 
-    await asyncio.to_thread(command.downgrade, config, BEFORE_ROW_AUTOMATIONS)
-    await asyncio.to_thread(command.upgrade, config, ROW_AUTOMATIONS)
-
-    reasons = dict(
-        (
-            await db.execute(
-                select(AutomationRule.id, AutomationRule.pause_reason).where(
-                    AutomationRule.id.in_([failures.id, owner.id])
+    try:
+        await asyncio.to_thread(command.downgrade, config, BEFORE_ROW_AUTOMATIONS)
+        await asyncio.to_thread(command.upgrade, config, ROW_AUTOMATIONS)
+        reasons = dict(
+            (
+                await db.execute(
+                    select(AutomationRule.id, AutomationRule.pause_reason).where(
+                        AutomationRule.id.in_([failures.id, owner.id])
+                    )
                 )
-            )
-        ).all()
-    )
-    assert reasons == {
-        failures.id: "Paused after repeated failures.",
-        owner.id: owner.pause_reason,
-    }
+            ).all()
+        )
+        assert reasons == {
+            failures.id: "Paused after repeated failures.",
+            owner.id: owner.pause_reason,
+        }
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def test_row_automation_rollback_leaves_previous_scheduler_runnable(world, db):
@@ -266,10 +275,13 @@ async def test_row_automation_rollback_leaves_previous_scheduler_runnable(world,
 
     config = Config(BACKEND_DIR / "alembic.ini")
     script = ScriptDirectory.from_config(config)
-    assert script.get_current_head() == ROW_AUTOMATIONS
+    assert script.get_current_head() == UNDO_CHECKPOINTS
+    assert script.get_revision(UNDO_CHECKPOINTS).down_revision == UNDO_CHANGE_SEQUENCES
+    assert script.get_revision(UNDO_CHANGE_SEQUENCES).down_revision == ROW_AUTOMATIONS
     assert script.get_revision(ROW_AUTOMATIONS).down_revision == BEFORE_ROW_AUTOMATIONS
-    await asyncio.to_thread(command.downgrade, config, "-1")
     try:
+        await asyncio.to_thread(command.downgrade, config, ROW_AUTOMATIONS)
+        await asyncio.to_thread(command.downgrade, config, "-1")
         assert await db.scalar(text("SELECT version_num FROM alembic_version")) == (
             BEFORE_ROW_AUTOMATIONS
         )

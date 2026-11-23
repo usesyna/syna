@@ -56,6 +56,7 @@ from .automation_support import (
 from .conftest import BACKEND_DIR, Actor, Api, World, wait_for_waiters
 from .database_support import create_database, create_row
 from .messaging import create_channel, history, post
+from .migration_support import UNDO_CHANGE_SEQUENCES
 from .search_support import imported, note, search
 from .test_database_view_block import view_block
 from .test_exports import build, download
@@ -292,13 +293,17 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
         latest = script.get_revision("e47cf5cdfbd7")
         fix = script.get_revision("53845049b3b1")
         facts = script.get_revision("fad6561e1dc0")
+        undo_sequences = script.get_revision(UNDO_CHANGE_SEQUENCES)
         assert facts
         assert fix
         assert revision
         assert latest
+        assert undo_sequences
         await db.rollback()
         async with database_engine.begin() as connection:
             with Operations.context(MigrationContext.configure(connection.sync_connection)):
+                # The undo trigger depends on the owner assignment column dropped below.
+                await connection.run_sync(lambda _: undo_sequences.module.downgrade())
                 await connection.run_sync(lambda _: facts.module.downgrade())
                 await connection.run_sync(lambda _: fix.module.downgrade())
                 await connection.run_sync(lambda _: latest.module.downgrade())
@@ -317,6 +322,7 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
                 latest.module.upgrade()
                 fix.module.upgrade()
                 facts.module.upgrade()
+                undo_sequences.module.upgrade()
             await connection.exec_driver_sql(buffer.getvalue())
     else:
         moved = await world.owner.client.post(path, json={"name": "Vendors"})
@@ -1702,7 +1708,8 @@ async def test_legacy_fact_and_batch_keep_the_generation_of_a_page_mirror(
     await db.commit()
     script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
     revisions = [
-        script.get_revision(key).module for key in ("e47cf5cdfbd7", "53845049b3b1", "fad6561e1dc0")
+        script.get_revision(key).module
+        for key in ("e47cf5cdfbd7", "53845049b3b1", "fad6561e1dc0", UNDO_CHANGE_SEQUENCES)
     ]
     async with database_engine.begin() as connection:
 

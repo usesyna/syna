@@ -5,16 +5,19 @@ Favourites are a person's shortcuts in the web app: an access token reads them
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import events, permissions
 from syna.auth.principal import Principal, PrincipalDep, allow_guests
+from syna.crypto import DecryptionError, decrypt, encrypt
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.favourites.models import Favourite
@@ -25,7 +28,7 @@ from syna.pages.models import Page
 from syna.pages.service import paths_to
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces.models import Project, Role, WorkspaceMember
+from syna.workspaces.models import Project, Role
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/favourites", tags=["favourites"])
 
@@ -49,12 +52,22 @@ class FavouriteTarget(BaseModel):
     target_id: uuid.UUID
 
 
+class ExpectedFavourite(FavouriteTarget):
+    favourite_id: uuid.UUID
+
+
 class FavouriteOrder(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[FavouriteTarget] = Field(
         max_length=FAVOURITES_MAX,
         description="The favourites in their new order. Those left out follow, as they were.",
+    )
+
+    expected_items: list[ExpectedFavourite] | None = Field(
+        default=None,
+        max_length=FAVOURITES_MAX,
+        description="Require this order of the favourites the caller can currently open.",
     )
 
 
@@ -65,6 +78,7 @@ class FavouriteProject(BaseModel):
 
 
 class FavouriteOut(BaseModel):
+    favourite_id: uuid.UUID | None = None
     kind: FavouriteKind
     target_id: uuid.UUID
     title: str = Field(description="Empty for a direct or group conversation: named by its people.")
@@ -94,6 +108,21 @@ class FavouritesOut(BaseModel):
     items: list[FavouriteOut]
 
 
+class RemovalReceipt(BaseModel):
+    actor: uuid.UUID
+    workspace: uuid.UUID
+    item: ExpectedFavourite
+    position: int
+    created_at: datetime
+    before_id: uuid.UUID | None
+    remaining: str
+    expires_at: datetime
+
+
+class FavouriteRestore(BaseModel):
+    undo_token: str
+
+
 def _not_found() -> ApiError:
     return ApiError(status.HTTP_404_NOT_FOUND, "favourite.not_found", "Nothing to add was found")
 
@@ -113,17 +142,11 @@ def _mine(access: WorkspaceAccess) -> list[ColumnElement[bool]]:
     return [Favourite.workspace_id == access.workspace_id, Favourite.user_id == access.user_id]
 
 
-async def _lock(session: AsyncSession, access: WorkspaceAccess) -> None:
+async def _lock(session: AsyncSession, access: WorkspaceAccess, principal: Principal) -> None:
     """Take the caller's membership row until the commit: one change of their favourites
     at a time, so two additions at once cannot both pass the limit."""
-    await session.execute(
-        select(WorkspaceMember.id)
-        .where(
-            WorkspaceMember.workspace_id == access.workspace_id,
-            WorkspaceMember.user_id == access.user_id,
-        )
-        .with_for_update(key_share=True)
-    )
+    await permissions.lock_membership(session, principal, access.workspace_id, write=True)
+    await permissions.require_workspace_access(session, principal, access.workspace_id, Role.GUEST)
 
 
 async def _rows(session: AsyncSession, access: WorkspaceAccess) -> list[Favourite]:
@@ -134,6 +157,18 @@ async def _rows(session: AsyncSession, access: WorkspaceAccess) -> list[Favourit
             .order_by(Favourite.position, Favourite.created_at, Favourite.id)
         )
     )
+
+
+def _list_state(items: list[FavouriteOut]) -> str:
+    return sha256(repr([item.favourite_id for item in items]).encode()).hexdigest()
+
+
+async def _set_order(session: AsyncSession, ordered: list[Favourite]) -> None:
+    for position, row in enumerate(ordered):
+        if row.position != position:
+            await session.execute(
+                update(Favourite).where(Favourite.id == row.id).values(position=position)
+            )
 
 
 async def _resolve(
@@ -284,11 +319,12 @@ async def sidebar_favourites(
             )
         )
     )
-    wanted = {(_kind_of(row), _target_of(row)): row.workspace_id for row in rows}
+    wanted = {(_kind_of(row), _target_of(row)): row for row in rows}
     shown = await _resolve(session, principal, workspace_id, list(wanted))
     for item in shown:
         if item.workspace_id is None:
-            item.workspace_id = wanted[item.kind, item.target_id]
+            item.workspace_id = wanted[item.kind, item.target_id].workspace_id
+        item.favourite_id = wanted[item.kind, item.target_id].id
     return shown
 
 
@@ -296,8 +332,11 @@ async def _list(
     session: AsyncSession, principal: Principal, access: WorkspaceAccess
 ) -> FavouritesOut:
     rows = await _rows(session, access)
-    wanted = [(_kind_of(row), _target_of(row)) for row in rows]
-    return FavouritesOut(items=await _resolve(session, principal, access.workspace_id, wanted))
+    wanted = {(_kind_of(row), _target_of(row)): row.id for row in rows}
+    shown = await _resolve(session, principal, access.workspace_id, list(wanted))
+    for item in shown:
+        item.favourite_id = wanted[item.kind, item.target_id]
+    return FavouritesOut(items=shown)
 
 
 @router.get("")
@@ -378,7 +417,7 @@ async def add_favourite(
     room. A browser session only (403 `auth.session_required`).
     """
     permissions.ensure_browser_session(principal)
-    await _lock(session, access)
+    await _lock(session, access, principal)
     resolved = await _resolve(
         session, principal, access.workspace_id, [(payload.kind, payload.target_id)]
     )
@@ -390,6 +429,7 @@ async def add_favourite(
     )
     if existing is not None:
         response.status_code = status.HTTP_200_OK
+        resolved[0].favourite_id = existing
         return resolved[0]
     count, last = await _count_and_last(session, access)
     if count >= FAVOURITES_MAX:
@@ -402,7 +442,7 @@ async def add_favourite(
             "You have as many favourites as you can keep. Remove one to add another",
             params={"max": FAVOURITES_MAX},
         )
-    await session.execute(
+    resolved[0].favourite_id = await session.scalar(
         insert(Favourite)
         .values(
             workspace_id=access.workspace_id,
@@ -411,13 +451,19 @@ async def add_favourite(
             **{column.key: payload.target_id},
         )
         .on_conflict_do_nothing()
+        .returning(Favourite.id)
     )
     await session.commit()
     return resolved[0]
 
 
 @router.delete(
-    "/{kind}/{target_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(403)
+    "/{kind}/{target_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        **responses(403, 409),
+        204: {"headers": {"X-Undo-Token": {"schema": {"type": "string"}}}},
+    },
 )
 async def remove_favourite(
     kind: FavouriteKind,
@@ -425,17 +471,104 @@ async def remove_favourite(
     access: AsMember,
     principal: PrincipalDep,
     session: SessionDep,
+    response: Response,
+    remember: bool = False,
+    expected_favourite_id: uuid.UUID | None = None,
 ) -> None:
     """Remove a favourite of the caller. Removing what is not one changes nothing.
 
     A browser session only (403 `auth.session_required`).
     """
     permissions.ensure_browser_session(principal)
-    await session.execute(delete(Favourite).where(*_mine(access), _COLUMN[kind] == target_id))
+    await _lock(session, access, principal)
+    row = await session.scalar(select(Favourite).where(*_mine(access), _COLUMN[kind] == target_id))
+    if expected_favourite_id is not None and (row is None or row.id != expected_favourite_id):
+        raise _order_changed()
+    if row is not None:
+        visible = (await _list(session, principal, access)).items if remember else []
+        if row.id in (ids := [item.favourite_id for item in visible]):
+            following = ids[ids.index(row.id) + 1 :]
+            response.headers["X-Undo-Token"] = encrypt(
+                RemovalReceipt(
+                    actor=access.user_id,
+                    workspace=access.workspace_id,
+                    item=ExpectedFavourite(kind=kind, target_id=target_id, favourite_id=row.id),
+                    position=row.position,
+                    created_at=row.created_at,
+                    before_id=following[0] if following else None,
+                    remaining=_list_state(
+                        [item for item in visible if item.favourite_id != row.id]
+                    ),
+                    expires_at=datetime.now(UTC) + timedelta(minutes=10),
+                ).model_dump_json()
+            )
+        await session.delete(row)
     await session.commit()
 
 
-@router.put("/order", responses=responses(403))
+def _order_changed() -> ApiError:
+    return ApiError(409, "favourite.order_changed", "The favourites have changed")
+
+
+@router.post("/restore", responses=responses(403, 404, 409))
+async def restore_favourite(
+    payload: FavouriteRestore, access: AsMember, principal: PrincipalDep, session: SessionDep
+) -> FavouritesOut:
+    permissions.ensure_browser_session(principal)
+    try:
+        receipt = RemovalReceipt.model_validate_json(decrypt(payload.undo_token))
+    except (DecryptionError, ValidationError) as error:
+        raise _order_changed() from error
+    if (
+        receipt.actor != access.user_id
+        or receipt.workspace != access.workspace_id
+        or receipt.expires_at <= datetime.now(UTC)
+    ):
+        raise _order_changed()
+
+    await _lock(session, access, principal)
+    item = receipt.item
+    current = (await _list(session, principal, access)).items
+    if _list_state(current) != receipt.remaining:
+        raise _order_changed()
+    if not await _resolve(session, principal, access.workspace_id, [(item.kind, item.target_id)]):
+        raise _not_found()
+    count, _ = await _count_and_last(session, access)
+    if count >= FAVOURITES_MAX:
+        raise _order_changed()
+    restored = await session.scalar(
+        insert(Favourite)
+        .values(
+            id=item.favourite_id,
+            workspace_id=access.workspace_id,
+            user_id=access.user_id,
+            position=receipt.position,
+            created_at=receipt.created_at,
+            **{_COLUMN[item.kind].key: item.target_id},
+        )
+        .on_conflict_do_nothing()
+        .returning(Favourite.id)
+    )
+    if restored is None:
+        raise _order_changed()
+    visible_ids = {favourite.favourite_id for favourite in current}
+    ordered = await _rows(session, access)
+    index = next(index for index, row in enumerate(ordered) if row.id == restored)
+    next_visible = next((row.id for row in ordered[index + 1 :] if row.id in visible_ids), None)
+    if next_visible != receipt.before_id:
+        row = ordered.pop(index)
+        index = next(
+            (index for index, row in enumerate(ordered) if row.id == receipt.before_id),
+            len(ordered),
+        )
+        ordered.insert(index, row)
+        await _set_order(session, ordered)
+    result = await _list(session, principal, access)
+    await session.commit()
+    return result
+
+
+@router.put("/order", responses=responses(403, 409))
 async def reorder_favourites(
     payload: FavouriteOrder, access: AsMember, principal: PrincipalDep, session: SessionDep
 ) -> FavouritesOut:
@@ -447,22 +580,47 @@ async def reorder_favourites(
     (403 `auth.session_required`).
     """
     permissions.ensure_browser_session(principal)
-    await _lock(session, access)
+    await _lock(session, access, principal)
     rows = await _rows(session, access)
     by_key = {(_kind_of(row), _target_of(row)): row for row in rows}
-    named: list[Favourite] = []
-    for item in payload.items:
-        row = by_key.get((item.kind, item.target_id))
-        if row is not None and row not in named:
-            named.append(row)
-    ordered = named + [row for row in rows if row not in named]
-    for position, row in enumerate(ordered):
-        if row.position != position:
-            await session.execute(
-                update(Favourite).where(Favourite.id == row.id).values(position=position)
+    if payload.expected_items is None:
+        named: list[Favourite] = []
+        for item in payload.items:
+            row = by_key.get((item.kind, item.target_id))
+            if row is not None and row not in named:
+                named.append(row)
+        ordered = named + [row for row in rows if row not in named]
+    else:
+        visible = await _resolve(session, principal, access.workspace_id, list(by_key))
+        current = [(item.kind, item.target_id) for item in visible]
+        expected = [(item.kind, item.target_id) for item in payload.expected_items]
+        requested = [(item.kind, item.target_id) for item in payload.items]
+        if (
+            current != expected
+            or any(
+                by_key[key].id != item.favourite_id
+                for key, item in zip(current, payload.expected_items, strict=True)
             )
+            or len(requested) != len(current)
+            or set(requested) != set(current)
+        ):
+            raise _order_changed()
+        visible_rows = {by_key[key].id for key in current}
+        replacements = iter(by_key[key] for key in requested)
+        ordered = [next(replacements) if row.id in visible_rows else row for row in rows]
+    await _set_order(session, ordered)
+    await events.emit(
+        session,
+        "favourite.reorder",
+        workspace_id=access.workspace_id,
+        target_type="user",
+        target_id=access.user_id,
+    )
+    result = await _list(session, principal, access)
     await session.commit()
-    return await _list(session, principal, access)
+    return result
 
 
-allow_guests(list_favourites, add_favourite, remove_favourite, reorder_favourites)
+allow_guests(
+    list_favourites, add_favourite, remove_favourite, restore_favourite, reorder_favourites
+)

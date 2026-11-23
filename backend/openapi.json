@@ -9040,10 +9040,41 @@
             },
             "title": "Row Ids",
             "type": "array"
+          },
+          "undo_replay": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Replay"
+          },
+          "undo_tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Tokens"
           }
         },
         "required": [
-          "row_ids"
+          "row_ids",
+          "undo_tokens",
+          "undo_replay"
         ],
         "title": "DatabaseBulkOutcome",
         "type": "object"
@@ -9078,6 +9109,23 @@
             "minItems": 1,
             "title": "Row Ids",
             "type": "array"
+          },
+          "undo_tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Tokens"
           }
         },
         "required": [
@@ -9088,6 +9136,10 @@
       },
       "DatabaseBulkTrash": {
         "properties": {
+          "remember": {
+            "title": "Remember",
+            "type": "boolean"
+          },
           "row_ids": {
             "items": {
               "format": "uuid",
@@ -9097,12 +9149,89 @@
             "minItems": 1,
             "title": "Row Ids",
             "type": "array"
+          },
+          "undo_tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Tokens"
           }
         },
         "required": [
           "row_ids"
         ],
         "title": "DatabaseBulkTrash",
+        "type": "object"
+      },
+      "DatabaseBulkTrashOutcome": {
+        "properties": {
+          "row_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Row Ids",
+            "type": "array"
+          },
+          "trashed_at": {
+            "additionalProperties": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Trashed At",
+            "type": "object"
+          },
+          "undo_replay": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Replay"
+          },
+          "undo_tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Tokens"
+          }
+        },
+        "required": [
+          "row_ids",
+          "trashed_at",
+          "undo_tokens",
+          "undo_replay"
+        ],
+        "title": "DatabaseBulkTrashOutcome",
         "type": "object"
       },
       "DatabaseBulkUpdate": {
@@ -10552,6 +10681,10 @@
             "title": "Database Id",
             "type": "string"
           },
+          "history_revision": {
+            "title": "History Revision",
+            "type": "string"
+          },
           "icon": {
             "anyOf": [
               {
@@ -10677,6 +10810,7 @@
           "public_form_submission",
           "automation_suggestions",
           "values",
+          "history_revision",
           "role",
           "users"
         ],
@@ -10684,6 +10818,40 @@
         "type": "object"
       },
       "DatabaseRowMove": {
+        "properties": {
+          "after_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Id"
+          },
+          "before_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Id"
+          }
+        },
+        "required": [
+          "before_id",
+          "after_id"
+        ],
+        "title": "DatabaseRowMove",
+        "type": "object"
+      },
+      "DatabaseRowMoveInput": {
         "properties": {
           "after_id": {
             "anyOf": [
@@ -10996,6 +11164,10 @@
             "title": "Database Id",
             "type": "string"
           },
+          "history_revision": {
+            "title": "History Revision",
+            "type": "string"
+          },
           "icon": {
             "anyOf": [
               {
@@ -11124,6 +11296,7 @@
           "public_form_submission",
           "automation_suggestions",
           "values",
+          "history_revision",
           "role",
           "users",
           "previous"
@@ -12245,6 +12418,38 @@
         "title": "EstimateOut",
         "type": "object"
       },
+      "ExpectedFavourite": {
+        "additionalProperties": false,
+        "properties": {
+          "favourite_id": {
+            "format": "uuid",
+            "title": "Favourite Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "project",
+              "page",
+              "whiteboard",
+              "conversation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "target_id",
+          "favourite_id"
+        ],
+        "title": "ExpectedFavourite",
+        "type": "object"
+      },
       "ExportCreate": {
         "properties": {
           "project_id": {
@@ -12557,6 +12762,22 @@
       "FavouriteOrder": {
         "additionalProperties": false,
         "properties": {
+          "expected_items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ExpectedFavourite"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Require this order of the favourites the caller can currently open.",
+            "title": "Expected Items"
+          },
           "items": {
             "description": "The favourites in their new order. Those left out follow, as they were.",
             "items": {
@@ -12590,6 +12811,18 @@
               }
             ],
             "title": "Conversation Kind"
+          },
+          "favourite_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite Id"
           },
           "icon": {
             "anyOf": [
@@ -12686,6 +12919,7 @@
           }
         },
         "required": [
+          "favourite_id",
           "kind",
           "target_id",
           "title",
@@ -12722,6 +12956,19 @@
           "slug"
         ],
         "title": "FavouriteProject",
+        "type": "object"
+      },
+      "FavouriteRestore": {
+        "properties": {
+          "undo_token": {
+            "title": "Undo Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "undo_token"
+        ],
+        "title": "FavouriteRestore",
         "type": "object"
       },
       "FavouriteTarget": {
@@ -21862,6 +22109,23 @@
             ],
             "description": "Another project of the same workspace. Omit to stay.",
             "title": "Project Id"
+          },
+          "remember": {
+            "description": "Return a receipt to undo this move.",
+            "title": "Remember",
+            "type": "boolean"
+          },
+          "undo_token": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Token"
           }
         },
         "required": [
@@ -22026,6 +22290,29 @@
             ],
             "title": "Trashed At"
           },
+          "undo_replay": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Replay"
+          },
+          "undo_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Token"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -22091,6 +22378,8 @@
           "display_defaults",
           "display_overrides",
           "cover",
+          "undo_token",
+          "undo_replay",
           "applied",
           "move_change"
         ],
@@ -30364,6 +30653,19 @@
       "SidebarLayoutUpdate": {
         "additionalProperties": false,
         "properties": {
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Require this revision; null requires the default layout.",
+            "title": "Expected Updated At"
+          },
           "layout": {
             "$ref": "#/components/schemas/SidebarLayoutDataInput"
           }
@@ -31322,6 +31624,7 @@
         "type": "object"
       },
       "SpreadsheetCell": {
+        "additionalProperties": false,
         "description": "Use the expected row version and cell value, or an append index for a new row.",
         "properties": {
           "append_index": {
@@ -31335,6 +31638,27 @@
               }
             ],
             "title": "Append Index"
+          },
+          "expected_history_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected History Revision"
+          },
+          "expected_property_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PropertyType"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "expected_value": {
             "title": "Expected Value"
@@ -31389,6 +31713,63 @@
         "title": "SpreadsheetCell",
         "type": "object"
       },
+      "SpreadsheetHistoryResult": {
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/DatabaseRowDetail"
+            },
+            "title": "Created",
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Indices of rejected cells in the request.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "undo_replay": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Replay"
+          },
+          "undo_tokens": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Undo Tokens",
+            "type": "object"
+          },
+          "updated": {
+            "items": {
+              "$ref": "#/components/schemas/SpreadsheetUpdatedRow"
+            },
+            "title": "Updated",
+            "type": "array"
+          }
+        },
+        "required": [
+          "updated",
+          "created",
+          "skipped",
+          "undo_tokens",
+          "undo_replay"
+        ],
+        "title": "SpreadsheetHistoryResult",
+        "type": "object"
+      },
       "SpreadsheetResult": {
         "properties": {
           "created": {
@@ -31420,6 +31801,57 @@
           "skipped"
         ],
         "title": "SpreadsheetResult",
+        "type": "object"
+      },
+      "SpreadsheetRowPlacement": {
+        "additionalProperties": false,
+        "properties": {
+          "after_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Id"
+          },
+          "before_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Id"
+          },
+          "position_hint": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reuse this position if it still fits in the full row order.",
+            "title": "Position Hint"
+          },
+          "row_id": {
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row_id"
+        ],
+        "title": "SpreadsheetRowPlacement",
         "type": "object"
       },
       "SpreadsheetSource": {
@@ -31461,6 +31893,20 @@
           "previous": {
             "$ref": "#/components/schemas/DatabaseRowRevision"
           },
+          "previous_history_revision": {
+            "title": "Previous History Revision",
+            "type": "string"
+          },
+          "previous_placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRowMove"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "previous_values": {
             "additionalProperties": true,
             "title": "Previous Values",
@@ -31473,7 +31919,9 @@
         "required": [
           "row",
           "previous",
-          "previous_values"
+          "previous_history_revision",
+          "previous_values",
+          "previous_placement"
         ],
         "title": "SpreadsheetUpdatedRow",
         "type": "object"
@@ -31492,12 +31940,43 @@
             "title": "Defaults",
             "type": "object"
           },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpreadsheetRowPlacement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remember": {
+            "title": "Remember",
+            "type": "boolean"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SpreadsheetSource"
             },
             "title": "Sources",
             "type": "array"
+          },
+          "undo_tokens": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Tokens"
           }
         },
         "required": [
@@ -33958,6 +34437,23 @@
             ],
             "description": "A project of the same workspace. Omit to stay.",
             "title": "Project Id"
+          },
+          "remember": {
+            "description": "Return a receipt to undo this move.",
+            "title": "Remember",
+            "type": "boolean"
+          },
+          "undo_token": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Token"
           }
         },
         "title": "WhiteboardMove",
@@ -34080,6 +34576,29 @@
             ],
             "title": "Trashed At"
           },
+          "undo_replay": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Replay"
+          },
+          "undo_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Token"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -34127,6 +34646,8 @@
           "trashed_at",
           "role",
           "breadcrumbs",
+          "undo_token",
+          "undo_replay",
           "applied",
           "move_change"
         ],
@@ -49407,6 +49928,49 @@
               ],
               "title": "Expected Position"
             }
+          },
+          {
+            "in": "query",
+            "name": "remember",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Remember",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "undo_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Undo Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "responses": {
@@ -49414,9 +49978,20 @@
             "description": "Successful Response",
             "headers": {
               "X-Trashed-At": {
-                "description": "Trash timestamp returned for a conditional row deletion.",
+                "description": "Trash timestamp for this operation.",
                 "schema": {
                   "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Undo-Replay": {
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "X-Undo-Token": {
+                "schema": {
                   "type": "string"
                 }
               }
@@ -49975,7 +50550,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DatabaseRowMove"
+                "$ref": "#/components/schemas/DatabaseRowMoveInput"
               }
             }
           },
@@ -50132,6 +50707,39 @@
               ],
               "title": "Expected Trashed At"
             }
+          },
+          {
+            "in": "query",
+            "name": "undo_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Undo Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "responses": {
@@ -50143,7 +50751,20 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Undo-Replay": {
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "X-Undo-Token": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -50408,11 +51029,86 @@
               "title": "View Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "remember",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Remember",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "undo_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Undo Token"
+            }
+          },
+          {
+            "deprecated": true,
+            "in": "query",
+            "name": "expected_updated_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "title": "Expected Updated At"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Undo-Replay": {
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "X-Undo-Token": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -52015,6 +52711,67 @@
               "title": "Database Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "remember",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Remember",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "undo_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Undo Token"
+            }
+          },
+          {
+            "deprecated": true,
+            "in": "query",
+            "name": "expected_schema_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "title": "Expected Schema Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "responses": {
@@ -52026,7 +52783,20 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Undo-Replay": {
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "X-Undo-Token": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -52365,6 +53135,58 @@
               "title": "Database Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "undo_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Undo Token"
+            }
+          },
+          {
+            "deprecated": true,
+            "in": "query",
+            "name": "expected_deleted_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "title": "Expected Deleted At"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "responses": {
@@ -52376,7 +53198,20 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Undo-Replay": {
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "X-Undo-Token": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -52770,6 +53605,23 @@
               "title": "Database Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "requestBody": {
@@ -52852,6 +53704,23 @@
               "title": "Database Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "requestBody": {
@@ -52869,7 +53738,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DatabaseBulkOutcome"
+                  "$ref": "#/components/schemas/DatabaseBulkTrashOutcome"
                 }
               }
             },
@@ -53015,6 +53884,23 @@
               "title": "Database Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "requestBody": {
@@ -53032,7 +53918,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SpreadsheetResult"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SpreadsheetHistoryResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SpreadsheetResult"
+                    }
+                  ],
+                  "title": "Response Write Spreadsheet"
                 }
               }
             },
@@ -53394,6 +54288,58 @@
               "title": "Database Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "undo_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Undo Token"
+            }
+          },
+          {
+            "deprecated": true,
+            "in": "query",
+            "name": "expected_deleted_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "title": "Expected Deleted At"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "responses": {
@@ -53405,7 +54351,20 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Undo-Replay": {
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "X-Undo-Token": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -58833,6 +59792,25 @@
     "/api/v1/me/sidebar": {
       "delete": {
         "operationId": "reset_unified_sidebar",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "expected_updated_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Updated At"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -58856,6 +59834,26 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
           }
         },
         "security": [
@@ -58950,6 +59948,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -64986,6 +65994,23 @@
               "format": "uuid",
               "title": "Page Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
             }
           }
         ],
@@ -73101,6 +74126,23 @@
               "title": "Whiteboard Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Undo-Replay",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1849,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Undo-Replay"
+            }
           }
         ],
         "requestBody": {
@@ -76790,6 +77832,16 @@
             },
             "description": "Not found, or out of the caller's reach."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -76810,6 +77862,107 @@
           }
         ],
         "summary": "Reorder Favourites",
+        "tags": [
+          "favourites"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/favourites/restore": {
+      "post": {
+        "operationId": "restore_favourite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavouriteRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavouritesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Restore Favourite",
         "tags": [
           "favourites"
         ]
@@ -76854,11 +78007,45 @@
               "title": "Workspace Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "remember",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Remember",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_favourite_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Favourite Id"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Undo-Token": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -76889,6 +78076,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -80877,6 +82074,23 @@
               "title": "Workspace Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expected_updated_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Updated At"
+            }
           }
         ],
         "responses": {
@@ -80912,6 +82126,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -81082,6 +82306,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {

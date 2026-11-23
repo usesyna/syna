@@ -10,12 +10,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFil
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import change_history
 from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.pages import realtime as pages_realtime
 from syna.pages import references
+from syna.pages.move_history import MoveHistory
 from syna.pages.schemas import PageBacklink
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
@@ -161,7 +163,11 @@ async def change_whiteboard_level(
 
 @router.post("/whiteboards/{whiteboard_id}/move", responses=responses(404, 409))
 async def move_whiteboard(
-    payload: WhiteboardMove, found: Editable, principal: PrincipalDep, session: SessionDep
+    payload: WhiteboardMove,
+    found: Editable,
+    principal: PrincipalDep,
+    session: SessionDep,
+    replay_ids: change_history.ReplayIds = None,
 ) -> WhiteboardMoved:
     """Move the whiteboard under a page or to the top level, in its project or another
     project of the same workspace, with its images.
@@ -177,6 +183,17 @@ async def move_whiteboard(
     409 ``whiteboard.before_not_sibling``.
     """
     whiteboard_id = found.whiteboard.id
+    history = (
+        MoveHistory(
+            principal,
+            whiteboard_id,
+            "whiteboard",
+            payload.undo_token,
+            change_history.Replay(session, principal.user_id, replay_ids),
+        )
+        if not payload.dry_run and (payload.remember or payload.undo_token is not None)
+        else None
+    )
     moved, change = await service.move_whiteboard(
         session,
         principal,
@@ -186,6 +203,7 @@ async def move_whiteboard(
         before_id=payload.before_id,
         dry_run=payload.dry_run,
         confirm_widening=payload.confirm_widening,
+        history=history,
     )
     if payload.dry_run:
         await session.rollback()
@@ -194,7 +212,13 @@ async def move_whiteboard(
     if moved:
         rooms.recheck([whiteboard_id])
     out = await _out(session, principal, whiteboard_id)
-    return WhiteboardMoved(**out.model_dump(), applied=not payload.dry_run, move_change=change)
+    return WhiteboardMoved(
+        **out.model_dump(),
+        applied=not payload.dry_run,
+        move_change=change,
+        undo_token=history.token if history else None,
+        undo_replay=history.replay_id if history else None,
+    )
 
 
 @router.get("/whiteboards/{whiteboard_id}/backlinks")

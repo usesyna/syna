@@ -18,7 +18,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { databaseKeys } from '@/features/databases/api'
 import { Announcer } from '@/features/databases/components/Announcer'
-import { DatabaseContext } from '@/features/databases/context'
+import { DatabaseContext, databaseUndoScope } from '@/features/databases/context'
 import type { DatabaseContextValue } from '@/features/databases/context'
 import { defaultLeaf, filterNeedsRepair } from '@/features/databases/model/filters'
 import { viewConfig } from '@/features/databases/model/types'
@@ -64,6 +64,7 @@ import { PageIcon } from '@/features/pages/PageIcon'
 import { useMembers } from '@/features/people/api'
 import { useRestorePage } from '@/features/pages/api'
 import { cn } from '@/lib/cn'
+import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { embedState } from './embedState'
@@ -249,6 +250,9 @@ export function EmbeddedView({
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const [ui, setUi] = useBlockUi(blockId)
   const canEdit = roleCanEdit(database.role) && database.trashed_at === null
+  useHistoryShortcut(databaseUndoScope(database.id), baseActions.historyAction, {
+    enabled: canEdit,
+  })
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
 
@@ -537,7 +541,11 @@ export function EmbeddedView({
     <DatabaseContext.Provider value={context}>
       <ViewControlsContext.Provider value={controls}>
         <Announcer>
-          <section aria-label={title} className="group/embed grid min-w-0">
+          <section
+            aria-label={title}
+            data-undo-scope={databaseUndoScope(database.id)}
+            className="group/embed grid min-w-0"
+          >
             <div className="flex min-h-8 items-center gap-2">
               <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
               {canEdit ? (

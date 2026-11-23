@@ -1,5 +1,8 @@
 {
   "untitled": "Senza titolo",
+  "history": {
+    "conflict": "L’elemento è cambiato; non puoi più annullare la modifica"
+  },
   "undo": "Annulla",
   "cancel": "Annulla",
   "database": {

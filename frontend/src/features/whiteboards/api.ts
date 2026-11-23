@@ -1,4 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { sidebarUndoKey, useSidebarUndo } from '@/features/sidebar/undo'
+import type { ReplayAction } from '@/features/databases/undoOffer'
+import { guardHistoryResponse, rememberUndoReplay, undoReplayHeaders } from '@/lib/historyOwner'
+
 import { useSyncExternalStore } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, ApiError, unwrap } from '@/api/client'
@@ -212,6 +217,8 @@ export function previewWhiteboardMove(whiteboardId: string, target: MoveTarget) 
 /** Moves a whiteboard to a page, the top level of a project, or another place among siblings. */
 export function useMoveWhiteboard() {
   const queryClient = useQueryClient()
+  const { t } = useTranslation('sidebar')
+  const offerUndo = useSidebarUndo()
   return useMutation({
     mutationFn: ({
       whiteboardId,
@@ -226,14 +233,46 @@ export function useMoveWhiteboard() {
       unwrap(
         api.POST('/api/v1/whiteboards/{whiteboard_id}/move', {
           params: { path: { whiteboard_id: whiteboardId } },
-          body: { ...moveBody(target), confirm_widening: confirmWidening },
+          body: { ...moveBody(target), confirm_widening: confirmWidening, remember: true },
         }),
       ),
-    onMutate: async ({ whiteboardId, target }) => {
-      await queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
+    onMutate: ({ whiteboardId, target }) => {
+      const isCurrent = guardHistoryResponse(queryClient)
+      void queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
       moveTreeNode(queryClient, whiteboardId, target)
+      return isCurrent
     },
-    onSettled: () => invalidateBoth(queryClient),
+    onSuccess: ({ undo_token: token }, { whiteboardId }, isCurrent) => {
+      if (!isCurrent?.()) return
+
+      const scope = sidebarUndoKey(queryClient)
+      const replay =
+        (token: string): ReplayAction =>
+        async () => {
+          const isCurrent = guardHistoryResponse(queryClient)
+          try {
+            const moved = await unwrap(
+              api.POST('/api/v1/whiteboards/{whiteboard_id}/move', {
+                params: {
+                  path: { whiteboard_id: whiteboardId },
+                  header: undoReplayHeaders(queryClient, scope),
+                },
+                body: { undo_token: token },
+              }),
+            )
+            if (!isCurrent()) return false
+            rememberUndoReplay(queryClient, scope, moved.undo_replay)
+
+            if (moved.undo_token) return replay(moved.undo_token)
+          } finally {
+            if (isCurrent()) void invalidateBoth(queryClient)
+          }
+        }
+      if (token) offerUndo({ title: t('toast.itemMoved') }, replay(token))
+    },
+    onSettled: (_data, _error, _variables, isCurrent) => {
+      if (isCurrent?.()) return invalidateBoth(queryClient)
+    },
   })
 }
 

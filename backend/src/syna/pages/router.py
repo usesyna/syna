@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, WebSocket, status
 from pycrdt import Doc
 
-from syna import errors
+from syna import change_history, errors
 from syna.audiences.models import Audience
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
@@ -27,6 +27,7 @@ from syna.pages import (
     writing,
 )
 from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision
+from syna.pages.move_history import MoveHistory
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
     PageBacklink,
@@ -286,7 +287,11 @@ async def change_page_level(
 
 @router.post("/pages/{page_id}/move", responses=errors.responses(409))
 async def move_page(
-    payload: PageMove, found: Editable, principal: PrincipalDep, session: SessionDep
+    payload: PageMove,
+    found: Editable,
+    principal: PrincipalDep,
+    session: SessionDep,
+    replay_ids: change_history.ReplayIds = None,
 ) -> PageMoved:
     """Move the page with its subtree, or reorder it among its siblings.
 
@@ -300,6 +305,17 @@ async def move_page(
     one whose readers already read it, needs nothing more.
     """
     page_id = found.page.id
+    history = (
+        MoveHistory(
+            principal,
+            page_id,
+            "page",
+            payload.undo_token,
+            change_history.Replay(session, principal.user_id, replay_ids),
+        )
+        if not payload.dry_run and (payload.remember or payload.undo_token is not None)
+        else None
+    )
     affected, change = await service.move_page(
         session,
         principal,
@@ -309,6 +325,7 @@ async def move_page(
         before_id=payload.before_id,
         dry_run=payload.dry_run,
         confirm_widening=payload.confirm_widening,
+        history=history,
     )
     if payload.dry_run:
         await session.rollback()
@@ -316,7 +333,13 @@ async def move_page(
         await session.commit()
         rooms.recheck(affected)
     out = await service.page_out(session, principal, page_id)
-    return PageMoved(**out.model_dump(), applied=not payload.dry_run, move_change=change)
+    return PageMoved(
+        **out.model_dump(),
+        applied=not payload.dry_run,
+        move_change=change,
+        undo_token=history.token if history else None,
+        undo_replay=history.replay_id if history else None,
+    )
 
 
 @router.post(

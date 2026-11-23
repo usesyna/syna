@@ -31,3 +31,5 @@ export function useDatabaseContext(): DatabaseContextValue {
 }
 
 export type { CellContext }
+
+export const databaseUndoScope = (id: string) => `database:${id}`

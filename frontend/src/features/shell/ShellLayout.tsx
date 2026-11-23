@@ -73,6 +73,7 @@ import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { useWhiteboardCreator } from '@/features/whiteboards/useWhiteboardActions'
 import { useWhiteboardCommands } from '@/features/whiteboards/useWhiteboardCommands'
 import { paths, rememberWorkspace } from '@/lib/paths'
+import { useActiveHistoryWorkspace } from '@/lib/historyOwner'
 import { rememberRecentWorkspace } from '@/features/settings/shell/memory'
 import { SettingsSidebar } from '@/features/settings/shell/SettingsIndex'
 import { useSettingsShortcut } from '@/features/settings/shell/shortcut'
@@ -162,6 +163,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
     !/\/c\/(unread|threads|scheduled|saved)\/?$/.test(pathname)
   const fromUrl = slug && !legacyThread ? workspaces.find((item) => item.slug === slug) : undefined
   const workspace: Workspace | undefined = fromUrl ?? landingWorkspace(workspaces)
+  useActiveHistoryWorkspace(workspace?.id)
   const inMessages = pathname.startsWith('/messages/')
   const messageThread = useGlobalThread(inMessages ? conversationId : undefined)
   const controlWorkspace =

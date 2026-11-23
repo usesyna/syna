@@ -15,6 +15,10 @@ const cell = (page: Page, row: number, col: number) =>
 const handle = (page: Page) => grid(page).locator('[data-fill-handle]')
 const selected = (page: Page) => grid(page).locator('[data-cell][aria-selected="true"]')
 const allRows = (page: Page) => grid(page).locator('[data-row-id]')
+const historyConflict = (page: Page) =>
+  page
+    .getByRole('region', { name: /Notifications/ })
+    .getByText(/This change can no longer be undone or redone/)
 const undo = (page: Page) => page.keyboard.press('ControlOrMeta+z')
 const redo = (page: Page) => page.keyboard.press('ControlOrMeta+Shift+z')
 const announcer = (page: Page) => page.locator('[data-database-announcer]')
@@ -325,7 +329,7 @@ test('undo and redo reach filtered rows and preserve cells changed since the pas
     Promise.all(rows.map(async ({ id }) => (await getRow(page, id)).values[pointsId]))
   await grid(page).focus()
   await undo(page)
-  await expect(announcer(page)).toHaveText('1 cell could not be undone')
+  await expect(historyConflict(page)).toBeVisible()
   expect(await readPoints()).toEqual([1, 2, 91])
   await redo(page)
   await expect(announcer(page)).toHaveText('Change redone')
@@ -587,9 +591,7 @@ test('undo skips an appended row with a new child and still removes an unchanged
   )
   await anotherTab.close()
   await undo(page)
-  await expect(
-    page.getByText('1 row could not be moved by Undo or Redo', { exact: true }),
-  ).toBeVisible()
+  await expect(historyConflict(page)).toBeVisible()
   await expect(allRows(page)).toHaveCount(5)
   expect((await getRow(page, parent.id)).trashed_at).toBeNull()
   expect((await getRow(page, clean.id)).trashed_at).toBeTruthy()

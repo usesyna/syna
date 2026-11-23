@@ -110,7 +110,7 @@ export function TimelineView() {
             : { start: value.start, end: finish }
       }
       if (next.end === next.start) next = { start: next.start, end: null }
-      void actions.updateRow(row, { values: { [prop.id]: next } })
+      void actions.editCell(row, prop, next)
       announce(
         t(mode === 'move' ? 'timeline.moved' : 'timeline.resized', {
           title: row.title || t('untitled'),

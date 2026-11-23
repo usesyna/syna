@@ -51,3 +51,10 @@ it('distinguishes an unseen row from a cached row at version zero', () => {
   })
   expect(knownRowVersion(client, 'db', 'new')).toBe(0)
 })
+
+it('distinguishes a new row event from an already cached version-zero row', () => {
+  const client = new QueryClient()
+  expect(knownRowVersion(client, 'db', 'new-row')).toBe(-1)
+  client.setQueryData(databaseKeys.row('new-row'), { version: 0 })
+  expect(knownRowVersion(client, 'db', 'new-row')).toBe(0)
+})

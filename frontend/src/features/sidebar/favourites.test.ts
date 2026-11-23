@@ -18,6 +18,7 @@ function favourite(kind: FavouriteKind, id: string, title = id): Favourite {
   return {
     kind,
     target_id: id,
+    favourite_id: id,
     title,
     icon: null,
     page_kind: null,

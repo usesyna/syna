@@ -90,7 +90,7 @@ export function CalendarView() {
         start: shiftIso(value.start, days),
         end: value.end ? shiftIso(value.end, days) : null,
       }
-      void actions.updateRow(row, { values: { [prop.id]: next } })
+      void actions.editCell(row, prop, next)
       announce(
         t('calendar.moved', {
           title: row.title || t('untitled'),

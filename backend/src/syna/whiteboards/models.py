@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -21,7 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, query_expression
 
-from syna.db import Base, ChangeSequence, string_enum
+from syna.db import Base, ChangeSequence, ChangeStamp, string_enum
 from syna.pages.models import ReferenceTarget
 
 
@@ -42,6 +43,9 @@ class Whiteboard(ChangeSequence, Base):
     purged the foreign key detaches the whiteboard, which the page purge then
     deletes with its images and mirror.
     """
+
+    # Separate from recent changes. History selects this explicitly for older data migrations.
+    tree_change_seq: Mapped[int | None] = mapped_column(BigInteger, deferred=True)
 
     __tablename__ = "whiteboards"
     __table_args__ = (
@@ -119,7 +123,7 @@ class Whiteboard(ChangeSequence, Base):
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class WhiteboardImage(Base):
+class WhiteboardImage(ChangeStamp, Base):
     """An attachment uploaded for a whiteboard.
 
     The link keeps the attachment at the project and level of the whiteboard

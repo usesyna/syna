@@ -12,7 +12,7 @@ from pydantic import HttpUrl
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions, ratelimit
+from syna import change_history, permissions, ratelimit
 from syna.databases import forms, rows
 from syna.databases.form_routes import (
     accepted_address_limiter,
@@ -762,3 +762,27 @@ async def test_blank_and_omitted_statuses_do_not_use_database_defaults(
             """),
         {"rule_id": rule.json()["id"]},
     )
+
+
+async def test_form_view_redo_keeps_a_collaborator_public_link(world: World, intake: dict) -> None:
+    editor = world.editor.client
+    collaborator = world.owner.client
+    view = intake["manager"].rsplit("/", 1)[-1]
+    url = f"/database-views/{view}"
+    deleted = await editor.delete(url, params={"remember": True})
+    assert deleted.status_code == 204, deleted.text
+    restored = await editor.post(
+        f"/databases/{intake['database']['id']}/views/{view}/restore",
+        params={"undo_token": deleted.headers["X-Undo-Token"]},
+    )
+    assert restored.status_code == 200, restored.text
+
+    manager = intake["manager"]
+    opened = await collaborator.patch(f"{manager}/accepting", json={"enabled": True})
+    assert opened.status_code == 200, opened.text
+    public = await publish(world.owner, manager)
+
+    redo = await editor.delete(url, params={"undo_token": restored.headers["X-Undo-Token"]})
+    assert redo.status_code == 409, redo.text
+    assert redo.json()["detail"] == change_history.MESSAGE
+    assert (await collaborator.get(public)).status_code == 200

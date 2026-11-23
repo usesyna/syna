@@ -264,6 +264,8 @@
     "blockChanged": "Il blocco è cambiato durante il distacco. Riprova.",
     "contentSourceAudience": "Non tutti i destinatari possono leggere tutte le fonti.",
     "pagePrivateCopy": "Le pagine private non possono essere duplicate.",
+    "sidebarLayoutChanged": "La barra laterale è cambiata in un’altra scheda.",
+    "favouritesOrderChanged": "I preferiti sono cambiati. Controlla l’ordine e riprova.",
     "pagePreviewChanged": "Il pubblico è cambiato. Controlla di nuovo l’anteprima prima di confermare.",
     "pageTreeClearance": "Per modificare un database con tutte le sue righe serve l’accesso a tutti i livelli.",
     "pageMoveClearance": "Per spostare un albero di pagine tra progetti serve l’accesso a tutti i livelli.",

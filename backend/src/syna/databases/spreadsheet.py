@@ -1,7 +1,9 @@
 """One transaction for a table edit, fill, paste or history replay."""
 
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Any, Self
 from uuid import UUID
 
@@ -9,12 +11,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from syna import change_history
 from syna.databases import rows
-from syna.databases.access import DatabaseAccess, Reader, RowAccess, get_row, load_database
+from syna.databases.access import (
+    DatabaseAccess,
+    Reader,
+    RowAccess,
+    get_row,
+    load_database,
+    recheck_schema_edit,
+)
+from syna.databases.models import DatabaseRow
 from syna.databases.properties import REFERENCE_TYPES, TITLE_ID, Property, Schema
 from syna.databases.schemas import (
     DatabaseRowDetail,
     SpreadsheetCell,
+    SpreadsheetHistoryResult,
     SpreadsheetResult,
     SpreadsheetSource,
     SpreadsheetUpdatedRow,
@@ -53,38 +65,44 @@ async def _lock_inputs(
     source_ids = {source.row_id for source in request.sources}
     targets = {cell.row_id for cell in request.cells if cell.row_id}
     parent = aliased(Page)
-    readable = list(
-        await session.scalars(
-            select(Page)
-            .join(parent, Page.parent_id == parent.id)
-            .where(
-                Page.id.in_(source_ids) | (Page.id.in_(targets) & (Page.parent_id == database.id)),
-                Page.kind == PageKind.ROW,
-                parent.kind == PageKind.DATABASE,
-                Page.trashed_at.is_(None),
-                parent.trashed_at.is_(None),
-                Page.project_id == fresh.page.project_id,
-                reader.can_read(Page.project_id, Page.level_rank),
-            )
-            .order_by(Page.id)
-            .execution_options(populate_existing=True)
+    readable = (
+        select(Page)
+        .join(parent, Page.parent_id == parent.id)
+        .where(
+            Page.id.in_(source_ids) | (Page.id.in_(targets) & (Page.parent_id == database.id)),
+            Page.kind == PageKind.ROW,
+            parent.kind == PageKind.DATABASE,
+            Page.trashed_at.is_(None),
+            parent.trashed_at.is_(None),
+            Page.project_id == fresh.page.project_id,
+            reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+            reader.can_read(parent.project_id, parent.level_rank, parent.audience_id),
         )
+        .order_by(Page.id)
+        .execution_options(populate_existing=True)
     )
-    source_databases = {page.parent_id for page in readable} - {database.id}
+    candidates = list(await session.scalars(readable))
+    source_databases = {page.parent_id for page in candidates} - {database.id}
     schema = Schema(
         (
             await rows.lock_with_partners(
-                session, database.id, exclusive=append, read_databases=source_databases
+                session,
+                database.id,
+                exclusive=append or request.placement is not None,
+                read_databases=source_databases,
             )
         ).properties
     )
+    fresh_access = await recheck_schema_edit(session, database)
     schemas = {database.id: schema}
     for db_id in source_databases:
         schemas[db_id] = Schema((await load_database(session, db_id)).properties)
     snapshots = {}
-    for page in readable:
+    for page in await session.scalars(
+        readable.where(Page.id.in_([page.id for page in candidates]))
+    ):
         await rows.lock_row_snapshot(session, page.id)
-        found = RowAccess(page, fresh.access, None, database.principal)
+        found = RowAccess(page, fresh_access.access, None, database.principal)
         snapshots[page.id] = Snapshot(
             found, await rows.row_detail(session, found), schemas[found.database_id]
         )
@@ -118,8 +136,12 @@ def _can_write(
     database: DatabaseAccess,
     snapshot: Snapshot | None,
     sources: list[Source | None],
+    verified_history: bool,
+    has_undo_token: bool,
 ) -> bool:
     if (cell.row_id is None) == (cell.append_index is None):
+        return False
+    if cell.expected_property_type is not None and prop.type != cell.expected_property_type:
         return False
     level = database.page.level_rank
     if cell.row_id is not None:
@@ -130,6 +152,12 @@ def _can_write(
         if prop.type in REFERENCE_TYPES:
             actual, expected = _reference_ids(actual), _reference_ids(expected)
         if row.version != cell.expected_version or actual != expected:
+            return False
+        if (
+            (cell.expected_history_revision is not None or has_undo_token)
+            and cell.expected_history_revision != row.history_revision
+            and not verified_history
+        ):
             return False
         level = row.level_rank
     if level < cell.minimum_level:
@@ -153,10 +181,66 @@ def _mirror_conflict(prop: Property, snapshot: Snapshot | None, value: Any, name
     return any((UUID(target), partner) in named for target in before ^ set(value or []))
 
 
+async def _row_states(
+    session: AsyncSession, ids: Collection[UUID]
+) -> dict[UUID, change_history.Snapshot]:
+    if not ids:
+        return {}
+    all_rows = await change_history.snapshot(
+        session,
+        change_history.revisions(Page, Page.id.in_(ids)),
+        change_history.revisions(DatabaseRow, DatabaseRow.id.in_(ids)),
+    )
+    states = {}
+    for id_ in ids:
+        keys = {f"pages:{id_}", f"database_rows:{id_}"}
+        states[id_] = change_history.Snapshot(
+            {key: all_rows.sequences[key] for key in keys & all_rows.sequences.keys()},
+            all_rows.written & keys,
+        )
+    return states
+
+
+def _history_target(id_: UUID, properties: Collection[str], placement: bool) -> str:
+    # A partial row replay cannot advance the guard for an earlier step.
+    selection = sha256(repr((sorted(properties), placement)).encode()).hexdigest()
+    return f"{id_}/{selection}"
+
+
 async def apply(
-    session: AsyncSession, database: DatabaseAccess, request: SpreadsheetWrite
+    session: AsyncSession,
+    database: DatabaseAccess,
+    request: SpreadsheetWrite,
+    *,
+    replay: change_history.Replay | None = None,
 ) -> SpreadsheetResult:
     schema, snapshots = await _lock_inputs(session, database, request)
+    placement = request.placement
+    placement_id = placement.row_id if placement else None
+    actions = {}
+    verified = set()
+    undo_tokens = request.undo_tokens or {}
+    if replay is not None:
+        requested = defaultdict(set)
+        for cell in request.cells:
+            snapshot = snapshots.get(cell.row_id)
+            if snapshot is not None and snapshot.access.database_id == database.id:
+                requested[cell.row_id].add(cell.property_id)
+        for id_, state in (await _row_states(session, requested.keys())).items():
+            token = undo_tokens.get(id_)
+            target = _history_target(id_, requested[id_], placement_id == id_)
+            try:
+                # A table step can outlast the short-lived checkpoint. Its
+                # signed revision can still be checked against recent replays.
+                actions[id_] = await replay.start(
+                    state, "spreadsheet.replay", target, token, keep_revision=True
+                )
+            except ApiError:
+                # A replay without a usable receipt needs an exact history revision.
+                actions[id_] = change_history.Action(state)
+            else:
+                if token is not None:
+                    verified.add(id_)
     sources = [Source.check(source, snapshots.get(source.row_id)) for source in request.sources]
     protected = {(source.row_id, source.property_id) for source in request.sources}
     groups = defaultdict(list)
@@ -178,7 +262,15 @@ async def apply(
             or (row_id, property_id) in protected
             or any(
                 request.cells[i].value != value
-                or not _can_write(request.cells[i], prop, database, snapshot, sources)
+                or not _can_write(
+                    request.cells[i],
+                    prop,
+                    database,
+                    snapshot,
+                    sources,
+                    row_id in verified,
+                    row_id in undo_tokens,
+                )
                 for i in indices
             )
         ):
@@ -207,6 +299,24 @@ async def apply(
             session, database.principal, snapshots[row_id].access, values=values
         )
 
+    previous_placement = None
+    physical_anchors = None
+    if placement and placement.row_id in transitions:
+        row_id = placement.row_id
+        found = snapshots[row_id].access
+        previous_placement, physical_anchors = await rows.row_neighbours(
+            session, found, remember=replay is not None
+        )
+        await rows.move_row(
+            session,
+            database.principal,
+            found,
+            before_id=placement.before_id,
+            after_id=placement.after_id,
+            position_hint=placement.position_hint,
+            saved_anchors=actions[row_id].anchors if row_id in verified else None,
+        )
+
     created_ids = []
     for index, values in sorted(appended.items()):
         try:
@@ -227,22 +337,48 @@ async def apply(
 
     # Read the final, scoped display values after relation mirrors and row creation have settled.
     updated = []
+    saved_states = await _row_states(session, transitions.keys()) if replay is not None else {}
     for row_id, previous in transitions.items():
         before = snapshots[row_id]
         saved = await rows.row_detail(session, before.access)
+        placed = placement_id == row_id
+        previous_values = {
+            key: _value(before.row, key)
+            for key in existing[row_id]
+            if _value(before.row, key) != _value(saved, key)
+            or (placed and previous.position != saved.position)
+        }
+        if replay is not None and previous_values:
+            action = actions[row_id]
+            if previous_values.keys() != requested[row_id]:
+                action = change_history.Action(action.before)
+            replay.finish(
+                action,
+                saved_states[row_id],
+                "spreadsheet.replay",
+                _history_target(row_id, previous_values.keys(), placed),
+                key=str(row_id),
+                anchors=physical_anchors if placed else None,
+            )
         updated.append(
             SpreadsheetUpdatedRow(
                 row=saved,
                 previous=previous,
-                previous_values={
-                    key: _value(before.row, key)
-                    for key in existing[row_id]
-                    if _value(before.row, key) != _value(saved, key)
-                },
+                previous_history_revision=before.row.history_revision,
+                previous_placement=previous_placement if placed else None,
+                previous_values=previous_values,
             )
         )
     created = [
         await rows.row_detail(session, await get_row(session, database.principal, row_id))
         for row_id in created_ids
     ]
+    if replay is not None and replay.tokens:
+        return SpreadsheetHistoryResult(
+            updated=updated,
+            created=created,
+            skipped=sorted(skipped),
+            undo_tokens=replay.tokens,
+            undo_replay=replay.id if replay.replayed else None,
+        )
     return SpreadsheetResult(updated=updated, created=created, skipped=sorted(skipped))

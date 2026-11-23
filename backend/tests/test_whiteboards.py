@@ -1326,3 +1326,20 @@ async def test_moving_a_whiteboard_into_a_wider_project_is_confirmed(
     assert (await world.viewer.client.get(f"/whiteboards/{board['id']}")).status_code == 200
     back = await token.post(url, json={"project_id": world.secret})
     assert (back.status_code, back.json()["move_change"]["widening"]) == (200, False)
+
+
+async def test_whiteboard_move_receipt_restores_its_parent(world: World) -> None:
+    actor = world.editor
+    parent = await actor.client.post(f"/projects/{world.general}/pages", json={"title": "Notes"})
+    assert parent.status_code == 201
+    parent_id = parent.json()["id"]
+    board = await create(actor, world.general, parent_page_id=parent_id)
+    url = f"/whiteboards/{board['id']}/move"
+    moved = await actor.client.post(url, json={"remember": True})
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["parent_page_id"] is None
+    undo = {"undo_token": moved.json()["undo_token"]}
+    restored = await actor.client.post(url, json=undo)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["parent_page_id"] == parent_id
+    assert (await actor.client.post(url, json=undo)).status_code == 409

@@ -250,6 +250,12 @@ async def get_database(
     return DatabaseAccess(found.page, found.access, database, principal)
 
 
+async def recheck_schema_edit(session: AsyncSession, found: DatabaseAccess) -> DatabaseAccess:
+    """Reauthorize after taking the project and schema locks, holding grants through commit."""
+    await permissions.lock_membership(session, found.principal, found.page.workspace_id)
+    return await get_database(session, found.principal, found.id, Role.EDITOR)
+
+
 async def get_row(
     session: AsyncSession,
     principal: Principal,

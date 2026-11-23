@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints
 
 from syna.databases.charts import ChartBucketKey, ChartResult
 from syna.databases.models import DatabaseViewLayout
@@ -253,6 +253,7 @@ class DatabaseRowOut(BaseModel):
 
 
 class DatabaseRowDetail(DatabaseRowOut):
+    history_revision: str
     role: Role
     users: list[DatabaseUser] = Field(description="Names of the people the cells refer to.")
 
@@ -273,6 +274,8 @@ class DatabaseRowTrashCondition(BaseModel):
     expected_updated_at: datetime | None = None
     expected_level_rank: int | None = None
     expected_position: float | None = None
+    remember: bool = False
+    undo_token: str | None = None
 
 
 class DatabaseRowCreate(BaseModel):
@@ -316,15 +319,28 @@ class SpreadsheetSource(BaseModel):
 class SpreadsheetCell(BaseModel):
     """Use the expected row version and cell value, or an append index for a new row."""
 
+    model_config = ConfigDict(extra="forbid")
+
     row_id: uuid.UUID | None = None
     append_index: int | None = Field(default=None, ge=0)
     property_id: str
     expected_version: int | None = None
     expected_value: Any = None
     minimum_level: int = 0
+    expected_history_revision: str | None = None
+    expected_property_type: PropertyType | None = None
     value: Any
     sources: list[int] = Field(
         default=[], description="Indices of the inputs used to derive this value."
+    )
+
+
+class SpreadsheetRowPlacement(DatabaseRowMove):
+    model_config = ConfigDict(extra="forbid")
+
+    row_id: uuid.UUID
+    position_hint: FiniteFloat | None = Field(
+        default=None, description="Reuse this position if it still fits in the full row order."
     )
 
 
@@ -332,18 +348,28 @@ class SpreadsheetWrite(BaseModel):
     cells: list[SpreadsheetCell]
     sources: list[SpreadsheetSource] = []
     defaults: dict[str, Any] = {}
+    placement: SpreadsheetRowPlacement | None = None
+    remember: bool = False
+    undo_tokens: dict[uuid.UUID, str] | None = None
 
 
 class SpreadsheetUpdatedRow(BaseModel):
     row: DatabaseRowDetail
     previous: DatabaseRowRevision
+    previous_history_revision: str
     previous_values: dict[str, Any]
+    previous_placement: DatabaseRowMove | None = None
 
 
 class SpreadsheetResult(BaseModel):
     updated: list[SpreadsheetUpdatedRow]
     created: list[DatabaseRowDetail]
     skipped: list[int] = Field(description="Indices of rejected cells in the request.")
+
+
+class SpreadsheetHistoryResult(SpreadsheetResult):
+    undo_tokens: dict[uuid.UUID, str]
+    undo_replay: uuid.UUID | None = None
 
 
 class DatabaseBulkUpdate(BaseModel):
@@ -353,6 +379,8 @@ class DatabaseBulkUpdate(BaseModel):
 
 class DatabaseBulkTrash(BaseModel):
     row_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    remember: bool = False
+    undo_tokens: dict[uuid.UUID, str] | None = None
 
 
 class DatabaseBulkRestore(BaseModel):
@@ -360,10 +388,20 @@ class DatabaseBulkRestore(BaseModel):
     expected_trashed_at: dict[uuid.UUID, datetime] | None = Field(
         default=None, description="When provided, each row must match its original trash timestamp."
     )
+    undo_tokens: dict[uuid.UUID, str] | None = None
+
+
+class DatabaseBulkTrashOutcome(BaseModel):
+    row_ids: list[uuid.UUID]
+    trashed_at: dict[uuid.UUID, datetime]
+    undo_tokens: dict[uuid.UUID, str] | None = None
+    undo_replay: uuid.UUID | None = None
 
 
 class DatabaseBulkOutcome(BaseModel):
     row_ids: list[uuid.UUID] = Field(description="Rows changed, or pages trashed or restored.")
+    undo_tokens: dict[uuid.UUID, str] | None = None
+    undo_replay: uuid.UUID | None = None
 
 
 class DatabaseSort(BaseModel):

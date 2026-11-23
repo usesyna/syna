@@ -26,7 +26,7 @@ from typing import Any
 from sqlalchemy import Select, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import change_history, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.databases import formula, views
@@ -38,6 +38,7 @@ from syna.databases.access import (
     load_database,
     lock_databases,
     not_found,
+    recheck_schema_edit,
 )
 from syna.databases.models import (
     Database,
@@ -68,6 +69,7 @@ from syna.databases.properties import (
     render,
 )
 from syna.errors import ApiError
+from syna.pages import branch_history
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, ProjectAccess
@@ -238,7 +240,7 @@ def _target(value: Any) -> set[uuid.UUID]:
 
 def _related_of(found: DatabaseAccess, property_id: str) -> set[uuid.UUID]:
     """The database a relation points to, read before the locks: it never changes."""
-    prop = Schema(found.database.properties).get(property_id)
+    prop = Schema(found.database.properties).get(property_id, deleted=True)
     if prop is None or prop.type is not T.RELATION:
         return set()
     return _target(prop.config.get("database_id"))
@@ -612,15 +614,54 @@ async def move_property(
     return prop
 
 
-async def delete_property(
+def property_history_target(found: DatabaseAccess, property_id: str) -> str:
+    return f"{found.id}/{property_id}"
+
+
+async def property_history_state(
     session: AsyncSession, found: DatabaseAccess, property_id: str
+) -> change_history.Snapshot:
+    ids = {found.id, *_related_of(found, property_id)}
+    databases = select(Page.id).where(Page.id.in_(ids), Page.kind == PageKind.DATABASE)
+    rows = select(Page.id).where(Page.parent_id.in_(databases), Page.kind == PageKind.ROW)
+    affected_pages = Page.id.in_(databases) | Page.id.in_(rows)
+    # Direct page edits do not take the database schema lock.
+    await session.execute(
+        select(Page.id).where(affected_pages).order_by(Page.id).with_for_update(read=True)
+    )
+    return await change_history.snapshot(
+        session,
+        change_history.revisions(Page, affected_pages),
+        change_history.revisions(DatabaseRow, DatabaseRow.id.in_(rows)),
+        *branch_history.database_objects(databases),
+    )
+
+
+async def delete_property(
+    session: AsyncSession,
+    found: DatabaseAccess,
+    property_id: str,
+    *,
+    replay: change_history.Replay | None = None,
+    undo_token: str | None = None,
 ) -> Property:
     """Delete a property; it can be restored for :data:`PROPERTY_RETENTION`.
 
     The other side of a two-way relation stays, as a one-way relation.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
+    if replay is not None:
+        await pages.lock_for_content(session, found.page_access)
     database, schema = await _locked(session, found, _related_of(found, property_id))
+    if replay is not None:
+        found = await recheck_schema_edit(session, found)
+        target = property_history_target(found, property_id)
+        action = await replay.start(
+            await property_history_state(session, found, property_id),
+            "property.delete",
+            target,
+            undo_token,
+        )
     prop = schema.require(property_id)
     if prop.type is T.TITLE:
         raise invalid("The title property cannot be deleted")
@@ -629,15 +670,39 @@ async def delete_property(
     prop.deleted_at = datetime.now(UTC).isoformat()
     await _save(session, database, schema, deleted=prop.id)
     await _record(session, found, "database_property.delete", prop)
+    if replay is not None:
+        replay.finish(
+            action,
+            await property_history_state(session, found, property_id),
+            "property.restore",
+            target,
+        )
     return prop
 
 
 async def restore_property(
-    session: AsyncSession, found: DatabaseAccess, property_id: str
+    session: AsyncSession,
+    found: DatabaseAccess,
+    property_id: str,
+    *,
+    replay: change_history.Replay | None = None,
+    undo_token: str | None = None,
 ) -> Property:
     """Bring back a deleted property with its values and saved view references."""
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    await pages.lock_for_content(session, found.page_access)
+    database, schema = await _locked(
+        session, found, _related_of(found, property_id) if undo_token is not None else None
+    )
+    found = await recheck_schema_edit(session, found)
+    if replay is not None:
+        target = property_history_target(found, property_id)
+        action = await replay.start(
+            await property_history_state(session, found, property_id),
+            "property.restore",
+            target,
+            undo_token,
+        )
     prop = schema.get(property_id, deleted=True)
     if prop is None or prop.deleted_at is None:
         raise not_found("Deleted property")
@@ -647,6 +712,13 @@ async def restore_property(
     prop.name = _unique_name(schema, prop.name, exclude=prop.id)
     await _save(session, database, schema, restored=prop.id)
     await _record(session, found, "database_property.restore", prop)
+    if replay is not None:
+        replay.finish(
+            action,
+            await property_history_state(session, found, property_id),
+            "property.delete",
+            target,
+        )
     return prop
 
 
@@ -1048,6 +1120,7 @@ async def undo_conversion(
     """Restore the property and its exact values while they still match the conversion."""
     found = await _lock_conversion_project(session, found)
     database, schema = await _locked(session, found)
+    found = await recheck_schema_edit(session, found)
     current = schema.require(property_id)
     await _ensure_reads_every_row(session, principal, found)
     await session.refresh(database, ["conversion_undo"])

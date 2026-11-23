@@ -1,26 +1,57 @@
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { MutationFilters } from '@tanstack/react-query'
-import { useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { invalidatePages } from '@/features/pages/api'
+import { invalidatePages, pageKeys } from '@/features/pages/api'
 import { useToast, useToastHandle } from '@/lib/toast'
+import { historyOrder } from '@/lib/historyShortcut'
+import {
+  guardHistoryResponse,
+  historyOwnerKey,
+  rememberUndoReplay,
+  undoReplayHeaders,
+} from '@/lib/historyOwner'
+import type { HistoryDirection } from '@/lib/historyShortcut'
 import { bulkRestoreMessage, bulkRestoreRows } from './bulkRestore'
 import {
   databaseKeys,
+  fetchRow,
   insertRow,
   invalidateDatabase,
   invalidateRows,
   invalidateSubpageValues,
   patchRow,
   removeRows,
-  writeRow,
 } from './api'
-import type { Database, Layout, Property, Row, SelectOption, View, ViewConfig } from './model/types'
+import type {
+  Database,
+  Layout,
+  Property,
+  Row,
+  RowDetail,
+  SelectOption,
+  View,
+  ViewConfig,
+} from './model/types'
 import { optionsOf } from './model/types'
-import { offerUndo, settleOffer } from './undoOffer'
+import { clearRedoOffers, offerTime, offerUndo, settleOffer, takeOffer } from './undoOffer'
+import type { ReplayAction } from './undoOffer'
+import { cellValue, sameCellValue } from './model/values'
+import { cellKey } from './model/spreadsheet'
+import {
+  databaseHistory,
+  latestLocalRow,
+  planHistory,
+  queueHistory,
+  queueRowWrites,
+  remember,
+  replayRevisions,
+  writeHistoryCells,
+} from './table/history'
+import type { HistoryChange, HistoryStep, SpreadsheetResult } from './table/history'
 
 type NewProperty = Schemas['DatabasePropertyCreate']
 type ViewPatch = Omit<Schemas['DatabaseViewUpdate'], 'config'> & { config?: Partial<ViewConfig> }
@@ -62,8 +93,8 @@ export function useDatabaseActions(database: Database) {
     mutationKey: databaseKeys.filterSave(id),
     mutationFn: ({ viewId, body }: FilterSave) => patchView(viewId, body),
   })
-  // Rows already reported as out of reach, so that queued changes say it once.
-  const gone = useRef(new Set<string>())
+  const workspaceId = database.workspace_id
+  const history = databaseHistory(queryClient, id, workspaceId)
 
   return useMemo(() => {
     const detailKey = databaseKeys.detail(id)
@@ -74,19 +105,48 @@ export function useDatabaseActions(database: Database) {
       notify({ tone: 'error', title, description: description ?? errorMessage(error) })
       void invalidateDatabase(queryClient, id)
     }
-    /** A toast with Undo, which Cmd/Ctrl+Z in the table presses too while it is there. */
-    const notifyUndo = (message: { title: string; description?: string }, restore: () => void) => {
+    const ownsHistory = () => databaseHistory(queryClient, id, workspaceId) === history
+    const historyConflict = () => notify({ tone: 'error', title: t('history.conflict') })
+    const replayHeaders = () => undoReplayHeaders(queryClient, history.scope)
+    const rememberReplay = (id: string | null | undefined) =>
+      rememberUndoReplay(queryClient, history.scope, id)
+    /** The toast button and the shortcut use the same one-shot restore. */
+    const notifyUndo = (
+      message: { title: string; description?: string },
+      restore: ReplayAction,
+    ) => {
+      if (!ownsHistory()) return
+      const active = historyOwnerKey(queryClient)
+      const stillOwnsOffer = () => ownsHistory() && historyOwnerKey(queryClient) === active
+      history.redo.length = 0
+      clearRedoOffers(history.scope)
+      const replay = (action: ReplayAction, direction: HistoryDirection) => () => {
+        if (!stillOwnsOffer()) return
+        const isCurrent = guardHistoryResponse(queryClient)
+        history.pending = history.pending.then(async () => {
+          if (!isCurrent()) return
+          const next = await action()
+          if (isCurrent() && typeof next === 'function') {
+            const inverse = direction === 'undo' ? 'redo' : 'undo'
+            offerUndo(history.scope, replay(next, inverse), () => {}, inverse)
+            if (direction === 'redo') notify({ title: t('announce.redone') })
+          }
+        })
+      }
+      let used = false
+      const run = () => {
+        if (used || !stillOwnsOffer()) return
+        used = true
+        settleOffer(run)
+        dismiss(toast)
+        replay(restore, 'undo')()
+      }
       const toast = show({
         ...message,
-        action: {
-          label: t('undo'),
-          onClick: () => {
-            settleOffer(restore)
-            restore()
-          },
-        },
+        action: { label: t('undo'), onClick: run },
+        onDismiss: () => settleOffer(run),
       })
-      offerUndo(id, restore, () => dismiss(toast))
+      offerUndo(history.scope, run, () => dismiss(toast))
     }
     const setProperty = (prop: Property) =>
       setDetail((db) => ({
@@ -231,46 +291,85 @@ export function useDatabaseActions(database: Database) {
       }
     }
 
-    async function restoreProperty(prop: Property) {
+    async function restoreProperty(prop: Property, undoToken: string) {
+      if (!ownsHistory()) return
+      const isCurrent = guardHistoryResponse(queryClient)
       try {
-        const restored = await unwrap(
-          api.POST('/api/v1/databases/{database_id}/properties/{property_id}/restore', {
-            params: { path: { database_id: id, property_id: prop.id } },
-          }),
+        const request = api.POST(
+          '/api/v1/databases/{database_id}/properties/{property_id}/restore',
+          {
+            params: {
+              path: { database_id: id, property_id: prop.id },
+              query: { undo_token: undoToken },
+              header: replayHeaders(),
+            },
+          },
         )
+        const restored = await unwrap(request)
+        const { response } = await request
+        if (!isCurrent()) return
         setProperty(restored)
         void invalidateDatabase(queryClient, id)
         if (restored.type === 'sub_pages') void invalidateSubpageValues(queryClient)
         else void invalidateRows(queryClient, id)
         notify({ title: t('property.restored', { name: prop.name }) })
+        const redoToken = response.headers.get('X-Undo-Token')
+        rememberReplay(response.headers.get('X-Undo-Replay'))
+        if (redoToken) return () => removeProperty(restored, redoToken)
       } catch (error) {
-        failed(t('errors.restoreProperty'))(error)
+        if (!isCurrent()) return
+        if (isApiError(error) && error.status < 500) historyConflict()
+        else failed(t('errors.restoreProperty'))(error)
+      }
+    }
+
+    async function removeProperty(
+      prop: Property,
+      undoToken?: string,
+    ): Promise<ReplayAction | void> {
+      if (!ownsHistory()) return
+      const isCurrent = guardHistoryResponse(queryClient)
+      const hide = () =>
+        setDetail((db) => ({
+          ...db,
+          properties: db.properties.filter((item) => item.id !== prop.id),
+        }))
+      if (!undoToken) hide()
+      try {
+        const request = api.DELETE('/api/v1/databases/{database_id}/properties/{property_id}', {
+          params: {
+            path: { database_id: id, property_id: prop.id },
+            query: { remember: true, undo_token: undoToken },
+            header: undoToken ? replayHeaders() : undefined,
+          },
+        })
+        await unwrap(request)
+        const { response } = await request
+        if (!isCurrent()) return
+        if (undoToken) hide()
+        void invalidateDatabase(queryClient, id)
+        void invalidateRows(queryClient, id)
+        const restoreToken = response.headers.get('X-Undo-Token')
+        rememberReplay(response.headers.get('X-Undo-Replay'))
+        if (restoreToken) return () => restoreProperty(prop, restoreToken)
+      } catch (error) {
+        if (!isCurrent()) return
+        if (undoToken && isApiError(error) && error.status < 500) historyConflict()
+        else failed(t('errors.deleteProperty'))(error)
       }
     }
 
     async function deleteProperty(prop: Property) {
-      setDetail((db) => ({
-        ...db,
-        properties: db.properties.filter((item) => item.id !== prop.id),
-      }))
-      try {
-        await unwrap(
-          api.DELETE('/api/v1/databases/{database_id}/properties/{property_id}', {
-            params: { path: { database_id: id, property_id: prop.id } },
-          }),
-        )
-        void invalidateDatabase(queryClient, id)
-        void invalidateRows(queryClient, id)
+      const isCurrent = guardHistoryResponse(queryClient)
+      const restore = await removeProperty(prop)
+      if (isCurrent() && restore)
         notifyUndo(
           {
             title: t('property.deleted', { name: prop.name }),
             description: t('property.deletedHelp'),
           },
-          () => void restoreProperty(prop),
+          restore,
         )
-      } catch (error) {
-        failed(t('errors.deleteProperty'))(error)
-      }
     }
 
     async function convertProperty(
@@ -282,6 +381,7 @@ export function useDatabaseActions(database: Database) {
       previewToken?: string,
       confirmLoss?: boolean,
     ) {
+      const isCurrent = guardHistoryResponse(queryClient)
       const outcome = await unwrap(
         api.POST('/api/v1/databases/{database_id}/properties/{property_id}/convert', {
           params: { path: { database_id: id, property_id: prop.id } },
@@ -295,21 +395,22 @@ export function useDatabaseActions(database: Database) {
           },
         }),
       )
-      if (outcome.applied) {
+      if (isCurrent() && outcome.applied) {
         setProperty(outcome.property)
         void invalidateDatabase(queryClient, id)
         void invalidateRows(queryClient, id)
         const undoId = outcome.undo_id
         if (undoId) {
-          notifyUndo({ title: t('convert.applied', { name: prop.name }) }, () => {
-            void undoConversion(prop, undoId)
-          })
+          notifyUndo({ title: t('convert.applied', { name: prop.name }) }, () =>
+            undoConversion(prop, undoId),
+          )
         }
       }
       return outcome
     }
 
     async function undoConversion(prop: Property, undoId: string) {
+      const isCurrent = guardHistoryResponse(queryClient)
       try {
         const restored = await unwrap(
           api.POST('/api/v1/databases/{database_id}/properties/{property_id}/undo-conversion', {
@@ -317,11 +418,13 @@ export function useDatabaseActions(database: Database) {
             body: { undo_id: undoId },
           }),
         )
+        if (!isCurrent()) return
         setProperty(restored)
         void invalidateDatabase(queryClient, id)
         void invalidateRows(queryClient, id)
         notify({ title: t('convert.undone', { name: restored.name }) })
       } catch (error) {
+        if (!isCurrent()) return
         failed(t('convert.undoFailed'))(error)
       }
     }
@@ -455,36 +558,73 @@ export function useDatabaseActions(database: Database) {
       }
     }
 
-    async function deleteView(view: View, onRestored?: (view: View) => void) {
-      setDetail((db) => ({ ...db, views: db.views.filter((item) => item.id !== view.id) }))
+    async function removeView(
+      view: View,
+      onRestored?: (view: View) => void,
+      undoToken?: string,
+    ): Promise<ReplayAction | void> {
+      if (!ownsHistory()) return
+      const isCurrent = guardHistoryResponse(queryClient)
+      const hide = () =>
+        setDetail((db) => ({ ...db, views: db.views.filter((item) => item.id !== view.id) }))
+      if (!undoToken) hide()
       try {
-        await unwrap(
-          api.DELETE('/api/v1/database-views/{view_id}', {
-            params: { path: { view_id: view.id } },
-          }),
-        )
-        notifyUndo(
-          { title: t('view.deleted', { name: view.name }) },
-          () => void restoreView(view.id, onRestored),
-        )
+        const request = api.DELETE('/api/v1/database-views/{view_id}', {
+          params: {
+            path: { view_id: view.id },
+            query: { remember: true, undo_token: undoToken },
+            header: undoToken ? replayHeaders() : undefined,
+          },
+        })
+        await unwrap(request)
+        const { response } = await request
+        if (!isCurrent()) return
+        if (undoToken) hide()
+        const restoreToken = response.headers.get('X-Undo-Token')
+        rememberReplay(response.headers.get('X-Undo-Replay'))
+        if (restoreToken) return () => restoreView(view.id, restoreToken, onRestored)
       } catch (error) {
-        failed(t('errors.deleteView'))(error)
+        if (!isCurrent()) return
+        if (undoToken && isApiError(error) && error.status < 500) historyConflict()
+        else failed(t('errors.deleteView'))(error)
       }
     }
 
-    async function restoreView(viewId: string, onRestored?: (view: View) => void) {
+    async function deleteView(view: View, onRestored?: (view: View) => void) {
+      const isCurrent = guardHistoryResponse(queryClient)
+      const restore = await removeView(view, onRestored)
+      if (isCurrent() && restore)
+        notifyUndo({ title: t('view.deleted', { name: view.name }) }, restore)
+    }
+
+    async function restoreView(
+      viewId: string,
+      undoToken: string,
+      onRestored?: (view: View) => void,
+    ): Promise<ReplayAction | void> {
+      const isCurrent = guardHistoryResponse(queryClient)
       try {
-        const view = await unwrap(
-          api.POST('/api/v1/databases/{database_id}/views/{view_id}/restore', {
-            params: { path: { database_id: id, view_id: viewId } },
-          }),
-        )
+        const request = api.POST('/api/v1/databases/{database_id}/views/{view_id}/restore', {
+          params: {
+            path: { database_id: id, view_id: viewId },
+            query: { undo_token: undoToken },
+            header: replayHeaders(),
+          },
+        })
+        const view = await unwrap(request)
+        const { response } = await request
+        if (!isCurrent()) return
         const index = current()?.views.findIndex((item) => item.position > view.position) ?? -1
         setView(view, index === -1 ? Infinity : index)
         void invalidateDatabase(queryClient, id)
         onRestored?.(view)
+        const redoToken = response.headers.get('X-Undo-Token')
+        rememberReplay(response.headers.get('X-Undo-Replay'))
+        if (redoToken) return () => removeView(view, onRestored, redoToken)
       } catch (error) {
-        failed(t('errors.saveView'))(error)
+        if (!isCurrent()) return
+        if (isApiError(error) && error.status < 500) historyConflict()
+        else failed(t('errors.saveView'))(error)
       }
     }
 
@@ -512,14 +652,25 @@ export function useDatabaseActions(database: Database) {
     }
 
     async function writeCells(body: Schemas['SpreadsheetWrite']) {
+      if (!ownsHistory()) return null
+      const isCurrent = guardHistoryResponse(queryClient)
       try {
-        const result = await unwrap(
+        const result = await unwrap<SpreadsheetResult>(
           api.POST('/api/v1/databases/{database_id}/rows/spreadsheet', {
-            params: { path: { database_id: id } },
-            body,
+            params: {
+              path: { database_id: id },
+              header: body.undo_tokens ? replayHeaders() : undefined,
+            },
+            body: { ...body, remember: true },
           }),
         )
-        for (const { row } of result.updated) {
+        if (!isCurrent()) return null
+        rememberReplay(result.undo_replay)
+        for (const { row, previous_values } of result.updated) {
+          if ('title' in previous_values) {
+            void queryClient.invalidateQueries({ queryKey: pageKeys.page(row.id) })
+            void queryClient.invalidateQueries({ queryKey: ['pages', 'children'] })
+          }
           patchRow(queryClient, id, row.id, () => row)
           queryClient.setQueryData(databaseKeys.row(row.id), row)
         }
@@ -530,74 +681,125 @@ export function useDatabaseActions(database: Database) {
         if (result.created.length) void invalidatePages(queryClient)
         return result
       } catch (error) {
-        notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
+        if (
+          isCurrent() &&
+          (isApiError(error, 404) || isApiError(error, 409)) &&
+          body.cells.some((cell) => cell.expected_history_revision)
+        )
+          return { updated: [], created: [], skipped: body.cells.map((_, i) => i) }
+        if (isCurrent())
+          notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
         return null
       } finally {
-        void invalidateRows(queryClient, id)
+        if (isCurrent()) void invalidateRows(queryClient, id)
       }
     }
 
-    function updateRow(
-      row: Row,
-      write: { values?: Record<string, unknown>; title?: string; icon?: string | null },
-      display?: { values?: Record<string, unknown>; title?: string; icon?: string | null },
-      baseVersion?: number,
-    ) {
-      const saving = writeRow(queryClient, id, row.id, write, display, baseVersion)
-      return saving.catch((error: unknown) => {
-        if (isApiError(error, 404)) {
-          if (!gone.current.has(row.id)) {
-            gone.current.add(row.id)
-            notify({
-              title: t('rows.gone', { title: row.title || t('untitled') }),
-              description: t('rows.goneHelp'),
-            })
-          }
-          return null
-        }
-        notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
-        return null
-      })
-    }
-
-    async function restoreRows(rows: Row[]) {
-      // Together when there are several: all of them come back, or none and we say why.
-      let failure: unknown = null
-      if (rows.length > 1) {
-        try {
-          await bulkRestoreRows(
-            id,
-            rows.map((row) => row.id),
+    function editCells(changes: HistoryChange[], placement?: Schemas['SpreadsheetRowPlacement']) {
+      const at = historyOrder()
+      const ids = [...new Set(changes.map(({ row }) => row.id))]
+      const isCurrent = guardHistoryResponse(queryClient)
+      const saving = queueRowWrites(history, ids, async () => {
+        const edits = changes
+          .map((change) => ({ ...change, row: latestLocalRow(history, change.row) }))
+          .filter(
+            ({ row, prop, display }) =>
+              placement?.row_id === row.id || !sameCellValue(prop, cellValue(row, prop), display),
           )
-        } catch (error) {
-          failure = error
+        if (!isCurrent()) return writeHistoryCells(writeCells, [])
+        const result = await writeHistoryCells(writeCells, edits, { placement })
+        if (isCurrent() && result.skipped.length && !result.failed) {
+          notify({
+            tone: 'error',
+            title: t('errors.saveCell'),
+            description: t('spreadsheet.editConflict'),
+          })
         }
-      } else {
-        const results = await Promise.allSettled(
-          rows.map((row) =>
-            unwrap(
-              api.POST('/api/v1/database-rows/{row_id}/restore', {
-                params: { path: { row_id: row.id } },
+        return result
+      })
+      queueHistory(history, at, saving)
+      return saving
+    }
+
+    function editCell(
+      row: Row,
+      prop: Property,
+      display: unknown,
+      placement?: Schemas['DatabaseRowMove'],
+    ) {
+      return editCells([{ row, prop, display }], placement && { ...placement, row_id: row.id })
+    }
+
+    async function restoreRows(
+      trashedAt: Record<string, string>,
+      tokens?: Record<string, string>,
+    ): Promise<ReplayAction | void> {
+      const isCurrent = guardHistoryResponse(queryClient)
+      const ids = Object.keys(trashedAt)
+      let restored = 0
+      const redo: Record<string, string> = {}
+      try {
+        for (let start = 0; start < ids.length && isCurrent(); start += 500) {
+          const batch = ids.slice(start, start + 500)
+          if (batch.length === 1) {
+            const rowId = batch[0]!
+            const request = api.POST('/api/v1/database-rows/{row_id}/restore', {
+              params: {
+                path: { row_id: rowId },
+                query: { expected_trashed_at: trashedAt[rowId], undo_token: tokens?.[rowId] },
+                header: tokens ? replayHeaders() : undefined,
+              },
+            })
+            await unwrap(request)
+            const { response } = await request
+            if (!isCurrent()) return
+            const token = response.headers.get('X-Undo-Token')
+            rememberReplay(response.headers.get('X-Undo-Replay'))
+            if (token) redo[rowId] = token
+          } else {
+            const result = await unwrap(
+              api.POST('/api/v1/databases/{database_id}/rows/bulk-restore', {
+                params: { path: { database_id: id }, header: tokens ? replayHeaders() : undefined },
+                body: {
+                  row_ids: batch,
+                  expected_trashed_at: Object.fromEntries(
+                    batch.map((rowId) => [rowId, trashedAt[rowId]!]),
+                  ),
+                  undo_tokens:
+                    tokens && Object.fromEntries(batch.map((rowId) => [rowId, tokens[rowId]!])),
+                },
               }),
-            ),
-          ),
-        )
-        failure = results.find((result) => result.status === 'rejected')?.reason ?? null
+            )
+            if (!isCurrent()) return
+            rememberReplay(result.undo_replay)
+            Object.assign(redo, result.undo_tokens)
+          }
+          restored += batch.length
+        }
+      } catch (error) {
+        if (isCurrent()) {
+          if (isApiError(error) && error.status < 500) historyConflict()
+          else
+            notify({
+              tone: 'error',
+              title: t('errors.restoreRows'),
+              description: bulkRestoreMessage(error, t),
+            })
+        }
+      } finally {
+        if (isCurrent()) {
+          void invalidateRows(queryClient, id)
+          void invalidatePages(queryClient)
+        }
       }
-      void invalidateRows(queryClient, id)
-      void invalidatePages(queryClient)
-      if (failure) {
-        notify({
-          tone: 'error',
-          title: t('errors.restoreRows'),
-          description: rows.length > 1 ? bulkRestoreMessage(failure, t) : errorMessage(failure),
-        })
-      } else {
-        notify({ title: t('rows.restored', { count: rows.length }) })
-      }
+      if (!isCurrent()) return
+      if (restored) notify({ title: t('rows.restored', { count: restored }) })
+      if (Object.keys(redo).length)
+        return async () => (await writeTrash(Object.keys(redo), redo)).undo
     }
 
     async function restoreAppendedRows(rows: Row[]) {
+      const isCurrent = guardHistoryResponse(queryClient)
       const batch = rows.filter(
         (row): row is Row & { trashed_at: string } => row.trashed_at !== null,
       )
@@ -620,6 +822,7 @@ export function useDatabaseActions(database: Database) {
         }
         // The bulk request was atomic. Check each row so a missing one cannot block its siblings.
         for (const row of batch) {
+          if (!isCurrent()) break
           try {
             restored.push(
               await unwrap(
@@ -637,55 +840,106 @@ export function useDatabaseActions(database: Database) {
         }
         return { restored, retry }
       } finally {
-        void invalidateRows(queryClient, id)
-        void invalidatePages(queryClient)
+        if (isCurrent()) {
+          void invalidateRows(queryClient, id)
+          void invalidatePages(queryClient)
+        }
       }
     }
 
-    async function trashRows(rows: Row[], quiet = false) {
-      if (!rows.length) return true
-      const ids = rows.map((row) => row.id)
-      removeRows(queryClient, id, ids)
+    async function writeTrash(ids: string[], redo?: Record<string, string>) {
+      const isCurrent = guardHistoryResponse(queryClient)
+      const timestamps: Record<string, string> = {}
+      const tokens: Record<string, string> = {}
+      let ok = true
       try {
-        if (ids.length === 1) {
-          await unwrap(
-            api.DELETE('/api/v1/database-rows/{row_id}', { params: { path: { row_id: ids[0]! } } }),
-          )
-        } else {
-          for (let start = 0; start < ids.length; start += 500) {
-            await unwrap(
+        for (let start = 0; start < ids.length && isCurrent(); start += 500) {
+          const batch = ids.slice(start, start + 500)
+          if (batch.length === 1) {
+            const rowId = batch[0]!
+            const request = api.DELETE('/api/v1/database-rows/{row_id}', {
+              params: {
+                path: { row_id: rowId },
+                query: { remember: true, undo_token: redo?.[rowId] },
+                header: redo ? replayHeaders() : undefined,
+              },
+            })
+            await unwrap(request)
+            const { response } = await request
+            if (!isCurrent()) break
+            rememberReplay(response.headers.get('X-Undo-Replay'))
+            const timestamp = response.headers.get('X-Trashed-At')
+            const token = response.headers.get('X-Undo-Token')
+            if (timestamp) timestamps[rowId] = timestamp
+            if (token) tokens[rowId] = token
+          } else {
+            const result = await unwrap(
               api.POST('/api/v1/databases/{database_id}/rows/bulk-trash', {
-                params: { path: { database_id: id } },
-                body: { row_ids: ids.slice(start, start + 500) },
+                params: { path: { database_id: id }, header: redo ? replayHeaders() : undefined },
+                body: {
+                  row_ids: batch,
+                  remember: true,
+                  undo_tokens:
+                    redo && Object.fromEntries(batch.map((rowId) => [rowId, redo[rowId]!])),
+                },
               }),
             )
+            if (!isCurrent()) break
+            rememberReplay(result.undo_replay)
+            Object.assign(timestamps, result.trashed_at)
+            Object.assign(tokens, result.undo_tokens)
           }
         }
-        void invalidatePages(queryClient)
-        if (quiet) return true
+      } catch (error) {
+        ok = false
+        if (isCurrent()) {
+          void invalidateRows(queryClient, id)
+          if (redo && isApiError(error) && error.status < 500) historyConflict()
+          else if (isApiError(error, 404)) {
+            notify({ title: t('rows.someGone'), description: t('rows.someGoneHelp') })
+          } else {
+            notify({
+              tone: 'error',
+              title: t('errors.trashRows'),
+              description: errorMessage(error),
+            })
+          }
+        }
+      }
+      if (!isCurrent()) return { ok: false, count: 0 }
+      const trashed = Object.keys(timestamps)
+      if (!trashed.length) return { ok, count: 0 }
+      removeRows(queryClient, id, trashed)
+      void invalidatePages(queryClient)
+      const undo: ReplayAction = () =>
+        restoreRows(timestamps, Object.keys(tokens).length ? tokens : undefined)
+      return { ok, count: trashed.length, undo }
+    }
+
+    async function trashRows(rows: Row[]) {
+      if (!ownsHistory()) return false
+      const isCurrent = guardHistoryResponse(queryClient)
+      const ids = rows.map((row) => row.id)
+      if (ids.length) removeRows(queryClient, id, ids)
+      await history.pending
+      if (!isCurrent()) return false
+      const { undo, ok, count } = await writeTrash(ids)
+      if (isCurrent() && undo)
         notifyUndo(
           {
             title:
               rows.length === 1
                 ? t('rows.trashedOne', { title: rows[0]!.title || t('untitled') })
-                : t('rows.trashed', { count: rows.length }),
+                : t('rows.trashed', { count }),
             description: t('rows.trashedHelp'),
           },
-          () => void restoreRows(rows),
+          undo,
         )
-        return true
-      } catch (error) {
-        void invalidateRows(queryClient, id)
-        if (isApiError(error, 404)) {
-          notify({ title: t('rows.someGone'), description: t('rows.someGoneHelp') })
-        } else {
-          notify({ tone: 'error', title: t('errors.trashRows'), description: errorMessage(error) })
-        }
-        return false
-      }
+      return ok
     }
 
     async function undoAppendedRows(rows: Row[]) {
+      const isCurrent = guardHistoryResponse(queryClient)
       const results = await Promise.allSettled(
         rows.map(async (row) => {
           const request = api.DELETE('/api/v1/database-rows/{row_id}', {
@@ -704,6 +958,7 @@ export function useDatabaseActions(database: Database) {
           return response.headers.get('X-Trashed-At')
         }),
       )
+      if (!isCurrent()) return { trashed: [], retry: [] }
       const trashed = rows.flatMap((row, index) => {
         const result = results[index]
         return result?.status === 'fulfilled' && result.value
@@ -723,40 +978,21 @@ export function useDatabaseActions(database: Database) {
         const result = results[index]
         return (
           result?.status === 'rejected' &&
-          !isApiError(result.reason, 404) &&
+          canRetryRestore(result.reason) &&
           !isApiError(result.reason, 409)
         )
       })
       return { trashed, retry }
     }
 
-    async function bulkUpdate(rows: Row[], values: Record<string, unknown>, display = values) {
-      const ids = rows.map((row) => row.id)
-      // Shown at once; the server answers for all of them together.
-      for (const row of rows) {
-        patchRow(queryClient, id, row.id, (item) => ({
-          ...item,
-          values: { ...item.values, ...display },
-        }))
-      }
-      try {
-        for (let start = 0; start < ids.length; start += 500) {
-          await unwrap(
-            api.POST('/api/v1/databases/{database_id}/rows/bulk-update', {
-              params: { path: { database_id: id } },
-              body: { row_ids: ids.slice(start, start + 500), values },
-            }),
-          )
-        }
-        void invalidateRows(queryClient, id)
-        notify({ title: t('rows.updated', { count: rows.length }) })
-      } catch (error) {
-        void invalidateRows(queryClient, id)
-        if (isApiError(error, 404)) {
-          notify({ title: t('rows.someGone'), description: t('rows.someGoneHelp') })
-          return
-        }
-        notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
+    async function bulkUpdate(rows: Row[], prop: Property, display: unknown) {
+      const result = await editCells(rows.map((row) => ({ row, prop, display })))
+      if (result.entries.length) {
+        notify({
+          title: t('rows.updated', {
+            count: new Set(result.entries.map(({ row }) => row.id)).size,
+          }),
+        })
       }
     }
 
@@ -803,6 +1039,148 @@ export function useDatabaseActions(database: Database) {
       }
     }
 
+    const moveCreatedRows = async (created: Row[], restore: boolean, isCurrent: () => boolean) => {
+      const moved: Row[] = []
+      const retry: Row[] = []
+      const batchSize = restore ? 500 : 8
+      for (let offset = 0; offset < created.length && isCurrent(); offset += batchSize) {
+        const batch = created.slice(offset, offset + batchSize)
+        if (restore) {
+          const result = await restoreAppendedRows(batch)
+          moved.push(...result.restored)
+          retry.push(...result.retry)
+        } else {
+          const result = await undoAppendedRows(batch)
+          moved.push(...result.trashed)
+          retry.push(...result.retry)
+        }
+      }
+      return { moved, retry }
+    }
+
+    async function replayHistory(
+      direction: HistoryDirection,
+      target?: HistoryStep,
+      announce?: (message: string) => void,
+    ) {
+      if (history.busy || !ownsHistory()) return
+      const isCurrent = guardHistoryResponse(queryClient)
+      history.busy = true
+      const pending = history.pending
+      let finish!: () => void
+      history.replaying = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      try {
+        await pending
+        if (!isCurrent()) return
+        const reverting = direction === 'undo'
+        const stack = reverting ? history.undo : history.redo
+        const step = stack.at(-1)
+        if (target && target !== step) return
+        const offered = !target ? offerTime(history.scope, direction) : null
+        if (offered !== null && (!step || offered > step.at)) {
+          takeOffer(history.scope, direction)
+          return
+        }
+        if (!step) return
+        const ids = [...new Set(step.entries.map(({ row }) => row.id))]
+        const reads = await Promise.allSettled(ids.map(fetchRow))
+        const retryRows = new Set<string>()
+        const currentRows = new Map<string, RowDetail>()
+        reads.forEach((read, index) => {
+          const rowId = ids[index]!
+          if (read.status === 'fulfilled' && read.value.database_id === id)
+            currentRows.set(rowId, read.value)
+          else if (
+            read.status === 'rejected' &&
+            (!isApiError(read.reason) || read.reason.status >= 500)
+          )
+            retryRows.add(rowId)
+        })
+        if (!isCurrent()) return
+        const changes = planHistory(step, currentRows, direction)
+        const [
+          { entries, revisions, failed, placement, undoTokens },
+          { moved: created, retry: retryCreated },
+        ] = await Promise.all([
+          writeHistoryCells(writeCells, changes, {
+            placement: step.placement,
+            undoTokens: step.undoTokens,
+          }),
+          moveCreatedRows(step.created ?? [], !reverting, isCurrent),
+        ])
+        if (!isCurrent()) return
+        const retryCells = new Set(failed ? changes.map(({ row, prop }) => cellKey(row, prop)) : [])
+        const retryEntries = step.entries.filter(
+          ({ row, prop }) => retryRows.has(row.id) || retryCells.has(cellKey(row, prop)),
+        )
+        const skipped =
+          step.entries.length -
+          entries.length -
+          retryEntries.length +
+          (step.created?.length ?? 0) -
+          created.length -
+          retryCreated.length
+        const index = stack.indexOf(step)
+        if (index === -1) return
+        const newest = index === stack.length - 1
+        const confirmed = replayRevisions(
+          stack.slice(0, index),
+          step,
+          entries,
+          revisions,
+          direction,
+        )
+        if (retryEntries.length || retryCreated.length) {
+          step.entries = retryEntries
+          step.created = retryCreated
+          notify({ title: t('spreadsheet.historyRetry'), tone: 'error' })
+        } else {
+          stack.splice(index, 1)
+          if (step.toast !== undefined) dismiss(step.toast)
+        }
+        if ((entries.length || created.length) && (!reverting || newest)) {
+          remember(reverting ? history.redo : history.undo, {
+            entries: reverting
+              ? entries.map((entry) => ({ ...entry, before: entry.after, after: entry.before }))
+              : entries,
+            created,
+            revisions: confirmed,
+            undoTokens,
+            placement: placement && confirmed.has(placement.row_id) ? placement : undefined,
+            at: historyOrder(),
+          })
+        }
+        if (skipped) {
+          historyConflict()
+          void invalidateRows(queryClient, id)
+          for (const rowId of ids)
+            void queryClient.invalidateQueries({ queryKey: databaseKeys.row(rowId) })
+        } else if (entries.length || created.length) {
+          const message = t(reverting ? 'announce.undone' : 'announce.redone')
+          if (announce) announce(message)
+          else notify({ title: message })
+        }
+      } finally {
+        history.busy = false
+        history.replaying = undefined
+        finish()
+      }
+    }
+
+    function historyAction(direction: HistoryDirection) {
+      const at =
+        direction === 'undo'
+          ? Math.max(
+              history.pendingAt ?? 0,
+              history.undo.at(-1)?.at ?? 0,
+              offerTime(history.scope) ?? 0,
+            )
+          : Math.max(history.redo.at(-1)?.at ?? 0, offerTime(history.scope, direction) ?? 0)
+      return at ? { at, run: () => void replayHistory(direction) } : null
+    }
+
     return {
       update,
       addProperty,
@@ -820,17 +1198,18 @@ export function useDatabaseActions(database: Database) {
       duplicateView,
       isFilterSavePending,
       createRow,
-      updateRow,
+      editCell,
+      replayHistory,
+      historyAction,
       writeCells,
       trashRows,
       undoAppendedRows,
-      restoreRows,
       restoreAppendedRows,
       bulkUpdate,
       duplicateRow,
       moveRow,
     }
-  }, [id, queryClient, notify, show, dismiss, t, saveFilter])
+  }, [id, workspaceId, history, queryClient, notify, show, dismiss, t, saveFilter])
 }
 
 export type DatabaseActions = ReturnType<typeof useDatabaseActions>

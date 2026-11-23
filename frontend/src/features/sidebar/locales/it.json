@@ -62,6 +62,14 @@
     "nothingHidden": "Non c'è niente di nascosto. Puoi comunque tornare all'ordine abituale."
   },
   "toast": {
+    "moved": "Ordine della barra laterale modificato",
+    "itemMoved": "Elemento spostato",
+    "undone": "Modifica annullata",
+    "redone": "Modifica ripristinata",
+    "undoConflict": "L’elemento è cambiato; non puoi più annullare la modifica",
+    "undoWouldWiden": "Annullare questo spostamento darebbe accesso a più persone.",
+    "undoFailed": "Impossibile annullare la modifica.",
+
     "hidden": "«{{name}}» nascosto",
     "hiddenSection": "Sezione {{name}} nascosta",
     "onlyYours": "Nascosto solo dalla tua barra laterale: gli altri continuano a vederlo. Lo trovi in Altro.",

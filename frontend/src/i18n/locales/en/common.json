@@ -264,6 +264,8 @@
     "blockChanged": "The block changed while detaching. Try again.",
     "contentSourceAudience": "This audience cannot read every source.",
     "pagePrivateCopy": "Private pages cannot be duplicated.",
+    "sidebarLayoutChanged": "The sidebar changed in another tab.",
+    "favouritesOrderChanged": "The favourites changed. Check the order and try again.",
     "pagePreviewChanged": "The audience changed. Preview it again before confirming.",
     "pageTreeClearance": "Changing a whole database tree requires clearance for every level.",
     "pageMoveClearance": "Moving a page tree between projects requires clearance for every level.",

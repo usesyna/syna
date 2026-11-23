@@ -47,7 +47,7 @@ from sqlalchemy import Select, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, limits, permissions, realtime
+from syna import change_history, events, limits, permissions, realtime
 from syna.audiences.service import list_audience_members
 from syna.databases import formula
 from syna.databases.access import (
@@ -85,9 +85,9 @@ from syna.databases.properties import (
     is_empty,
 )
 from syna.databases.query import row_json
-from syna.databases.schemas import DatabaseRowDetail, DatabaseRowRevision
+from syna.databases.schemas import DatabaseRowDetail, DatabaseRowMove, DatabaseRowRevision
 from syna.errors import ApiError
-from syna.pages import dependencies, document
+from syna.pages import branch_history, dependencies, document
 from syna.pages import mirror as page_mirror
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
@@ -101,6 +101,8 @@ MAX_BULK = 500
 # Ids sent to the database in one statement when checking references.
 REFERENCE_CHUNK = 5_000
 _UNSET: Any = object()
+# Keep absent anchors the same size as physical row IDs in encrypted receipts.
+NO_ANCHOR = uuid.UUID(int=0)
 
 
 # --- Values -----------------------------------------------------------------
@@ -411,9 +413,11 @@ async def _lock_revision(session: AsyncSession, row: DatabaseRow) -> DatabaseRow
     )
 
 
-async def lock_row_snapshot(session: AsyncSession, row_id: uuid.UUID) -> None:
+async def lock_row_snapshot(session: AsyncSession, row_id: uuid.UUID) -> DatabaseRow:
     """Protect both cell values and the page title until a spreadsheet operation commits."""
-    await _lock_revision(session, await _lock_row(session, row_id))
+    row = await _lock_row(session, row_id)
+    await _lock_revision(session, row)
+    return row
 
 
 async def _touch(session: AsyncSession, row_ids: Sequence[uuid.UUID], user_id: uuid.UUID) -> None:
@@ -492,7 +496,7 @@ async def _renumber(session: AsyncSession, database_id: uuid.UUID) -> None:
     )
 
 
-def _rows_of(database_id: uuid.UUID) -> Any:
+def _rows_of(database_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
     return select(Page.id).where(Page.parent_id == database_id, Page.kind == PageKind.ROW)
 
 
@@ -504,43 +508,67 @@ async def _position(
     before_id: uuid.UUID | None = None,
     after_id: uuid.UUID | None = None,
     moving: uuid.UUID | None = None,
+    position_hint: float | None = None,
+    saved_anchors: change_history.Anchors | None = None,
 ) -> float:
     """A position before a row, after a row, or last."""
+    all_rows = DatabaseRow.id.in_(_rows_of(database_id))
+    others = all_rows if moving is None else all_rows & (DatabaseRow.id != moving)
+    physical_anchor = None
+    if saved_anchors is not None:
+        saved_before, _ = saved_anchors
+        physical_anchor = await session.scalar(
+            select(DatabaseRow.id)
+            .where(others, DatabaseRow.id.in_(saved_anchors))
+            .order_by((DatabaseRow.id == saved_before).desc())
+            .limit(1)
+        )
+        if physical_anchor is not None:
+            before_id, after_id = (
+                (physical_anchor, None)
+                if physical_anchor == saved_before
+                else (None, physical_anchor)
+            )
     if before_id is None and after_id is None:
         highest = await session.scalar(
-            select(func.max(DatabaseRow.position)).where(DatabaseRow.id.in_(_rows_of(database_id)))
+            select(func.max(DatabaseRow.position)).where(
+                others if position_hint is not None else all_rows
+            )
         )
+        if position_hint is not None and (highest is None or position_hint > highest):
+            return position_hint
         return (highest or 0) + 1
     await _fill_positions(session, database_id)
     for attempt in range(2):
-        anchor_id = before_id or after_id
-        # Only a row the caller can read can be placed next to.
-        anchor = await session.scalar(
-            select(DatabaseRow.position)
-            .join(Page, Page.id == DatabaseRow.id)
-            .where(
-                DatabaseRow.id == anchor_id,
-                Page.parent_id == database_id,
-                Page.kind == PageKind.ROW,
-                Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
-            )
+        anchor_query = select(DatabaseRow.position).where(
+            others, DatabaseRow.id == (before_id or after_id)
         )
+        # Only a verified receipt can supply an anchor outside the caller's scope.
+        if physical_anchor is None:
+            anchor_query = anchor_query.join(Page, Page.id == DatabaseRow.id).where(
+                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id)
+            )
+        anchor = await session.scalar(anchor_query)
         if anchor is None:
             raise not_found("Row to place this one next to")
-        others = DatabaseRow.id.in_(_rows_of(database_id))
-        if moving is not None:
-            others = others & (DatabaseRow.id != moving)
         if before_id is not None:
             neighbour = await session.scalar(
                 select(func.max(DatabaseRow.position)).where(others, DatabaseRow.position < anchor)
             )
             position = anchor - 1 if neighbour is None else (neighbour + anchor) / 2
+            lower, upper = neighbour, anchor
         else:
             neighbour = await session.scalar(
                 select(func.min(DatabaseRow.position)).where(others, DatabaseRow.position > anchor)
             )
             position = anchor + 1 if neighbour is None else (neighbour + anchor) / 2
+            lower, upper = anchor, neighbour
+        # Keep the saved position if it still fits, including its order relative
+        # to cards that may later come back from the trash.
+        if position_hint is not None and (
+            (lower is None or lower < position_hint) and (upper is None or position_hint < upper)
+        ):
+            return position_hint
         if position not in (anchor, neighbour) or attempt:
             return position
         await _renumber(session, database_id)
@@ -954,6 +982,39 @@ async def update_row(
     return previous
 
 
+async def row_neighbours(
+    session: AsyncSession, found: RowAccess, *, remember: bool
+) -> tuple[DatabaseRowMove, change_history.Anchors | None]:
+    """Return readable neighbours and the physical anchors for a receipt."""
+    await _fill_positions(session, found.database_id)
+    position = select(DatabaseRow.position).where(DatabaseRow.id == found.id).scalar_subquery()
+    candidates = (
+        select(DatabaseRow.id)
+        .join(Page, Page.id == DatabaseRow.id)
+        .where(Page.parent_id == found.database_id, Page.kind == PageKind.ROW)
+        .limit(1)
+    )
+    following = candidates.where(DatabaseRow.position > position).order_by(
+        DatabaseRow.position, DatabaseRow.id
+    )
+    preceding = candidates.where(DatabaseRow.position < position).order_by(
+        DatabaseRow.position.desc(), DatabaseRow.id
+    )
+    reader = Reader(found.principal)
+    readable = reader.can_read(Page.project_id, Page.level_rank, Page.audience_id)
+    visible = DatabaseRowMove(
+        before_id=await session.scalar(following.where(readable)),
+        after_id=await session.scalar(preceding.where(readable)),
+    )
+    anchors = None
+    if remember:
+        anchors = (
+            await session.scalar(following) or NO_ANCHOR,
+            await session.scalar(preceding) or NO_ANCHOR,
+        )
+    return visible, anchors
+
+
 async def move_row(
     session: AsyncSession,
     principal: Principal,
@@ -961,6 +1022,8 @@ async def move_row(
     *,
     before_id: uuid.UUID | None = None,
     after_id: uuid.UUID | None = None,
+    position_hint: float | None = None,
+    saved_anchors: change_history.Anchors | None = None,
 ) -> float:
     """Place a row before or after another one in the manual order, or last."""
     permissions.ensure_role(found.access, Role.EDITOR)
@@ -968,14 +1031,25 @@ async def move_row(
         raise invalid("A row cannot be placed next to itself")
     await _relock(session, found.page_access, "Row")
     row = await _lock_row(session, found.id)
-    row.position = await _position(
+    position = await _position(
         session,
         found.database_id,
         Reader(principal),
         before_id=before_id,
         after_id=after_id,
         moving=found.id,
+        position_hint=position_hint,
+        saved_anchors=saved_anchors,
     )
+    await set_row_position(session, found, row, position)
+    return position
+
+
+async def set_row_position(
+    session: AsyncSession, found: RowAccess, row: DatabaseRow, position: float | None
+) -> None:
+    """Write a position while holding the row and database placement locks."""
+    row.position = position
     await session.flush()
     await events.emit(
         session,
@@ -988,7 +1062,6 @@ async def move_row(
         audit=False,
     )
     await _announce(session, "database_row.moved", [row.id])
-    return row.position
 
 
 async def copyable_values(
@@ -1159,19 +1232,78 @@ async def bulk_update(
     return changed
 
 
+async def _trash_state(session: AsyncSession, found: RowAccess) -> change_history.Snapshot:
+    return await change_history.snapshot(
+        session,
+        *branch_history.subtree(found.id),
+        change_history.revisions(Page, Page.id == found.database_id),
+        change_history.revisions(Database, Database.id == found.database_id),
+    )
+
+
+async def _begin_trash_history(
+    replay: change_history.Replay,
+    database: DatabaseAccess,
+    pages_: list[Page],
+    tokens: Mapping[uuid.UUID, str] | None,
+    action: str,
+) -> dict[uuid.UUID, change_history.Action]:
+    if tokens is not None and tokens.keys() != {page.id for page in pages_}:
+        raise invalid("Pass the history receipt for every row")
+    return {
+        page.id: await replay.start(
+            await _trash_state(
+                replay.session, RowAccess(page, database.access, None, database.principal)
+            ),
+            action,
+            str(page.id),
+            tokens[page.id] if tokens is not None else None,
+        )
+        for page in pages_
+    }
+
+
+async def _finish_trash_history(
+    replay: change_history.Replay,
+    principal: Principal,
+    actions: Mapping[uuid.UUID, change_history.Action],
+    inverse: str,
+) -> None:
+    for row_id, action in actions.items():
+        found = await get_row(replay.session, principal, row_id, Role.EDITOR, in_trash=None)
+        replay.finish(action, await _trash_state(replay.session, found), inverse, str(row_id))
+
+
 async def bulk_trash(
     session: AsyncSession,
     principal: Principal,
     database: DatabaseAccess,
     row_ids: Sequence[uuid.UUID],
-) -> list[uuid.UUID]:
+    *,
+    undo_tokens: Mapping[uuid.UUID, str] | None = None,
+    replay: change_history.Replay | None = None,
+) -> tuple[list[uuid.UUID], dict[uuid.UUID, datetime]]:
     """Move many rows to the trash; returns the ids of the pages trashed (rows and sub-pages)."""
     permissions.ensure_role(database.access, Role.EDITOR)
+    project_id = database.page.project_id
+    await pages.lock_tree(session, project_id)
+    if replay is not None:
+        await permissions.lock_membership(session, principal, database.page.workspace_id)
+    database = await get_database(session, principal, database.id, Role.EDITOR)
+    if database.page.project_id != project_id:
+        raise conflict("The database moved: try again")
     rows_ = await _readable_rows(session, principal, database, row_ids)
+    if replay is not None:
+        await branch_history.lock_schemas(session, row_ids, containing=[database.id])
+        actions = await _begin_trash_history(replay, database, rows_, undo_tokens, "row.trash")
     trashed: list[uuid.UUID] = []
     for page in rows_:
         trashed.extend(
-            await pages.trash_page(session, PageAccess(page, database.access, False, principal))
+            await pages.trash_page(
+                session,
+                PageAccess(page, database.access, False, principal),
+                protect_branch=undo_tokens is not None,
+            )
         )
     await events.emit(
         session,
@@ -1184,7 +1316,12 @@ async def bulk_trash(
         payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
     )
     await _announce(session, "database_row.trashed", [page.id for page in rows_])
-    return trashed
+    timestamps = dict(
+        (await session.execute(select(Page.id, Page.trashed_at).where(Page.id.in_(row_ids)))).all()
+    )
+    if replay is not None:
+        await _finish_trash_history(replay, principal, actions, "row.restore")
+    return trashed, timestamps
 
 
 async def bulk_restore(
@@ -1194,6 +1331,8 @@ async def bulk_restore(
     row_ids: Sequence[uuid.UUID],
     *,
     expected_trashed_at: Mapping[uuid.UUID, datetime] | None = None,
+    undo_tokens: Mapping[uuid.UUID, str] | None = None,
+    replay: change_history.Replay | None = None,
 ) -> list[uuid.UUID]:
     """Take many rows out of the trash; returns the ids of the pages restored.
 
@@ -1201,23 +1340,30 @@ async def bulk_restore(
     otherwise nothing is restored and the answer is the same 404 for all of them.
     """
     permissions.ensure_role(database.access, Role.EDITOR)
-    if expected_trashed_at is not None:
-        if expected_trashed_at.keys() != set(row_ids):
-            raise invalid("Pass the trash timestamp for every row")
-        project_id = database.page.project_id
-        await pages.lock_tree(session, project_id)
-        database = await get_database(session, principal, database.id, Role.EDITOR)
-        if database.page.project_id != project_id:
-            raise conflict("The database moved: try again")
+    if expected_trashed_at is not None and expected_trashed_at.keys() != set(row_ids):
+        raise invalid("Pass the trash timestamp for every row")
+    project_id = database.page.project_id
+    await pages.lock_tree(session, project_id)
+    await permissions.lock_membership(session, principal, database.page.workspace_id)
+    database = await get_database(session, principal, database.id, Role.EDITOR)
+    if database.page.project_id != project_id:
+        raise conflict("The database moved: try again")
     rows_ = await _readable_rows(session, principal, database, row_ids, trashed=True)
     if expected_trashed_at is not None and any(
         page.trashed_at != expected_trashed_at[page.id] for page in rows_
     ):
         raise not_found("Row")
+    if replay is not None:
+        await branch_history.lock_schemas(session, row_ids, containing=[database.id])
+        actions = await _begin_trash_history(replay, database, rows_, undo_tokens, "row.restore")
     restored: list[uuid.UUID] = []
     for page in rows_:
         restored.extend(
-            await pages.restore_page(session, PageAccess(page, database.access, False, principal))
+            await pages.restore_page(
+                session,
+                PageAccess(page, database.access, False, principal),
+                protect_branch=undo_tokens is not None,
+            )
         )
     await events.emit(
         session,
@@ -1230,42 +1376,63 @@ async def bulk_restore(
         payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
     )
     await _announce(session, "database_row.restored", [page.id for page in rows_])
+    if replay is not None:
+        await _finish_trash_history(replay, principal, actions, "row.trash")
     return restored
 
 
 async def trash_row(
-    session: AsyncSession, found: RowAccess, *, expected: DatabaseRowRevision | None = None
+    session: AsyncSession,
+    found: RowAccess,
+    *,
+    expected: DatabaseRowRevision | None = None,
+    undo_token: str | None = None,
+    replay: change_history.Replay | None = None,
 ) -> tuple[list[uuid.UUID], datetime | None]:
     permissions.ensure_role(found.access, Role.EDITOR)
-    if expected is not None:
+    if replay is not None or expected is not None:
         # The lock also serializes creation and moves of children under this row.
         project_id = found.page.project_id
         await pages.lock_tree(session, project_id)
+        await permissions.lock_membership(session, found.principal, found.page.workspace_id)
         current = await get_row(session, found.principal, found.id, Role.EDITOR)
         if current.page.project_id != project_id:
             raise conflict("The row changed and could not be moved to the trash")
-        row = await _lock_row(session, current.id)
-        if await _lock_revision(session, row) != expected or await pages.has_descendants(
-            session, row.id
-        ):
-            raise conflict("The row changed and could not be moved to the trash")
-    trashed = await pages.trash_page(session, found.page_access)
-    await _announce(session, "database_row.trashed", [found.id])
-    trashed_at = (
-        await session.scalar(select(Page.trashed_at).where(Page.id == found.id))
-        if expected is not None
-        else None
+        found = current
+        if expected is not None:
+            row = await _lock_row(session, current.id)
+            if await _lock_revision(session, row) != expected or await pages.has_descendants(
+                session, row.id
+            ):
+                raise conflict("The row changed and could not be moved to the trash")
+        if replay is not None:
+            await branch_history.lock_schemas(session, [found.id], containing=[found.database_id])
+            action = await replay.start(
+                await _trash_state(session, found), "row.trash", str(found.id), undo_token
+            )
+    trashed = await pages.trash_page(
+        session, found.page_access, protect_branch=undo_token is not None
     )
+    await _announce(session, "database_row.trashed", [found.id])
+    trashed_at = await session.scalar(select(Page.trashed_at).where(Page.id == found.id))
+    if replay is not None:
+        await _finish_trash_history(replay, found.principal, {found.id: action}, "row.restore")
     return trashed, trashed_at
 
 
 async def restore_row(
-    session: AsyncSession, found: RowAccess, *, expected_trashed_at: datetime | None = None
+    session: AsyncSession,
+    found: RowAccess,
+    *,
+    expected_trashed_at: datetime | None = None,
+    undo_token: str | None = None,
+    replay: change_history.Replay | None = None,
 ) -> list[uuid.UUID]:
     """Take a row out of the trash; its database must not be in the trash."""
     permissions.ensure_role(found.access, Role.EDITOR)
     project_id = found.page.project_id
     await pages.lock_tree(session, project_id)
+    await permissions.lock_membership(session, found.principal, found.page.workspace_id)
     found = await get_row(session, found.principal, found.id, Role.EDITOR, in_trash=None)
     if found.page.project_id != project_id:
         raise conflict("The row moved: try again")
@@ -1278,8 +1445,17 @@ async def restore_row(
     )
     if database_trashed is not None:
         raise conflict("The database of this row is in the trash: restore the database first")
-    restored = await pages.restore_page(session, found.page_access)
+    if replay is not None:
+        await branch_history.lock_schemas(session, [found.id], containing=[found.database_id])
+        action = await replay.start(
+            await _trash_state(session, found), "row.restore", str(found.id), undo_token
+        )
+    restored = await pages.restore_page(
+        session, found.page_access, protect_branch=undo_token is not None
+    )
     await _announce(session, "database_row.restored", [found.id])
+    if replay is not None:
+        await _finish_trash_history(replay, found.principal, {found.id: action}, "row.trash")
     return restored
 
 
@@ -1298,12 +1474,19 @@ async def read_row(
     *,
     files: set[uuid.UUID] | None = None,
     used: Used | None = None,
+    include_revision: bool = False,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """A row with its cells as the caller sees them, and the names of the people it shows.
 
     ``files`` receives the attachments the cells name, the related rows' ones included;
     ``used`` the rows the cells were made from (the row, related and rolled up ones)."""
-    record = (await session.execute(rows_select().where(Page.id == found.id))).one()
+    statement = rows_select().where(Page.id == found.id)
+    if include_revision:
+        statement = statement.add_columns(
+            change_history.tree_sequence(Page).label("page_sequence"),
+            DatabaseRow.change_seq.label("row_sequence"),
+        )
+    record = (await session.execute(statement)).one()
     row = row_from(record)
     database = await load_database(session, found.database_id)
     schema = Schema(database.properties)
@@ -1316,11 +1499,16 @@ async def read_row(
         files.update(computer.files_read())
     if used is not None:
         used.take(computer)
-    return row_json(row, cells), {str(key): value for key, value in computer.users.items()}
+    result = row_json(row, cells)
+    if include_revision:
+        result["history_revision"] = change_history.stamp(
+            "row", found.id, record.page_sequence, record.row_sequence
+        )
+    return result, {str(key): value for key, value in computer.users.items()}
 
 
 async def row_detail(session: AsyncSession, found: RowAccess) -> DatabaseRowDetail:
-    row, users = await read_row(session, found.principal, found)
+    row, users = await read_row(session, found.principal, found, include_revision=True)
     return DatabaseRowDetail(
         **row,
         role=found.access.role,

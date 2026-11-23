@@ -79,7 +79,9 @@ async def test_favourites_keep_the_order_they_were_added_in(world: World) -> Non
     roadmap = await page(world.editor, world.general, "Roadmap")
     launch = await create_channel(world.editor, world.general, "launch")
     added = await add(world.editor, world.acme, "page", roadmap["id"])
+    favourite_id = str(uuid.UUID(added["favourite_id"]))
     assert added == {
+        "favourite_id": favourite_id,
         "kind": "page",
         "target_id": roadmap["id"],
         "title": "Roadmap",
@@ -527,3 +529,91 @@ async def test_favourites_take_the_conversations_listed_in_the_workspace(world: 
     )
     items = (await world.editor.client.get(url)).json()["items"]
     assert [item["target_id"] for item in items] == [direct["id"]]
+
+
+async def test_favourite_order_undo_checks_the_visible_order_and_current_access(
+    world: World,
+) -> None:
+    actor = world.editor
+    first, second = [await page(actor, world.general, name) for name in ["First", "Second"]]
+    before = [{"kind": "page", "target_id": item["id"]} for item in [first, second]]
+    expected_by_id = {}
+    for item in before:
+        saved = await add(actor, world.acme, item["kind"], item["target_id"])
+        expected_by_id[item["target_id"]] = saved["favourite_id"]
+    after = before[::-1]
+    order_url = f"{url(world.acme)}/order"
+
+    async def change(items, expected):
+        return await actor.client.put(
+            order_url,
+            json={
+                "items": items,
+                "expected_items": [
+                    {**item, "favourite_id": expected_by_id[item["target_id"]]} for item in expected
+                ],
+            },
+        )
+
+    assert (await change(after, before)).status_code == 200
+    assert (await change(before, after)).status_code == 200
+    assert (await change(before, after)).status_code == 409
+    assert (await change(after, before)).status_code == 200
+
+    response = await world.owner.client.put(f"/pages/{second['id']}/level", json={"level_rank": 30})
+    assert response.status_code == 200, response.text
+    conflict = await change(before, after)
+    assert conflict.status_code == 409
+    assert "Second" not in conflict.text
+    assert await favourites(actor, world.acme) == [("page", "First")]
+
+
+async def test_favourite_reorder_undo_rejects_a_recreated_favourite(world: World) -> None:
+    actor = world.editor
+    base = url(world.acme)
+    a, b = [await page(actor, world.general, name) for name in ("A", "B")]
+    b_saved = await add(actor, world.acme, "page", b["id"])
+    a_saved = await add(actor, world.acme, "page", a["id"])
+
+    def ref(item: dict) -> dict:
+        return {"kind": item["kind"], "target_id": item["target_id"]}
+
+    def expected(item: dict) -> dict:
+        return {**ref(item), "favourite_id": item["favourite_id"]}
+
+    moved = await actor.client.put(
+        f"{base}/order",
+        json={
+            "items": [ref(a_saved), ref(b_saved)],
+            "expected_items": [expected(b_saved), expected(a_saved)],
+        },
+    )
+    assert moved.status_code == 200, moved.text
+    await remove(actor, world.acme, "page", b["id"])
+    replacement = await add(actor, world.acme, "page", b["id"])
+    assert replacement["favourite_id"] != b_saved["favourite_id"]
+    refused = await actor.client.put(
+        f"{base}/order",
+        json={
+            "items": [ref(b_saved), ref(a_saved)],
+            "expected_items": [expected(a_saved), expected(b_saved)],
+        },
+    )
+    assert refused.status_code == 409, refused.text
+    assert await favourites(actor, world.acme) == [("page", "A"), ("page", "B")]
+
+
+async def test_removal_undo_restores_the_original_favourite_and_slot(world: World) -> None:
+    actor = world.editor
+    base = url(world.acme)
+    pages = [await page(actor, world.general, title) for title in ("A", "B", "C")]
+    original = [await add(actor, world.acme, "page", item["id"]) for item in pages]
+    removed = await actor.client.delete(f"{base}/page/{pages[1]['id']}", params={"remember": True})
+    assert removed.status_code == 204, removed.text
+    restored = await actor.client.post(
+        f"{base}/restore", json={"undo_token": removed.headers["X-Undo-Token"]}
+    )
+    assert restored.status_code == 200, restored.text
+    assert [item["favourite_id"] for item in restored.json()["items"]] == [
+        item["favourite_id"] for item in original
+    ]

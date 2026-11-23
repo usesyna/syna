@@ -9,6 +9,8 @@ import { ApiError } from './client'
  * follows the status code.
  */
 const KNOWN_CODES: Record<string, ErrorKey> = {
+  'sidebar.layout_changed': 'sidebarLayoutChanged',
+  'favourite.order_changed': 'favouritesOrderChanged',
   'page.preview_changed': 'pagePreviewChanged',
   'page.tree_clearance': 'pageTreeClearance',
   'page.move_clearance': 'pageMoveClearance',
@@ -106,6 +108,8 @@ type ErrorKey =
   | 'conversationReadOnly'
   | 'conversationParticipantsChanged'
   | 'conversationWriteTargetChanged'
+  | 'sidebarLayoutChanged'
+  | 'favouritesOrderChanged'
   | 'pagePreviewChanged'
   | 'pageTreeClearance'
   | 'pageMoveClearance'

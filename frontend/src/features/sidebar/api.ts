@@ -1,6 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useRef } from 'react'
-import { api, unwrap } from '@/api/client'
+import { useCallback, useEffect, useRef } from 'react'
+import { api, isApiError, unwrap } from '@/api/client'
+import { useMe } from '@/api/hooks'
+import type { ReplayAction } from '@/features/databases/undoOffer'
+import { guardHistoryAccount, guardHistoryResponse, historyOwnerKey } from '@/lib/historyOwner'
 import { EMPTY_LAYOUT } from './layout'
 import type { SidebarLayout } from './layout'
 
@@ -11,7 +14,8 @@ export interface SavedLayout {
 }
 
 export const sidebarKeys = {
-  layout: (workspaceId: string) => ['sidebar', 'layout', workspaceId] as const,
+  layout: (workspaceId: string, account?: string) =>
+    ['sidebar', 'layout', workspaceId, account] as const,
 }
 
 // Changes made in a quick succession (a few moves, a hide) are saved together.
@@ -28,21 +32,26 @@ function fetchLayout(workspaceId: string): Promise<SavedLayout> {
   )
 }
 
-async function storeLayout(scope: string, layout: SidebarLayout | null): Promise<SavedLayout> {
-  const params = { path: { workspace_id: scope } }
+async function storeLayout(
+  scope: string,
+  layout: SidebarLayout | null,
+  expected: string | null,
+): Promise<SavedLayout> {
+  const path = { workspace_id: scope }
   if (!layout) {
+    const query = { expected_updated_at: expected ?? undefined }
     await unwrap(
       scope === 'all'
-        ? api.DELETE('/api/v1/me/sidebar')
-        : api.DELETE('/api/v1/workspaces/{workspace_id}/sidebar', { params }),
+        ? api.DELETE('/api/v1/me/sidebar', { params: { query } })
+        : api.DELETE('/api/v1/workspaces/{workspace_id}/sidebar', { params: { path, query } }),
     )
     return DEFAULT
   }
-  const body = { layout }
+  const body = { layout, expected_updated_at: expected }
   return unwrap(
     scope === 'all'
       ? api.PUT('/api/v1/me/sidebar', { body })
-      : api.PUT('/api/v1/workspaces/{workspace_id}/sidebar', { params, body }),
+      : api.PUT('/api/v1/workspaces/{workspace_id}/sidebar', { params: { path }, body }),
   )
 }
 
@@ -53,14 +62,14 @@ async function storeLayout(scope: string, layout: SidebarLayout | null): Promise
  */
 export function useSidebarLayout(workspaceId: string | undefined) {
   const queryClient = useQueryClient()
+  const account = useMe().data?.user.id
   const query = useQuery({
-    queryKey: sidebarKeys.layout(workspaceId ?? ''),
+    queryKey: sidebarKeys.layout(workspaceId ?? '', account),
     queryFn: () => fetchLayout(workspaceId!),
-    enabled: Boolean(workspaceId),
+    enabled: Boolean(workspaceId && account),
     staleTime: 60_000,
   })
-  // A switch of mode can happen while a save is pending. Each scope has its own
-  // timer and serial writes, even when the person switches back during a request.
+  // A scope keeps its own debounce and serial writes even while switching modes.
   const writes = useRef(
     new Map<
       string,
@@ -68,28 +77,44 @@ export function useSidebarLayout(workspaceId: string | undefined) {
         confirmed: SavedLayout
         sequence: number
         tail: Promise<void>
-        timer?: ReturnType<typeof setTimeout>
+        cancelPending?: () => void
+        flush?: () => void
       }
     >(),
   )
+  const revisions = useRef(new Map<string, Map<string, string>>())
+  const scope = historyOwnerKey(queryClient, workspaceId)
+  useEffect(() => {
+    const lanes = writes.current
+    return () => lanes.get(scope)?.flush?.()
+  }, [scope, workspaceId])
+
   const save = useCallback(
     (
       update: SidebarLayout | ((current: SidebarLayout) => SidebarLayout) | null,
       onFailed: (error: unknown) => void,
+      revert?: { expected: SavedLayout },
     ) => {
       if (!workspaceId) return
-      const key = sidebarKeys.layout(workspaceId)
+      const sameAccount = guardHistoryAccount(queryClient)
+      const key = sidebarKeys.layout(workspaceId, account)
       const current = queryClient.getQueryData<SavedLayout>(key) ?? DEFAULT
+      if (
+        revert &&
+        (writes.current.has(scope) || current.updated_at !== revert.expected.updated_at)
+      )
+        return
       const next = typeof update === 'function' ? update(current.layout) : update
-      const lane = writes.current.get(workspaceId) ?? {
+      const lane = writes.current.get(scope) ?? {
         confirmed: current,
         sequence: 0,
         tail: Promise.resolve(),
-        timer: undefined,
+        cancelPending: undefined,
       }
-      writes.current.set(workspaceId, lane)
+      writes.current.set(scope, lane)
       const sequence = ++lane.sequence
-      clearTimeout(lane.timer)
+      lane.cancelPending?.()
+      lane.cancelPending = lane.flush = undefined
       void queryClient.cancelQueries({ queryKey: key })
       queryClient.setQueryData<SavedLayout>(
         key,
@@ -97,24 +122,93 @@ export function useSidebarLayout(workspaceId: string | undefined) {
           ? { layout: next, updated_at: current.updated_at ?? new Date().toISOString() }
           : DEFAULT,
       )
-      const persist = () => {
-        lane.tail = lane.tail.then(async () => {
-          if (sequence !== lane.sequence) return
-          try {
-            lane.confirmed = await storeLayout(workspaceId, next)
-          } catch (error) {
-            if (sequence === lane.sequence) onFailed(error)
+
+      const persisted = new Promise<{ previous: SavedLayout; saved: SavedLayout } | null>(
+        (resolve) => {
+          const persist = () => {
+            lane.cancelPending = lane.flush = undefined
+            lane.tail = lane.tail.then(async () => {
+              if (sequence !== lane.sequence) {
+                resolve(null)
+                return
+              }
+              let saved: SavedLayout | null = null
+              const previous = lane.confirmed
+              try {
+                if (!sameAccount()) return
+                const expected = revert
+                  ? revert.expected.updated_at
+                  : next
+                    ? lane.confirmed.updated_at
+                    : null
+                saved = await storeLayout(workspaceId, next, expected)
+                if (!sameAccount()) {
+                  saved = null
+                  return
+                }
+                lane.confirmed = saved
+              } catch (error) {
+                if (!sameAccount()) return
+                if (isApiError(error, 409)) {
+                  // A later write from this tab must also use the last revision it knew.
+                  if (sequence === lane.sequence)
+                    void queryClient.invalidateQueries({ queryKey: key })
+                }
+                if (sequence === lane.sequence) onFailed(error)
+              } finally {
+                if (sequence === lane.sequence) {
+                  if (sameAccount()) queryClient.setQueryData(key, lane.confirmed)
+                  writes.current.delete(scope)
+                }
+                resolve(saved ? { previous, saved } : null)
+              }
+            })
           }
-          if (sequence === lane.sequence) {
-            queryClient.setQueryData(key, lane.confirmed)
-            writes.current.delete(workspaceId)
-          }
-        })
-      }
-      if (next) lane.timer = setTimeout(persist, SAVE_DELAY)
-      else persist()
+          if (next && !revert) {
+            const timer = setTimeout(persist, SAVE_DELAY)
+            lane.flush = () => {
+              clearTimeout(timer)
+              persist()
+            }
+            lane.cancelPending = () => {
+              clearTimeout(timer)
+              resolve(null)
+            }
+          } else persist()
+        },
+      )
+      return persisted
     },
-    [queryClient, workspaceId],
+    [account, queryClient, scope, workspaceId],
+  )
+
+  const change = useCallback(
+    (next: SidebarLayout | null, onFailed: (error: unknown) => void): ReplayAction => {
+      const scope = historyOwnerKey(queryClient, workspaceId)
+      const initial = save(next, onFailed)
+      const replay =
+        (expected: SavedLayout, target: SavedLayout): ReplayAction =>
+        async () => {
+          const aliases = revisions.current.get(scope) ?? new Map<string, string>()
+          revisions.current.set(scope, aliases)
+          const at = expected.updated_at
+          const applied = await save(target.updated_at ? target.layout : null, () => {}, {
+            expected: { ...expected, updated_at: at && (aliases.get(at) ?? at) },
+          })
+          if (!applied) return false
+          if (target.updated_at && applied.saved.updated_at) {
+            aliases.set(target.updated_at, applied.saved.updated_at)
+            if (aliases.size > 100) aliases.delete(aliases.keys().next().value!)
+          }
+          return replay(target, expected)
+        }
+      return async () => {
+        const isCurrent = guardHistoryResponse(queryClient)
+        const applied = await initial
+        return applied && isCurrent() ? replay(applied.saved, applied.previous)() : false
+      }
+    },
+    [queryClient, save, workspaceId],
   )
 
   return {
@@ -132,7 +226,7 @@ export function useSidebarLayout(workspaceId: string | undefined) {
         : ('pending' as const),
     retrying: query.isFetching,
     retry: () => void query.refetch(),
-    change: save,
-    reset: (onFailed: (error: unknown) => void) => save(null, onFailed),
+    change,
+    reset: (onFailed: (error: unknown) => void) => change(null, onFailed),
   }
 }

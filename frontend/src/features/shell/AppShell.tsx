@@ -1,3 +1,4 @@
+import { SIDEBAR_UNDO_SCOPE } from '@/features/sidebar/undo'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
@@ -192,6 +193,7 @@ export function AppShell({
             <aside
               ref={panelRef}
               aria-label={t('shell.sidebar')}
+              data-undo-scope={SIDEBAR_UNDO_SCOPE}
               inert={collapsed && !peeking}
               className={cn(
                 'flex h-full w-(--sidebar-width) flex-col rounded-lg',
@@ -212,6 +214,7 @@ export function AppShell({
               <DialogPrimitive.Overlay className={veilClasses} />
               <DialogPrimitive.Content
                 aria-describedby={undefined}
+                data-undo-scope={SIDEBAR_UNDO_SCOPE}
                 className={cn(
                   'glass fixed inset-y-(--shell-gap) left-(--shell-gap) z-(--z-modal) flex w-76 max-w-[calc(100vw-3.5rem)] flex-col rounded-xl outline-none',
                   'data-[state=open]:anim-sheet-left data-[state=closed]:anim-sheet-left-out',

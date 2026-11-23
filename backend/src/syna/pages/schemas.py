@@ -216,6 +216,8 @@ class PageUpdate(BaseModel):
 class PageMoved(PageOut):
     """The page after the move, or as it is for a ``dry_run``."""
 
+    undo_token: str | None = None
+    undo_replay: uuid.UUID | None = None
     applied: bool = Field(description="False for a dry run: nothing changed.")
     move_change: ContentMoveChange | None = Field(
         description="Who gains access, for a move to another project; null otherwise."
@@ -258,6 +260,8 @@ class PageMove(BaseModel):
     before_id: uuid.UUID | None = Field(
         default=None, description="Sibling to place the page before. Null places it last."
     )
+    remember: bool = Field(default=False, description="Return a receipt to undo this move.")
+    undo_token: str | None = Field(default=None, max_length=2048)
     dry_run: bool = Field(
         default=False,
         description="Change nothing: answer with who would gain access (`move_change`).",

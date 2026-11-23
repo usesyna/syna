@@ -9,6 +9,7 @@ interface ToastMessage {
   description?: string
   /** A way back, such as Undo. */
   action?: { label: string; onClick: () => void }
+  onDismiss?: () => void
 }
 
 type Notify = (message: Omit<ToastMessage, 'id' | 'tone'> & { tone?: ToastMessage['tone'] }) => void
@@ -53,8 +54,10 @@ export function Toaster({ children }: { children: ReactNode }) {
               description={message.description}
               action={message.action}
               onOpenChange={(open) => {
-                if (!open)
-                  setMessages((current) => current.filter((item) => item.id !== message.id))
+                if (!open) {
+                  message.onDismiss?.()
+                  dismiss(message.id)
+                }
               }}
             />
           ))}

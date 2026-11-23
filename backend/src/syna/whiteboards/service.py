@@ -29,6 +29,7 @@ from syna.memory.models import WHITEBOARD_SOURCE_TYPE
 from syna.pages import dependencies
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind, ReferenceTarget
+from syna.pages.move_history import Location, MoveHistory
 from syna.pages.schemas import PageBreadcrumb
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
@@ -519,6 +520,7 @@ async def move_whiteboard(
     before_id: uuid.UUID | None = None,
     dry_run: bool = False,
     confirm_widening: bool = False,
+    history: MoveHistory | None = None,
 ) -> tuple[bool, ContentMoveChange | None]:
     """Move a whiteboard under a page or to the top level, in its project or another one
     of the same workspace; returns whether who reads it changed, and who gains access.
@@ -530,10 +532,20 @@ async def move_whiteboard(
     whiteboard go with it. As for pages, ``dry_run`` only previews, and a move
     that widens who reads it needs ``confirm_widening`` and a person at a browser.
     """
+    receipt = history.receipt if history else None
+    if receipt is not None:
+        project_id, parent_page_id, before_id = (
+            receipt.origin.project_id,
+            receipt.origin.parent_id,
+            receipt.origin.before_id,
+        )
+        confirm_widening = False
     source_project = found.whiteboard.project_id
     target_project = project_id or source_project
     # The tree first, then the whiteboard: the order of the page operations.
     await pages.lock_tree(session, source_project, target_project)
+    if history is not None:
+        await permissions.lock_membership(session, principal, found.whiteboard.workspace_id)
     found = await _fresh(session, found)
     board = found.whiteboard
     if board.project_id != source_project:
@@ -548,7 +560,13 @@ async def move_whiteboard(
     parent = None
     if parent_page_id is not None:
         parent = await _parent_page(session, principal, parent_page_id, target_project)
-    if before_id is not None:
+    if history is not None:
+        before_id = await history.check(
+            session,
+            board,
+            Location(project_id=target_project, parent_id=parent_page_id, before_id=before_id),
+        )
+    if before_id is not None and receipt is None:
         if parent is None or before_id == board.id:
             raise ApiError(
                 status.HTTP_409_CONFLICT,
@@ -607,6 +625,14 @@ async def move_whiteboard(
                 "gained_access": change.gained_total if change is not None else 0,
             },
         )
+    elif parent_page_id is not None:
+        await events.emit(
+            session,
+            "whiteboard.reorder",
+            workspace_id=board.workspace_id,
+            target_type="whiteboard",
+            target_id=board.id,
+        )
     if level != old_level:
         await events.emit(
             session,
@@ -616,6 +642,8 @@ async def move_whiteboard(
             target_id=board.id,
             metadata={"from": old_level, "to": level, "reason": "move"},
         )
+    if history is not None:
+        await history.finish(session, board)
     return widened, change
 
 

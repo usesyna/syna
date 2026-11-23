@@ -34,10 +34,10 @@ from sqlalchemy import DateTime, Double, ForeignKey, Index, Integer, String, Tex
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base, UpdatedAtMixin, string_enum
+from syna.db import Base, ChangeStamp, UpdatedAtMixin, string_enum
 
 
-class Database(Base):
+class Database(ChangeStamp, Base):
     """The schema of a database page; ``id`` is the id of that page."""
 
     __tablename__ = "databases"
@@ -59,7 +59,7 @@ class Database(Base):
     conversion_undo: Mapped[dict[str, Any] | None] = mapped_column(JSONB, deferred=True)
 
 
-class DatabaseRow(Base):
+class DatabaseRow(ChangeStamp, Base):
     """The property values of a row page; ``id`` is the id of that page."""
 
     __tablename__ = "database_rows"
@@ -98,7 +98,7 @@ class DatabaseViewLayout(enum.StrEnum):
 DETACHED_VIEW_OPTIONS = "_detached_options"
 
 
-class DatabaseView(UpdatedAtMixin, Base):
+class DatabaseView(ChangeStamp, UpdatedAtMixin, Base):
     __tablename__ = "database_views"
     __table_args__ = (Index(None, "database_id", "position"),)
 
@@ -118,7 +118,7 @@ class DatabaseView(UpdatedAtMixin, Base):
         return {key: value for key, value in self.config.items() if key != DETACHED_VIEW_OPTIONS}
 
 
-class DatabaseForm(Base):
+class DatabaseForm(ChangeStamp, Base):
     """Configuration and submission capability owned by a form view."""
 
     __tablename__ = "database_forms"
@@ -139,7 +139,7 @@ class DatabaseForm(Base):
     needs_attention: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
-class DatabaseTemplate(UpdatedAtMixin, Base):
+class DatabaseTemplate(ChangeStamp, UpdatedAtMixin, Base):
     """Default title, values and body for new rows."""
 
     __tablename__ = "database_templates"

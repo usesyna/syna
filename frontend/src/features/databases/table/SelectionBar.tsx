@@ -14,7 +14,6 @@ import { DateEditor, OptionEditor, PersonEditor, RelationEditor } from '../compo
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
-import { writeValueOf } from '../model/values'
 
 const BULK_TYPES = new Set([
   'text',
@@ -41,11 +40,7 @@ export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => vo
 
   function apply(display: unknown) {
     if (!prop) return
-    void actions.bulkUpdate(
-      rows,
-      { [prop.id]: writeValueOf(prop, display) },
-      { [prop.id]: display },
-    )
+    void actions.bulkUpdate(rows, prop, display)
     setProp(null)
     setValue(null)
   }

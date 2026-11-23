@@ -31,8 +31,9 @@ import { uploadAttachment } from '@/features/pages/page/upload'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { patchRow, useRow } from '../api'
-import { useDatabaseContext } from '../context'
+import { databaseUndoScope, useDatabaseContext } from '../context'
 import { RowProperties } from './RowProperties'
 
 import { RowNavigation } from './RowNavigation'
@@ -126,6 +127,10 @@ export default function RowPeek({
     (row.isError && (isApiError(row.error, 404) || isApiError(row.error, 403))) ||
     (page.isError && (isApiError(page.error, 404) || isApiError(page.error, 403)))
 
+  useHistoryShortcut(databaseUndoScope(database.id), actions.historyAction, {
+    enabled: editable && !gone,
+  })
+
   const navigation = <RowNavigation position={position} onStep={onStep} showPosition />
   const closeButton = (
     <IconButton
@@ -146,6 +151,7 @@ export default function RowPeek({
       ref={frame}
       tabIndex={-1}
       data-row-peek=""
+      data-undo-scope={databaseUndoScope(database.id)}
       className="flex min-h-0 flex-1 flex-col outline-none"
     >
       <div className="flex h-(--topbar-height) shrink-0 items-center gap-0.5 border-b border-border px-2">

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
+from syna import change_history
 from syna.auth.principal import PrincipalDep
 from syna.databases import (
     calculations,
@@ -47,6 +48,7 @@ from syna.databases.schemas import (
     DatabaseBulkOutcome,
     DatabaseBulkRestore,
     DatabaseBulkTrash,
+    DatabaseBulkTrashOutcome,
     DatabaseBulkUpdate,
     DatabaseCalculationQuery,
     DatabaseCalculations,
@@ -83,6 +85,7 @@ from syna.databases.schemas import (
     DatabaseViewMove,
     DatabaseViewOut,
     DatabaseViewUpdate,
+    SpreadsheetHistoryResult,
     SpreadsheetResult,
     SpreadsheetWrite,
 )
@@ -463,21 +466,74 @@ async def undo_database_property_conversion(
     return _property(prop)
 
 
-@router.delete("/databases/{database_id}/properties/{property_id}")
+UNDO_HEADER = {
+    "X-Undo-Token": {"schema": {"type": "string"}},
+    change_history.REPLAY_HEADER: {"schema": {"type": "string", "format": "uuid"}},
+}
+
+
+@router.delete(
+    "/databases/{database_id}/properties/{property_id}",
+    responses={200: {"headers": UNDO_HEADER}},
+)
 async def delete_database_property(
-    property_id: str, found: EditableDatabase, session: SessionDep
+    property_id: str,
+    found: EditableDatabase,
+    session: SessionDep,
+    response: Response,
+    remember: bool = False,
+    undo_token: str | None = None,
+    replay_ids: change_history.ReplayIds = None,
+    expected_schema_version: Annotated[int | None, Query(deprecated=True)] = None,
 ) -> DatabasePropertyOut:
     """Delete a property. It can be restored with its values for 30 days."""
-    prop = await service.delete_property(session, found, property_id)
+    if expected_schema_version is not None and undo_token is None:
+        raise change_history.changed()
+    replay = (
+        change_history.Replay(session, found.principal.user_id, replay_ids)
+        if (remember or undo_token is not None)
+        else None
+    )
+    prop = await service.delete_property(
+        session, found, property_id, replay=replay, undo_token=undo_token
+    )
+    if replay is not None:
+        change_history.response_headers(
+            response, service.property_history_target(found, property_id), replay
+        )
+        await replay.save()
     await session.commit()
     return _property(prop)
 
 
-@router.post("/databases/{database_id}/properties/{property_id}/restore")
+@router.post(
+    "/databases/{database_id}/properties/{property_id}/restore",
+    responses={200: {"headers": UNDO_HEADER}},
+)
 async def restore_database_property(
-    property_id: str, found: EditableDatabase, session: SessionDep
+    property_id: str,
+    found: EditableDatabase,
+    session: SessionDep,
+    response: Response,
+    undo_token: str | None = None,
+    replay_ids: change_history.ReplayIds = None,
+    expected_deleted_at: Annotated[datetime | None, Query(deprecated=True)] = None,
 ) -> DatabasePropertyOut:
-    prop = await service.restore_property(session, found, property_id)
+    if expected_deleted_at is not None and undo_token is None:
+        raise change_history.changed()
+    replay = (
+        change_history.Replay(session, found.principal.user_id, replay_ids)
+        if undo_token is not None
+        else None
+    )
+    prop = await service.restore_property(
+        session, found, property_id, replay=replay, undo_token=undo_token
+    )
+    if replay is not None:
+        change_history.response_headers(
+            response, service.property_history_target(found, property_id), replay
+        )
+        await replay.save()
     await session.commit()
     return _property(prop)
 
@@ -524,12 +580,17 @@ async def _owning_database(
 
 
 async def _view_and_database(
-    view_id: uuid.UUID, principal: Principal, session: SessionDep, minimum: Role
+    view_id: uuid.UUID,
+    principal: Principal,
+    session: SessionDep,
+    minimum: Role,
+    *,
+    include_deleted: bool = False,
 ) -> tuple[DatabaseView, DatabaseAccess]:
     """A view and its database. A view of a database out of the caller's reach is answered
     exactly like one that does not exist: it says nothing about that database."""
     view = await session.get(DatabaseView, view_id)
-    if view is None or view.deleted_at is not None:
+    if view is None or (view.deleted_at is not None and not include_deleted):
         raise not_found("View")
     return view, await _owning_database(session, principal, view.database_id, minimum, "View")
 
@@ -588,20 +649,62 @@ async def move_database_view(
     return [_view(item, schema) for item in await views.list_views(session, found.id)]
 
 
-@router.delete("/database-views/{view_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/database-views/{view_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={204: {"headers": UNDO_HEADER}},
+)
 async def delete_database_view(
-    view_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    view_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    response: Response,
+    remember: bool = False,
+    undo_token: str | None = None,
+    replay_ids: change_history.ReplayIds = None,
+    expected_updated_at: Annotated[datetime | None, Query(deprecated=True)] = None,
 ) -> None:
-    view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
-    await views.delete_view(session, found, view)
+    view, found = await _view_and_database(
+        view_id, principal, session, Role.EDITOR, include_deleted=undo_token is not None
+    )
+    if expected_updated_at is not None and undo_token is None:
+        raise change_history.changed()
+    replay = (
+        change_history.Replay(session, principal.user_id, replay_ids)
+        if (remember or undo_token is not None)
+        else None
+    )
+    await views.delete_view(session, found, view, replay=replay, undo_token=undo_token)
+    if replay is not None:
+        change_history.response_headers(response, str(view_id), replay)
+        await replay.save()
     await session.commit()
 
 
-@router.post("/databases/{database_id}/views/{view_id}/restore")
+@router.post(
+    "/databases/{database_id}/views/{view_id}/restore",
+    responses={200: {"headers": UNDO_HEADER}},
+)
 async def restore_database_view(
-    view_id: uuid.UUID, found: EditableDatabase, session: SessionDep
+    view_id: uuid.UUID,
+    found: EditableDatabase,
+    session: SessionDep,
+    response: Response,
+    undo_token: str | None = None,
+    replay_ids: change_history.ReplayIds = None,
+    expected_deleted_at: Annotated[datetime | None, Query(deprecated=True)] = None,
 ) -> DatabaseViewOut:
-    view = await views.restore_view(session, found, view_id)
+    if expected_deleted_at is not None and undo_token is None:
+        raise change_history.changed()
+    replay = (
+        change_history.Replay(session, found.principal.user_id, replay_ids)
+        if undo_token is not None
+        else None
+    )
+    view = await views.restore_view(session, found, view_id, replay=replay, undo_token=undo_token)
+    if replay is not None:
+        change_history.response_headers(response, str(view_id), replay)
+        await replay.save()
     await session.refresh(view)
     out = _view(view, Schema(found.database.properties))
     await session.commit()
@@ -859,9 +962,10 @@ async def duplicate_database_row(
         204: {
             "headers": {
                 "X-Trashed-At": {
-                    "description": "Trash timestamp returned for a conditional row deletion.",
+                    "description": "Trash timestamp for this operation.",
                     "schema": {"type": "string", "format": "date-time"},
-                }
+                },
+                **UNDO_HEADER,
             }
         }
     },
@@ -871,10 +975,11 @@ async def trash_database_row(
     session: SessionDep,
     condition: Annotated[DatabaseRowTrashCondition, Query()],
     response: Response,
+    replay_ids: change_history.ReplayIds = None,
 ) -> None:
     """Move the row to the trash, optionally requiring an unchanged row with no descendants."""
     expected = None
-    if condition.model_fields_set:
+    if condition.model_fields_set - {"remember", "undo_token"}:
         if (
             condition.expected_version is None
             or condition.expected_updated_at is None
@@ -888,21 +993,57 @@ async def trash_database_row(
             position=condition.expected_position,
         )
         await rooms.flush(found.id)
-    trashed, trashed_at = await rows.trash_row(session, found, expected=expected)
+    if condition.undo_token is not None:
+        await rooms.flush(found.id)
+    replay = (
+        change_history.Replay(session, found.principal.user_id, replay_ids)
+        if (condition.remember or condition.undo_token is not None)
+        else None
+    )
+    trashed, trashed_at = await rows.trash_row(
+        session,
+        found,
+        expected=expected,
+        undo_token=condition.undo_token,
+        replay=replay,
+    )
+    if replay is not None:
+        change_history.response_headers(response, str(found.id), replay)
+        await replay.save()
     await session.commit()
     rooms.recheck(trashed)
     if trashed_at is not None:
         response.headers["X-Trashed-At"] = trashed_at.isoformat()
 
 
-@router.post("/database-rows/{row_id}/restore")
+@router.post(
+    "/database-rows/{row_id}/restore",
+    responses={200: {"headers": UNDO_HEADER}},
+)
 async def restore_database_row(
     found: RestorableRow,
     principal: PrincipalDep,
     session: SessionDep,
+    response: Response,
     expected_trashed_at: datetime | None = None,
+    undo_token: str | None = None,
+    replay_ids: change_history.ReplayIds = None,
 ) -> DatabaseRowDetail:
-    await rows.restore_row(session, found, expected_trashed_at=expected_trashed_at)
+    replay = (
+        change_history.Replay(session, principal.user_id, replay_ids)
+        if undo_token is not None
+        else None
+    )
+    await rows.restore_row(
+        session,
+        found,
+        expected_trashed_at=expected_trashed_at,
+        undo_token=undo_token,
+        replay=replay,
+    )
+    if replay is not None:
+        change_history.response_headers(response, str(found.id), replay)
+        await replay.save()
     await session.commit()
     return await _row_out(session, principal, found.id)
 
@@ -924,14 +1065,24 @@ async def get_database_row_text(
 
 @router.post("/databases/{database_id}/rows/spreadsheet")
 async def write_spreadsheet(
-    payload: SpreadsheetWrite, found: EditableDatabase, session: SessionDep
-) -> SpreadsheetResult:
-    result = await spreadsheet.apply(session, found, payload)
+    payload: SpreadsheetWrite,
+    found: EditableDatabase,
+    session: SessionDep,
+    replay_ids: change_history.ReplayIds = None,
+) -> SpreadsheetHistoryResult | SpreadsheetResult:
+    replay = (
+        change_history.Replay(session, found.principal.user_id, replay_ids)
+        if (payload.remember or payload.undo_tokens)
+        else None
+    )
+    result = await spreadsheet.apply(session, found, payload, replay=replay)
+    if replay is not None and replay.tokens:
+        await replay.save()
     await session.commit()
     return result
 
 
-@router.post("/databases/{database_id}/rows/bulk-update")
+@router.post("/databases/{database_id}/rows/bulk-update", response_model_exclude_none=True)
 async def bulk_update_database_rows(
     payload: DatabaseBulkUpdate,
     found: EditableDatabase,
@@ -944,33 +1095,71 @@ async def bulk_update_database_rows(
     return DatabaseBulkOutcome(row_ids=changed)
 
 
-@router.post("/databases/{database_id}/rows/bulk-trash")
+@router.post("/databases/{database_id}/rows/bulk-trash", response_model_exclude_none=True)
 async def bulk_trash_database_rows(
     payload: DatabaseBulkTrash,
     found: EditableDatabase,
     principal: PrincipalDep,
     session: SessionDep,
-) -> DatabaseBulkOutcome:
+    replay_ids: change_history.ReplayIds = None,
+) -> DatabaseBulkTrashOutcome:
     """Move up to 500 rows to the trash. Answers 404 unless the caller can read all."""
-    trashed = await rows.bulk_trash(session, principal, found, payload.row_ids)
+    replay = (
+        change_history.Replay(session, principal.user_id, replay_ids)
+        if (payload.remember or payload.undo_tokens is not None)
+        else None
+    )
+    trashed, timestamps = await rows.bulk_trash(
+        session,
+        principal,
+        found,
+        payload.row_ids,
+        undo_tokens=payload.undo_tokens,
+        replay=replay,
+    )
+    if replay is not None:
+        await replay.save()
     await session.commit()
     rooms.recheck(trashed)
-    return DatabaseBulkOutcome(row_ids=trashed)
+    return DatabaseBulkTrashOutcome(
+        row_ids=trashed,
+        trashed_at=timestamps,
+        undo_tokens=replay.tokens if replay else None,
+        undo_replay=replay.id if replay and replay.replayed else None,
+    )
 
 
-@router.post("/databases/{database_id}/rows/bulk-restore")
+@router.post("/databases/{database_id}/rows/bulk-restore", response_model_exclude_none=True)
 async def bulk_restore_database_rows(
     payload: DatabaseBulkRestore,
     found: EditableDatabase,
     principal: PrincipalDep,
     session: SessionDep,
+    replay_ids: change_history.ReplayIds = None,
 ) -> DatabaseBulkOutcome:
     """Take up to 500 rows out of the trash. Answers 404 unless the caller can read all."""
-    restored = await rows.bulk_restore(
-        session, principal, found, payload.row_ids, expected_trashed_at=payload.expected_trashed_at
+    replay = (
+        change_history.Replay(session, principal.user_id, replay_ids)
+        if payload.undo_tokens is not None
+        else None
     )
+    restored = await rows.bulk_restore(
+        session,
+        principal,
+        found,
+        payload.row_ids,
+        expected_trashed_at=payload.expected_trashed_at,
+        undo_tokens=payload.undo_tokens,
+        replay=replay,
+    )
+    if replay is not None:
+        await replay.save()
     await session.commit()
-    return DatabaseBulkOutcome(row_ids=restored)
+    return DatabaseBulkOutcome(
+        row_ids=restored,
+        undo_tokens=replay.tokens if replay else None,
+        undo_replay=replay.id if replay and replay.replayed else None,
+    )
 
 
 # --- Templates --------------------------------------------------------------

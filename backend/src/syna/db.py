@@ -49,11 +49,16 @@ class UpdatedAtMixin:
     )
 
 
-class ChangeSequence:
-    """Positions, writer transaction and publication times for the recent changes feed."""
+class ChangeStamp:
+    """Monotonic revision and writer transaction of a stored object."""
 
     change_seq: Mapped[int | None] = mapped_column(BigInteger)
     change_xid: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class ChangeSequence(ChangeStamp):
+    """Positions, writer transaction and publication times for the recent changes feed."""
+
     created_change_seq: Mapped[int | None] = mapped_column(BigInteger)
     change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

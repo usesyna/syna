@@ -8135,6 +8135,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/favourites/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Restore Favourite */
+    post: operations['restore_favourite']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}': {
     parameters: {
       query?: never
@@ -12526,6 +12543,12 @@ export interface components {
        * @description Rows changed, or pages trashed or restored.
        */
       row_ids: string[]
+      /** Undo Replay */
+      undo_replay: string | null
+      /** Undo Tokens */
+      undo_tokens: {
+        [key: string]: string
+      } | null
     }
     /** DatabaseBulkRestore */
     DatabaseBulkRestore: {
@@ -12538,11 +12561,36 @@ export interface components {
       } | null
       /** Row Ids */
       row_ids: string[]
+      /** Undo Tokens */
+      undo_tokens?: {
+        [key: string]: string
+      } | null
     }
     /** DatabaseBulkTrash */
     DatabaseBulkTrash: {
+      /** Remember */
+      remember?: boolean
       /** Row Ids */
       row_ids: string[]
+      /** Undo Tokens */
+      undo_tokens?: {
+        [key: string]: string
+      } | null
+    }
+    /** DatabaseBulkTrashOutcome */
+    DatabaseBulkTrashOutcome: {
+      /** Row Ids */
+      row_ids: string[]
+      /** Trashed At */
+      trashed_at: {
+        [key: string]: string
+      }
+      /** Undo Replay */
+      undo_replay: string | null
+      /** Undo Tokens */
+      undo_tokens: {
+        [key: string]: string
+      } | null
     }
     /** DatabaseBulkUpdate */
     DatabaseBulkUpdate: {
@@ -13111,6 +13159,8 @@ export interface components {
        * Format: uuid
        */
       database_id: string
+      /** History Revision */
+      history_revision: string
       /** Icon */
       icon: string | null
       /**
@@ -13163,6 +13213,13 @@ export interface components {
     }
     /** DatabaseRowMove */
     DatabaseRowMove: {
+      /** After Id */
+      after_id: string | null
+      /** Before Id */
+      before_id: string | null
+    }
+    /** DatabaseRowMove */
+    DatabaseRowMoveInput: {
       /** After Id */
       after_id?: string | null
       /** Before Id */
@@ -13307,6 +13364,8 @@ export interface components {
        * Format: uuid
        */
       database_id: string
+      /** History Revision */
+      history_revision: string
       /** Icon */
       icon: string | null
       /**
@@ -13801,6 +13860,24 @@ export interface components {
         [key: string]: unknown
       }
     }
+    /** ExpectedFavourite */
+    ExpectedFavourite: {
+      /**
+       * Favourite Id
+       * Format: uuid
+       */
+      favourite_id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'project' | 'page' | 'whiteboard' | 'conversation'
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string
+    }
     /** ExportCreate */
     ExportCreate: {
       /**
@@ -13927,6 +14004,11 @@ export interface components {
     /** FavouriteOrder */
     FavouriteOrder: {
       /**
+       * Expected Items
+       * @description Require this order of the favourites the caller can currently open.
+       */
+      expected_items?: components['schemas']['ExpectedFavourite'][] | null
+      /**
        * Items
        * @description The favourites in their new order. Those left out follow, as they were.
        */
@@ -13936,6 +14018,8 @@ export interface components {
     FavouriteOut: {
       /** Conversation Kind */
       conversation_kind: ('channel' | 'direct' | 'group') | null
+      /** Favourite Id */
+      favourite_id: string | null
       /**
        * Icon
        * @description The own icon of the page or project, if it has one.
@@ -13987,6 +14071,11 @@ export interface components {
       name: string
       /** Slug */
       slug: string
+    }
+    /** FavouriteRestore */
+    FavouriteRestore: {
+      /** Undo Token */
+      undo_token: string
     }
     /** FavouriteTarget */
     FavouriteTarget: {
@@ -17799,6 +17888,13 @@ export interface components {
        * @description Another project of the same workspace. Omit to stay.
        */
       project_id?: string | null
+      /**
+       * Remember
+       * @description Return a receipt to undo this move.
+       */
+      remember?: boolean
+      /** Undo Token */
+      undo_token?: string | null
     }
     /**
      * PageMoved
@@ -17888,6 +17984,10 @@ export interface components {
       title: string
       /** Trashed At */
       trashed_at: string | null
+      /** Undo Replay */
+      undo_replay: string | null
+      /** Undo Token */
+      undo_token: string | null
       /**
        * Updated At
        * Format: date-time
@@ -21327,6 +21427,11 @@ export interface components {
     }
     /** SidebarLayoutUpdate */
     SidebarLayoutUpdate: {
+      /**
+       * Expected Updated At
+       * @description Require this revision; null requires the default layout.
+       */
+      expected_updated_at?: string | null
       layout: components['schemas']['SidebarLayoutDataInput']
     }
     /** SidebarParticipant */
@@ -21629,6 +21734,9 @@ export interface components {
     SpreadsheetCell: {
       /** Append Index */
       append_index?: number | null
+      /** Expected History Revision */
+      expected_history_revision?: string | null
+      expected_property_type?: components['schemas']['PropertyType'] | null
       /** Expected Value */
       expected_value?: unknown
       /** Expected Version */
@@ -21647,6 +21755,24 @@ export interface components {
       /** Value */
       value: unknown
     }
+    /** SpreadsheetHistoryResult */
+    SpreadsheetHistoryResult: {
+      /** Created */
+      created: components['schemas']['DatabaseRowDetail'][]
+      /**
+       * Skipped
+       * @description Indices of rejected cells in the request.
+       */
+      skipped: number[]
+      /** Undo Replay */
+      undo_replay: string | null
+      /** Undo Tokens */
+      undo_tokens: {
+        [key: string]: string
+      }
+      /** Updated */
+      updated: components['schemas']['SpreadsheetUpdatedRow'][]
+    }
     /** SpreadsheetResult */
     SpreadsheetResult: {
       /** Created */
@@ -21658,6 +21784,23 @@ export interface components {
       skipped: number[]
       /** Updated */
       updated: components['schemas']['SpreadsheetUpdatedRow'][]
+    }
+    /** SpreadsheetRowPlacement */
+    SpreadsheetRowPlacement: {
+      /** After Id */
+      after_id?: string | null
+      /** Before Id */
+      before_id?: string | null
+      /**
+       * Position Hint
+       * @description Reuse this position if it still fits in the full row order.
+       */
+      position_hint?: number | null
+      /**
+       * Row Id
+       * Format: uuid
+       */
+      row_id: string
     }
     /**
      * SpreadsheetSource
@@ -21681,6 +21824,9 @@ export interface components {
     /** SpreadsheetUpdatedRow */
     SpreadsheetUpdatedRow: {
       previous: components['schemas']['DatabaseRowRevision']
+      /** Previous History Revision */
+      previous_history_revision: string
+      previous_placement: components['schemas']['DatabaseRowMove'] | null
       /** Previous Values */
       previous_values: {
         [key: string]: unknown
@@ -21695,8 +21841,15 @@ export interface components {
       defaults?: {
         [key: string]: unknown
       }
+      placement?: components['schemas']['SpreadsheetRowPlacement'] | null
+      /** Remember */
+      remember?: boolean
       /** Sources */
       sources?: components['schemas']['SpreadsheetSource'][]
+      /** Undo Tokens */
+      undo_tokens?: {
+        [key: string]: string
+      } | null
     }
     /** StalePageOut */
     StalePageOut: {
@@ -22746,6 +22899,13 @@ export interface components {
        * @description A project of the same workspace. Omit to stay.
        */
       project_id?: string | null
+      /**
+       * Remember
+       * @description Return a receipt to undo this move.
+       */
+      remember?: boolean
+      /** Undo Token */
+      undo_token?: string | null
     }
     /**
      * WhiteboardMoved
@@ -22811,6 +22971,10 @@ export interface components {
       title: string
       /** Trashed At */
       trashed_at: string | null
+      /** Undo Replay */
+      undo_replay: string | null
+      /** Undo Token */
+      undo_token: string | null
       /**
        * Updated At
        * Format: date-time
@@ -33052,8 +33216,12 @@ export interface operations {
         expected_updated_at?: string | null
         expected_level_rank?: number | null
         expected_position?: number | null
+        remember?: boolean
+        undo_token?: string | null
       }
-      header?: never
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         row_id: string
       }
@@ -33064,8 +33232,10 @@ export interface operations {
       /** @description Successful Response */
       204: {
         headers: {
-          /** @description Trash timestamp returned for a conditional row deletion. */
+          /** @description Trash timestamp for this operation. */
           'X-Trashed-At'?: string
+          'X-Undo-Replay'?: string
+          'X-Undo-Token'?: string
           [name: string]: unknown
         }
         content?: never
@@ -33394,7 +33564,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['DatabaseRowMove']
+        'application/json': components['schemas']['DatabaseRowMoveInput']
       }
     }
     responses: {
@@ -33487,8 +33657,11 @@ export interface operations {
     parameters: {
       query?: {
         expected_trashed_at?: string | null
+        undo_token?: string | null
       }
-      header?: never
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         row_id: string
       }
@@ -33499,6 +33672,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          'X-Undo-Replay'?: string
+          'X-Undo-Token'?: string
           [name: string]: unknown
         }
         content: {
@@ -33676,8 +33851,15 @@ export interface operations {
   }
   delete_database_view: {
     parameters: {
-      query?: never
-      header?: never
+      query?: {
+        remember?: boolean
+        undo_token?: string | null
+        /** @deprecated */
+        expected_updated_at?: string | null
+      }
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         view_id: string
       }
@@ -33688,6 +33870,8 @@ export interface operations {
       /** @description Successful Response */
       204: {
         headers: {
+          'X-Undo-Replay'?: string
+          'X-Undo-Token'?: string
           [name: string]: unknown
         }
         content?: never
@@ -34703,8 +34887,15 @@ export interface operations {
   }
   delete_database_property: {
     parameters: {
-      query?: never
-      header?: never
+      query?: {
+        remember?: boolean
+        undo_token?: string | null
+        /** @deprecated */
+        expected_schema_version?: number | null
+      }
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         property_id: string
         database_id: string
@@ -34716,6 +34907,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          'X-Undo-Replay'?: string
+          'X-Undo-Token'?: string
           [name: string]: unknown
         }
         content: {
@@ -34915,8 +35108,14 @@ export interface operations {
   }
   restore_database_property: {
     parameters: {
-      query?: never
-      header?: never
+      query?: {
+        undo_token?: string | null
+        /** @deprecated */
+        expected_deleted_at?: string | null
+      }
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         property_id: string
         database_id: string
@@ -34928,6 +35127,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          'X-Undo-Replay'?: string
+          'X-Undo-Token'?: string
           [name: string]: unknown
         }
         content: {
@@ -35169,7 +35370,9 @@ export interface operations {
   bulk_restore_database_rows: {
     parameters: {
       query?: never
-      header?: never
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         database_id: string
       }
@@ -35222,7 +35425,9 @@ export interface operations {
   bulk_trash_database_rows: {
     parameters: {
       query?: never
-      header?: never
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         database_id: string
       }
@@ -35240,7 +35445,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['DatabaseBulkOutcome']
+          'application/json': components['schemas']['DatabaseBulkTrashOutcome']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -35328,7 +35533,9 @@ export interface operations {
   write_spreadsheet: {
     parameters: {
       query?: never
-      header?: never
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         database_id: string
       }
@@ -35346,7 +35553,9 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['SpreadsheetResult']
+          'application/json':
+            | components['schemas']['SpreadsheetHistoryResult']
+            | components['schemas']['SpreadsheetResult']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -35566,8 +35775,14 @@ export interface operations {
   }
   restore_database_view: {
     parameters: {
-      query?: never
-      header?: never
+      query?: {
+        undo_token?: string | null
+        /** @deprecated */
+        expected_deleted_at?: string | null
+      }
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         view_id: string
         database_id: string
@@ -35579,6 +35794,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          'X-Undo-Replay'?: string
+          'X-Undo-Token'?: string
           [name: string]: unknown
         }
         content: {
@@ -39130,6 +39347,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -39143,7 +39369,9 @@ export interface operations {
   }
   reset_unified_sidebar: {
     parameters: {
-      query?: never
+      query?: {
+        expected_updated_at?: string | null
+      }
       header?: never
       path?: never
       cookie?: never
@@ -39168,6 +39396,24 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }
@@ -42786,7 +43032,9 @@ export interface operations {
   move_page: {
     parameters: {
       query?: never
-      header?: never
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         page_id: string
       }
@@ -48131,7 +48379,9 @@ export interface operations {
   move_whiteboard: {
     parameters: {
       query?: never
-      header?: never
+      header?: {
+        'X-Undo-Replay'?: string | null
+      }
       path: {
         whiteboard_id: string
       }
@@ -50481,6 +50731,86 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_favourite: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FavouriteRestore']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FavouritesOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -50494,7 +50824,10 @@ export interface operations {
   }
   remove_favourite: {
     parameters: {
-      query?: never
+      query?: {
+        remember?: boolean
+        expected_favourite_id?: string | null
+      }
       header?: never
       path: {
         kind: 'project' | 'page' | 'whiteboard' | 'conversation'
@@ -50508,6 +50841,7 @@ export interface operations {
       /** @description Successful Response */
       204: {
         headers: {
+          'X-Undo-Token'?: string
           [name: string]: unknown
         }
         content?: never
@@ -50532,6 +50866,15 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -53032,6 +53375,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -53045,7 +53397,9 @@ export interface operations {
   }
   reset_sidebar_layout: {
     parameters: {
-      query?: never
+      query?: {
+        expected_updated_at?: string | null
+      }
       header?: never
       path: {
         workspace_id: string
@@ -53081,6 +53435,15 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

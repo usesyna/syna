@@ -319,6 +319,26 @@ async def lock_active_tenancy(
     return project is not None and project.trashed_at is None
 
 
+async def lock_membership(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, *, write: bool = False
+) -> None:
+    """Keep the actor's account and grants stable for a fresh access check.
+
+    Project membership writes also take a write lock on the workspace membership.
+    """
+    await session.execute(
+        select(User.id).where(User.id == principal.user_id).with_for_update(read=True)
+    )
+    await session.execute(
+        select(WorkspaceMember.id)
+        .where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == principal.user_id,
+        )
+        .with_for_update(read=not write, key_share=write)
+    )
+
+
 def _reachable_projects(stmt: Select, *, include_trashed_projects: bool = False) -> Select:
     """Join every membership that gives access to the projects it reaches."""
     stmt = (

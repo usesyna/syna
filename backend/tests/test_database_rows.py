@@ -4,15 +4,18 @@ import asyncio
 import time
 import tracemalloc
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import change_history, events
+from syna.crypto import decrypt, encrypt
 from syna.databases import compute
 from syna.databases import rows as rows_service
 from syna.events import Event
+from syna.pages.models import UndoCheckpoint
 
 from .conftest import World, wait_until_blocked
 from .database_support import (
@@ -1205,3 +1208,409 @@ async def test_spreadsheet_checks_clipboard_sources_from_other_databases(world: 
     refused = await world.editor.client.post(url, json=body)
     assert refused.status_code == 200, refused.text
     assert refused.json() == {"updated": [], "created": [], "skipped": [0, 1, 2]}
+
+
+async def test_spreadsheet_redo_and_undo_require_the_exact_row_revision(world: World) -> None:
+    editor = world.editor
+    database = await create_database(editor, world.general)
+    points = (await add_property(editor, database, "Points", "number"))["id"]
+    row = await create_row(editor, database, values={points: 1})
+    url = f"/databases/{database['id']}/rows/spreadsheet"
+
+    async def write(snapshot: dict, expected: int, value: int) -> dict:
+        response = await editor.client.post(
+            url,
+            json={
+                "cells": [
+                    {
+                        "row_id": row["id"],
+                        "property_id": points,
+                        "expected_version": snapshot["version"],
+                        "expected_history_revision": snapshot["history_revision"],
+                        "expected_value": expected,
+                        "value": value,
+                    }
+                ]
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    [edit] = (await write(row, 1, 2))["updated"]
+    [undo] = (await write(edit["row"], 2, 1))["updated"]
+    [redo] = (await write(undo["row"], 1, 2))["updated"]
+    assert redo["row"]["values"][points] == 2
+
+    # Page edits can change the row without changing its database version.
+    other = await world.owner.client.patch(
+        f"/pages/{row['id']}", json={"title": "Edited elsewhere"}
+    )
+    assert other.status_code == 200, other.text
+    assert (await write(redo["row"], 2, 1))["skipped"] == [0]
+    current = await get_row(editor, row)
+    assert current["title"] == "Edited elsewhere"
+    assert current["values"][points] == 2
+
+    # A newer row write still blocks replay when the edited cell's value is unchanged.
+    await update_row(world.owner, row, {}, icon="⭐")
+    assert (await write(current, 2, 1))["skipped"] == [0]
+    assert (await get_row(editor, row))["icon"] == "⭐"
+
+    current = await get_row(editor, row)
+    raised = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200, raised.text
+    refused = await write(current, 2, 1)
+    assert refused == {"updated": [], "created": [], "skipped": [0]}
+    assert (await get_row(world.owner, row))["values"][points] == 2
+
+
+async def test_trash_undo_only_restores_the_original_deletion(world: World) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    row = await create_row(actor, database)
+    url = f"/database-rows/{row['id']}"
+    trashed = await actor.client.delete(url)
+    assert trashed.status_code == 204
+    expected = {"expected_trashed_at": trashed.headers["X-Trashed-At"]}
+    assert (await actor.client.post(f"{url}/restore", params=expected)).status_code == 200
+    assert (await world.owner.client.delete(url)).status_code == 204
+    assert (await actor.client.post(f"{url}/restore", params=expected)).status_code == 404
+
+    prop = await add_property(actor, database, "Notes", "text")
+    url = f"/databases/{database['id']}/properties/{prop['id']}"
+    deleted = await actor.client.delete(url, params={"remember": True})
+    assert deleted.status_code == 200
+    expected = {"undo_token": deleted.headers["X-Undo-Token"]}
+    assert (await actor.client.post(f"{url}/restore", params=expected)).status_code == 200
+    assert (await world.owner.client.delete(url)).status_code == 200
+    assert (await actor.client.post(f"{url}/restore", params=expected)).status_code == 409
+
+
+async def test_board_drop_saves_the_cell_and_placement_together(world: World) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    points = (await add_property(actor, database, "Points", "number"))["id"]
+    row = await create_row(actor, database, values={points: 1})
+    next_row = await create_row(actor, database)
+    url = f"/databases/{database['id']}/rows/spreadsheet"
+    cell = {
+        "row_id": row["id"],
+        "property_id": points,
+        "expected_version": row["version"],
+        "expected_value": 1,
+        "value": 2,
+    }
+    invalid = await actor.client.post(
+        url, json={"cells": [cell], "placement": {"row_id": row["id"], "before_id": row["id"]}}
+    )
+    assert invalid.status_code == 422, invalid.text
+    assert (await get_row(actor, row))["values"][points] == 1
+
+    moved = await actor.client.post(
+        url,
+        json={"cells": [cell], "placement": {"row_id": row["id"], "after_id": next_row["id"]}},
+    )
+    assert moved.status_code == 200, moved.text
+    [saved] = moved.json()["updated"]
+    assert saved["previous"]["position"] == row["position"]
+    assert saved["row"]["position"] > next_row["position"]
+    assert saved["previous_values"] == {points: 1}
+    assert saved["row"]["values"][points] == 2
+
+
+async def test_row_trash_redo_replays_the_restored_branch_and_refuses_later_changes(
+    world: World,
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    row = await create_row(actor, database)
+    child_response = await actor.client.post(
+        f"/projects/{world.general}/pages", json={"title": "Child", "parent_id": row["id"]}
+    )
+    assert child_response.status_code == 201, child_response.text
+    child = child_response.json()
+    url = f"/database-rows/{row['id']}"
+    trashed = await actor.client.delete(url, params={"remember": True})
+    assert trashed.status_code == 204, trashed.text
+
+    async def restore(response):
+        restored = await actor.client.post(
+            f"{url}/restore",
+            params={
+                "expected_trashed_at": response.headers["X-Trashed-At"],
+                "undo_token": response.headers["X-Undo-Token"],
+            },
+        )
+        assert restored.status_code == 200, restored.text
+        return restored.headers["X-Undo-Token"]
+
+    redo = await restore(trashed)
+    trashed = await actor.client.delete(url, params={"undo_token": redo})
+    assert trashed.status_code == 204, trashed.text
+    redo = await restore(trashed)
+    changed = await actor.client.patch(f"/pages/{child['id']}", json={"title": "Edited child"})
+    assert changed.status_code == 200, changed.text
+    refused = await actor.client.delete(url, params={"undo_token": redo})
+    assert refused.status_code == 409, refused.text
+    assert (await get_row(actor, row))["trashed_at"] is None
+
+
+async def test_row_redo_refuses_a_schema_edit_in_a_nested_database(world: World) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    row = await create_row(actor, database)
+    nested = await actor.client.post(
+        f"/projects/{world.general}/databases", json={"title": "Nested", "parent_id": row["id"]}
+    )
+    assert nested.status_code == 201, nested.text
+    nested_database = nested.json()
+    url = f"/database-rows/{row['id']}"
+    deleted = await actor.client.delete(url, params={"remember": True})
+    assert deleted.status_code == 204, deleted.text
+    restored = await actor.client.post(
+        f"{url}/restore", params={"undo_token": deleted.headers["X-Undo-Token"]}
+    )
+    assert restored.status_code == 200, restored.text
+
+    prop = await add_property(world.owner, nested_database, "Collaborator notes", "text")
+    redo = await actor.client.delete(url, params={"undo_token": restored.headers["X-Undo-Token"]})
+    assert redo.status_code == 409, redo.text
+    assert redo.json()["detail"] == change_history.MESSAGE
+    saved = await actor.client.get(f"/databases/{nested_database['id']}")
+    assert saved.status_code == 200, saved.text
+    assert prop["id"] in {property_["id"] for property_ in saved.json()["properties"]}
+
+
+@pytest.mark.parametrize("intervening", ["none", "collaborator", "expired"])
+async def test_row_restore_keeps_adjacent_cell_history(
+    world: World, db: AsyncSession, intervening: str
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    prop = (await add_property(actor, database, "Notes", "text"))["id"]
+    row = await create_row(actor, database, values={prop: "Draft"})
+    url = f"/database-rows/{row['id']}"
+    spreadsheet = f"/databases/{database['id']}/rows/spreadsheet"
+
+    async def edit(current, value, expected_revision=None, undo_token=None, replay=None):
+        response = await actor.client.post(
+            spreadsheet,
+            headers={change_history.REPLAY_HEADER: replay} if replay else {},
+            json={
+                "remember": True,
+                "undo_tokens": {row["id"]: undo_token} if undo_token else None,
+                "cells": [
+                    {
+                        "row_id": row["id"],
+                        "property_id": prop,
+                        "value": value,
+                        "expected_value": current["values"][prop],
+                        "expected_version": current["version"],
+                        "expected_history_revision": expected_revision,
+                    }
+                ],
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    edited = await edit(row, "Ready")
+    after_edit = edited["updated"][0]["row"]
+    cell_token = edited["undo_tokens"][row["id"]]
+    if intervening == "expired":
+        receipt = change_history.Receipt.model_validate_json(decrypt(cell_token))
+        receipt.expires = datetime.now(UTC) - timedelta(seconds=1)
+        await db.execute(
+            update(UndoCheckpoint)
+            .where(UndoCheckpoint.id == receipt.checkpoint)
+            .values(expires_at=receipt.expires)
+        )
+        await db.commit()
+        cell_token = encrypt(receipt.model_dump_json())
+    if intervening == "collaborator":
+        changed = await world.owner.client.patch(
+            url, json={"base_version": after_edit["version"], "title": "Collaborator title"}
+        )
+        assert changed.status_code == 200, changed.text
+    trashed = await actor.client.delete(url, params={"remember": True})
+    assert trashed.status_code == 204, trashed.text
+    restored = await actor.client.post(
+        f"{url}/restore", params={"undo_token": trashed.headers["X-Undo-Token"]}
+    )
+    assert restored.status_code == 200, restored.text
+
+    undone = await edit(
+        restored.json(),
+        "Draft",
+        after_edit["history_revision"],
+        cell_token,
+        restored.headers[change_history.REPLAY_HEADER],
+    )
+    if intervening == "collaborator":
+        assert undone["skipped"] == [0]
+        saved = await get_row(actor, row)
+        assert saved["values"][prop] == "Ready"
+        assert saved["title"] == "Collaborator title"
+        return
+
+    [updated] = undone["updated"]
+    assert updated["row"]["values"][prop] == "Draft"
+    redone = await edit(updated["row"], "Ready", undo_token=undone["undo_tokens"][row["id"]])
+    assert redone["updated"][0]["row"]["values"][prop] == "Ready"
+    retrash = await actor.client.delete(
+        url,
+        params={"undo_token": restored.headers["X-Undo-Token"]},
+        headers={change_history.REPLAY_HEADER: redone["undo_replay"]},
+    )
+    assert retrash.status_code == 204, retrash.text
+
+
+@pytest.mark.parametrize("insert_card", [False, True])
+async def test_board_undo_restores_order_with_a_trashed_neighbour(
+    world: World, insert_card: bool
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    prop = (await add_property(actor, database, "Column", "text"))["id"]
+    rows = [
+        await create_row(actor, database, name, values={prop: "Ready"})
+        for name in (("A", "B", "C") if insert_card else ("A", "Card", "B", "C"))
+    ]
+    trashed_neighbour, last = rows[-2:]
+    card = (
+        await create_row(
+            actor, database, "Card", values={prop: "Ready"}, before_id=trashed_neighbour["id"]
+        )
+        if insert_card
+        else rows[1]
+    )
+    assert await titles(actor, database) == ["A", "Card", "B", "C"]
+    row_id = card["id"]
+    trash_url = f"/database-rows/{trashed_neighbour['id']}"
+    trashed = await actor.client.delete(trash_url, params={"remember": True})
+    assert trashed.status_code == 204, trashed.text
+
+    async def place(current, **neighbours):
+        response = await actor.client.post(
+            f"/databases/{database['id']}/rows/spreadsheet",
+            json={
+                "cells": [
+                    {
+                        "row_id": row_id,
+                        "property_id": prop,
+                        "expected_version": current["version"],
+                        "expected_value": "Ready",
+                        "value": "Ready",
+                    }
+                ],
+                "placement": {"row_id": row_id, **neighbours},
+            },
+        )
+        assert response.status_code == 200, response.text
+        [updated] = response.json()["updated"]
+        return updated
+
+    moved = await place(card, after_id=last["id"])
+    assert await titles(actor, database) == ["A", "C", "Card"]
+    saved_position = {"position_hint": moved["previous"]["position"]} if insert_card else {}
+    await place(moved["row"], **moved["previous_placement"], **saved_position)
+    restored = await actor.client.post(
+        f"{trash_url}/restore", params={"undo_token": trashed.headers["X-Undo-Token"]}
+    )
+    assert restored.status_code == 200, restored.text
+    assert await titles(actor, database) == ["A", "Card", "B", "C"]
+
+
+async def test_board_undo_places_card_between_neighbours_after_another_drop(world: World) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    prop = (await add_property(actor, database, "Column", "text"))["id"]
+    left, card, right, other, later = [
+        await create_row(actor, database, name, values={prop: "old"})
+        for name in ("Left", "Card", "Right", "Other", "Later")
+    ]
+    url = f"/databases/{database['id']}/rows/spreadsheet"
+
+    async def place(user, row, value, **neighbours):
+        result = await user.client.post(
+            url,
+            json={
+                "cells": [
+                    {
+                        "row_id": row["id"],
+                        "property_id": prop,
+                        "expected_version": row["version"],
+                        "expected_value": row["values"][prop],
+                        "value": value,
+                    }
+                ],
+                "placement": {"row_id": row["id"], **neighbours},
+            },
+        )
+        assert result.status_code == 200, result.text
+        [saved] = result.json()["updated"]
+        return saved
+
+    moved = await place(actor, card, "new", after_id=later["id"])
+    anchors = moved["previous_placement"]
+    assert anchors == {"after_id": left["id"], "before_id": right["id"]}
+    occupied = (await place(world.owner, other, "old", before_id=right["id"]))["row"]
+    assert occupied["position"] == card["position"]
+
+    undone = (await place(actor, moved["row"], "old", **anchors))["row"]
+    assert occupied["position"] < undone["position"] < right["position"]
+    dropped = (await place(actor, later, "old", before_id=undone["id"]))["row"]
+    assert occupied["position"] < dropped["position"] < undone["position"]
+
+
+async def test_board_placement_ignores_a_hidden_cards_trash_state(world: World) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    prop = (await add_property(actor, database, "Column", "text"))["id"]
+    left = await create_row(actor, database, "Left")
+    hidden = await create_row(world.owner, database, "Hidden", level_rank=20)
+    right = await create_row(actor, database, "Right")
+    card = await create_row(actor, database, "Card", values={prop: "Ready"})
+    assert await titles(actor, database) == ["Left", "Right", "Card"]
+
+    async def place(row, *, token=None, **placement):
+        response = await actor.client.post(
+            f"/databases/{database['id']}/rows/spreadsheet",
+            json={
+                "remember": True,
+                "undo_tokens": {row["id"]: token} if token else None,
+                "cells": [
+                    {
+                        "row_id": row["id"],
+                        "property_id": prop,
+                        "expected_version": row["version"],
+                        "expected_value": "Ready",
+                        "value": "Ready",
+                    }
+                ],
+                "placement": {"row_id": row["id"], **placement},
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    live = (await place(card, after_id=left["id"]))["updated"][0]["row"]
+    hidden_url = f"/database-rows/{hidden['id']}"
+    trashed = await world.owner.client.delete(hidden_url)
+    assert trashed.status_code == 204, trashed.text
+    in_trash = (await place(live, after_id=left["id"]))["updated"][0]["row"]
+    assert live["position"] == in_trash["position"] == 1.5
+
+    moved = await place(in_trash, after_id=right["id"])
+    [updated] = moved["updated"]
+    anchors = updated["previous_placement"]
+    assert anchors == {"after_id": left["id"], "before_id": right["id"]}
+    await place(
+        updated["row"],
+        token=moved["undo_tokens"][card["id"]],
+        position_hint=updated["previous"]["position"],
+        **anchors,
+    )
+    restored = await world.owner.client.post(f"{hidden_url}/restore")
+    assert restored.status_code == 200, restored.text
+    assert await titles(world.owner, database) == ["Left", "Card", "Hidden", "Right"]

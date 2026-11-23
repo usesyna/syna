@@ -4,9 +4,10 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
+import { useActiveHistoryWorkspace } from '@/lib/historyOwner'
 import { databaseKeys } from './api'
 import type { Database, Property, Row, View } from './model/types'
-import { clearOffer, OFFER_MS, offerTime, offerUndo, settleOffer, takeOffer } from './undoOffer'
+import { clearOffer, offerTime, offerUndo, settleOffer, takeOffer } from './undoOffer'
 
 // The API client keeps the fetch it was made with: replace it before anything is imported.
 const fetchMock = vi.hoisted(() => {
@@ -49,15 +50,12 @@ describe('the offer of the last undo', () => {
     expect(second).toHaveBeenCalledTimes(1)
   })
 
-  it('is gone once the toast button was used or the toast is over', () => {
-    vi.useFakeTimers()
+  it('is gone when its toast closes', () => {
     const used = vi.fn()
     offerUndo('db', used, vi.fn())
     settleOffer(used)
     expect(takeOffer('db')).toBe(false)
 
-    offerUndo('db', vi.fn(), vi.fn())
-    vi.advanceTimersByTime(OFFER_MS + 1)
     expect(offerTime('db')).toBeNull()
   })
 })
@@ -170,17 +168,17 @@ describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
     const calls: string[] = []
     fetchMock.mockImplementation(async (request) => {
       calls.push(`${request.method} ${new URL(request.url).pathname}`)
-      return answer({})
+      return answer({ trashed_at: { a: '2026-11-21T12:00:00Z', b: '2026-11-21T12:00:01Z' } })
     })
     const { result } = setup()
     await act(async () => {
       await result.current.trashRows([row('a', 'One'), row('b', 'Two')])
     })
     expect(calls).toEqual(['POST /api/v1/databases/db/rows/bulk-trash'])
-    expect(offerTime('db')).not.toBeNull()
+    expect(result.current.historyAction('undo')).not.toBeNull()
 
     await act(async () => {
-      takeOffer('db')
+      await result.current.replayHistory('undo')
     })
     await vi.waitFor(() => expect(calls).toContain('POST /api/v1/databases/db/rows/bulk-restore'))
   })
@@ -189,7 +187,9 @@ describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
     const calls: string[] = []
     fetchMock.mockImplementation(async (request) => {
       calls.push(`${request.method} ${new URL(request.url).pathname}`)
-      if (request.method === 'DELETE') return answer(null, 204)
+      if (request.method === 'DELETE')
+        return Response.json(property('p1', 'Notes'), { headers: { 'X-Undo-Token': 'restore' } })
+      expect(new URL(request.url).searchParams.get('undo_token')).toBe('restore')
       return answer(property('p1', 'Notes'))
     })
     const { result } = setup()
@@ -197,7 +197,7 @@ describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
       await result.current.deleteProperty(property('p1', 'Notes'))
     })
     await act(async () => {
-      takeOffer('db')
+      await result.current.replayHistory('undo')
     })
     await vi.waitFor(() =>
       expect(calls).toContain('POST /api/v1/databases/db/properties/p1/restore'),
@@ -214,18 +214,27 @@ describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
       fetchMock.mockResolvedValue(answer(prop))
       const { result } = setup(undefined, client)
       await act(async () => {
-        if (action === 'restore') await result.current.restoreProperty(prop)
+        if (action === 'restore') await result.current.restoreProperty(prop, 'restore')
         else await result.current.addProperty({ name: prop.name, type: prop.type })
       })
       expect(client.getQueryState(key)?.isInvalidated).toBe(true)
     },
   )
 
-  it('dismisses the toast with its Undo button', async () => {
-    fetchMock.mockImplementation(async () => answer({}))
+  it('dismisses the toast when the keyboard uses its Undo action', async () => {
+    fetchMock.mockImplementation(async (request) =>
+      request.method === 'DELETE'
+        ? new Response(null, { status: 204, headers: { 'X-Trashed-At': '2026-11-21T12:00:00Z' } })
+        : answer({}),
+    )
     function Probe() {
       const actions = useDatabaseActions(database([]))
-      return <button onClick={() => void actions.trashRows([row('a', 'One')])}>trash</button>
+      return (
+        <>
+          <button onClick={() => void actions.trashRows([row('a', 'One')])}>trash</button>
+          <button onClick={() => void actions.replayHistory('undo')}>shortcut</button>
+        </>
+      )
     }
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -239,8 +248,313 @@ describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
     })
     expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument()
     await act(async () => {
-      takeOffer('db')
+      screen.getByText('shortcut').click()
     })
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 })
+
+it('records a property edit once and shares undo and redo with another view', async () => {
+  const prop = property('p1', 'Notes')
+  const db = database([prop])
+  const first = setup(db)
+  const second = setup(db, first.client)
+  let current = {
+    ...row('a', 'One'),
+    database_id: db.id,
+    values: { p1: 'before' },
+    version: 1,
+    updated_at: '2026-11-21T12:00:01Z',
+    level_rank: 10,
+    position: 1,
+    history_revision: '1',
+    trashed_at: null,
+  }
+  const writes: Record<string, unknown>[] = []
+  fetchMock.mockImplementation(async (request) => {
+    if (request.method === 'GET') return answer(current)
+    const { cells } = await request.json()
+    const cell = cells[0]!
+    writes.push(cell)
+    const previous = {
+      version: current.version,
+      updated_at: current.updated_at,
+      level_rank: 10,
+      position: 1,
+    }
+    const previous_values = current.values
+    const previous_history_revision = current.history_revision
+    current = {
+      ...current,
+      version: current.version + 1,
+      history_revision: String(current.version + 1),
+      values: { p1: cell.value },
+    }
+    return answer({
+      updated: [{ row: current, previous, previous_history_revision, previous_values }],
+      skipped: [],
+      created: [],
+    })
+  })
+
+  await act(async () => {
+    await first.result.current.editCell(current, prop, 'after')
+  })
+  await act(async () => {
+    await second.result.current.replayHistory('undo')
+  })
+  expect(current.values.p1).toBe('before')
+  expect(writes[1]).toMatchObject({ expected_history_revision: '2', expected_value: 'after' })
+  await act(async () => {
+    await second.result.current.replayHistory('redo')
+  })
+  expect(current.values.p1).toBe('after')
+  expect(writes[2]).toMatchObject({ expected_history_revision: '3', expected_value: 'before' })
+
+  // Another person edits a different part of the row.
+  current = { ...current, version: current.version + 1, history_revision: 'other edit' }
+  await act(async () => {
+    await first.result.current.replayHistory('undo')
+  })
+  expect(writes).toHaveLength(3)
+  expect(current.values.p1).toBe('after')
+})
+
+const revision = (row: Row) => ({
+  version: row.version,
+  updated_at: row.updated_at,
+  level_rank: row.level_rank,
+  position: row.position,
+})
+
+function editableRow(values: Row['values']): Row & { history_revision: string } {
+  return {
+    ...row('a', 'One'),
+    database_id: 'db',
+    values,
+    version: 1,
+    updated_at: '2026-11-21T12:00:01Z',
+    level_rank: 10,
+    position: 1,
+    history_revision: '1',
+    trashed_at: null,
+  }
+}
+
+it.each(['account', 'workspace'] as const)(
+  'discards data from an Undo started before the %s changed',
+  async (scope) => {
+    const prop = property('p1', 'Notes')
+    const db = { ...database([prop]), workspace_id: 'one' }
+    const client = new QueryClient()
+    client.setQueryData(['me'], { user: { id: 'alice' } })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <Toaster>{children}</Toaster>
+      </QueryClientProvider>
+    )
+    const { result, rerender } = renderHook(
+      ({ workspace }) => {
+        useActiveHistoryWorkspace(workspace)
+        return useDatabaseActions(db)
+      },
+      { initialProps: { workspace: 'one' }, wrapper },
+    )
+    const initial = editableRow({ p1: 'before' })
+    const edited = { ...initial, version: 2, history_revision: '2', values: { p1: 'after' } }
+    let respond!: (value: Response) => void
+    const response = new Promise<Response>((resolve) => {
+      respond = resolve
+    })
+    fetchMock
+      .mockResolvedValueOnce(
+        answer({
+          updated: [
+            {
+              row: edited,
+              previous: revision(initial),
+              previous_history_revision: initial.history_revision,
+              previous_values: initial.values,
+            },
+          ],
+          skipped: [],
+          created: [],
+        }),
+      )
+      .mockResolvedValueOnce(answer(edited))
+      .mockReturnValueOnce(response)
+    await act(async () => {
+      await result.current.editCell(initial, prop, 'after')
+    })
+    let undo!: Promise<void>
+    act(() => {
+      undo = result.current.replayHistory('undo')
+    })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    const cached = { ...edited, values: { p1: 'visible to the new owner' } }
+    const key = databaseKeys.row(edited.id)
+    await act(async () => {
+      if (scope === 'account') client.setQueryData(['me'], { user: { id: 'bob' } })
+      else rerender({ workspace: 'two' })
+      client.setQueryData(key, cached)
+    })
+
+    await act(async () => {
+      respond(
+        answer({
+          updated: [
+            {
+              row: {
+                ...edited,
+                version: 3,
+                history_revision: '3',
+                values: { p1: 'before', relation: [{ title: 'Alice only' }] },
+              },
+              previous: revision(edited),
+              previous_history_revision: edited.history_revision,
+              previous_values: edited.values,
+            },
+          ],
+          skipped: [],
+          created: [],
+        }),
+      )
+      await undo
+    })
+    expect(client.getQueryData(key)).toEqual(cached)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+  },
+)
+
+it('replays a board card placement with the cell value in both directions', async () => {
+  const prop = property('p1', 'Column')
+  const { result } = setup(database([prop]))
+  const original = editableRow({ p1: 'first column' })
+  let current = original
+  const placements: unknown[] = []
+  fetchMock.mockImplementation(async (request) => {
+    if (request.method === 'GET') return answer(current)
+    const { placement, cells } = await request.json()
+    placements.push(placement)
+    const previous = revision(current)
+    const previous_values = current.values
+    const previous_history_revision = current.history_revision
+    const previous_placement =
+      current.position === 1 ? { before_id: 'next' } : { after_id: 'other' }
+    current = {
+      ...current,
+      version: current.version + 1,
+      values: { p1: cells[0].value },
+      position: placement.before_id ? 1.5 : 7,
+      history_revision: String(current.version + 1),
+    }
+    return answer({
+      updated: [
+        { row: current, previous, previous_values, previous_history_revision, previous_placement },
+      ],
+      skipped: [],
+      created: [],
+    })
+  })
+
+  await act(async () => {
+    await result.current.editCell(original, prop, 'second column', {
+      after_id: 'other',
+      before_id: null,
+    })
+  })
+  await act(async () => {
+    await result.current.replayHistory('undo')
+  })
+  expect(current).toMatchObject({ position: 1.5, values: { p1: 'first column' } })
+  await act(async () => {
+    await result.current.replayHistory('redo')
+  })
+  expect(current).toMatchObject({ position: 7, values: { p1: 'second column' } })
+  expect(placements).toEqual([
+    { row_id: 'a', after_id: 'other', before_id: null },
+    { row_id: 'a', before_id: 'next', position_hint: 1 },
+    { row_id: 'a', after_id: 'other', position_hint: 7 },
+  ])
+})
+
+it('serializes quick date edits with the revision returned by the previous write', async () => {
+  const prop = { ...property('due', 'Due'), type: 'date' as const }
+  const initial = editableRow({ due: { start: '2026-11-22', end: null } })
+  const withEnd = { start: '2026-11-22', end: '2026-11-23' }
+  const withTime = { start: '2026-11-22T09:00:00Z', end: '2026-11-23T09:00:00Z' }
+  let current = initial
+  const writes: unknown[] = []
+  let resolveFirst!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    resolveFirst = resolve
+  })
+  fetchMock.mockImplementation(async (request) => {
+    const { cells } = await request.json()
+    const cell = cells[0]
+    writes.push(cell)
+    if (writes.length === 1) await waiting
+    if (cell.expected_version !== current.version)
+      return answer({ updated: [], skipped: [0], created: [] })
+    const previous = revision(current)
+    const previous_values = current.values
+    current = { ...current, version: current.version + 1, values: { due: cell.value } }
+    return answer({
+      updated: [{ row: current, previous, previous_values }],
+      skipped: [],
+      created: [],
+    })
+  })
+
+  const { result } = setup(database([prop]))
+  await act(async () => {
+    const first = result.current.editCell(initial, prop, withEnd)
+    const second = result.current.editCell(initial, prop, withTime)
+    await vi.waitFor(() => expect(writes).toHaveLength(1))
+    resolveFirst()
+    await Promise.all([first, second])
+  })
+  expect(writes[1]).toMatchObject({ expected_version: 2, expected_value: withEnd })
+  expect(current.values.due).toEqual(withTime)
+})
+
+it.each(['property', 'view', 'row'] as const)(
+  'records Redo after restoring a deleted %s',
+  async (kind) => {
+    const timestamp = '2026-11-21T12:00:00Z'
+    const prop = property('p1', 'Notes')
+    const view = { id: 'view', name: 'Table', position: 0, updated_at: timestamp } as View
+    const { result } = setup()
+    const calls: Request[] = []
+    fetchMock.mockImplementation(async (request) => {
+      calls.push(request)
+      if (kind === 'property') {
+        return Response.json(prop, {
+          headers: { 'X-Undo-Token': request.method === 'DELETE' ? 'undo' : 'redo' },
+        })
+      }
+      if (request.method === 'DELETE')
+        return new Response(null, {
+          status: 204,
+          headers: { 'X-Trashed-At': timestamp, 'X-Undo-Token': 'undo' },
+        })
+      return new Response(JSON.stringify(kind === 'view' ? view : editableRow({})), {
+        headers: { 'Content-Type': 'application/json', 'X-Undo-Token': 'redo' },
+      })
+    })
+
+    await act(async () => {
+      if (kind === 'property') await result.current.deleteProperty(prop)
+      if (kind === 'view') await result.current.deleteView(view)
+      if (kind === 'row') await result.current.trashRows([editableRow({})])
+      await result.current.replayHistory('undo')
+    })
+    await vi.waitFor(() => expect(result.current.historyAction('redo')).not.toBeNull())
+    await act(async () => {
+      await result.current.replayHistory('redo')
+    })
+    expect(calls.map((request) => request.method)).toEqual(['DELETE', 'POST', 'DELETE'])
+    const guard = new URL(calls[2]!.url).searchParams
+    expect(guard.get('undo_token')).toBe('redo')
+  },
+)

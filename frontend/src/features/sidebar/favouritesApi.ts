@@ -2,11 +2,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Query, QueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useToast } from '@/lib/toast'
+import { guardHistoryAccount, guardHistoryResponse, historyOwnerKey } from '@/lib/historyOwner'
+import type { ReplayAction } from '@/features/databases/undoOffer'
 import { favouriteKey, inOrder, isFavourite, refOf, withAdded, withRemoved } from './favourites'
 import type { Favourite, FavouriteRef } from './favourites'
+import { useSidebarUndo } from './undo'
 
 export const favouriteKeys = {
   list: (workspaceId: string) => ['favourites', workspaceId] as const,
@@ -99,10 +102,26 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
   const { t } = useTranslation('sidebar')
   const queryClient = useQueryClient()
   const notify = useToast()
+  const offerUndo = useSidebarUndo()
   const query = useFavourites(workspaceId)
   const list = query.data
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const before = useRef<Favourite[] | null>(null)
+  const orders = useRef(
+    new Map<
+      string,
+      {
+        confirmed: Favourite[]
+        sequence: number
+        tail: Promise<void>
+        cancelPending?: () => void
+        flush?: () => void
+      }
+    >(),
+  )
+  const scope = historyOwnerKey(queryClient, workspaceId)
+  useEffect(() => {
+    const lanes = orders.current
+    return () => lanes.get(scope)?.flush?.()
+  }, [scope, workspaceId])
 
   const failed = useCallback(
     (title: string, error: unknown) =>
@@ -123,11 +142,17 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
   )
 
   const saveOrder = useCallback(
-    (keys: string[]) =>
+    (keys: string[], expected: Favourite[]) =>
       unwrap(
         api.PUT('/api/v1/workspaces/{workspace_id}/favourites/order', {
           params: { path: { workspace_id: workspaceId! } },
-          body: { items: keys.map(refOf) },
+          body: {
+            items: keys.map(refOf),
+            expected_items: expected.map((item) => ({
+              ...refOf(favouriteKey(item)),
+              favourite_id: item.favourite_id!,
+            })),
+          },
         }),
       ),
     [workspaceId],
@@ -136,41 +161,86 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
   const reorder = useCallback(
     (keys: string[]) => {
       if (!workspaceId) return
+      const isCurrent = guardHistoryResponse(queryClient)
+      const sameAccount = guardHistoryAccount(queryClient)
       const key = favouriteKeys.list(workspaceId)
       const current = queryClient.getQueryData<Favourite[]>(key) ?? []
-      before.current ??= current
+      const lane = orders.current.get(scope) ?? {
+        confirmed: current,
+        sequence: 0,
+        tail: Promise.resolve(),
+        cancelPending: undefined,
+        flush: undefined,
+      }
+      orders.current.set(scope, lane)
+      const sequence = ++lane.sequence
+      lane.cancelPending?.()
       void queryClient.cancelQueries({ queryKey: key })
       queryClient.setQueryData<Favourite[]>(key, inOrder(current, keys))
-      if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(() => {
-        timer.current = null
-        const restore = before.current ?? current
-        before.current = null
-        // A refetch can replace the optimistic cache before the debounce ends.
-        saveOrder(keys).then(
-          (saved) => {
-            // Newer moves are waiting: they win over this answer.
-            if (!timer.current) queryClient.setQueryData<Favourite[]>(key, saved.items)
-          },
-          (error: unknown) => {
-            queryClient.setQueryData<Favourite[]>(key, restore)
-            failed(t('favourites.moveFailed'), error)
-          },
-        )
-      }, SAVE_DELAY)
+
+      const replay =
+        (wanted: string[], expected: Favourite[]): ReplayAction =>
+        async () => {
+          if (orders.current.has(scope)) return false
+          const isCurrent = guardHistoryResponse(queryClient)
+          try {
+            const saved = await saveOrder(wanted, expected)
+            if (!sameAccount()) return false
+            queryClient.setQueryData<Favourite[]>(key, saved.items)
+            return isCurrent() ? replay(expected.map(favouriteKey), saved.items) : false
+          } finally {
+            if (sameAccount()) void queryClient.invalidateQueries({ queryKey: key })
+          }
+        }
+
+      const persist = () => {
+        lane.cancelPending = lane.flush = undefined
+        lane.tail = lane.tail.then(async () => {
+          if (sequence !== lane.sequence) return
+          const before = lane.confirmed
+          try {
+            if (!sameAccount()) return
+            const saved = await saveOrder(keys, before)
+            if (!sameAccount()) return
+            lane.confirmed = saved.items
+            if (sequence === lane.sequence && isCurrent())
+              offerUndo({ title: t('toast.moved') }, replay(before.map(favouriteKey), saved.items))
+          } catch (error) {
+            if (sameAccount() && sequence === lane.sequence) {
+              if (isApiError(error, 409)) void queryClient.invalidateQueries({ queryKey: key })
+              failed(t('favourites.moveFailed'), error)
+            }
+          } finally {
+            if (sequence === lane.sequence) {
+              if (sameAccount()) queryClient.setQueryData(key, lane.confirmed)
+              orders.current.delete(scope)
+            }
+          }
+        })
+      }
+      const timer = setTimeout(persist, SAVE_DELAY)
+      lane.cancelPending = () => clearTimeout(timer)
+      lane.flush = () => {
+        clearTimeout(timer)
+        persist()
+      }
     },
-    [workspaceId, queryClient, saveOrder, failed, t],
+    [workspaceId, queryClient, scope, saveOrder, failed, offerUndo, t],
   )
 
   const add = useCallback(
     (ref: FavouriteRef, name: string) => {
       if (!workspaceId) return
+      const isCurrent = guardHistoryResponse(queryClient)
       post(ref).then(
         (item) => {
+          if (!isCurrent()) return
           setList(queryClient, workspaceId, (current) => withAdded(current, item))
           notify({ title: t('favourites.added', { name }) })
         },
-        (error: unknown) => failed(t('favourites.addFailed', { name }), error),
+        (error: unknown) => {
+          if (isCurrent()) failed(t('favourites.addFailed', { name }), error)
+        },
       )
     },
     [workspaceId, post, queryClient, notify, failed, t],
@@ -180,39 +250,52 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
     (ref: FavouriteRef, name: string) => {
       if (!workspaceId) return
       const key = favouriteKeys.list(workspaceId)
-      const previous = queryClient.getQueryData<Favourite[]>(key) ?? []
-      const undo = () =>
-        post(ref).then(
-          (item) => {
-            // Back at its place, not at the end.
-            const order = previous.map(favouriteKey)
-            setList(queryClient, workspaceId, (current) => inOrder(withAdded(current, item), order))
-            void saveOrder(order)
+      const removeItem = async (expected?: string): Promise<ReplayAction | void> => {
+        const isCurrent = guardHistoryResponse(queryClient)
+        const request = api.DELETE(
+          '/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}',
+          {
+            params: {
+              path: { workspace_id: workspaceId, kind: ref.kind, target_id: ref.target_id },
+              query: { remember: true, expected_favourite_id: expected },
+            },
           },
-          (error: unknown) => failed(t('favourites.addFailed', { name }), error),
         )
-      unwrap(
-        api.DELETE('/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}', {
-          // Not a spread of the favourite: its own workspace_id (null for one of this
-          // workspace) would take the place of the workspace in the path.
-          params: {
-            path: { workspace_id: workspaceId, kind: ref.kind, target_id: ref.target_id },
-          },
-        }),
-      ).then(
-        () => {
-          // The sidebar reloads its projection after a cache write. Wait for the delete to commit.
-          void queryClient.cancelQueries({ queryKey: key })
-          setList(queryClient, workspaceId, (current) => withRemoved(current, ref))
-          notify({
-            title: t('favourites.removed', { name }),
-            action: { label: t('toast.undo'), onClick: () => void undo() },
-          })
+        await unwrap(request)
+        const token = (await request).response.headers.get('X-Undo-Token')
+        if (!isCurrent()) return
+        void queryClient.cancelQueries({ queryKey: key })
+        setList(queryClient, workspaceId, (current) => withRemoved(current, ref))
+        if (!token) return
+        return async () => {
+          const isCurrent = guardHistoryResponse(queryClient)
+          const saved = await unwrap(
+            api.POST('/api/v1/workspaces/{workspace_id}/favourites/restore', {
+              params: { path: { workspace_id: workspaceId } },
+              body: { undo_token: token },
+            }),
+          )
+          if (!isCurrent()) return false
+          queryClient.setQueryData<Favourite[]>(key, saved.items)
+          const restored = saved.items.find((item) => favouriteKey(item) === favouriteKey(ref))
+          const identity = restored?.favourite_id
+          if (identity) return () => removeItem(identity)
+        }
+      }
+      const isCurrent = guardHistoryResponse(queryClient)
+      void removeItem().then(
+        (undo) => {
+          if (!isCurrent()) return
+          const message = { title: t('favourites.removed', { name }) }
+          if (undo) offerUndo(message, undo)
+          else notify(message)
         },
-        (error: unknown) => failed(t('favourites.removeFailed', { name }), error),
+        (error: unknown) => {
+          if (isCurrent()) failed(t('favourites.removeFailed', { name }), error)
+        },
       )
     },
-    [workspaceId, queryClient, post, saveOrder, notify, failed, t],
+    [workspaceId, queryClient, notify, failed, offerUndo, t],
   )
 
   return useMemo(

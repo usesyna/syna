@@ -35,18 +35,27 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import change_history, events, permissions
 from syna.databases import calculations, query
-from syna.databases.access import DatabaseAccess, conflict, load_database, not_found
+from syna.databases.access import (
+    DatabaseAccess,
+    conflict,
+    load_database,
+    not_found,
+    recheck_schema_edit,
+)
 from syna.databases.charts import clean_chart
 from syna.databases.models import (
     DETACHED_VIEW_OPTIONS,
+    Database,
     DatabaseForm,
     DatabaseView,
     DatabaseViewLayout,
 )
 from syna.databases.properties import PropertyType, Schema, invalid
 from syna.errors import ApiError
+from syna.pages import service as pages
+from syna.pages.models import Page
 from syna.workspaces.models import Role
 
 T = PropertyType
@@ -649,9 +658,39 @@ async def move_view(
     await session.flush()
 
 
-async def delete_view(session: AsyncSession, found: DatabaseAccess, view: DatabaseView) -> None:
+async def view_history_state(
+    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID
+) -> change_history.Snapshot:
+    await session.execute(select(Page.id).where(Page.id == found.id).with_for_update(read=True))
+    return await change_history.snapshot(
+        session,
+        change_history.revisions(Page, Page.id == found.id),
+        change_history.revisions(Database, Database.id == found.id),
+        change_history.revisions(DatabaseView, DatabaseView.id == view_id),
+        change_history.revisions(DatabaseForm, DatabaseForm.id == view_id),
+    )
+
+
+async def delete_view(
+    session: AsyncSession,
+    found: DatabaseAccess,
+    view: DatabaseView,
+    *,
+    replay: change_history.Replay | None = None,
+    undo_token: str | None = None,
+) -> datetime:
     permissions.ensure_role(found.access, Role.EDITOR)
+    if replay is not None:
+        await pages.lock_for_content(session, found.page_access)
     await load_database(session, found.id, for_update=True)
+    if replay is not None:
+        found = await recheck_schema_edit(session, found)
+        action = await replay.start(
+            await view_history_state(session, found, view.id),
+            "view.delete",
+            str(view.id),
+            undo_token,
+        )
     view = await get_view(session, found, view.id, for_update=True)
     count = await session.scalar(
         select(func.count()).where(
@@ -659,6 +698,8 @@ async def delete_view(session: AsyncSession, found: DatabaseAccess, view: Databa
         )
     )
     if (count or 0) <= 1:
+        if undo_token is not None:
+            raise change_history.changed()
         raise conflict("A database keeps at least one view")
     await _record(session, found, "database_view.delete", view, audit=True)
     view.deleted_at = datetime.now(UTC)
@@ -670,15 +711,38 @@ async def delete_view(session: AsyncSession, found: DatabaseAccess, view: Databa
         form.confirmed_by_id = None
     view.filter_revision += 1
     await session.flush()
+    if replay is not None:
+        replay.finish(
+            action, await view_history_state(session, found, view.id), "view.restore", str(view.id)
+        )
+    return view.deleted_at
 
 
 async def restore_view(
-    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID
+    session: AsyncSession,
+    found: DatabaseAccess,
+    view_id: uuid.UUID,
+    *,
+    replay: change_history.Replay | None = None,
+    undo_token: str | None = None,
 ) -> DatabaseView:
     permissions.ensure_role(found.access, Role.EDITOR)
+    await pages.lock_for_content(session, found.page_access)
     await load_database(session, found.id, for_update=True)
+    found = await recheck_schema_edit(session, found)
+    if replay is not None:
+        action = await replay.start(
+            await view_history_state(session, found, view_id),
+            "view.restore",
+            str(view_id),
+            undo_token,
+        )
     view = await get_view(session, found, view_id, for_update=True, deleted=True)
     view.deleted_at = None
     await session.flush()
     await _record(session, found, "database_view.restore", view, audit=True)
+    if replay is not None:
+        replay.finish(
+            action, await view_history_state(session, found, view_id), "view.delete", str(view_id)
+        )
     return view

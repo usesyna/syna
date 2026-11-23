@@ -53,12 +53,15 @@ from syna.audiences.models import AudienceMember
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
+from syna.change_history import changed as history_changed
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import dependencies, display, document, verification
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent, PageRevisionKind
+from syna.pages.move_history import Location, MoveHistory, siblings
+from syna.pages.move_history import changed as move_history_changed
 from syna.pages.schemas import (
     PageAudienceMember,
     PageBreadcrumb,
@@ -497,6 +500,7 @@ async def _relock(
     *,
     in_trash: bool | None,
     project_ids: tuple[uuid.UUID, ...] = (),
+    lock_grants: bool = False,
 ) -> PageAccess:
     """Lock the tree, then check the caller's access again against the page as it is now.
 
@@ -504,6 +508,8 @@ async def _relock(
     change may have raised, moved or trashed the page in the meantime.
     """
     await _lock_tree(session, found.page, *project_ids)
+    if lock_grants:
+        await permissions.lock_membership(session, found.principal, found.page.workspace_id)
     return await get_page(session, found.principal, found.page.id, minimum, in_trash=in_trash)
 
 
@@ -615,6 +621,19 @@ async def _detach_outside(
         await session.execute(whiteboards.values(parent_page_id=page.parent_id))
 
 
+async def _has_outside_children(
+    session: AsyncSession, ids: list[uuid.UUID], boards: list[uuid.UUID]
+) -> bool:
+    return bool(
+        await session.scalar(
+            select(
+                exists().where(Page.parent_id.in_(ids), Page.id.not_in(ids))
+                | exists().where(Whiteboard.parent_page_id.in_(ids), Whiteboard.id.not_in(boards))
+            )
+        )
+    )
+
+
 def _with_boards(payload: dict[str, Any], whiteboard_ids: list[uuid.UUID]) -> dict[str, Any]:
     """An event payload, with the whiteboards the change carried along when there are any."""
     return {**payload, "whiteboard_ids": whiteboard_ids} if whiteboard_ids else payload
@@ -691,25 +710,11 @@ async def place(
     Under a page, sub-pages and whiteboards share one order. At the root of the
     project only pages are ordered: whiteboards there are not in the tree.
     """
-    pages = select(
-        Page.id.label("id"), Page.position.label("position"), literal(True).label("page")
-    )
-    pages = pages.where(
-        Page.project_id == project_id, Page.parent_id.is_not_distinct_from(parent_id)
-    )
-    siblings_query = pages
-    if parent_id is not None:
-        boards = select(
-            Whiteboard.id.label("id"), Whiteboard.position.label("position"), literal(False)
-        ).where(Whiteboard.project_id == project_id, Whiteboard.parent_page_id == parent_id)
-        siblings_query = pages.union_all(boards)
-    rows = (await session.execute(siblings_query)).all()
-    is_page = {row.id: row.page for row in rows}
-    siblings = [
-        row.id for row in sorted(rows, key=lambda row: (row.position, row.id)) if row.id != child_id
-    ]
-    siblings.insert(siblings.index(before_id) if before_id else len(siblings), child_id)
-    numbered = [{"id": sibling, "position": position} for position, sibling in enumerate(siblings)]
+    rows = await siblings(session, project_id, parent_id)
+    is_page = {id_: page for id_, _, page in rows}
+    order = [id_ for id_, _, _ in rows if id_ != child_id]
+    order.insert(order.index(before_id) if before_id else len(order), child_id)
+    numbered = [{"id": sibling, "position": position} for position, sibling in enumerate(order)]
     page_rows = [row for row in numbered if is_page.get(row["id"], True)]
     board_rows = [row for row in numbered if not is_page.get(row["id"], True)]
     if page_rows:
@@ -1133,6 +1138,7 @@ async def move_page(
     before_id: uuid.UUID | None,
     dry_run: bool = False,
     confirm_widening: bool = False,
+    history: MoveHistory | None = None,
 ) -> tuple[list[uuid.UUID], ContentMoveChange | None]:
     """Move a page with its subtree, or reorder it among its siblings.
 
@@ -1144,15 +1150,30 @@ async def move_page(
     who reads the subtree needs ``confirm_widening`` and a person at a browser
     (``ensure_widening_confirmed``), so neither tokens nor background work make one.
     """
+    receipt = history.receipt if history else None
+    if receipt is not None:
+        project_id, parent_id, before_id = (
+            receipt.origin.project_id,
+            receipt.origin.parent_id,
+            receipt.origin.before_id,
+        )
+        confirm_widening = False
     target_project = project_id or found.page.project_id
     found = await _relock(
-        session, found, Role.EDITOR, in_trash=False, project_ids=(target_project,)
+        session,
+        found,
+        Role.EDITOR,
+        in_trash=False,
+        project_ids=(target_project,),
+        lock_grants=history is not None,
     )
     page = found.page
-    await _lock_boards(session, page.id)
     if page.kind is PageKind.ROW:
         raise _conflict("A row stays in its database: change its position there")
     origin = {"project_id": page.project_id, "parent_id": page.parent_id}
+    changing_location = target_project != page.project_id or parent_id != page.parent_id
+    if changing_location:
+        await _lock_boards(session, page.id)
     if target_project != page.project_id:
         target = await permissions.require_project_access(
             session, principal, target_project, Role.EDITOR
@@ -1171,9 +1192,15 @@ async def move_page(
             )
         if parent.kind is PageKind.DATABASE:
             raise _conflict("Only rows go inside a database")
-        if await _is_inside(session, page.id, parent.id):
+        if changing_location and await _is_inside(session, page.id, parent.id):
             raise _conflict("A page cannot be moved inside itself")
-    if before_id is not None:
+    if history is not None:
+        before_id = await history.check(
+            session,
+            page,
+            Location(project_id=target_project, parent_id=parent_id, before_id=before_id),
+        )
+    if before_id is not None and receipt is None:
         if before_id == page.id:
             raise _conflict("The page to place this one before is not under the new parent")
         before_id = await sibling_before(session, principal, before_id, target_project, parent_id)
@@ -1189,6 +1216,8 @@ async def move_page(
                 403, "page.move_clearance", "Moving a project tree requires full clearance"
             )
         moving, moving_boards = await _editable_branch(session, found)
+        if receipt is not None and await _has_outside_children(session, moving, moving_boards):
+            raise move_history_changed()
         floor = parent.level_rank if parent is not None else 0
         levels = []
         for model, ids in [(Page, moving), (Whiteboard, moving_boards)]:
@@ -1232,7 +1261,12 @@ async def move_page(
             )
         )
         await session.refresh(page)
-    if target_project == origin["project_id"] and parent and parent.level_rank > page.level_rank:
+    if (
+        changing_location
+        and target_project == origin["project_id"]
+        and parent
+        and parent.level_rank > page.level_rank
+    ):
         ids, boards = await _editable_branch(session, found)
         await _detach_outside(session, page, ids, boards, below=parent.level_rank)
     page.parent_id = parent_id
@@ -1242,7 +1276,7 @@ async def move_page(
     old_level = page.level_rank
     raised: list[uuid.UUID] = []
     boards_raised: list[uuid.UUID] = []
-    if parent is not None and parent.level_rank > old_level:
+    if changing_location and parent is not None and parent.level_rank > old_level:
         page.level_rank = parent.level_rank
         await session.flush()
         raised = [page.id, *await _raise_descendants(session, page)]
@@ -1255,7 +1289,7 @@ async def move_page(
             session, page.workspace_id, origin["project_id"], target_project, affected
         )
     await _follow_covers(session, affected or raised)
-    if origin != {"project_id": target_project, "parent_id": parent_id}:
+    if changing_location:
         await events.emit(
             session,
             "page.move",
@@ -1275,6 +1309,14 @@ async def move_page(
             },
             payload=_with_boards({}, boards_moved),
         )
+    else:
+        await events.emit(
+            session,
+            "page.reorder",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+        )
     if raised:
         await events.emit(
             session,
@@ -1285,6 +1327,8 @@ async def move_page(
             metadata={"from": old_level, "to": page.level_rank, "reason": "move"},
             payload=_with_boards({"page_ids": raised}, boards_raised),
         )
+    if history is not None:
+        await history.finish(session, page)
     return affected or raised, change
 
 
@@ -1419,12 +1463,16 @@ async def change_level(
 # --- Trash ------------------------------------------------------------------
 
 
-async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
+async def trash_page(
+    session: AsyncSession, found: PageAccess, *, protect_branch: bool = False
+) -> list[uuid.UUID]:
     """Move a page and its subtree to the trash; returns the ids of the pages trashed."""
     found = await _relock(session, found, Role.EDITOR, in_trash=False)
     page = found.page
     await _lock_boards(session, page.id)
     ids, board_ids = await _trash_branch(session, found)
+    if protect_branch and await _has_outside_children(session, ids, board_ids):
+        raise history_changed()
     await _detach_outside(session, page, ids)
     now = datetime.now(UTC)
     trashed = list(
@@ -1478,7 +1526,9 @@ async def has_descendants(session: AsyncSession, page_id: uuid.UUID) -> bool:
     )
 
 
-async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
+async def restore_page(
+    session: AsyncSession, found: PageAccess, *, protect_branch: bool = False
+) -> list[uuid.UUID]:
     """Take a page out of the trash with the subtree that was trashed with it.
 
     A page whose parent is still in the trash comes back at the root of its project.
@@ -1488,6 +1538,8 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
     await _lock_boards(session, page.id)
     batch = page.trashed_at
     ids, board_ids = await _trash_branch(session, found)
+    if protect_branch and await _has_outside_children(session, ids, board_ids):
+        raise history_changed()
     await _detach_outside(session, page, ids)
     if page.parent_id is not None:
         parent_trashed = await session.scalar(

@@ -526,6 +526,20 @@ test('move cards between board columns with the mouse and with the keyboard', as
   const card = (title: string) => page.locator(`[data-card-id]`).filter({ hasText: title })
   await expect(column('Not started').locator('[data-card-id]')).toContainText(['Record the demo'])
 
+  const savedDrop = () =>
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/rows/spreadsheet') && response.request().method() === 'POST',
+    )
+  async function expectSaved(save: ReturnType<typeof savedDrop>, card: Locator) {
+    const response = await save
+    expect(response.ok(), await response.text()).toBe(true)
+    expect(await response.json()).toMatchObject({
+      updated: [{ row: { id: await card.getAttribute('data-card-id') } }],
+      skipped: [],
+    })
+  }
+
   // Drag "Record the demo" onto Done.
   const from = await card('Record the demo').boundingBox()
   const to = await column('Done').boundingBox()
@@ -533,7 +547,9 @@ test('move cards between board columns with the mouse and with the keyboard', as
   await page.mouse.down()
   await page.mouse.move(from!.x + 50, from!.y + 30, { steps: 3 })
   await page.mouse.move(to!.x + 80, to!.y + to!.height - 20, { steps: 10 })
+  const recordSaved = savedDrop()
   await page.mouse.up()
+  await expectSaved(recordSaved, card('Record the demo'))
   await expect(
     column('Done').locator('[data-card-id]').filter({ hasText: 'Record the demo' }),
   ).toHaveCount(1)
@@ -543,8 +559,10 @@ test('move cards between board columns with the mouse and with the keyboard', as
   await page.keyboard.press(' ')
   await expect(page.locator('[data-database-announcer]')).toContainText('Picked up')
   await page.keyboard.press('ArrowLeft')
+  const venueSaved = savedDrop()
   await page.keyboard.press(' ')
   await expect(page.locator('[data-database-announcer]')).toContainText('moved to In progress')
+  await expectSaved(venueSaved, card('Book the venue'))
   await expect(
     column('In progress').locator('[data-card-id]').filter({ hasText: 'Book the venue' }),
   ).toHaveCount(1)
@@ -863,7 +881,7 @@ test('Cmd/Ctrl+Z restores trashed rows and a deleted property while their toast 
     .click()
   await expect(rows).toHaveCount(4)
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
-  await cell(page, 'Write the press kit', 0).click()
+  await grid(page).focus()
   await page.keyboard.press('ControlOrMeta+z')
   await expect(rows).toHaveCount(6)
   await expect(page.getByText('2 rows restored').first()).toBeVisible()
@@ -874,7 +892,7 @@ test('Cmd/Ctrl+Z restores trashed rows and a deleted property while their toast 
   await page.getByRole('menuitem', { name: 'Delete property' }).click()
   await expect(page.getByRole('columnheader', { name: 'Scratch' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
-  await cell(page, 'Write the press kit', 0).click()
+  await grid(page).focus()
   await page.keyboard.press('ControlOrMeta+z')
   await expect(page.getByRole('columnheader', { name: 'Scratch' })).toBeVisible()
 })

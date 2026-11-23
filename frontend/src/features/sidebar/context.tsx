@@ -8,6 +8,7 @@ import type { Conversation } from '@/features/conversations/api'
 import { conversationGroups } from '@/features/conversations/sidebar/groups'
 import type { ConversationGroup } from '@/features/conversations/sidebar/groups'
 import { useToast } from '@/lib/toast'
+import { useSidebarUndo, useSidebarUndoShortcut } from './undo'
 import { useSidebarLayout } from './api'
 import {
   CONVERSATION_VIEW_KEYS,
@@ -137,6 +138,8 @@ export function SidebarArrangementProvider({
 }) {
   const { t } = useTranslation('sidebar')
   const notify = useToast()
+  const offerUndo = useSidebarUndo(workspace.id)
+  useSidebarUndoShortcut(workspace.id)
   const {
     saved,
     ready,
@@ -214,12 +217,12 @@ export function SidebarArrangementProvider({
   )
 
   const commit = useCallback(
-    (next: SidebarLayout | ((current: SidebarLayout) => SidebarLayout)) => {
-      // Nothing is saved before the person's layout is known: it would replace it.
+    (next: SidebarLayout, message?: { title: string; description?: string }) => {
       if (!ready) return
-      change(next, failed)
+      const undo = change(next, failed)
+      if (message) offerUndo(message, undo)
     },
-    [ready, change, failed],
+    [ready, change, failed, offerUndo],
   )
 
   const value = useMemo<SidebarArrangementValue>(() => {
@@ -247,13 +250,13 @@ export function SidebarArrangementProvider({
       conversations: byId(conversations),
       groups,
       place: (kind, list, key, placement, name) => {
-        commit(moveEntry(base, kind, list.order, key, placement))
+        commit(moveEntry(base, kind, list.order, key, placement), { title: t('toast.moved') })
         announce(t('announce.moved', { name }))
       },
       step: (kind, list, key, step, name) => {
         const placement = stepPlacement(list.visible ?? list.order, key, step)
         if (!placement) return
-        commit(moveEntry(base, kind, list.order, key, placement))
+        commit(moveEntry(base, kind, list.order, key, placement), { title: t('toast.moved') })
         const words = {
           up: 'announce.movedUp',
           down: 'announce.movedDown',
@@ -263,24 +266,23 @@ export function SidebarArrangementProvider({
       },
       hide: (kind, key, name) => {
         if (!ready) return
-        commit(hide(base, kind, key))
         const shared = kind === 'project' || kind === 'conversation'
         const explain = shared && !explainedBefore()
         if (explain) rememberExplained()
-        notify({
+        commit(hide(base, kind, key), {
           title: t(kind === 'section' ? 'toast.hiddenSection' : 'toast.hidden', { name }),
           description: explain ? t('toast.onlyYours') : t('toast.findInMore'),
-          action: {
-            label: t('toast.undo'),
-            onClick: () => commit((current) => show(current, kind, key)),
-          },
         })
       },
       show: (kind, key, name) => {
         commit(show(base, kind, key))
         announce(t('announce.shown', { name }))
       },
-      orderProjects: (by) => commit({ ...base, projects: [], project_sort: by, project_moves: [] }),
+      orderProjects: (by) =>
+        commit(
+          { ...base, projects: [], project_sort: by, project_moves: [] },
+          { title: t('toast.moved') },
+        ),
       reset: () =>
         resetLayout((error) =>
           notify({

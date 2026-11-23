@@ -121,12 +121,13 @@ export function BoardView() {
           : groupValue(groupProp.type, row.values[groupProp.id], fromKey, target.key)
       const moved: Row = { ...row, values: { ...row.values, [groupProp.id]: value } }
       relocateRow(queryClient, database.id, moved, groupProp.id, fromKey, target.key, beforeId)
-      if (fromKey !== target.key) {
-        void actions.updateRow(row, { values: { [groupProp.id]: value } })
-      }
-      if (!sorted) {
-        void actions.moveRow(row, beforeId ? { beforeId } : afterId ? { afterId } : {})
-      }
+      if (fromKey !== target.key || !sorted)
+        void actions.editCell(
+          row,
+          groupProp,
+          value,
+          sorted ? undefined : { before_id: beforeId, after_id: afterId },
+        )
       announce(
         t('board.dropped', {
           title: row.title || t('untitled'),
@@ -482,6 +483,7 @@ const BoardColumn = memo(function BoardColumn({
 }: ColumnProps) {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions, learnUsers, openRow } = useDatabaseContext()
+  const titleProperty = database.properties.find((prop) => prop.type === 'title')
   const { spec } = useViewControls()
   const newRow = useNewRow()
   const query = useRows(database.id, spec, { group: group.key, pageSize: PAGE })
@@ -597,7 +599,7 @@ const BoardColumn = memo(function BoardColumn({
                   row={row}
                   onDone={(title) => {
                     setNaming(null)
-                    if (title) void actions.updateRow(row, { title })
+                    if (title && titleProperty) void actions.editCell(row, titleProperty, title)
                   }}
                 />
               ) : (

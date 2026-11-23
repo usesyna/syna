@@ -12,6 +12,7 @@ from sqlalchemy import Connection
 from syna.db import engine
 
 FORMS_REVISION = "f103af360001"
+UNDO_CHANGE_SEQUENCES = "42fd4fd1e4cc"
 VERSIONS = Path(__file__).parent.parent / "migrations" / "versions"
 
 

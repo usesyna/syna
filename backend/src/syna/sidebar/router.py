@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from syna import events, permissions
@@ -85,6 +85,9 @@ class SidebarLayoutUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     layout: SidebarLayoutData
+    expected_updated_at: datetime | None = Field(
+        default=None, description="Require this revision; null requires the default layout."
+    )
 
 
 class SidebarLayoutOut(BaseModel):
@@ -104,6 +107,36 @@ def _validated_layout(payload: SidebarLayoutUpdate) -> dict[str, Any]:
     return stored
 
 
+async def _replace_layout(
+    session: SessionDep,
+    model: type[SidebarLayout] | type[UnifiedSidebarLayout],
+    payload: SidebarLayoutUpdate,
+    **identity: Any,
+) -> datetime:
+    stored = _validated_layout(payload)
+    upsert = insert(model).values(**identity, layout=stored)
+    if "expected_updated_at" not in payload.model_fields_set:
+        stmt = upsert.on_conflict_do_update(
+            index_elements=list(identity),
+            set_={"layout": upsert.excluded.layout, "updated_at": func.clock_timestamp()},
+        )
+    elif payload.expected_updated_at is None:
+        stmt = upsert.on_conflict_do_nothing(index_elements=list(identity))
+    else:
+        stmt = (
+            update(model)
+            .where(
+                *(getattr(model, key) == value for key, value in identity.items()),
+                model.updated_at == payload.expected_updated_at,
+            )
+            .values(layout=stored, updated_at=func.clock_timestamp())
+        )
+    updated_at = await session.scalar(stmt.returning(model.updated_at))
+    if updated_at is None:
+        raise ApiError(409, "sidebar.layout_changed", "The sidebar layout has changed")
+    return updated_at
+
+
 @router.get("/workspaces/{workspace_id}/sidebar")
 async def get_sidebar_layout(access: AsMember, session: SessionDep) -> SidebarLayoutOut:
     """The caller's layout as they saved it, or an empty one."""
@@ -120,33 +153,64 @@ async def get_sidebar_layout(access: AsMember, session: SessionDep) -> SidebarLa
     return SidebarLayoutOut(layout=_stored(dict(found.layout)), updated_at=found.updated_at)
 
 
-@router.put("/workspaces/{workspace_id}/sidebar", responses=responses(422))
+@router.put("/workspaces/{workspace_id}/sidebar", responses=responses(409, 422))
 async def replace_sidebar_layout(
     payload: SidebarLayoutUpdate, access: AsMember, session: SessionDep
 ) -> SidebarLayoutOut:
     """Replace the caller's layout as a whole."""
-    stored = _validated_layout(payload)
-    upsert = insert(SidebarLayout).values(
-        workspace_id=access.workspace_id, user_id=access.user_id, layout=stored
+    updated_at = await _replace_layout(
+        session, SidebarLayout, payload, workspace_id=access.workspace_id, user_id=access.user_id
     )
-    updated_at = await session.scalar(
-        upsert.on_conflict_do_update(
-            index_elements=[SidebarLayout.workspace_id, SidebarLayout.user_id],
-            set_={"layout": upsert.excluded.layout, "updated_at": func.now()},
-        ).returning(SidebarLayout.updated_at)
+    await events.emit(
+        session,
+        "sidebar.updated",
+        workspace_id=access.workspace_id,
+        target_type="user",
+        target_id=access.user_id,
     )
     await session.commit()
     return SidebarLayoutOut(layout=payload.layout, updated_at=updated_at)
 
 
-@router.delete("/workspaces/{workspace_id}/sidebar", status_code=status.HTTP_204_NO_CONTENT)
-async def reset_sidebar_layout(access: AsMember, session: SessionDep) -> None:
+async def _reset_layout(
+    session: SessionDep,
+    model: type[SidebarLayout] | type[UnifiedSidebarLayout],
+    expected_updated_at: datetime | None,
+    **identity: Any,
+) -> None:
+    stmt = delete(model).where(*(getattr(model, key) == value for key, value in identity.items()))
+    if expected_updated_at is None:
+        await session.execute(stmt)
+        return
+    removed = await session.scalar(
+        stmt.where(model.updated_at == expected_updated_at).returning(model.user_id)
+    )
+    if removed is None:
+        raise ApiError(409, "sidebar.layout_changed", "The sidebar layout has changed")
+
+
+@router.delete(
+    "/workspaces/{workspace_id}/sidebar",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(409),
+)
+async def reset_sidebar_layout(
+    access: AsMember, session: SessionDep, expected_updated_at: datetime | None = None
+) -> None:
     """Back to the default sidebar."""
-    await session.execute(
-        delete(SidebarLayout).where(
-            SidebarLayout.workspace_id == access.workspace_id,
-            SidebarLayout.user_id == access.user_id,
-        )
+    await _reset_layout(
+        session,
+        SidebarLayout,
+        expected_updated_at,
+        workspace_id=access.workspace_id,
+        user_id=access.user_id,
+    )
+    await events.emit(
+        session,
+        "sidebar.reset",
+        workspace_id=access.workspace_id,
+        target_type="user",
+        target_id=access.user_id,
     )
     await session.commit()
 
@@ -172,29 +236,21 @@ async def get_unified_sidebar(account_id: AccountId, session: SessionDep) -> Sid
     return SidebarLayoutOut(layout=_stored(dict(found.layout)), updated_at=found.updated_at)
 
 
-@router.put("/me/sidebar", responses=responses(422))
+@router.put("/me/sidebar", responses=responses(409, 422))
 async def replace_unified_sidebar(
     payload: SidebarLayoutUpdate, account_id: AccountId, session: SessionDep
 ) -> SidebarLayoutOut:
-    upsert = insert(UnifiedSidebarLayout).values(
-        user_id=account_id, layout=_validated_layout(payload)
-    )
-    updated_at = await session.scalar(
-        upsert.on_conflict_do_update(
-            index_elements=[UnifiedSidebarLayout.user_id],
-            set_={"layout": upsert.excluded.layout, "updated_at": func.now()},
-        ).returning(UnifiedSidebarLayout.updated_at)
-    )
+    updated_at = await _replace_layout(session, UnifiedSidebarLayout, payload, user_id=account_id)
     await events.emit(session, "sidebar.updated", target_type="user", target_id=account_id)
     await session.commit()
     return SidebarLayoutOut(layout=payload.layout, updated_at=updated_at)
 
 
-@router.delete("/me/sidebar", status_code=status.HTTP_204_NO_CONTENT)
-async def reset_unified_sidebar(account_id: AccountId, session: SessionDep) -> None:
-    await session.execute(
-        delete(UnifiedSidebarLayout).where(UnifiedSidebarLayout.user_id == account_id)
-    )
+@router.delete("/me/sidebar", status_code=status.HTTP_204_NO_CONTENT, responses=responses(409))
+async def reset_unified_sidebar(
+    account_id: AccountId, session: SessionDep, expected_updated_at: datetime | None = None
+) -> None:
+    await _reset_layout(session, UnifiedSidebarLayout, expected_updated_at, user_id=account_id)
     await events.emit(session, "sidebar.reset", target_type="user", target_id=account_id)
     await session.commit()
 

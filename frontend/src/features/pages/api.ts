@@ -1,4 +1,9 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { sidebarUndoKey, useSidebarUndo } from '@/features/sidebar/undo'
+import type { ReplayAction } from '@/features/databases/undoOffer'
+import { guardHistoryResponse, rememberUndoReplay, undoReplayHeaders } from '@/lib/historyOwner'
+
 import type { QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -296,6 +301,8 @@ export function wideningOf(error: unknown): Schemas['ContentMoveChange'] | null 
 export function useMovePage() {
   const queryClient = useQueryClient()
   const invalidateRules = useInvalidateRules()
+  const { t } = useTranslation('sidebar')
+  const offerUndo = useSidebarUndo()
   return useMutation({
     mutationFn: ({
       pageId,
@@ -310,18 +317,48 @@ export function useMovePage() {
       unwrap(
         api.POST('/api/v1/pages/{page_id}/move', {
           params: { path: { page_id: pageId } },
-          body: { ...moveBody(target), confirm_widening: confirmWidening },
+          body: { ...moveBody(target), confirm_widening: confirmWidening, remember: true },
         }),
       ),
-    onMutate: async ({ pageId, target }) => {
-      await queryClient.cancelQueries({ queryKey: pageKeys.all })
+    onMutate: ({ pageId, target }) => {
+      const isCurrent = guardHistoryResponse(queryClient)
+      void queryClient.cancelQueries({ queryKey: pageKeys.all })
       moveTreeNode(queryClient, pageId, target)
+      return isCurrent
     },
-    onSuccess: (_, { target }) => {
+    onSuccess: ({ undo_token: token }, { pageId, target }, isCurrent) => {
+      if (!isCurrent?.()) return
       void invalidateSubpageValues(queryClient)
       if (target.projectId) void invalidateRules()
+      const scope = sidebarUndoKey(queryClient)
+      const replay =
+        (token: string): ReplayAction =>
+        async () => {
+          const isCurrent = guardHistoryResponse(queryClient)
+          try {
+            const moved = await unwrap(
+              api.POST('/api/v1/pages/{page_id}/move', {
+                params: {
+                  path: { page_id: pageId },
+                  header: undoReplayHeaders(queryClient, scope),
+                },
+                body: { parent_id: null, undo_token: token },
+              }),
+            )
+            if (!isCurrent()) return false
+            rememberUndoReplay(queryClient, scope, moved.undo_replay)
+            void invalidateSubpageValues(queryClient)
+            if (target.projectId) void invalidateRules()
+            if (moved.undo_token) return replay(moved.undo_token)
+          } finally {
+            if (isCurrent()) void invalidatePages(queryClient)
+          }
+        }
+      if (token) offerUndo({ title: t('toast.itemMoved') }, replay(token))
     },
-    onSettled: () => invalidatePages(queryClient),
+    onSettled: (_data, _error, _variables, isCurrent) => {
+      if (isCurrent?.()) return invalidatePages(queryClient)
+    },
   })
 }
 

@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import change_history
 from syna.databases import access, rows, service
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType
@@ -1062,3 +1063,114 @@ async def test_values_that_do_not_fit_their_type_read_as_empty(
     await update_row(world.editor, row, {props["Link"]["id"]: [row["id"]]})
     linked = (await get_row(world.editor, row))["values"][props["Link"]["id"]]
     assert [item["id"] for item in linked] == [row["id"]]
+
+
+@pytest.mark.parametrize("kind", ["properties", "views"])
+async def test_restore_reauthorizes_after_waiting_for_the_schema(
+    world: World, db: AsyncSession, kind: str
+) -> None:
+    editor = world.editor.client
+    base = f"/databases/{(await create_database(world.editor, world.general))['id']}"
+    if kind == "views":
+        created = await editor.post(f"{base}/views", json={"name": "Second", "layout": "table"})
+        assert created.status_code == 201, created.text
+        target = created.json()["id"]
+        deleted = await editor.delete(f"/database-views/{target}")
+        assert deleted.status_code == 204, deleted.text
+    else:
+        created = await editor.post(f"{base}/properties", json={"name": "Notes", "type": "text"})
+        assert created.status_code == 201, created.text
+        target = created.json()["id"]
+        deleted = await editor.delete(f"{base}/properties/{target}")
+        assert deleted.status_code == 200, deleted.text
+
+    await access.load_database(db, uuid.UUID(base.rsplit("/", 1)[-1]), for_update=True)
+    url = f"{base}/{kind}/{target}/restore"
+    pending = asyncio.create_task(editor.post(url))
+    await wait_for_waiters(1)
+    changed = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+    )
+    assert changed.status_code == 200, changed.text
+    await db.commit()
+
+    refused = await pending
+    assert refused.status_code == 403, refused.text
+    restored = await world.owner.client.post(url)
+    assert restored.status_code == 200, restored.text
+
+
+async def test_property_redo_refuses_a_collaborator_value(world: World) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    prop = (await add_property(actor, database, "Notes", "text"))["id"]
+    row = await create_row(world.owner, database, level_rank=30)
+    assert (await actor.client.get(f"/database-rows/{row['id']}")).status_code == 404
+    url = f"/databases/{database['id']}/properties/{prop}"
+
+    deleted = await actor.client.delete(url, params={"remember": True})
+    assert deleted.status_code == 200, deleted.text
+    restored = await actor.client.post(
+        f"{url}/restore", params={"undo_token": deleted.headers["X-Undo-Token"]}
+    )
+    assert restored.status_code == 200, restored.text
+    await update_row(world.owner, row, {prop: "Collaborator value"})
+
+    redo = await actor.client.delete(url, params={"undo_token": restored.headers["X-Undo-Token"]})
+    assert redo.status_code == 409, redo.text
+    assert redo.json()["detail"] == change_history.MESSAGE
+    assert (await get_row(world.owner, row))["values"][prop] == "Collaborator value"
+
+
+@pytest.mark.parametrize("collaborator_edit", [False, True])
+async def test_consecutive_property_deletions_rebase_only_contiguous_changes(
+    world: World, collaborator_edit: bool
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    notes = await add_property(actor, database, "Notes", "text")
+    due = await add_property(actor, database, "Due", "date")
+    base = f"/databases/{database['id']}"
+    first_url, second_url = [f"{base}/properties/{prop['id']}" for prop in (notes, due)]
+
+    async def delete(url, receipt=None, replay=None):
+        response = await actor.client.delete(
+            url,
+            params={"remember": True} if receipt is None else {"undo_token": receipt},
+            headers={change_history.REPLAY_HEADER: replay} if replay else {},
+        )
+        assert response.status_code == 200, response.text
+        return response.headers
+
+    async def restore(url, receipt, replay=None):
+        return await actor.client.post(
+            f"{url}/restore",
+            params={"undo_token": receipt},
+            headers={change_history.REPLAY_HEADER: replay} if replay else {},
+        )
+
+    first = await delete(first_url)
+    if collaborator_edit:
+        changed = await world.owner.client.patch(base, json={"description": "Other edit"})
+        assert changed.status_code == 200, changed.text
+    second = await delete(second_url)
+    undone_second = await restore(second_url, second["X-Undo-Token"])
+    assert undone_second.status_code == 200, undone_second.text
+    undone_first = await restore(
+        first_url, first["X-Undo-Token"], undone_second.headers[change_history.REPLAY_HEADER]
+    )
+    if collaborator_edit:
+        assert undone_first.status_code == 409, undone_first.text
+        assert undone_first.json()["detail"] == change_history.MESSAGE
+    else:
+        assert undone_first.status_code == 200, undone_first.text
+        redone_first = await delete(first_url, undone_first.headers["X-Undo-Token"])
+        await delete(
+            second_url,
+            undone_second.headers["X-Undo-Token"],
+            redone_first[change_history.REPLAY_HEADER],
+        )
+        saved = await actor.client.get(base)
+        assert {prop["id"] for prop in saved.json()["properties"]}.isdisjoint(
+            {notes["id"], due["id"]}
+        )
