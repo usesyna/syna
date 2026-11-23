@@ -40,7 +40,7 @@ async def received(db: AsyncSession, connected: dict[str, Stream]) -> dict[str, 
         name: [
             (frame["type"], frame["data"])
             for frame in await stream.until("test.end")
-            if frame["type"].startswith("database_row")
+            if frame["type"].startswith("database_row") or frame["type"] == "page.renamed"
         ]
         for name, stream in connected.items()
     }
@@ -117,6 +117,21 @@ async def test_a_raised_row_is_announced_to_the_people_who_can_still_read_it(
     assert got["editor"] == [event("database_row.created", database, later, 0)]
     assert got["admin"] == [event("database_row.created", database, later, 0)]
     assert row_id not in str(got)
+
+
+async def test_renaming_a_row_through_pages_notifies_its_readers(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    row = await create_row(world.owner, database, "Deal", level_rank=10)
+    people = await watch(streams, editor=world.editor, viewer=world.viewer)
+    for _ in range(2):
+        response = await world.owner.client.patch(f"/pages/{row['id']}", json={"title": "New name"})
+        assert response.status_code == 200, response.text
+
+    got = await received(db, people)
+    assert got["editor"] == [event("page.renamed", database, row, 0)]
+    assert got["viewer"] == []
 
 
 async def test_rows_of_a_private_project_stay_private(

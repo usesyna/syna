@@ -49,6 +49,8 @@ export const INLINE_TYPES = new Set(['title', 'text', 'number', 'url', 'email', 
 export interface EditorProps {
   prop: Property
   value: unknown
+  /** The value including queued edits, read when composing a change. */
+  getCurrentValue?: () => unknown
   /** The key that started editing, typed into the field. */
   initial?: string
   /** Applies a value; `close` ends editing, `move` steps the cursor after. */
@@ -339,23 +341,28 @@ function Hint({ children }: { children: ReactNode }) {
   return <div className="px-2 py-3 text-xs text-fg-subtle">{children}</div>
 }
 
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : []
+}
+
 /**
  * Select, multi-select and status: pick an option, or type a new one and
  * press Enter to create it on the spot.
  */
-export function OptionEditor({ prop, value, initial, onChange, onClose }: EditorProps) {
+export function OptionEditor({
+  prop,
+  value,
+  getCurrentValue = () => value,
+  initial,
+  onChange,
+  onClose,
+}: EditorProps) {
   const { t } = useTranslation('databases')
   const { actions, propertyById } = useDatabaseContext()
   const live = propertyById(prop.id) ?? prop
   const options = optionsOf(live)
   const multi = live.type === 'multi_select'
-  const selected: string[] = multi
-    ? Array.isArray(value)
-      ? value.map(String)
-      : []
-    : typeof value === 'string'
-      ? [value]
-      : []
+  const selected = multi ? stringList(value) : typeof value === 'string' ? [value] : []
   const [search, setSearch] = useState(initial ?? '')
   const [seenInitial, setSeenInitial] = useState(initial)
   if (initial !== seenInitial) {
@@ -370,13 +377,14 @@ export function OptionEditor({ prop, value, initial, onChange, onClose }: Editor
 
   function pick(option: SelectOption) {
     if (multi) {
-      const next = selected.includes(option.id)
-        ? selected.filter((id) => id !== option.id)
-        : [...selected, option.id]
+      const current = stringList(getCurrentValue())
+      const next = current.includes(option.id)
+        ? current.filter((id) => id !== option.id)
+        : [...current, option.id]
       onChange(next)
       setSearch('')
     } else {
-      onChange(selected[0] === option.id ? null : option.id, { close: true })
+      onChange(getCurrentValue() === option.id ? null : option.id, { close: true })
     }
   }
 
@@ -389,8 +397,10 @@ export function OptionEditor({ prop, value, initial, onChange, onClose }: Editor
     const id = outcome?.ids.get(name.toLocaleLowerCase())
     if (!id) return
     setSearch('')
-    if (multi) onChange([...selected, id])
-    else onChange(id, { close: true })
+    if (multi) {
+      const current = stringList(getCurrentValue())
+      if (!current.includes(id)) onChange([...current, id])
+    } else onChange(id, { close: true })
   }
 
   const groups: { key: string; label?: string; items: SelectOption[] }[] =
@@ -408,9 +418,12 @@ export function OptionEditor({ prop, value, initial, onChange, onClose }: Editor
       search={search}
       onSearch={setSearch}
       onKeyDown={(event) => {
-        if (event.key === 'Backspace' && !search && multi && selected.length) {
-          event.preventDefault()
-          onChange(selected.slice(0, -1))
+        if (event.key === 'Backspace' && !search && multi) {
+          const current = stringList(getCurrentValue())
+          if (current.length) {
+            event.preventDefault()
+            onChange(current.slice(0, -1))
+          }
         } else if (event.key === 'Tab') {
           event.preventDefault()
           onClose(event.shiftKey ? 'left' : 'right')
@@ -426,7 +439,9 @@ export function OptionEditor({ prop, value, initial, onChange, onClose }: Editor
                   <button
                     type="button"
                     aria-label={t('picker.remove', { name: option.name })}
-                    onClick={() => onChange(selected.filter((item) => item !== id))}
+                    onClick={() =>
+                      onChange(stringList(getCurrentValue()).filter((item) => item !== id))
+                    }
                     className="-mr-0.5 grid size-3.5 cursor-pointer place-items-center rounded-xs opacity-70 hover:opacity-100"
                   >
                     <X aria-hidden className="size-3" />
@@ -475,10 +490,17 @@ export function OptionEditor({ prop, value, initial, onChange, onClose }: Editor
 }
 
 /** People of the workspace. */
-export function PersonEditor({ prop, value, initial, onChange, onClose }: EditorProps) {
+export function PersonEditor({
+  prop,
+  value,
+  getCurrentValue = () => value,
+  initial,
+  onChange,
+  onClose,
+}: EditorProps) {
   const { t } = useTranslation('databases')
   const { members, me } = useDatabaseContext()
-  const selected = Array.isArray(value) ? value.map(String) : []
+  const selected = stringList(value)
   const [search, setSearch] = useState(initial?.trim() ?? '')
   const people = useMemo(() => {
     const list = members.length
@@ -496,9 +518,12 @@ export function PersonEditor({ prop, value, initial, onChange, onClose }: Editor
       search={search}
       onSearch={setSearch}
       onKeyDown={(event) => {
-        if (event.key === 'Backspace' && !search && selected.length) {
-          event.preventDefault()
-          onChange(selected.slice(0, -1))
+        if (event.key === 'Backspace' && !search) {
+          const current = stringList(getCurrentValue())
+          if (current.length) {
+            event.preventDefault()
+            onChange(current.slice(0, -1))
+          }
         } else if (event.key === 'Tab') {
           event.preventDefault()
           onClose(event.shiftKey ? 'left' : 'right')
@@ -516,7 +541,7 @@ export function PersonEditor({ prop, value, initial, onChange, onClose }: Editor
             <button
               type="button"
               aria-label={t('picker.remove', { name })}
-              onClick={() => onChange(selected.filter((item) => item !== id))}
+              onClick={() => onChange(stringList(getCurrentValue()).filter((item) => item !== id))}
               className="grid size-3.5 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:text-fg"
             >
               <X aria-hidden className="size-3" />
@@ -530,10 +555,11 @@ export function PersonEditor({ prop, value, initial, onChange, onClose }: Editor
           key={person.id}
           value={person.id}
           onSelect={() => {
+            const current = stringList(getCurrentValue())
             onChange(
-              selected.includes(person.id)
-                ? selected.filter((id) => id !== person.id)
-                : [...selected, person.id],
+              current.includes(person.id)
+                ? current.filter((id) => id !== person.id)
+                : [...current, person.id],
             )
             setSearch('')
           }}
@@ -557,11 +583,21 @@ export function PersonEditor({ prop, value, initial, onChange, onClose }: Editor
 }
 
 /** Rows of the related database, found by title on the server. */
-export function RelationEditor({ prop, value, onChange, onClose }: EditorProps) {
+export function RelationEditor({
+  prop,
+  value,
+  getCurrentValue = () => value,
+  onChange,
+  onClose,
+}: EditorProps) {
   const { t } = useTranslation('databases')
   const client = useQueryClient()
   const targetId = (prop.config as { database_id?: string | null }).database_id ?? ''
   const selected = Array.isArray(value) ? (value as RelationValue[]) : []
+  const currentSelection = () => {
+    const current = getCurrentValue()
+    return Array.isArray(current) ? (current as RelationValue[]) : []
+  }
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
   useEffect(() => {
@@ -602,7 +638,7 @@ export function RelationEditor({ prop, value, onChange, onClose }: EditorProps) 
             <Command.Item
               key={row.id}
               value={`linked-${row.id}`}
-              onSelect={() => onChange(selected.filter((item) => item.id !== row.id))}
+              onSelect={() => onChange(currentSelection().filter((item) => item.id !== row.id))}
               className={itemClasses}
             >
               <RelationLabel row={row} />
@@ -620,7 +656,9 @@ export function RelationEditor({ prop, value, onChange, onClose }: EditorProps) 
             key={row.id}
             value={row.id}
             onSelect={() => {
-              onChange([...selected, { id: row.id, title: row.title, icon: row.icon }])
+              const current = currentSelection()
+              if (!current.some((item) => item.id === row.id))
+                onChange([...current, { id: row.id, title: row.title, icon: row.icon }])
               setSearch('')
             }}
             className={itemClasses}
@@ -657,6 +695,7 @@ function RelationLabel({ row }: { row: { title: string; icon: string | null } })
 export function FilesEditor({
   prop,
   value,
+  getCurrentValue = () => value,
   onChange,
   onFilesUploaded,
   rowLevel,
@@ -665,6 +704,10 @@ export function FilesEditor({
   const notify = useToast()
   const { project } = useDatabaseContext()
   const files = Array.isArray(value) ? (value as FileValue[]) : []
+  const currentFiles = () => {
+    const current = getCurrentValue()
+    return Array.isArray(current) ? (current as FileValue[]) : []
+  }
   const input = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(0)
 
@@ -691,7 +734,7 @@ export function FilesEditor({
     }
     if (added.length) {
       if (onFilesUploaded) onFilesUploaded(added)
-      else onChange([...files, ...added])
+      else onChange([...currentFiles(), ...added])
     }
   }
 
@@ -717,7 +760,7 @@ export function FilesEditor({
                 size="xs"
                 label={t('picker.remove', { name: file.file_name })}
                 icon={<X aria-hidden className="size-3.5" />}
-                onClick={() => onChange(files.filter((item) => item.id !== file.id))}
+                onClick={() => onChange(currentFiles().filter((item) => item.id !== file.id))}
               />
             </li>
           ))}

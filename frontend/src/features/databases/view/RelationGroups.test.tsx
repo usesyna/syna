@@ -143,7 +143,7 @@ function setup(content: ReactNode, layout: 'table' | 'board', groupBy: GroupKey,
       </Toaster>
     </QueryClientProvider>,
   )
-  return { editCell, setAdhoc }
+  return { client, editCell, setAdhoc }
 }
 
 beforeEach(async () => {
@@ -167,7 +167,13 @@ it('renders related row titles and icons in table group headers', () => {
 })
 
 it('moves a board card between relation groups and keeps its other links', () => {
-  const { editCell } = setup(<BoardView />, 'board', 'project', true)
+  const { client, editCell } = setup(<BoardView />, 'board', 'project', true)
+  const filtered = { group_by: 'project', search: 'Plan', sorts: [] }
+  const filteredColumn = databaseKeys.query('db', filtered, alpha.id, 50)
+  const otherGroup = databaseKeys.query('db', { ...filtered, group_by: 'status' }, alpha.id, 50)
+  const columnData = { pages: [{ rows: [card] }], pageParams: [null] }
+  client.setQueryData(filteredColumn, columnData)
+  client.setQueryData(otherGroup, columnData)
   const column = (name: string) => screen.getByRole('region', { name: new RegExp(name) })
   const taskIn = (name: string) => within(column(name)).getByRole('button', { name: card.title })
   const move = (card: HTMLElement, ...arrows: string[]) => {
@@ -183,6 +189,8 @@ it('moves a board card between relation groups and keeps its other links', () =>
   })
   expect(within(column(alpha.title)).queryByText(card.title)).toBeNull()
   expect(taskIn(gamma.title)).toBeVisible()
+  expect(client.getQueryState(filteredColumn)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(otherGroup)?.isInvalidated).toBe(false)
 
   move(taskIn(beta.title), 'ArrowLeft', 'ArrowLeft')
   expect(editCell).toHaveBeenLastCalledWith(

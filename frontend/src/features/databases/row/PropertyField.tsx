@@ -17,8 +17,8 @@ interface PropertyFieldProps {
   editable: boolean
   rowLevel: number
   row?: Pick<Row, 'id' | 'project_id'>
+  getCurrentValue?: () => unknown
   onChange: (display: unknown) => void
-  onToggle?: () => void
   onOpenRelation?: (row: RelationValue) => void
 }
 
@@ -29,8 +29,8 @@ export function PropertyField({
   editable,
   rowLevel,
   row,
+  getCurrentValue = () => value,
   onChange,
-  onToggle,
   onOpenRelation,
 }: PropertyFieldProps) {
   const { t } = useTranslation('databases')
@@ -42,10 +42,8 @@ export function PropertyField({
 
   function activate() {
     if (!canChange) return
-    if (prop.type === 'checkbox') {
-      if (onToggle) onToggle()
-      else onChange(value !== true)
-    } else setEditing(true)
+    if (prop.type === 'checkbox') onChange(getCurrentValue() !== true)
+    else setEditing(true)
   }
 
   return (
@@ -100,6 +98,7 @@ export function PropertyField({
           <CellEditor
             prop={prop}
             value={value}
+            getCurrentValue={getCurrentValue}
             rowLevel={rowLevel}
             onChange={(display, options) => {
               onChange(display)

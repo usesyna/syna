@@ -1,9 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Copy, Ellipsis, ImagePlus, Maximize2, SmilePlus, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
+import { useRealtime } from '@/api/RealtimeProvider'
 import { LoadError } from '@/components/LoadError'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -15,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { usePage, useUpdatePage } from '@/features/pages/api'
+import { pageKeys, usePage, useUpdatePage } from '@/features/pages/api'
 import type { EditorControls } from '@/features/pages/editor/types'
 import { IconPicker } from '@/features/pages/IconPicker'
 import { CoverPicker, PageCover } from '@/features/pages/page/Cover'
@@ -31,7 +33,7 @@ import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
-import { useRow } from '../api'
+import { databaseKeys, invalidateRows, useRow } from '../api'
 import { databaseUndoScope, useDatabaseContext } from '../context'
 import { RowProperties } from './RowProperties'
 
@@ -48,11 +50,18 @@ export default function RowPeek({
 }: Omit<RowSurfaceProps, 'userId'>) {
   const { t } = useTranslation('databases')
   const { workspace, project, database, openRow, actions } = useDatabaseContext()
+  const queryClient = useQueryClient()
   const notify = useToast()
   const me = useMe().data!.user
   const row = useRow(rowId)
   const page = usePage(rowId)
   const updatePage = useUpdatePage()
+  useRealtime<{ database_id: string; row_id: string }>('page.renamed', (event) => {
+    if (event.database_id !== database.id || event.row_id !== rowId) return
+    void queryClient.invalidateQueries({ queryKey: pageKeys.page(rowId), exact: true })
+    void queryClient.invalidateQueries({ queryKey: databaseKeys.row(rowId), exact: true })
+    void invalidateRows(queryClient, database.id)
+  })
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
   const focusWhenReady = useRef(false)

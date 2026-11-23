@@ -2,11 +2,19 @@ import {
   hashKey,
   infiniteQueryOptions,
   queryOptions,
+  replaceEqualDeep,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import type { InfiniteData, QueryClient } from '@tanstack/react-query'
+import type {
+  InfiniteData,
+  InvalidateQueryFilters,
+  Query,
+  QueryClient,
+  QueryKey,
+  QueryState,
+} from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { guardHistoryAccount } from '@/lib/historyOwner'
@@ -198,8 +206,10 @@ export function useChartRows(
   bucket: Schemas['ChartBucketKey'],
 ) {
   const queryClient = useQueryClient()
+  const queryKey = [...databaseKeys.charts(databaseId), spec, bucket, 'rows'] as const
   return useInfiniteQuery({
-    queryKey: [...databaseKeys.charts(databaseId), spec, bucket, 'rows'] as const,
+    queryKey,
+    structuralSharing: shareRowPages(queryClient, queryKey),
     queryFn: async ({ pageParam, signal }) => {
       await waitForCellEdits(queryClient, signal, (row) => row.database_id === databaseId)
       return refreshViewOnRevision(
@@ -232,8 +242,10 @@ export function rowsQueryOptions(
   options: RowsOptions = {},
 ) {
   const { group, pageSize = 100 } = options
+  const queryKey = databaseKeys.query(databaseId, spec, group, pageSize)
   return infiniteQueryOptions({
-    queryKey: databaseKeys.query(databaseId, spec, group, pageSize),
+    queryKey,
+    structuralSharing: shareRowPages(queryClient, queryKey),
     queryFn: async ({ pageParam, signal }) => {
       await waitForCellEdits(queryClient, signal, (row) => row.database_id === databaseId)
       return refreshViewOnRevision(
@@ -311,6 +323,27 @@ export function useRow(rowId: string | undefined | null) {
 // replaces the guess, and an error puts the server's state back.
 
 type RowPages = InfiniteData<QueryResult>
+
+function pagingDirection(state: QueryState | undefined) {
+  return state?.fetchStatus === 'idle' ? undefined : state?.fetchMeta?.fetchMore?.direction
+}
+
+function shareRowPages(client: QueryClient, key: QueryKey) {
+  return (oldData: unknown, newData: unknown) => {
+    const previous = oldData as RowPages | undefined
+    const incoming = newData as RowPages
+    const direction = pagingDirection(client.getQueryState(key))
+    // Pagination started with a snapshot of the cached pages. Keep any edits made since then.
+    if (previous && direction && incoming.pages.length === previous.pages.length + 1) {
+      const pages =
+        direction === 'forward'
+          ? [...previous.pages, incoming.pages.at(-1)!]
+          : [incoming.pages[0]!, ...previous.pages]
+      return replaceEqualDeep(previous, { ...incoming, pages })
+    }
+    return replaceEqualDeep(oldData, newData)
+  }
+}
 
 function rowLists(queryClient: QueryClient, databaseId: string) {
   return queryClient.getQueriesData<RowPages>({ queryKey: databaseKeys.rows(databaseId) })
@@ -474,14 +507,38 @@ export function insertRow(
 export async function invalidateRows(queryClient: QueryClient, databaseId: string): Promise<void> {
   refreshCalculations(queryClient, databaseId)
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: databaseKeys.rows(databaseId) }),
+    invalidateRowQueries(queryClient, { queryKey: databaseKeys.rows(databaseId) }),
     queryClient.invalidateQueries({ queryKey: databaseKeys.rowNavigation(databaseId) }),
   ])
 }
 
+const refreshAfterPaging = new WeakSet<Query>()
+
+function invalidateRowQueries(client: QueryClient, filters: InvalidateQueryFilters) {
+  const cache = client.getQueryCache()
+  for (const query of cache.findAll(filters)) {
+    const pageFetch = query.promise
+    if (!pagingDirection(query.state) || refreshAfterPaging.has(query) || !pageFetch) continue
+    refreshAfterPaging.add(query)
+    query.invalidate()
+    // Give callers loading several pages (such as paste) a chance to request the next one.
+    const refresh = () =>
+      setTimeout(() => {
+        refreshAfterPaging.delete(query)
+        if (cache.get(query.queryHash) === query)
+          void invalidateRowQueries(client, { queryKey: query.queryKey, exact: true })
+      }, 0)
+    void pageFetch.then(refresh, refresh)
+  }
+  return client.invalidateQueries({
+    ...filters,
+    predicate: (query) => !pagingDirection(query.state) && (filters.predicate?.(query) ?? true),
+  })
+}
+
 /** Sub-page edits can change filtered-out rows and calculations that use related databases. */
 export function invalidateSubpageValues(queryClient: QueryClient): Promise<void> {
-  return queryClient.invalidateQueries({
+  return invalidateRowQueries(queryClient, {
     queryKey: databaseKeys.all,
     predicate: ({ queryKey: [, scope, kind] }) =>
       scope === 'row' || kind === 'rows' || kind === 'row-navigation' || kind === 'calculations',
@@ -499,7 +556,7 @@ export function refreshCalculations(queryClient: QueryClient, databaseId: string
     setTimeout(() => {
       calculationTimers.delete(databaseId)
       void queryClient.invalidateQueries({ queryKey: databaseKeys.calculations(databaseId) })
-      void queryClient.invalidateQueries({ queryKey: databaseKeys.charts(databaseId) })
+      void invalidateRowQueries(queryClient, { queryKey: databaseKeys.charts(databaseId) })
     }, 400),
   )
 }
@@ -721,10 +778,13 @@ function beginRowEdits(
     return row.version === edits.base.version ? edits.base : row
   })
   if (pending.size) {
-    void client.cancelQueries({ queryKey: databaseKeys.rows(databaseId) })
+    void client.cancelQueries({
+      queryKey: databaseKeys.rows(databaseId),
+      predicate: ({ state }) => !pagingDirection(state),
+    })
     void client.cancelQueries({
       queryKey: databaseKeys.charts(databaseId),
-      predicate: ({ queryKey }) => queryKey.at(-1) === 'rows',
+      predicate: ({ queryKey, state }) => queryKey.at(-1) === 'rows' && !pagingDirection(state),
     })
     void client.cancelQueries({ queryKey: ['databases', databaseId, 'picker'] })
     void client.cancelQueries(taskRowQueries(new Set(changes.map(({ row }) => row.id))))
@@ -949,6 +1009,15 @@ export function relocateRow(
   const after = groupKeys(row.values[groupBy])
   const affected = new Set<string>()
   const viewHash = hashKey([view])
+  // The server rechecks membership in the other views using their own filters and search.
+  if (before.size !== after.size || [...before].some((key) => !after.has(key))) {
+    void invalidateRowQueries(queryClient, {
+      queryKey: databaseKeys.rows(databaseId),
+      predicate: ({ queryKey }) =>
+        (queryKey[3] as QuerySpec | undefined)?.group_by === groupBy &&
+        hashKey([queryKey[3]]) !== viewHash,
+    })
+  }
   for (const [key, data] of rowLists(queryClient, databaseId)) {
     if (!data || !data.pages.length || hashKey([key[3]]) !== viewHash) continue
     const group = key[4] as GroupKey

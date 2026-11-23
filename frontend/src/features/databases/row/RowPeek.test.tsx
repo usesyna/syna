@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { InfiniteData } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import type { Schemas } from '@/api/client'
+import { useRealtime } from '@/api/RealtimeProvider'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
@@ -14,8 +16,8 @@ import { pageKeys } from '@/features/pages/api'
 import type { PageNode, PageOut } from '@/features/pages/api'
 import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
-import { databaseKeys } from '../api'
-import type { Database, QueryResult, RowDetail } from '../model/types'
+import { databaseKeys, useRows } from '../api'
+import type { Database, Property, QueryResult, RowDetail } from '../model/types'
 import { useDatabaseActions } from '../useDatabaseActions'
 import { RowSurface } from './RowSurface'
 
@@ -38,6 +40,7 @@ vi.mock('@/api/client', async (original) => {
 vi.mock('@/features/pages/editor/CollaborativeEditor', () => ({
   default: () => <div>editor</div>,
 }))
+vi.mock('@/api/RealtimeProvider', () => ({ useRealtime: vi.fn() }))
 vi.mock('../automation/RowAutomationHistory', () => ({ RowAutomationHistory: () => null }))
 
 const NOW = '2026-11-20T10:00:00Z'
@@ -72,13 +75,41 @@ const initialRow: RowDetail = {
   history_revision: 'before',
 }
 
-function saved(row: RowDetail, previous: RowDetail): Schemas['SpreadsheetResult'] {
+const spec = { filter: null, sorts: [], group_by: null, search: '' }
+const listKey = databaseKeys.query('db1', spec, undefined, 100)
+
+function rowPageOf(rows: RowDetail[], next_cursor: string | null = null): QueryResult {
+  return {
+    rows,
+    next_cursor,
+    users: [],
+    total: rows.length,
+    groups: null,
+    chart: null,
+    filter_revision: null,
+  }
+}
+
+function mountRows(client: QueryClient, first: QueryResult) {
+  client.setQueryData<InfiniteData<QueryResult>>(listKey, { pages: [first], pageParams: [null] })
+  return renderHook(() => useRows('db1', spec), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+}
+
+function saved(
+  row: RowDetail,
+  previous: RowDetail,
+  property = 'done',
+): Schemas['SpreadsheetResult'] {
   return {
     updated: [
       {
         row,
         previous,
-        previous_values: { done: previous.values.done },
+        previous_values: { [property]: previous.values[property] },
         previous_history_revision: previous.history_revision,
         previous_placement: null,
       },
@@ -143,6 +174,7 @@ function setup(
     mode?: 'side' | 'center'
     onStep?: (direction: -1 | 1) => void
     onClose?: () => void
+    property?: Property
   } = {},
 ) {
   const client = new QueryClient({
@@ -174,19 +206,25 @@ function Preview({
   mode = 'side',
   onStep = () => undefined,
   onClose = () => undefined,
+  property,
 }: {
   mode?: 'side' | 'center'
   onStep?: (direction: -1 | 1) => void
   onClose?: () => void
+  property?: Property
 }) {
-  const actions = useDatabaseActions(database)
+  const current = property
+    ? { ...database, properties: [...database.properties, property] }
+    : database
+  const actions = useDatabaseActions(current)
   const context = {
     workspace: workspace as unknown as Workspace,
     project,
-    database,
+    database: current,
     openRow: vi.fn(),
     actions,
     cells: { locale: 'en', userName: () => undefined },
+    propertyById: (id: string) => current.properties.find((prop) => prop.id === id),
   } as unknown as DatabaseContextValue
   return (
     <DatabaseContext.Provider value={context}>
@@ -207,6 +245,61 @@ beforeEach(async () => {
   patch.mockReset()
   get.mockReset()
   post.mockReset()
+  vi.mocked(useRealtime).mockClear()
+})
+
+it('refreshes the peek and open row lists on a remote page rename', async () => {
+  const title = 'Fix sign-in'
+  const renamed = { ...initialRow, title }
+  get.mockImplementation((path: string) => {
+    if (path === '/api/v1/pages/{page_id}') return Promise.resolve(ok(rowPage({ title })))
+    if (path === '/api/v1/database-rows/{row_id}') return Promise.resolve(ok(renamed))
+  })
+  post.mockResolvedValue(ok(rowPageOf([renamed])))
+  const { client } = setup(rowPage(), [])
+  const rows = mountRows(client, rowPageOf([initialRow]))
+  const input = await screen.findByRole('textbox', { name: 'Title' })
+  expect(input).toHaveValue(initialRow.title)
+  const handleRename = vi
+    .mocked(useRealtime)
+    .mock.calls.find(([type]) => type === 'page.renamed')![1]
+  const event = { database_id: 'db1', row_id: 'other-row' }
+  const frame = { type: 'page.renamed', seq: 1, at: NOW, workspace_id: 'w1', data: event }
+  act(() => handleRename(event, frame))
+  expect(post).not.toHaveBeenCalled()
+  const changed = { ...event, row_id: 'row1' }
+  act(() => handleRename(changed, { ...frame, data: changed }))
+  await waitFor(() => {
+    expect(input).toHaveValue(title)
+    expect(rows.result.current.data?.pages[0]?.rows[0]?.title).toBe(title)
+  })
+})
+
+it('keeps an unfinished local rename visible in the row lists', async () => {
+  const write = deferred<ReturnType<typeof ok<PageOut>>>()
+  const title = 'Fix account access'
+  patch.mockReturnValue(write.promise)
+  get.mockImplementation((path: string) => {
+    if (path === '/api/v1/pages/{page_id}') return Promise.resolve(ok(rowPage({ title })))
+    if (path === '/api/v1/database-rows/{row_id}')
+      return Promise.resolve(ok({ ...initialRow, title }))
+  })
+  const { client } = setup(rowPage(), [])
+  const input = await screen.findByRole('textbox', { name: 'Title' })
+  client.setQueryData<InfiniteData<QueryResult>>(listKey, {
+    pages: [rowPageOf([initialRow])],
+    pageParams: [null],
+  })
+  fireEvent.focus(input)
+  fireEvent.change(input, { target: { value: title } })
+  fireEvent.blur(input)
+  await waitFor(() => {
+    expect(patch).toHaveBeenCalledOnce()
+    expect(client.getQueryData<InfiniteData<QueryResult>>(listKey)?.pages[0]?.rows[0]?.title).toBe(
+      title,
+    )
+  })
+  await act(async () => write.resolve(ok(rowPage({ title }))))
 })
 
 describe('optimistic row properties', () => {
@@ -219,8 +312,6 @@ describe('optimistic row properties', () => {
     post.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const { client } = setup(rowPage(), [])
     await screen.findByText('editor')
-    const spec = { filter: null, sorts: [], group_by: null, search: '' }
-    const listKey = databaseKeys.query('db1', spec, undefined, 100)
     const taskKey = ['tasks', 'u1', 'rows', {}, 0]
     client.setQueryData(listKey, {
       pages: [{ rows: [initialRow], total: 1 }],
@@ -270,6 +361,106 @@ describe('optimistic row properties', () => {
     await act(async () => second.resolve(ok(saved(unchecked, checked))))
     expect(client.getQueryData(databaseKeys.row('row1'))).toEqual(unchecked)
   })
+
+  it('keeps pagination running and preserves an edit made while fetching the next page', async () => {
+    const write = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()
+    const nextPage = deferred<ReturnType<typeof ok<QueryResult>>>()
+    const checked = { ...initialRow, version: 2, values: { done: true } }
+    const nextRow = { ...initialRow, id: 'row2', title: 'Fix logout' }
+    const first = rowPageOf([initialRow], 'next')
+    const second = rowPageOf([nextRow])
+    let pagingSignal: AbortSignal | undefined
+    post.mockImplementation((path: string, { body, signal }) => {
+      if (path.endsWith('/spreadsheet')) return write.promise
+      if (body.cursor === 'next' && !pagingSignal) {
+        pagingSignal = signal
+        return nextPage.promise
+      }
+      return Promise.resolve(ok(body.cursor === 'next' ? second : rowPageOf([checked], 'next')))
+    })
+    const { client } = setup(rowPage(), [])
+    const rows = mountRows(client, first)
+    await screen.findByText('editor')
+    let fetch!: ReturnType<typeof rows.result.current.fetchNextPage>
+    act(() => {
+      fetch = rows.result.current.fetchNextPage({ cancelRefetch: false })
+    })
+    await waitFor(() => expect(pagingSignal).toBeDefined())
+    fireEvent.click(field())
+    expect(pagingSignal?.aborted).toBe(false)
+
+    await act(async () => write.resolve(ok(saved(checked, initialRow))))
+    expect(pagingSignal?.aborted).toBe(false)
+    await act(async () => {
+      nextPage.resolve(ok(second))
+      const result = await fetch
+      expect(result.isError).toBe(false)
+      expect(result.data?.pages.map((page) => page.rows[0])).toEqual([checked, nextRow])
+    })
+    await waitFor(() =>
+      expect(post.mock.calls.filter(([path]) => path.endsWith('/query'))).toHaveLength(3),
+    )
+  })
+
+  it.each([
+    {
+      type: 'multi_select',
+      config: {
+        options: [
+          { id: 'urgent', name: 'Urgent', color: 'red' },
+          { id: 'internal', name: 'Internal', color: 'blue' },
+        ],
+      },
+      ids: ['urgent', 'internal'],
+      labels: ['Urgent', 'Internal'],
+    },
+    {
+      type: 'relation',
+      config: { database_id: 'linked-db' },
+      ids: ['alpha', 'beta'],
+      labels: ['Alpha project', 'Beta project'],
+    },
+  ] as const)(
+    'preserves two quick selections in a $type field',
+    async ({ type, config, ids, labels }) => {
+      const first = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()
+      const second = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()
+      const linked = ids.map((id, index) => ({ id, title: labels[index]!, icon: null }))
+      const values = type === 'relation' ? linked : ids
+      const writes = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      post.mockImplementation((path: string, request: unknown) =>
+        path.endsWith('/spreadsheet')
+          ? writes(request)
+          : Promise.resolve(ok(rowPageOf(linked.map((item) => ({ ...initialRow, ...item }))))),
+      )
+      const { client } = setup(rowPage(), [], {
+        property: { id: 'choices', name: 'Choices', type, config, deleted_at: null },
+      })
+      fireEvent.click(await screen.findByRole('button', { name: 'Choices' }))
+      const [firstOption, secondOption] = await Promise.all(
+        labels.map((name) => screen.findByRole('option', { name })),
+      )
+      act(() => {
+        firstOption!.click()
+        secondOption!.click()
+      })
+      expect(client.getQueryData<RowDetail>(databaseKeys.row('row1'))?.values.choices).toEqual(
+        values,
+      )
+      const one = { ...initialRow, version: 2, values: { choices: [values[0]] } }
+      const both = { ...initialRow, version: 3, values: { choices: values } }
+      await act(async () => first.resolve(ok(saved(one, initialRow, 'choices'))))
+      await waitFor(() => expect(writes).toHaveBeenCalledTimes(2))
+      expect(writes.mock.calls.map(([options]) => options.body.cells[0])).toMatchObject([
+        { value: [ids[0]] },
+        { expected_value: [values[0]], value: ids },
+      ])
+      await act(async () => second.resolve(ok(saved(both, one, 'choices'))))
+      expect(client.getQueryData<RowDetail>(databaseKeys.row('row1'))?.values.choices).toEqual(
+        values,
+      )
+    },
+  )
 
   it.each(['network error', 'conflict'])('rolls back and refetches after a %s', async (failure) => {
     const write = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()

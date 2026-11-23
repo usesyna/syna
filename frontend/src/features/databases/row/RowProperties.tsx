@@ -69,10 +69,8 @@ export function RowProperties({
           editable={editable}
           rowLevel={row.level_rank}
           row={row}
+          getCurrentValue={() => actions.currentCellValue(row, prop)}
           onChange={(display) => void actions.editCell(row, prop, display)}
-          onToggle={() =>
-            void actions.editCell(row, prop, actions.currentCellValue(row, prop) !== true)
-          }
           onOpenRelation={(target) => openRow(target, 'page')}
         />
       ))}

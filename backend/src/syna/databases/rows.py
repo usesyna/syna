@@ -690,6 +690,15 @@ async def announce_automation_change(session: AsyncSession, row_id: uuid.UUID) -
     await _announce(session, "database_row.automation_changed", [row_id])
 
 
+async def _announce_page_rename(session: AsyncSession, event: events.Event) -> None:
+    # A rename through the page endpoint leaves the row version unchanged.
+    if event.target_id is not None:
+        await _announce(session, "page.renamed", [uuid.UUID(event.target_id)])
+
+
+events.subscribe(_announce_page_rename, actions=["page.rename"])
+
+
 async def announce_batch(
     session: AsyncSession, found: DatabaseAccess, row_ids: Sequence[uuid.UUID]
 ) -> None:
