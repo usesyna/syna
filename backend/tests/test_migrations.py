@@ -53,6 +53,7 @@ def head_revision() -> str:
 BEFORE_ROW_AUTOMATIONS = "0232a25af531"
 ROW_AUTOMATIONS = "9bb0b37eac17"
 UNDO_CHECKPOINTS = "c1c97a7badb0"
+BOARD_HISTORY = "0f0448e71723"
 
 INSERT_SITE = text("""
     INSERT INTO public_sites (
@@ -275,7 +276,8 @@ async def test_row_automation_rollback_leaves_previous_scheduler_runnable(world,
 
     config = Config(BACKEND_DIR / "alembic.ini")
     script = ScriptDirectory.from_config(config)
-    assert script.get_current_head() == UNDO_CHECKPOINTS
+    assert script.get_current_head() == BOARD_HISTORY
+    assert script.get_revision(BOARD_HISTORY).down_revision == UNDO_CHECKPOINTS
     assert script.get_revision(UNDO_CHECKPOINTS).down_revision == UNDO_CHANGE_SEQUENCES
     assert script.get_revision(UNDO_CHANGE_SEQUENCES).down_revision == ROW_AUTOMATIONS
     assert script.get_revision(ROW_AUTOMATIONS).down_revision == BEFORE_ROW_AUTOMATIONS
