@@ -6,6 +6,7 @@ the database cannot see.
 """
 
 import asyncio
+import contextlib
 import uuid
 from datetime import datetime
 
@@ -489,6 +490,11 @@ async def test_a_burst_with_one_token_finishes_and_flushes_while_a_write_holds_i
     assert counted == burst + 2
 
 
+async def _in_flight(client, **arguments) -> None:
+    with contextlib.suppress(MCPError):
+        await call(client, "post_message", **arguments)
+
+
 @pytest.mark.parametrize("change", ["revoke", "deactivate", "suspend", "remove"])
 async def test_revocation_completes_during_a_continuous_write_burst(
     api: Api, world: World, monkeypatch: pytest.MonkeyPatch, change: str
@@ -536,9 +542,8 @@ async def test_revocation_completes_during_a_continuous_write_burst(
     monkeypatch.setattr(messages, "post_message", hold_first_write)
     async with connect(created["token"]) as client, asyncio.timeout(10):
         async with asyncio.TaskGroup() as tasks:
-            tasks.create_task(
-                ok(client, "post_message", conversation_id=held["id"], text="in flight")
-            )
+            # The write lands; the client's own follow-up request may meet the revoked token.
+            tasks.create_task(_in_flight(client, conversation_id=held["id"], text="in flight"))
             await locked.wait()
             changing = tasks.create_task(revoke_token())
             await wait_until_blocked(changing)
