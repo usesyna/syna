@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ChevronDown, Database } from 'lucide-react'
-import { useContext, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { usePagedFeed } from '@/api/usePagedFeed'
@@ -226,15 +226,28 @@ function TaskList({ scope }: { scope?: string }) {
     notify({ tone: 'error', title: t(message), description: errorMessage(error) })
     void client.invalidateQueries({ queryKey: ['tasks'] })
   }
+  const refocus = useRef<string | null>(null)
   function change(task: Task, option?: StatusOption) {
     if (mutate.isPending) return
     if (option ? option.id === task.status?.value : task.complete_status == null) return
     if (!option || option.completes_task || (status && option.name !== status)) {
       const index = ordered.indexOf(task)
-      setSelection((ordered[index + 1] ?? ordered[index - 1])?.id ?? '')
+      const neighbour = ordered[index + 1] ?? ordered[index - 1]
+      setSelection(neighbour?.id ?? '')
+      // The row leaves the list: keyboard focus follows the selection instead of the page body.
+      refocus.current = neighbour?.id ?? null
     }
     mutate.mutate({ task, option })
   }
+  useEffect(() => {
+    const id = refocus.current
+    if (!id) return
+    const target = list.current?.querySelector<HTMLAnchorElement>(`[data-task="${id}"]`)
+    const active = document.activeElement
+    if (!target || (active && active !== document.body && !list.current?.contains(active))) return
+    refocus.current = null
+    target.focus()
+  })
   function move(by: number) {
     if (!selected) return
     const next = ordered[ordered.indexOf(selected) + by]
