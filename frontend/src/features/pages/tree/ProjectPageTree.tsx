@@ -502,7 +502,7 @@ function PageList({
     <div className="relative">
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0.5 border-l border-border-canvas"
+        className="pointer-events-none absolute inset-y-0.5 border-l border-fg-subtle/30"
         style={{ left: guide }}
       />
       {pages
