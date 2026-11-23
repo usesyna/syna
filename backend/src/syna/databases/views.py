@@ -238,6 +238,9 @@ async def visible_config(
     }
 
 
+MAX_GROUP_KEYS = 500
+
+
 def _merge_group_keys(
     original: list[str | None], edited: list[str | None], readable: set[str | None]
 ) -> list[str | None]:
@@ -247,7 +250,8 @@ def _merge_group_keys(
     for index, key in enumerate(original):
         if key in preserved:
             result.insert(index, key)
-    return result
+    # The merged list keeps the limit of a saved one.
+    return result[:MAX_GROUP_KEYS]
 
 
 async def clear_relation_group_keys(
@@ -367,7 +371,7 @@ def _property(schema: Schema, value: Any, kinds: frozenset[PropertyType], what: 
 
 
 def _keys(value: Any, what: str) -> list[str | None]:
-    if not isinstance(value, list) or len(value) > 500:
+    if not isinstance(value, list) or len(value) > MAX_GROUP_KEYS:
         raise invalid(f"{what} is a list of group keys")
     if not all(item is None or (isinstance(item, str) and len(item) <= 64) for item in value):
         raise invalid(f"{what} is a list of group keys")
