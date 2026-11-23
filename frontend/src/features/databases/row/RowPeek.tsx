@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { Copy, Ellipsis, ImagePlus, Maximize2, SmilePlus, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -32,7 +31,7 @@ import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
-import { patchRow, useRow } from '../api'
+import { useRow } from '../api'
 import { databaseUndoScope, useDatabaseContext } from '../context'
 import { RowProperties } from './RowProperties'
 
@@ -49,7 +48,6 @@ export default function RowPeek({
 }: Omit<RowSurfaceProps, 'userId'>) {
   const { t } = useTranslation('databases')
   const { workspace, project, database, openRow, actions } = useDatabaseContext()
-  const queryClient = useQueryClient()
   const notify = useToast()
   const me = useMe().data!.user
   const row = useRow(rowId)
@@ -98,28 +96,6 @@ export default function RowPeek({
     },
     [database.project_id, notify, t],
   )
-
-  // A rename in the peek shows in the view at once.
-  const title = page.data?.title
-  const icon = page.data?.icon
-  useEffect(() => {
-    if (title === undefined || row.data?.database_id !== database.id || row.isError || page.isError)
-      return
-    patchRow(queryClient, database.id, rowId, (item) =>
-      item.title === title && item.icon === (icon ?? null)
-        ? item
-        : { ...item, title, icon: icon ?? null },
-    )
-  }, [
-    title,
-    icon,
-    queryClient,
-    database.id,
-    rowId,
-    row.data?.database_id,
-    row.isError,
-    page.isError,
-  ])
 
   const editable = Boolean(page.data && roleCanEdit(page.data.role) && !page.data.trashed_at)
   const gone =

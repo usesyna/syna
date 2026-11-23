@@ -8,7 +8,7 @@ import { iconSm } from '@/components/ui/icon'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { whiteboardPaths } from '@/features/whiteboards/paths'
 import { cn } from '@/lib/cn'
-import { isPageNode, usePageChildren } from '../api'
+import { isPageNode, ROW_PAGE_REFRESH_MS, usePageChildren } from '../api'
 import type { PageOut } from '../api'
 import { BacklinkList, usePageBacklinks } from '../Backlinks'
 import { useBacklinksCollapsed } from '../backlinksPreference'
@@ -95,7 +95,9 @@ export function PageSubpages({ workspace, page }: { workspace: Workspace; page: 
   const { t: tBoards } = useTranslation('whiteboards')
   const me = useMe().data!
   const projects = useProjects(workspace.id).data ?? []
-  const children = usePageChildren(page.project_id, page.id, true, REFRESH_MS)
+  const interval =
+    page.kind === 'database' || page.kind === 'row' ? ROW_PAGE_REFRESH_MS : REFRESH_MS
+  const children = usePageChildren(page.project_id, page.id, true, interval)
   const [collapsed, setCollapsed] = useSubpagesCollapsed(me.user.id)
   if (!children.data?.length) return null
   const place = projects.find((project) => project.id === page.project_id)

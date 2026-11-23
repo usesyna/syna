@@ -1,10 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ListPlus, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Input'
 import { cn } from '@/lib/cn'
-import { queryRows } from '../api'
+import { databaseKeys, queryPickerRows } from '../api'
 import { useDatabaseContext } from '../context'
 import {
   asRootGroup,
@@ -495,9 +495,10 @@ function RelationValue({
 }) {
   const { t } = useTranslation('databases')
   const target = (prop.config as { database_id?: string }).database_id ?? ''
+  const client = useQueryClient()
   const rows = useQuery({
-    queryKey: ['databases', target, 'picker', ''],
-    queryFn: () => queryRows(target, { limit: 100 }),
+    queryKey: databaseKeys.picker(target, ''),
+    queryFn: ({ signal }) => queryPickerRows(client, target, { limit: 100 }, signal),
     enabled: Boolean(target),
     staleTime: 30_000,
   })

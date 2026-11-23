@@ -92,15 +92,7 @@ import { useViewControls } from '../viewContext'
 import { useCellDrag } from './cellDrag'
 import type { EditingCell } from './gridStore'
 import { GridStore, parseSlice, useGridState, useRowSlice } from './gridStore'
-import {
-  databaseHistory,
-  latestLocalRow,
-  queueHistory,
-  queueRowWrites,
-  recordHistory,
-  writeHistoryCells,
-} from './history'
-import { guardHistoryResponse } from '@/lib/historyOwner'
+import { databaseHistory, latestLocalRow, recordHistory, writeHistoryCells } from './history'
 import type { HistoryChange, HistoryStep } from './history'
 import { CalculationsRow } from './CalculationsRow'
 import { SelectionBar } from './SelectionBar'
@@ -586,19 +578,14 @@ export function TableView({
 
   const recordWrite = useCallback(
     (changes: HistoryChange[], editor?: EditingCell) => {
-      const at = historyOrder()
       const edits = changes.filter(
-        ({ row, prop, display, expectedValue = cellValue(row, prop) }) =>
+        ({ row, prop, display, expectedValue = actions.currentCellValue(row, prop) }) =>
           !sameCellValue(prop, expectedValue, display),
       )
-      const ids = [...new Set(edits.map(({ row }) => row.id))]
-      const isCurrent = guardHistoryResponse(queryClient)
-      const saving = queueRowWrites(history, ids, async () => {
-        if (!isCurrent()) return write([])
-        const result = await write(
-          edits.map((change) => ({ ...change, row: latestLocalRow(history, change.row) })),
-        )
-        if (isCurrent() && result.skipped.length) {
+      if (!edits.length) return
+      void actions.editCells(edits, {
+        skipUnchanged: false,
+        onSkipped: (result) => {
           if (editor && store.get().editing?.snapshot === editor.snapshot)
             store.set({ editing: null })
           if (!result.failed)
@@ -606,13 +593,10 @@ export function TableView({
               title: t('spreadsheet.skipped', { count: result.skipped.length }),
               description: t('spreadsheet.editConflict'),
             })
-        }
-        return result
+        },
       })
-      // Edits on independent rows can finish out of order, but undo follows input order.
-      queueHistory(history, at, saving)
     },
-    [history, queryClient, write, show, t, store],
+    [actions, show, t, store],
   )
 
   const commit = useCallback(
@@ -653,11 +637,11 @@ export function TableView({
       const row = rowsRef.current[rowIndex]
       const column = columnsRef.current[col]
       if (history.busy || !row || !column || column.prop.type !== 'checkbox' || !canEdit) return
-      const next = row.values[column.prop.id] !== true
+      const next = actions.currentCellValue(row, column.prop) !== true
       recordWrite([{ row, prop: column.prop, display: next }])
       announce(t(next ? 'announce.checked' : 'announce.unchecked', { name: column.prop.name }))
     },
-    [history, recordWrite, canEdit, announce, t],
+    [history, actions, recordWrite, canEdit, announce, t],
   )
 
   const startEdit = useCallback(
@@ -665,7 +649,7 @@ export function TableView({
       const column = columnsRef.current[pos.col]
       const row = rowsRef.current[pos.row]
       if (history.busy || !row || !column || !canEdit || !isEditable(column.prop)) return
-      const snapshot = { row, prop: column.prop, value: cellValue(row, column.prop) }
+      const snapshot = { row, prop: column.prop, value: actions.currentCellValue(row, column.prop) }
       const groupKey = sections.find(
         ({ start, rows }) => pos.row >= start && pos.row < start + rows.length,
       )?.group.key
@@ -675,7 +659,7 @@ export function TableView({
         editing: { ...pos, initial, snapshot, groupKey },
       })
     },
-    [store, canEdit, sections, history],
+    [store, canEdit, sections, history, actions],
   )
 
   const open = context.openRow

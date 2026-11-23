@@ -123,19 +123,30 @@ export function BoardView() {
         fromKey === target.key &&
         cardsOf(fromKey).findIndex((card) => card.dataset.cardId === row.id) === target.index
       if (sameSpot) return
+      const current = actions.currentCellValue(row, groupProp)
       const value =
-        fromKey === target.key
-          ? row.values[groupProp.id]
-          : groupValue(groupProp.type, row.values[groupProp.id], fromKey, destination)
-      const moved: Row = { ...row, values: { ...row.values, [groupProp.id]: value } }
-      relocateRow(queryClient, database.id, row, moved, groupProp.id, target.key, beforeId)
-      if (fromKey !== target.key || !sorted)
-        void actions.editCell(
+        fromKey === target.key ? current : groupValue(groupProp.type, current, fromKey, destination)
+      if (fromKey !== target.key || !sorted) {
+        const saving = actions.editCell(
           row,
           groupProp,
           value,
           sorted ? undefined : { before_id: beforeId, after_id: afterId },
         )
+        const previous = { ...row, values: { ...row.values, [groupProp.id]: current } }
+        const refreshInactive = relocateRow(
+          queryClient,
+          database.id,
+          previous,
+          groupProp.id,
+          target.key,
+          beforeId,
+          spec,
+        )
+        void saving.then(({ skipped }) => {
+          if (skipped.length) return refreshInactive()
+        })
+      }
       const title = row.title || t('untitled')
       announce(
         groupProp.type === 'relation' && target.key === null && Array.isArray(value) && value.length
@@ -143,7 +154,19 @@ export function BoardView() {
           : t('board.dropped', { title, group: nameOf(target.key), position: target.index + 1 }),
       )
     },
-    [groupProp, groups, cardsOf, queryClient, database.id, actions, sorted, announce, t, nameOf],
+    [
+      groupProp,
+      groups,
+      cardsOf,
+      queryClient,
+      database.id,
+      actions,
+      sorted,
+      spec,
+      announce,
+      t,
+      nameOf,
+    ],
   )
 
   // --- Pointer dragging ---------------------------------------------------------

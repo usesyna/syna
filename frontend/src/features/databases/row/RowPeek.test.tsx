@@ -1,21 +1,27 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import type { InfiniteData } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
+import type { Schemas } from '@/api/client'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
+import { Toaster } from '@/lib/toast'
 import { pageKeys } from '@/features/pages/api'
 import type { PageNode, PageOut } from '@/features/pages/api'
 import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import { databaseKeys } from '../api'
+import type { Database, QueryResult, RowDetail } from '../model/types'
+import { useDatabaseActions } from '../useDatabaseActions'
 import { RowSurface } from './RowSurface'
 
 const patch = vi.fn()
 const get = vi.fn()
+const post = vi.fn()
 vi.mock('@/api/client', async (original) => {
   const actual = await original<typeof import('@/api/client')>()
   return {
@@ -25,17 +31,74 @@ vi.mock('@/api/client', async (original) => {
       GET: (...args: unknown[]) =>
         get(...args) ?? (actual.api.GET as (...params: unknown[]) => unknown)(...args),
       PATCH: (...args: unknown[]) => patch(...args),
+      POST: (...args: unknown[]) => post(...args),
     },
   }
 })
 vi.mock('@/features/pages/editor/CollaborativeEditor', () => ({
   default: () => <div>editor</div>,
 }))
-vi.mock('./RowProperties', () => ({ RowProperties: () => null }))
+vi.mock('../automation/RowAutomationHistory', () => ({ RowAutomationHistory: () => null }))
 
 const NOW = '2026-11-20T10:00:00Z'
 const workspace = { id: 'w1', slug: 'acme', name: 'Acme', kind: 'team', role: 'editor' }
 const project = { id: 'p1', slug: 'general', name: 'Handbook', is_default: false }
+const database = {
+  id: 'db1',
+  project_id: 'p1',
+  workspace_id: 'w1',
+  properties: [{ id: 'done', name: 'Done', type: 'checkbox', config: {}, deleted_at: null }],
+} as Database
+const initialRow: RowDetail = {
+  id: 'row1',
+  database_id: 'db1',
+  project_id: 'p1',
+  title: 'Fix login',
+  icon: null,
+  number: null,
+  level_rank: 0,
+  version: 1,
+  position: 1,
+  created_at: NOW,
+  created_by_id: null,
+  updated_at: NOW,
+  updated_by_id: null,
+  trashed_at: null,
+  public_form_submission: false,
+  automation_suggestions: {},
+  values: { done: false },
+  role: 'editor',
+  users: [],
+  history_revision: 'before',
+}
+
+function saved(row: RowDetail, previous: RowDetail): Schemas['SpreadsheetResult'] {
+  return {
+    updated: [
+      {
+        row,
+        previous,
+        previous_values: { done: previous.values.done },
+        previous_history_revision: previous.history_revision,
+        previous_placement: null,
+      },
+    ],
+    skipped: [],
+    created: [],
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+function ok<T>(data: T) {
+  return { data, response: { ok: true } }
+}
 
 const rowPage = (over: Partial<PageOut> = {}) =>
   ({
@@ -91,31 +154,20 @@ function setup(
   })
   client.setQueryData(queryKeys.projects('w1'), [project])
   client.setQueryData(pageKeys.page('row1'), page)
-  client.setQueryData(databaseKeys.row('row1'), {
-    id: 'row1',
-    database_id: 'db1',
-    title: 'Fix login',
-    values: {},
-  })
+  client.setQueryData(databaseKeys.row('row1'), initialRow)
   if (children) client.setQueryData(pageKeys.children('p1', 'row1'), children)
-  const context = {
-    workspace: workspace as unknown as Workspace,
-    project,
-    database: { id: 'db1', project_id: 'p1' },
-    openRow: vi.fn(),
-    actions: {},
-  } as unknown as DatabaseContextValue
-  return render(
+  const rendered = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TooltipProvider>
-          <DatabaseContext.Provider value={context}>
+          <Toaster>
             <Preview {...options} />
-          </DatabaseContext.Provider>
+          </Toaster>
         </TooltipProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return { ...rendered, client }
 }
 
 function Preview({
@@ -127,15 +179,26 @@ function Preview({
   onStep?: (direction: -1 | 1) => void
   onClose?: () => void
 }) {
+  const actions = useDatabaseActions(database)
+  const context = {
+    workspace: workspace as unknown as Workspace,
+    project,
+    database,
+    openRow: vi.fn(),
+    actions,
+    cells: { locale: 'en', userName: () => undefined },
+  } as unknown as DatabaseContextValue
   return (
-    <RowSurface
-      userId="u1"
-      mode={mode}
-      rowId="row1"
-      position={{ index: 0, count: 2, previous: undefined, next: 'row2' }}
-      onStep={onStep}
-      onClose={onClose}
-    />
+    <DatabaseContext.Provider value={context}>
+      <RowSurface
+        userId="u1"
+        mode={mode}
+        rowId="row1"
+        position={{ index: 0, count: 2, previous: undefined, next: 'row2' }}
+        onStep={onStep}
+        onClose={onClose}
+      />
+    </DatabaseContext.Provider>
   )
 }
 
@@ -143,6 +206,96 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   patch.mockReset()
   get.mockReset()
+  post.mockReset()
+})
+
+describe('optimistic row properties', () => {
+  const field = () => screen.getByRole('button', { name: 'Done' })
+  const checkbox = () => within(field()).getByRole('img')
+
+  it('flips immediately, queues the opposite value, and keeps it visible through the first response', async () => {
+    const first = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()
+    const second = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()
+    post.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const { client } = setup(rowPage(), [])
+    await screen.findByText('editor')
+    const spec = { filter: null, sorts: [], group_by: null, search: '' }
+    const listKey = databaseKeys.query('db1', spec, undefined, 100)
+    const taskKey = ['tasks', 'u1', 'rows', {}, 0]
+    client.setQueryData(listKey, {
+      pages: [{ rows: [initialRow], total: 1 }],
+      pageParams: [null],
+    })
+    client.setQueryData(taskKey, {
+      tasks: [
+        {
+          id: initialRow.id,
+          database_id: 'db1',
+          version: 1,
+          status: null,
+          status_property: 'done',
+          previous_status: false,
+        },
+      ],
+    })
+    const listRow = () => client.getQueryData<InfiniteData<QueryResult>>(listKey)?.pages[0]?.rows[0]
+    const task = () => client.getQueryData<Schemas['TaskFeed']>(taskKey)?.tasks[0]
+    expect(checkbox()).toHaveAccessibleName('Not checked')
+
+    fireEvent.click(field())
+    expect(await within(field()).findByRole('img', { name: 'Checked' })).toBeVisible()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(listRow()?.values.done).toBe(true)
+    expect(task()?.previous_status).toBe(true)
+    fireEvent.click(field())
+    expect(await within(field()).findByRole('img', { name: 'Not checked' })).toBeVisible()
+    expect(post).toHaveBeenCalledTimes(1)
+
+    const checked = {
+      ...initialRow,
+      version: 2,
+      values: { done: true },
+      history_revision: 'checked',
+    }
+    await act(async () => first.resolve(ok(saved(checked, initialRow))))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    expect(post.mock.calls.map(([, options]) => options.body.cells[0])).toMatchObject([
+      { expected_version: 1, expected_value: false, value: true },
+      { expected_version: 2, expected_value: true, value: false },
+    ])
+    expect(checkbox()).toHaveAccessibleName('Not checked')
+    expect(listRow()).toMatchObject({ version: 2, values: { done: false } })
+    expect(task()).toMatchObject({ version: 2, previous_status: false })
+    const unchecked = { ...initialRow, version: 3, history_revision: 'unchecked' }
+    await act(async () => second.resolve(ok(saved(unchecked, checked))))
+    expect(client.getQueryData(databaseKeys.row('row1'))).toEqual(unchecked)
+  })
+
+  it.each(['network error', 'conflict'])('rolls back and refetches after a %s', async (failure) => {
+    const write = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()
+    const server = { ...initialRow, version: 2 }
+    get.mockImplementation((path: string) =>
+      path === '/api/v1/database-rows/{row_id}' ? Promise.resolve(ok(server)) : undefined,
+    )
+    post.mockReturnValue(write.promise)
+    const { client } = setup(rowPage(), [])
+    await screen.findByText('editor')
+    fireEvent.click(field())
+    expect(await within(field()).findByRole('img', { name: 'Checked' })).toBeVisible()
+    await act(async () =>
+      write.resolve(
+        failure === 'conflict'
+          ? ok({ created: [], updated: [], skipped: [0] })
+          : {
+              data: { created: [], updated: [], skipped: [] },
+              response: new Response(null, { status: 503 }),
+            },
+      ),
+    )
+    expect(await within(field()).findByRole('img', { name: 'Not checked' })).toBeVisible()
+    await waitFor(() => expect(client.getQueryData(databaseKeys.row('row1'))).toEqual(server))
+    expect(screen.getByText("The value couldn't be saved")).toBeVisible()
+  })
 })
 
 afterEach(() => {
@@ -163,7 +316,7 @@ describe('the sub-pages of a row peeked beside its view', () => {
   it('shows nothing when the row has no sub-pages', async () => {
     setup(rowPage(), [])
     await screen.findByText('editor')
-    expect(screen.queryByRole('region')).toBeNull()
+    expect(screen.queryByRole('region', { name: /Sub-pages/ })).toBeNull()
   })
 
   it('stays hidden when the row is set not to show them', async () => {

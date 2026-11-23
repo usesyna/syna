@@ -2,13 +2,24 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { useTranslation } from 'react-i18next'
 import { sidebarUndoKey, useSidebarUndo } from '@/features/sidebar/undo'
 import type { ReplayAction } from '@/features/databases/undoOffer'
-import { guardHistoryResponse, rememberUndoReplay, undoReplayHeaders } from '@/lib/historyOwner'
+import {
+  guardHistoryAccount,
+  guardHistoryResponse,
+  rememberUndoReplay,
+  undoReplayHeaders,
+} from '@/lib/historyOwner'
 
 import type { QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useInvalidateRules } from '@/features/automations/api'
-import { invalidateSubpageValues } from '@/features/databases/api'
+import {
+  beginRowMetadataEdit,
+  databaseKeys,
+  invalidateSubpageValues,
+} from '@/features/databases/api'
+import type { RowDetail } from '@/features/databases/model/types'
+import type { UseQueryOptions } from '@tanstack/react-query'
 import { projectActivityEdited } from '@/features/projects/activityEvents'
 
 export type PageNode = Schemas['PageNode']
@@ -43,6 +54,8 @@ export const pageKeys = {
   trash: (projectId: string) => ['pages', 'trash', projectId] as const,
 }
 
+export const ROW_PAGE_REFRESH_MS = 60_000
+
 export async function fetchChildren(
   projectId: string,
   parentId: string | null,
@@ -67,34 +80,49 @@ export function usePageChildren(
   /** Asks again this often (ms) while the list is shown. */
   refetchInterval?: number,
 ) {
+  const client = useQueryClient()
   return useQuery({
     queryKey: pageKeys.children(projectId, parentId),
-    queryFn: () => fetchChildren(projectId, parentId),
+    queryFn: async () =>
+      (await fetchChildren(projectId, parentId)).map((node) =>
+        isPageNode(node) ? applyPageEdits(client, node) : node,
+      ),
     enabled,
     staleTime: 30_000,
     refetchInterval,
+    refetchIntervalInBackground: false,
   })
 }
 
 export function pageQueryOptions(pageId: string, { prefetch = false } = {}) {
   return queryOptions({
     queryKey: pageKeys.page(pageId),
-    queryFn: (context) =>
-      unwrap(
-        api.GET('/api/v1/pages/{page_id}', {
-          params: { path: { page_id: pageId } },
-          signal: prefetch ? undefined : context.signal,
-        }),
+    queryFn: async (context) =>
+      applyPageEdits(
+        context.client,
+        await unwrap(
+          api.GET('/api/v1/pages/{page_id}', {
+            params: { path: { page_id: pageId } },
+            signal: prefetch ? undefined : context.signal,
+          }),
+        ),
       ),
     staleTime: 10_000,
   })
 }
 
-export function usePage(pageId: string | undefined, options: { refetchInterval?: number } = {}) {
+export function usePage(
+  pageId: string | undefined,
+  options: Pick<
+    UseQueryOptions<PageOut, Error, PageOut, ReturnType<typeof pageKeys.page>>,
+    'refetchInterval'
+  > = {},
+) {
   return useQuery({
     ...pageQueryOptions(pageId ?? ''),
     enabled: Boolean(pageId),
     refetchInterval: options.refetchInterval,
+    refetchIntervalInBackground: false,
   })
 }
 
@@ -132,13 +160,32 @@ function updateLists(
 }
 
 /** Renames and icon changes show in the tree and the page before the server confirms. */
-function patchNode(queryClient: QueryClient, pageId: string, patch: Partial<PageNode>): void {
+function patchNode(queryClient: QueryClient, pageId: string, patch: PageMetadata): void {
   updateLists(queryClient, (list) =>
     list.map((node) => (node.id === pageId && isPageNode(node) ? { ...node, ...patch } : node)),
   )
   queryClient.setQueryData<PageOut>(pageKeys.page(pageId), (page) =>
     page ? { ...page, ...patch } : page,
   )
+}
+
+type PageMetadata = Partial<Pick<PageOut, 'title' | 'icon'>>
+type PageEdits = {
+  base: PageMetadata
+  patches: Set<PageMetadata>
+  tail: Promise<unknown>
+  isCurrent: () => boolean
+}
+
+const pageEdits = new WeakMap<QueryClient, Map<string, PageEdits>>()
+
+function applyPageEdits<T extends Pick<PageOut, 'id' | 'title' | 'icon'>>(
+  client: QueryClient,
+  page: T,
+): T {
+  const edits = pageEdits.get(client)?.get(page.id)
+  if (!edits?.isCurrent()) return page
+  return { ...page, ...Object.assign({}, ...edits.patches) }
 }
 
 /** Moves a page or a nested whiteboard between the cached lists, as the server will. */
@@ -189,21 +236,90 @@ export function useCreatePage(projectId: string) {
 export function useUpdatePage() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ pageId, ...body }: Schemas['PageUpdate'] & { pageId: string }) =>
-      unwrap(api.PATCH('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } }, body })),
-    onMutate: async ({ pageId, ...body }) => {
-      await queryClient.cancelQueries({ queryKey: pageKeys.all })
-      // The server resolves cover and display changes. Only tree metadata is optimistic.
-      const { title, icon } = body
-      if (title != null || icon !== undefined) {
-        patchNode(queryClient, pageId, {
-          ...(title != null ? { title } : {}),
-          ...(icon !== undefined ? { icon } : {}),
-        })
+    mutationFn: ({ pageId, ...body }: Schemas['PageUpdate'] & { pageId: string }) => {
+      const send = () =>
+        unwrap(
+          api.PATCH('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } }, body }),
+        )
+      const edits = pageEdits.get(queryClient)?.get(pageId)
+      if (!edits || (body.title == null && body.icon === undefined)) return send()
+      const request = edits.tail.then(() => {
+        if (!edits.isCurrent()) throw new DOMException('The account changed', 'AbortError')
+        return send()
+      })
+      edits.tail = request.catch(() => undefined)
+      return request
+    },
+    onMutate: ({ pageId, title, icon }) => {
+      const isCurrent = guardHistoryAccount(queryClient)
+      if (title == null && icon === undefined) return { isCurrent }
+      void queryClient.cancelQueries({ queryKey: pageKeys.page(pageId), exact: true })
+      void queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
+      let all = pageEdits.get(queryClient)
+      if (!all) {
+        all = new Map()
+        pageEdits.set(queryClient, all)
+      }
+      let edits = all.get(pageId)
+      if (!edits?.isCurrent()) {
+        const page =
+          queryClient.getQueryData<PageOut>(pageKeys.page(pageId)) ??
+          findNode(queryClient, pageId) ??
+          queryClient.getQueryData<RowDetail>(databaseKeys.row(pageId))
+        edits = {
+          base: page ? { title: page.title, icon: page.icon } : {},
+          patches: new Set(),
+          tail: Promise.resolve(),
+          isCurrent,
+        }
+        all.set(pageId, edits)
+      }
+      const patch = {
+        ...(title != null ? { title } : {}),
+        ...(icon !== undefined ? { icon } : {}),
+      }
+      const page =
+        queryClient.getQueryData<PageOut>(pageKeys.page(pageId)) ?? findNode(queryClient, pageId)
+      const databaseId = page && 'kind' in page && page.kind === 'row' ? page.parent_id : null
+      const settleRow = beginRowMetadataEdit(queryClient, pageId, databaseId, patch)
+      edits.patches.add(patch)
+      patchNode(queryClient, pageId, patch)
+      return {
+        isCurrent,
+        settle(page?: PageOut) {
+          settleRow?.(
+            page && {
+              ...(patch.title !== undefined ? { title: page.title } : {}),
+              ...(patch.icon !== undefined ? { icon: page.icon } : {}),
+            },
+          )
+          if (page) edits.base = { title: page.title, icon: page.icon }
+          edits.patches.delete(patch)
+          if (!edits.patches.size && all.get(pageId) === edits) all.delete(pageId)
+          if (isCurrent()) {
+            patchNode(
+              queryClient,
+              pageId,
+              Object.assign(
+                {
+                  ...(patch.title !== undefined && edits.base.title !== undefined
+                    ? { title: edits.base.title }
+                    : {}),
+                  ...(patch.icon !== undefined && edits.base.icon !== undefined
+                    ? { icon: edits.base.icon }
+                    : {}),
+                },
+                ...edits.patches,
+              ),
+            )
+          }
+        },
       }
     },
-    onSuccess: (page, { title, icon }) => {
-      queryClient.setQueryData(pageKeys.page(page.id), page)
+    onSuccess: (page, { title, icon }, context) => {
+      context?.settle?.(page)
+      if (!context?.isCurrent()) return
+      queryClient.setQueryData(pageKeys.page(page.id), applyPageEdits(queryClient, page))
       projectActivityEdited(page.project_id)
       if (page.kind === 'row' && title != null) {
         void queryClient.invalidateQueries({ queryKey: ['tasks'] })
@@ -213,7 +329,11 @@ export function useUpdatePage() {
         void invalidateSubpageValues(queryClient)
       }
     },
-    onSettled: () => invalidatePages(queryClient),
+    onError: (_error, _vars, context) => context?.settle?.(),
+    onSettled: (_page, _error, { pageId }, context) => {
+      if (context?.isCurrent() && !pageEdits.get(queryClient)?.get(pageId))
+        return invalidatePages(queryClient)
+    },
   })
 }
 

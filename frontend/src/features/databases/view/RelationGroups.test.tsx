@@ -7,7 +7,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
-import { databaseKeys } from '../api'
+import { beginCellEdits, databaseKeys, localCellValue } from '../api'
 import { BoardView } from '../board/BoardView'
 import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
@@ -64,7 +64,10 @@ const card: Row = {
 function setup(content: ReactNode, layout: 'table' | 'board', groupBy: GroupKey, canEdit = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const setAdhoc = vi.fn()
-  const editCell = vi.fn()
+  const editCell = vi.fn((row: Row, prop: Property, display: unknown) => {
+    beginCellEdits(client, 'db', [{ row, prop, display }])
+    return Promise.resolve({ skipped: [] })
+  })
   const config = { ...DEFAULT_CONFIG, group_by: groupBy }
   const spec = { group_by: groupBy, search: '', sorts: [] }
   const controls: ViewControls = {
@@ -100,7 +103,10 @@ function setup(content: ReactNode, layout: 'table' | 'board', groupBy: GroupKey,
     database: { id: 'db', properties },
     project: { id: 'workspace-project' },
     canEdit,
-    actions: { editCell },
+    actions: {
+      editCell,
+      currentCellValue: (row: Row, prop: Property) => localCellValue(client, row, prop),
+    },
     cells: { locale: 'en', userName: () => undefined },
     me: { id: 'editor' },
     learnUsers: () => {},

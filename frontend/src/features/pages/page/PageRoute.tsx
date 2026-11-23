@@ -48,7 +48,7 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { pageKeys, usePage, useRestorePage, useUpdatePage } from '../api'
+import { pageKeys, ROW_PAGE_REFRESH_MS, usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
 import { EmbeddedList } from '@/features/embeds/EmbeddedList'
 import type { EditorControls, PagePerson } from '../editor/types'
@@ -106,7 +106,14 @@ export function PageRoute() {
   const projects = useProjects(workspace.id)
   const project = projects.data?.find((item) => item.slug === slug)
   const [signedOut, setSignedOut] = useState(false)
-  const page = usePage(pageId, { refetchInterval: signedOut ? undefined : REFRESH_MS })
+  const page = usePage(pageId, {
+    refetchInterval: ({ state: { data } }) =>
+      signedOut
+        ? false
+        : data?.kind === 'database' || data?.kind === 'row'
+          ? ROW_PAGE_REFRESH_MS
+          : REFRESH_MS,
+  })
 
   const projectHref = project ? paths.project(workspace.slug, project.slug) : undefined
   const visiblePage = page.isError ? undefined : page.data

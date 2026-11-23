@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
 import {
   Check,
@@ -22,7 +22,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { uploadAttachment } from '@/features/pages/page/upload'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { databaseKeys, queryRows } from '../api'
+import { databaseKeys, queryPickerRows } from '../api'
 import { useDatabaseContext } from '../context'
 import {
   addDays,
@@ -559,6 +559,7 @@ export function PersonEditor({ prop, value, initial, onChange, onClose }: Editor
 /** Rows of the related database, found by title on the server. */
 export function RelationEditor({ prop, value, onChange, onClose }: EditorProps) {
   const { t } = useTranslation('databases')
+  const client = useQueryClient()
   const targetId = (prop.config as { database_id?: string | null }).database_id ?? ''
   const selected = Array.isArray(value) ? (value as RelationValue[]) : []
   const [search, setSearch] = useState('')
@@ -569,7 +570,8 @@ export function RelationEditor({ prop, value, onChange, onClose }: EditorProps) 
   }, [search])
   const found = useQuery({
     queryKey: databaseKeys.picker(targetId, debounced),
-    queryFn: () => queryRows(targetId, { search: debounced || null, limit: 30 }),
+    queryFn: ({ signal }) =>
+      queryPickerRows(client, targetId, { search: debounced || null, limit: 30 }, signal),
     enabled: Boolean(targetId),
     staleTime: 10_000,
     placeholderData: (previous) => previous,

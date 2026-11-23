@@ -18,6 +18,7 @@ interface PropertyFieldProps {
   rowLevel: number
   row?: Pick<Row, 'id' | 'project_id'>
   onChange: (display: unknown) => void
+  onToggle?: () => void
   onOpenRelation?: (row: RelationValue) => void
 }
 
@@ -29,6 +30,7 @@ export function PropertyField({
   rowLevel,
   row,
   onChange,
+  onToggle,
   onOpenRelation,
 }: PropertyFieldProps) {
   const { t } = useTranslation('databases')
@@ -40,8 +42,10 @@ export function PropertyField({
 
   function activate() {
     if (!canChange) return
-    if (prop.type === 'checkbox') onChange(value !== true)
-    else setEditing(true)
+    if (prop.type === 'checkbox') {
+      if (onToggle) onToggle()
+      else onChange(value !== true)
+    } else setEditing(true)
   }
 
   return (

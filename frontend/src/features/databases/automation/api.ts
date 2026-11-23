@@ -14,7 +14,8 @@ export function useDatabaseRules(databaseId: string, enabled: boolean) {
         }),
       ),
     enabled,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   })
 }
 

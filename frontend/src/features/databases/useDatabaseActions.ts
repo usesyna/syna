@@ -17,13 +17,17 @@ import {
 import type { HistoryDirection } from '@/lib/historyShortcut'
 import { bulkRestoreMessage, bulkRestoreRows } from './bulkRestore'
 import {
+  beginCellEdits,
   databaseKeys,
   fetchRow,
   insertRow,
   invalidateDatabase,
+  invalidatePickerRows,
   invalidateRows,
   invalidateSubpageValues,
-  patchRow,
+  invalidateTaskRows,
+  localCellValue,
+  mergeSpreadsheetRow,
   removeRows,
 } from './api'
 import type {
@@ -89,6 +93,7 @@ export function useDatabaseActions(database: Database) {
   const notify = useToast()
   const { show, dismiss } = useToastHandle()
   const id = database.id
+  const dueProperty = database.properties.find((prop) => prop.type === 'date')
   const { mutateAsync: saveFilter } = useMutation({
     mutationKey: databaseKeys.filterSave(id),
     mutationFn: ({ viewId, body }: FilterSave) => patchView(viewId, body),
@@ -651,7 +656,7 @@ export function useDatabaseActions(database: Database) {
       }
     }
 
-    async function writeCells(body: Schemas['SpreadsheetWrite']) {
+    async function writeCells(body: Schemas['SpreadsheetWrite'], refresh = true) {
       if (!ownsHistory()) return null
       const isCurrent = guardHistoryResponse(queryClient)
       try {
@@ -671,8 +676,7 @@ export function useDatabaseActions(database: Database) {
             void queryClient.invalidateQueries({ queryKey: pageKeys.page(row.id) })
             void queryClient.invalidateQueries({ queryKey: ['pages', 'children'] })
           }
-          patchRow(queryClient, id, row.id, () => row)
-          queryClient.setQueryData(databaseKeys.row(row.id), row)
+          mergeSpreadsheetRow(queryClient, id, row, dueProperty)
         }
         for (const row of result.created) {
           queryClient.setQueryData(databaseKeys.row(row.id), row)
@@ -691,31 +695,77 @@ export function useDatabaseActions(database: Database) {
           notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
         return null
       } finally {
-        if (isCurrent()) void invalidateRows(queryClient, id)
+        if (isCurrent() && refresh) void invalidateRows(queryClient, id)
       }
     }
 
-    function editCells(changes: HistoryChange[], placement?: Schemas['SpreadsheetRowPlacement']) {
+    function editCells(
+      changes: HistoryChange[],
+      {
+        placement,
+        onSkipped,
+        skipUnchanged = true,
+      }: {
+        placement?: Schemas['SpreadsheetRowPlacement']
+        onSkipped?: (result: { skipped: number[]; failed: boolean }) => void
+        skipUnchanged?: boolean
+      } = {},
+    ) {
       const at = historyOrder()
       const ids = [...new Set(changes.map(({ row }) => row.id))]
       const isCurrent = guardHistoryResponse(queryClient)
+      const optimistic = beginCellEdits(queryClient, id, changes, dueProperty)
       const saving = queueRowWrites(history, ids, async () => {
-        const edits = changes
-          .map((change) => ({ ...change, row: latestLocalRow(history, change.row) }))
-          .filter(
-            ({ row, prop, display }) =>
-              placement?.row_id === row.id || !sameCellValue(prop, cellValue(row, prop), display),
-          )
-        if (!isCurrent()) return writeHistoryCells(writeCells, [])
-        const result = await writeHistoryCells(writeCells, edits, { placement })
-        if (isCurrent() && result.skipped.length && !result.failed) {
-          notify({
-            tone: 'error',
-            title: t('errors.saveCell'),
-            description: t('spreadsheet.editConflict'),
+        try {
+          if (!isCurrent()) return writeHistoryCells(writeCells, [])
+          const edits = optimistic.snapshots
+            .map((change) => ({ ...change, row: latestLocalRow(history, change.row) }))
+            .filter(
+              ({ row, prop, display }) =>
+                !skipUnchanged ||
+                placement?.row_id === row.id ||
+                !sameCellValue(prop, cellValue(row, prop), display),
+            )
+          const result = await writeHistoryCells((body) => writeCells(body, false), edits, {
+            placement,
           })
+          if (isCurrent() && result.skipped.length) {
+            if (onSkipped) onSkipped(result)
+            else if (!result.failed)
+              notify({
+                tone: 'error',
+                title: t('errors.saveCell'),
+                description: t('spreadsheet.editConflict'),
+              })
+            const rejected = new Set(result.skipped.map((index) => edits[index]!.row.id))
+            for (const rowId of rejected) {
+              void fetchRow(rowId).then(
+                (row) => {
+                  if (isCurrent()) mergeSpreadsheetRow(queryClient, id, row, dueProperty)
+                },
+                (error: unknown) => {
+                  if (isCurrent() && (isApiError(error, 403) || isApiError(error, 404))) {
+                    removeRows(queryClient, id, [rowId])
+                    void queryClient.invalidateQueries({ queryKey: databaseKeys.row(rowId) })
+                  }
+                },
+              )
+            }
+          }
+          return result
+        } finally {
+          optimistic.settle()
+          if (isCurrent() && ids.length) {
+            void invalidateRows(queryClient, id)
+            void invalidateTaskRows(queryClient, ids)
+            void invalidatePickerRows(queryClient, id)
+            for (const rowId of ids) {
+              const queryKey = databaseKeys.row(rowId)
+              if (!queryClient.getQueryData(queryKey))
+                void queryClient.invalidateQueries({ queryKey })
+            }
+          }
         }
-        return result
       })
       queueHistory(history, at, saving)
       return saving
@@ -727,7 +777,13 @@ export function useDatabaseActions(database: Database) {
       display: unknown,
       placement?: Schemas['DatabaseRowMove'],
     ) {
-      return editCells([{ row, prop, display }], placement && { ...placement, row_id: row.id })
+      return editCells([{ row, prop, display }], {
+        placement: placement && { ...placement, row_id: row.id },
+      })
+    }
+
+    function currentCellValue(row: Row, prop: Property) {
+      return localCellValue(queryClient, latestLocalRow(history, row), prop)
     }
 
     async function restoreRows(
@@ -1085,7 +1141,7 @@ export function useDatabaseActions(database: Database) {
         }
         if (!step) return
         const ids = [...new Set(step.entries.map(({ row }) => row.id))]
-        const reads = await Promise.allSettled(ids.map(fetchRow))
+        const reads = await Promise.allSettled(ids.map((rowId) => fetchRow(rowId)))
         const retryRows = new Set<string>()
         const currentRows = new Map<string, RowDetail>()
         reads.forEach((read, index) => {
@@ -1198,7 +1254,9 @@ export function useDatabaseActions(database: Database) {
       duplicateView,
       isFilterSavePending,
       createRow,
+      editCells,
       editCell,
+      currentCellValue,
       replayHistory,
       historyAction,
       writeCells,
@@ -1209,7 +1267,7 @@ export function useDatabaseActions(database: Database) {
       duplicateRow,
       moveRow,
     }
-  }, [id, workspaceId, history, queryClient, notify, show, dismiss, t, saveFilter])
+  }, [id, workspaceId, dueProperty, history, queryClient, notify, show, dismiss, t, saveFilter])
 }
 
 export type DatabaseActions = ReturnType<typeof useDatabaseActions>

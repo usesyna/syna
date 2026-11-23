@@ -13,7 +13,7 @@ import { LoadFailed } from '@/features/embeds/parts'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { whiteboardPaths } from '@/features/whiteboards/paths'
 import { cn } from '@/lib/cn'
-import { isPageNode, usePage, usePageChildren } from '../api'
+import { isPageNode, ROW_PAGE_REFRESH_MS, usePage, usePageChildren } from '../api'
 import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
 import { useReferences } from './references'
@@ -42,7 +42,9 @@ export function ChildPages() {
   const pageId = references?.pageId
   const page = usePage(pageId)
   const projectId = page.data?.project_id
-  const children = usePageChildren(projectId ?? '', pageId ?? null, Boolean(projectId), REFRESH_MS)
+  const interval =
+    page.data?.kind === 'database' || page.data?.kind === 'row' ? ROW_PAGE_REFRESH_MS : REFRESH_MS
+  const children = usePageChildren(projectId ?? '', pageId ?? null, Boolean(projectId), interval)
 
   let body
   if (!workspace || !pageId) {

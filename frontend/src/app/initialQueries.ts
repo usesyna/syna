@@ -53,7 +53,7 @@ export function preloadInitialQueries(client: QueryClient, pathname: string, sig
           void client.prefetchQuery(sidebarSectionQuery('navigation', userId, scope))
         } else {
           const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-          const feed = taskFeed(userId, { workspace_id: scope, time_zone: timeZone })
+          const feed = taskFeed(client, userId, { workspace_id: scope, time_zone: timeZone })
           void client.prefetchQuery(taskCountsQuery(userId, scope, timeZone, localDay(new Date())))
           void client.prefetchQuery(firstFeedPage(feed.key, feed.fetchPage))
         }

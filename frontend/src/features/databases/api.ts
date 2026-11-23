@@ -1,4 +1,5 @@
 import {
+  hashKey,
   infiniteQueryOptions,
   queryOptions,
   useInfiniteQuery,
@@ -8,8 +9,18 @@ import {
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import type { Database, GroupKey, QueryGroup, QueryResult, Row, RowDetail } from './model/types'
+import { guardHistoryAccount } from '@/lib/historyOwner'
+import type {
+  Database,
+  GroupKey,
+  Property,
+  QueryGroup,
+  QueryResult,
+  Row,
+  RowDetail,
+} from './model/types'
 import type { QuerySpec } from './model/viewState'
+import { cellValue } from './model/values'
 
 /** Query keys of the databases domain. Everything starts with 'databases'. */
 export const databaseKeys = {
@@ -67,13 +78,25 @@ export function useWorkspaceDatabases(workspaceId: string, enabled = true) {
 export function queryRows(
   databaseId: string,
   body: Schemas['DatabaseQuery'],
+  signal?: AbortSignal,
 ): Promise<QueryResult> {
   return unwrap(
     api.POST('/api/v1/databases/{database_id}/query', {
       params: { path: { database_id: databaseId } },
       body,
+      signal,
     }),
   )
+}
+
+export async function queryPickerRows(
+  client: QueryClient,
+  databaseId: string,
+  body: Schemas['DatabaseQuery'],
+  signal: AbortSignal,
+) {
+  await waitForCellEdits(client, signal, (row) => row.database_id === databaseId)
+  return queryRows(databaseId, body, signal)
 }
 
 function scopeOf(spec: QuerySpec) {
@@ -177,17 +200,19 @@ export function useChartRows(
   const queryClient = useQueryClient()
   return useInfiniteQuery({
     queryKey: [...databaseKeys.charts(databaseId), spec, bucket, 'rows'] as const,
-    queryFn: ({ pageParam }) =>
-      refreshViewOnRevision(
+    queryFn: async ({ pageParam, signal }) => {
+      await waitForCellEdits(queryClient, signal, (row) => row.database_id === databaseId)
+      return refreshViewOnRevision(
         queryClient,
         databaseId,
         spec,
-        queryRows(databaseId, {
-          ...queryBody(spec, undefined),
-          chart_bucket: bucket,
-          cursor: pageParam,
-        }),
-      ),
+        queryRows(
+          databaseId,
+          { ...queryBody(spec, undefined), chart_bucket: bucket, cursor: pageParam },
+          signal,
+        ),
+      )
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
   })
@@ -209,13 +234,19 @@ export function rowsQueryOptions(
   const { group, pageSize = 100 } = options
   return infiniteQueryOptions({
     queryKey: databaseKeys.query(databaseId, spec, group, pageSize),
-    queryFn: ({ pageParam }) =>
-      refreshViewOnRevision(
+    queryFn: async ({ pageParam, signal }) => {
+      await waitForCellEdits(queryClient, signal, (row) => row.database_id === databaseId)
+      return refreshViewOnRevision(
         queryClient,
         databaseId,
         spec,
-        queryRows(databaseId, { ...queryBody(spec, group), cursor: pageParam, limit: pageSize }),
-      ),
+        queryRows(
+          databaseId,
+          { ...queryBody(spec, group), cursor: pageParam, limit: pageSize },
+          signal,
+        ),
+      )
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
     staleTime: 30_000,
@@ -254,14 +285,20 @@ export function flattenRows(data: InfiniteData<QueryResult> | undefined): Row[] 
   return rows
 }
 
-export function fetchRow(rowId: string): Promise<RowDetail> {
-  return unwrap(api.GET('/api/v1/database-rows/{row_id}', { params: { path: { row_id: rowId } } }))
+export function fetchRow(rowId: string, signal?: AbortSignal): Promise<RowDetail> {
+  return unwrap(
+    api.GET('/api/v1/database-rows/{row_id}', { params: { path: { row_id: rowId } }, signal }),
+  )
 }
 
 export function useRow(rowId: string | undefined | null) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: databaseKeys.row(rowId ?? ''),
-    queryFn: () => fetchRow(rowId!),
+    queryFn: async ({ signal }) => {
+      await waitForCellEdits(queryClient, signal, (row) => row.id === rowId)
+      return fetchRow(rowId!, signal)
+    },
     enabled: Boolean(rowId),
     staleTime: 10_000,
     retry: (count, error) => !isApiError(error, 404) && count < 2,
@@ -279,6 +316,13 @@ function rowLists(queryClient: QueryClient, databaseId: string) {
   return queryClient.getQueriesData<RowPages>({ queryKey: databaseKeys.rows(databaseId) })
 }
 
+function chartRowLists(queryClient: QueryClient, databaseId: string) {
+  return queryClient.getQueriesData<RowPages>({
+    queryKey: databaseKeys.charts(databaseId),
+    predicate: ({ queryKey }) => queryKey.at(-1) === 'rows',
+  })
+}
+
 /** Changes one row wherever it is cached. */
 export function patchRow(
   queryClient: QueryClient,
@@ -286,19 +330,42 @@ export function patchRow(
   rowId: string,
   change: (row: Row) => Row,
 ): void {
-  for (const [key, data] of rowLists(queryClient, databaseId)) {
+  for (const [key, data] of [
+    ...rowLists(queryClient, databaseId),
+    ...chartRowLists(queryClient, databaseId),
+  ]) {
     if (!data) continue
-    let touched = false
-    const pages = data.pages.map((page) => {
-      if (!page.rows.some((row) => row.id === rowId)) return page
-      touched = true
-      return { ...page, rows: page.rows.map((row) => (row.id === rowId ? change(row) : row)) }
-    })
-    if (touched) queryClient.setQueryData<RowPages>(key, { ...data, pages })
+    const pages = data.pages.map((page) => patchPageRows(page, rowId, change))
+    if (pages.some((page, index) => page !== data.pages[index]))
+      queryClient.setQueryData<RowPages>(key, { ...data, pages })
+  }
+  for (const [key, data] of queryClient.getQueriesData<QueryResult>({
+    queryKey: ['databases', databaseId, 'picker'],
+  })) {
+    if (!data) continue
+    const next = patchPageRows(data, rowId, change)
+    if (next !== data) queryClient.setQueryData(key, next)
   }
   queryClient.setQueryData<RowDetail>(databaseKeys.row(rowId), (row) =>
-    row ? ({ ...row, ...change(row) } as RowDetail) : row,
+    row?.database_id === databaseId ? { ...row, ...change(row) } : row,
   )
+}
+
+function patchPageRows(page: QueryResult, rowId: string, change: (row: Row) => Row) {
+  const rows = page.rows.map((row) => (row.id === rowId ? change(row) : row))
+  return rows.some((row, index) => row !== page.rows[index]) ? { ...page, rows } : page
+}
+
+function cachedRow(client: QueryClient, databaseId: string, rowId: string) {
+  const detail = client.getQueryData<RowDetail>(databaseKeys.row(rowId))
+  let latest: Row | undefined = detail?.database_id === databaseId ? detail : undefined
+  for (const [, data] of rowLists(client, databaseId)) {
+    for (const page of data?.pages ?? []) {
+      const row = page.rows.find((item) => item.id === rowId)
+      if (row && (!latest || row.version > latest.version)) latest = row
+    }
+  }
+  return latest
 }
 
 /** Takes rows out of every cached list, adjusting the totals and the group counts. */
@@ -452,6 +519,258 @@ interface RowPatch {
   values?: Record<string, unknown>
   title?: string
   icon?: string | null
+}
+
+type CellEdit = { row: Row; prop: Property; display: unknown }
+type PendingCellEdits = {
+  base: Row
+  patches: Set<RowPatch>
+  done: Promise<void>
+  release: () => void
+  isCurrent: () => boolean
+}
+
+const cellEditsByClient = new WeakMap<QueryClient, Map<string, PendingCellEdits>>()
+function taskRowQueries(ids?: ReadonlySet<string>) {
+  return {
+    predicate: ({ queryKey, state }: { queryKey: readonly unknown[]; state: { data: unknown } }) =>
+      queryKey[0] === 'tasks' &&
+      queryKey[2] === 'rows' &&
+      (!ids ||
+        Boolean(
+          (state.data as Schemas['TaskFeed'] | undefined)?.tasks?.some((task) => ids.has(task.id)),
+        )),
+  }
+}
+
+export function invalidateTaskRows(client: QueryClient, ids: string[]) {
+  return client.invalidateQueries(taskRowQueries(new Set(ids)))
+}
+
+function pendingCellEdits(client: QueryClient, rowId: string) {
+  const edits = cellEditsByClient.get(client)?.get(rowId)
+  return edits?.isCurrent() ? edits : undefined
+}
+
+/** An overlapping refetch waits for the local edits before reading the affected rows. */
+export async function waitForCellEdits(
+  client: QueryClient,
+  signal: AbortSignal | undefined,
+  matches: (row: Row) => boolean,
+) {
+  const all = cellEditsByClient.get(client)
+  while (all?.size) {
+    const pending = [...all.values()].filter((edit) => edit.isCurrent() && matches(edit.base))
+    if (!pending.length) break
+    await Promise.all(pending.map((edit) => edit.done))
+    signal?.throwIfAborted()
+  }
+}
+
+/** Read queued values even when a second input event arrives before React renders. */
+export function localCellValue(client: QueryClient, row: Row, prop: Property) {
+  return cellValue(localRow(client, row), prop)
+}
+
+function localRow(client: QueryClient, row: Row) {
+  const edits = pendingCellEdits(client, row.id)
+  return edits ? displayCellEdits(edits, row.version > edits.base.version ? row : edits.base) : row
+}
+
+function displayCellEdits(edits: PendingCellEdits, row: Row) {
+  for (const patch of edits.patches) row = applyDisplay(row, patch)
+  return row
+}
+
+function patchTaskRow(client: QueryClient, row: Row, dueProperty?: Property) {
+  for (const [key, feed] of client.getQueriesData<Schemas['TaskFeed']>(taskRowQueries())) {
+    if (!feed?.tasks.some((task) => task.id === row.id && task.database_id === row.database_id))
+      continue
+    client.setQueryData(key, {
+      ...feed,
+      tasks: feed.tasks.map((task) => {
+        if (
+          task.id !== row.id ||
+          task.database_id !== row.database_id ||
+          task.version > row.version
+        )
+          return task
+        const value = task.status && row.values[task.status.property_id]
+        const option = task.status?.options.find((item) => item.id === value)
+        const previous = task.status_property && row.values[task.status_property]
+        const due = dueProperty ? (row.values[dueProperty.id] as { start?: string } | null) : null
+        return {
+          ...task,
+          title: row.title,
+          version: row.version,
+          updated_at: row.updated_at,
+          status_name: option?.name ?? null,
+          status: task.status && { ...task.status, value: option?.id ?? null },
+          previous_status:
+            typeof previous === 'boolean' || typeof previous === 'string' ? previous : null,
+          due: dueProperty ? (due?.start ?? null) : task.due,
+        }
+      }),
+    })
+  }
+}
+
+function publishCellEdits(
+  client: QueryClient,
+  databaseId: string,
+  edits: PendingCellEdits,
+  touched: RowPatch,
+  dueProperty?: Property,
+) {
+  const { base } = edits
+  const restore: RowPatch = {
+    title: touched.title === undefined ? undefined : base.title,
+    icon: touched.icon === undefined ? undefined : base.icon,
+    values: Object.fromEntries(
+      Object.keys(touched.values ?? {}).map((id) => [id, base.values[id]]),
+    ),
+  }
+  const patch = (row: Row) =>
+    displayCellEdits(edits, row.version > base.version ? row : applyDisplay(row, restore))
+  patchRow(client, databaseId, base.id, patch)
+  patchTaskRow(client, patch(base), dueProperty)
+}
+
+/** Keep the wire snapshot separate from the values rendered for the queued edits. */
+export function beginCellEdits<T extends CellEdit>(
+  client: QueryClient,
+  databaseId: string,
+  changes: T[],
+  dueProperty?: Property,
+) {
+  const optimistic = beginRowEdits(
+    client,
+    databaseId,
+    changes.map(({ row, prop, display }) => ({
+      row,
+      patch:
+        prop.type === 'title'
+          ? { title: String(display ?? '') }
+          : { values: { [prop.id]: display } },
+    })),
+    dueProperty,
+  )
+  return {
+    snapshots: changes.map((change, index) => ({ ...change, row: optimistic.snapshots[index]! })),
+    settle: optimistic.settle,
+  }
+}
+
+/** The page endpoint also edits the title and icon of a database row. */
+export function beginRowMetadataEdit(
+  client: QueryClient,
+  rowId: string,
+  databaseId: string | null | undefined,
+  patch: Pick<RowPatch, 'title' | 'icon'>,
+) {
+  const id = databaseId ?? client.getQueryData<RowDetail>(databaseKeys.row(rowId))?.database_id
+  const row = id && cachedRow(client, id, rowId)
+  if (!row) return
+  const isCurrent = guardHistoryAccount(client)
+  const optimistic = beginRowEdits(client, row.database_id, [{ row, patch }])
+  return (confirmed?: Pick<RowPatch, 'title' | 'icon'>) => {
+    optimistic.settle(confirmed)
+    if (isCurrent()) {
+      void invalidateRows(client, row.database_id)
+      void invalidatePickerRows(client, row.database_id)
+      if (!client.getQueryData(databaseKeys.row(rowId)))
+        void client.invalidateQueries({ queryKey: databaseKeys.row(rowId) })
+    }
+  }
+}
+
+function beginRowEdits(
+  client: QueryClient,
+  databaseId: string,
+  changes: { row: Row; patch: RowPatch }[],
+  dueProperty?: Property,
+) {
+  let all = cellEditsByClient.get(client)
+  if (!all) {
+    all = new Map()
+    cellEditsByClient.set(client, all)
+  }
+  const isCurrent = guardHistoryAccount(client)
+  const pending = new Map<PendingCellEdits, RowPatch>()
+  const snapshots = changes.map(({ row, patch: display }) => {
+    let edits = pendingCellEdits(client, row.id)
+    if (!edits) {
+      let release!: () => void
+      const done = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const latest = cachedRow(client, databaseId, row.id)
+      const base = latest && latest.version > row.version ? latest : row
+      edits = { base, patches: new Set(), done, release, isCurrent }
+      all.set(row.id, edits)
+    }
+    let patch = pending.get(edits)
+    if (!patch) {
+      patch = { values: {} }
+      edits.patches.add(patch)
+      pending.set(edits, patch)
+    }
+    patch.values = { ...patch.values, ...display.values }
+    if (display.title !== undefined) patch.title = display.title
+    if (display.icon !== undefined) patch.icon = display.icon
+    return row.version === edits.base.version ? edits.base : row
+  })
+  if (pending.size) {
+    void client.cancelQueries({ queryKey: databaseKeys.rows(databaseId) })
+    void client.cancelQueries({
+      queryKey: databaseKeys.charts(databaseId),
+      predicate: ({ queryKey }) => queryKey.at(-1) === 'rows',
+    })
+    void client.cancelQueries({ queryKey: ['databases', databaseId, 'picker'] })
+    void client.cancelQueries(taskRowQueries(new Set(changes.map(({ row }) => row.id))))
+  }
+  for (const [edits, patch] of pending) {
+    void client.cancelQueries({ queryKey: databaseKeys.row(edits.base.id), exact: true })
+    publishCellEdits(client, databaseId, edits, patch, dueProperty)
+  }
+  return {
+    snapshots,
+    settle(confirmed?: Pick<RowPatch, 'title' | 'icon'>) {
+      for (const [edits, patch] of pending) {
+        if (confirmed) edits.base = applyDisplay(edits.base, confirmed)
+        edits.patches.delete(patch)
+        if (isCurrent()) publishCellEdits(client, databaseId, edits, patch, dueProperty)
+        if (!edits.patches.size) {
+          if (all.get(edits.base.id) === edits) all.delete(edits.base.id)
+          edits.release()
+        }
+      }
+    },
+  }
+}
+
+export function invalidatePickerRows(client: QueryClient, databaseId: string) {
+  return client.invalidateQueries({ queryKey: ['databases', databaseId, 'picker'] })
+}
+
+/** Publish a confirmed row without peeling off any edits still in the queue. */
+export function mergeSpreadsheetRow(
+  client: QueryClient,
+  databaseId: string,
+  row: RowDetail,
+  dueProperty?: Property,
+) {
+  if (row.database_id !== databaseId) return
+  const pending = pendingCellEdits(client, row.id)
+  if (pending && pending.base.version <= row.version) pending.base = row
+  const merge = (current: Row) => {
+    const base = current.version > row.version ? current : { ...current, ...row }
+    return pending ? displayCellEdits(pending, base) : base
+  }
+  patchRow(client, databaseId, row.id, merge)
+  if (!client.getQueryData(databaseKeys.row(row.id)))
+    client.setQueryData(databaseKeys.row(row.id), merge(row))
+  patchTaskRow(client, merge(row), dueProperty)
 }
 
 const chains = new Map<string, Promise<unknown>>()
@@ -620,29 +939,25 @@ export function relocateRow(
   queryClient: QueryClient,
   databaseId: string,
   previous: Row,
-  row: Row,
   groupBy: string,
   toKey: GroupKey,
   beforeId: string | null,
-): void {
+  view: QuerySpec,
+) {
+  const row = localRow(queryClient, previous)
   const before = groupKeys(previous.values[groupBy])
   const after = groupKeys(row.values[groupBy])
+  const affected = new Set<string>()
+  const viewHash = hashKey([view])
   for (const [key, data] of rowLists(queryClient, databaseId)) {
-    if (!data || !data.pages.length) continue
-    const spec = key[3] as { group_by?: string | null } | undefined
+    if (!data || !data.pages.length || hashKey([key[3]]) !== viewHash) continue
     const group = key[4] as GroupKey
     const wasMember = before.has(group)
     const isMember = after.has(group)
     let pages = data.pages
-    if (spec?.group_by !== groupBy) {
-      pages = pages.map((page) => ({
-        ...page,
-        rows: page.rows.map((item) => (item.id === row.id ? row : item)),
-      }))
-    } else if (group === '*') {
+    if (group === '*') {
       pages = pages.map((page, index) => ({
         ...page,
-        rows: page.rows.map((item) => (item.id === row.id ? row : item)),
         groups:
           index === 0 && page.groups
             ? page.groups.map((item) => ({
@@ -654,12 +969,7 @@ export function relocateRow(
               }))
             : page.groups,
       }))
-    } else if (group !== toKey && wasMember === isMember) {
-      pages = pages.map((page) => ({
-        ...page,
-        rows: page.rows.map((item) => (item.id === row.id ? row : item)),
-      }))
-    } else {
+    } else if (group === toKey || wasMember !== isMember) {
       const holds = pages.some((page) => page.rows.some((item) => item.id === row.id))
       if (holds) {
         pages = pages.map((page, index) => ({
@@ -690,9 +1000,20 @@ export function relocateRow(
         }
       }
     }
-    queryClient.setQueryData<RowPages>(key, { ...data, pages })
+    if (pages !== data.pages) {
+      affected.add(hashKey(key))
+      queryClient.setQueryData<RowPages>(key, { ...data, pages })
+    }
   }
   refreshCalculations(queryClient, databaseId)
+  // The normal write refresh covers open columns. A rejected move also restores
+  // cached columns that were closed or unmounted while the card moved.
+  return () =>
+    queryClient.refetchQueries({
+      queryKey: databaseKeys.rows(databaseId),
+      type: 'inactive',
+      predicate: (query) => affected.has(query.queryHash),
+    })
 }
 
 /** The value a row takes when it moves from one group of a property to another. */

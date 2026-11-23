@@ -10,14 +10,19 @@ import { databaseKeys } from '../api'
 import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import { viewConfig } from '../model/types'
-import type { Property, QueryResult, Row, View } from '../model/types'
+import type { Database, Property, QueryResult, Row, RowDetail, View } from '../model/types'
 import { clearOffer, offerUndo, takeOffer } from '../undoOffer'
-import type { DatabaseActions } from '../useDatabaseActions'
+import { useDatabaseActions } from '../useDatabaseActions'
 import { ViewControlsContext } from '../viewContext'
 import type { ViewControls } from '../viewContext'
 import { TableView } from './TableView'
 
 vi.mock('@/features/pages/page/upload', () => ({ uploadAttachment: vi.fn() }))
+const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }))
+vi.mock('@/api/client', async (original) => {
+  const actual = await original<typeof import('@/api/client')>()
+  return { ...actual, api: { ...actual.api, POST: post, GET: get } }
+})
 
 const date = '2026-11-21T10:00:00Z'
 const spec = {
@@ -64,24 +69,44 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function setup(initial: Row[]) {
+function rowPage(rows: Row[]): QueryResult {
+  return {
+    rows,
+    users: [],
+    total: rows.length,
+    next_cursor: null,
+    groups: null,
+    chart: null,
+    filter_revision: null,
+  }
+}
+
+function setup(initial: Row[], extraProperties: Property[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const writeCells = vi.fn<DatabaseActions['writeCells']>().mockResolvedValue(emptyResult)
-  const refresh = (rows: Row[]) =>
+  const writeCells = vi
+    .fn<(body: Schemas['SpreadsheetWrite']) => Promise<Schemas['SpreadsheetResult']>>()
+    .mockResolvedValue(emptyResult)
+  let serverRows = initial
+  const readRows = vi.fn<() => Promise<QueryResult>>(async () => rowPage(serverRows))
+  post.mockImplementation(
+    async (path: string, { body }: { body: Schemas['SpreadsheetWrite'] }) => ({
+      data: path.endsWith('/spreadsheet') ? await writeCells(body) : await readRows(),
+      response: { ok: true },
+    }),
+  )
+  get.mockImplementation(
+    async (_path: string, options: { params: { path: { row_id: string } } }) => ({
+      data: serverRows.find(({ id }) => id === options.params.path.row_id),
+      response: { ok: true },
+    }),
+  )
+  const refresh = (rows: Row[]) => {
+    serverRows = rows
     client.setQueryData<InfiniteData<QueryResult>>(databaseKeys.query('db', spec, undefined, 100), {
-      pages: [
-        {
-          rows,
-          users: [],
-          total: rows.length,
-          next_cursor: null,
-          groups: null,
-          chart: null,
-          filter_revision: null,
-        },
-      ],
+      pages: [rowPage(rows)],
       pageParams: [null],
     })
+  }
   refresh(initial)
   const view: View = {
     id: 'view',
@@ -96,34 +121,52 @@ function setup(initial: Row[]) {
     updated_at: date,
   }
   const config = viewConfig(view)
+  const visible = [...properties, ...extraProperties]
+  const database = { id: 'db', properties: visible } as Database
   const context = {
-    database: { id: 'db', properties },
+    database,
     project: { id: 'project' },
     canEdit: true,
-    actions: { writeCells, replayHistory: () => takeOffer('db') },
+    propertyById: (id: string) => visible.find((property) => property.id === id),
     cells: { locale: 'en', userName: () => undefined, userIdByName: () => undefined },
     me: { id: 'editor', name: 'Editor' },
     learnUsers: () => {},
   } as unknown as DatabaseContextValue
-  const controls = { view, spec, config, saved: config, visible: properties } as ViewControls
+  const controls = { view, spec, config, saved: config, visible } as ViewControls
   const scroller = document.createElement('div')
   Object.defineProperties(scroller, {
     clientHeight: { value: 500 },
     clientWidth: { value: 1000 },
     scrollTo: { value: () => {} },
   })
+  function Subject() {
+    const actions = useDatabaseActions(database)
+    return (
+      <DatabaseContext.Provider
+        value={{
+          ...context,
+          actions: {
+            ...actions,
+            replayHistory: async () => {
+              takeOffer('db')
+            },
+          },
+        }}
+      >
+        <ViewControlsContext.Provider value={controls}>
+          <TableView scroller={scroller} />
+        </ViewControlsContext.Provider>
+      </DatabaseContext.Provider>
+    )
+  }
   render(
     <QueryClientProvider client={client}>
       <Toaster>
-        <DatabaseContext.Provider value={context}>
-          <ViewControlsContext.Provider value={controls}>
-            <TableView scroller={scroller} />
-          </ViewControlsContext.Provider>
-        </DatabaseContext.Provider>
+        <Subject />
       </Toaster>
     </QueryClientProvider>,
   )
-  return { refresh, writeCells }
+  return { client, refresh, writeCells, readRows }
 }
 
 function cell(index: number, col: number) {
@@ -174,6 +217,79 @@ it('reserves undo for the text field until focus returns to the grid', async () 
 })
 
 describe('table edits during a refresh or another write', () => {
+  it.each([
+    {
+      type: 'select',
+      value: 'choice',
+      config: { options: [{ id: 'choice', name: 'Picked', color: 'blue' }] },
+    },
+    {
+      type: 'relation',
+      value: [{ id: 'choice', title: 'Picked', icon: null }],
+      config: { database_id: 'target' },
+    },
+  ] as const)(
+    'immediately shows a $type selection and retains it while the view refetches',
+    async ({ type, value, config }) => {
+      const first = row('First', 1)
+      const { client, writeCells, readRows } = setup(
+        [first],
+        [{ id: 'choice', name: 'Choice', type, config, deleted_at: null }],
+      )
+      client.setQueryData(
+        databaseKeys.picker('target', ''),
+        rowPage([{ ...row('choice', 0), title: 'Picked' }]),
+      )
+      const write = deferred<Schemas['SpreadsheetResult']>()
+      const reread = deferred<QueryResult>()
+      writeCells.mockReturnValueOnce(write.promise)
+      readRows.mockReturnValueOnce(reread.promise)
+      edit(0, 3)
+      const option = await screen.findByRole('option', { name: 'Picked' })
+      fireEvent.click(option)
+      if (type === 'relation') {
+        const linked = await screen.findByRole('group', { name: /linked/i })
+        expect(within(linked).getByRole('option', { name: 'Picked' })).toBeVisible()
+        fireEvent.keyDown(screen.getByRole('combobox', { name: 'Choice' }), { key: 'Escape' })
+      }
+      expect(await within(cell(0, 3)).findByText('Picked')).toBeVisible()
+      expect(writeCells.mock.calls[0]?.[0].cells[0]?.value).toEqual(
+        type === 'relation' ? ['choice'] : 'choice',
+      )
+      await act(async () => {
+        void client.invalidateQueries({ queryKey: databaseKeys.rows('db') })
+      })
+      expect(readRows).not.toHaveBeenCalled()
+
+      const confirmed: RowDetail = {
+        ...first,
+        version: 2,
+        values: { ...first.values, choice: value },
+        role: 'editor',
+        users: [],
+        history_revision: 'after',
+      }
+      await act(async () =>
+        write.resolve({
+          ...emptyResult,
+          updated: [
+            {
+              row: confirmed,
+              previous: first,
+              previous_values: { choice: null },
+              previous_history_revision: 'before',
+              previous_placement: null,
+            },
+          ],
+        }),
+      )
+      await waitFor(() => expect(readRows).toHaveBeenCalledOnce())
+      expect(within(cell(0, 3)).getByText('Picked')).toBeVisible()
+      expect(client.getQueryData(databaseKeys.row(first.id))).toEqual(confirmed)
+      await act(async () => reread.resolve(rowPage([confirmed])))
+    },
+  )
+
   it('keeps the draft and cursor on the same cell as a sorted query moves its row', async () => {
     const first = row('First', 1)
     const second = row('Second', 2)

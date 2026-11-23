@@ -70,6 +70,9 @@ export function RowProperties({
           rowLevel={row.level_rank}
           row={row}
           onChange={(display) => void actions.editCell(row, prop, display)}
+          onToggle={() =>
+            void actions.editCell(row, prop, actions.currentCellValue(row, prop) !== true)
+          }
           onOpenRelation={(target) => openRow(target, 'page')}
         />
       ))}

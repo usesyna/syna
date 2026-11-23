@@ -163,7 +163,7 @@ function TaskList({ scope }: { scope?: string }) {
     time_zone,
   }
   const facets = useQuery(taskCountsQuery(me.user.id, scope, time_zone, today))
-  const feed = taskFeed(me.user.id, params)
+  const feed = taskFeed(client, me.user.id, params)
   const query = usePagedFeed(feed.key, feed.fetchPage)
   const all = facets.data ?? []
   const spaces = me.workspaces.filter((w) => all.some((row) => row.workspace_id === w.id))
