@@ -1,6 +1,7 @@
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import type { ComponentProps } from 'react'
 import { cn } from '@/lib/cn'
+import { useInModalLayer } from './layer'
 
 export const Popover = PopoverPrimitive.Root
 export const PopoverTrigger = PopoverPrimitive.Trigger
@@ -20,13 +21,20 @@ export function PopoverContent({
   align = 'start',
   ...props
 }: ComponentProps<typeof PopoverPrimitive.Content>) {
+  // Opened from a dialog or the row view, it floats above that layer instead of behind it.
+  const inModal = useInModalLayer()
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         sideOffset={sideOffset}
         align={align}
         collisionPadding={8}
-        className={cn(popoverSurfaceClasses, 'w-72 max-w-[calc(100vw-1rem)] p-3', className)}
+        className={cn(
+          popoverSurfaceClasses,
+          'w-72 max-w-[calc(100vw-1rem)] p-3',
+          inModal && 'z-(--z-menu)',
+          className,
+        )}
         {...props}
       />
     </PopoverPrimitive.Portal>
