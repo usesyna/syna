@@ -732,6 +732,18 @@ async def test_presence_follows_the_connections_of_a_person(
     async def state(actor: Actor) -> str:
         return (await realtime.presence_of(db, [actor.id]))[actor.id]
 
+    async def wait_for_connections(*active: bool) -> None:
+        query = select(RealtimeConnection.active).where(
+            RealtimeConnection.user_id == world.editor.id
+        )
+        expected = sorted(active)
+        for _ in range(500):
+            stored = sorted(await db.scalars(query))
+            if stored == expected:
+                return
+            await asyncio.sleep(0.01)
+        assert stored == expected
+
     async def change(stream) -> dict:
         while True:
             data = (await stream.expect("presence.changed"))["data"]
@@ -748,7 +760,9 @@ async def test_presence_follows_the_connections_of_a_person(
     assert await state(world.editor) == "online"
 
     phone = await streams.connect(world.editor)
+    # Presence notifications are best effort when two connections change together.
     await laptop.send(type="presence", state="away")
+    await wait_for_connections(False, True)
     await phone.send(type="presence", state="away")
     assert (await change(colleague))["presence"] == "away"
     assert await state(world.editor) == "away"
@@ -757,10 +771,9 @@ async def test_presence_follows_the_connections_of_a_person(
     assert (await change(colleague))["presence"] == "online"
 
     await laptop.close()
+    await wait_for_connections(True)
     await phone.close()
-    # The server may see the active connection close first: away for a moment, then offline.
-    while (await change(colleague))["presence"] != "offline":
-        pass
+    assert (await change(colleague))["presence"] == "offline"
     assert await state(world.editor) == "offline"
 
     # Someone who shares no workspace with the person never learns about them.

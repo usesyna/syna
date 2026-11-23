@@ -1,5 +1,6 @@
 """Presence of the people of a workspace, custom status and typing indicators."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -7,9 +8,11 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.db import SessionLocal
 from syna.messaging import throttle
 from syna.messaging.models import UserStatus
 from syna.ratelimit import RateLimiter
+from syna.realtime import presence as realtime_presence
 from syna.realtime.models import RealtimeConnection
 
 from .conftest import Actor, Api, World
@@ -126,6 +129,31 @@ async def test_away_by_hand_shows_as_away_while_connected(world: World, db: Asyn
     back = await world.editor.client.put("/auth/me/away", json={"away": False})
     assert back.json()["away"] is False
     assert (await presence(world.owner, world.acme))[str(world.editor.id)]["presence"] == "online"
+
+
+async def test_presence_merges_connection_changes_when_the_user_lock_is_busy(world: World) -> None:
+    user_id = world.editor.id
+    hub_id, connection_id = uuid.uuid4(), uuid.uuid4()
+    async with SessionLocal.begin() as holder:
+        await holder.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    realtime_presence._PRESENCE_LOCK, func.hashtext(str(user_id))
+                )
+            )
+        )
+        async with asyncio.timeout(3), SessionLocal.begin() as other:
+            await realtime_presence.connect(other, hub_id, connection_id, user_id)
+        assert (await realtime_presence.presence_of(holder, [user_id]))[user_id] == "online"
+        async with asyncio.timeout(3):
+            away = await world.editor.client.put("/auth/me/away", json={"away": True})
+        assert (away.status_code, away.json()["away"]) == (200, False)
+        async with asyncio.timeout(3), SessionLocal.begin() as other:
+            await realtime_presence.set_active(other, connection_id, user_id, False)
+        assert (await realtime_presence.presence_of(holder, [user_id]))[user_id] == "away"
+        async with asyncio.timeout(3), SessionLocal.begin() as other:
+            await realtime_presence.disconnect(other, connection_id, user_id)
+        assert (await realtime_presence.presence_of(holder, [user_id]))[user_id] == "offline"
 
 
 async def test_only_a_browser_session_changes_status_away_or_the_pause(

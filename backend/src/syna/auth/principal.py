@@ -36,7 +36,6 @@ guests; one on neither serves members only.
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
@@ -47,6 +46,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserKind, UserSession
+from syna.auth.token_locks import token_lock_timeout
+from syna.auth.token_usage import record_token_use
 from syna.claude_code.models import ClaudeCodeBinding
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
@@ -56,7 +57,6 @@ from syna.workspaces.models import Role, WorkspaceMember
 SESSION_COOKIE = "syna_session"
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-_LAST_USED_RESOLUTION = timedelta(minutes=1)
 
 _bearer = HTTPBearer(auto_error=False, description="Personal access token (`syna_pat_...`).")
 _cookie = APIKeyCookie(name=SESSION_COOKIE, auto_error=False, description="Browser session.")
@@ -296,14 +296,23 @@ async def principal_of_token(
     """The principal of a token for work done later on its behalf (a scheduled message), or
     None when it no longer authenticates: revoked, expired or its owner deactivated.
 
-    With ``lock`` the token's row stays share-locked until the transaction ends: a
-    revocation either came first and is seen here, or waits for the transaction."""
-    stmt = _valid_token().where(PersonalAccessToken.id == token_id)
+    With ``lock`` the token's row is held FOR KEY SHARE until the transaction ends.
+    Access changes take FOR UPDATE or delete the row. Usage updates can run concurrently.
+    """
+    stmt = (
+        _valid_token()
+        .where(PersonalAccessToken.id == token_id)
+        .execution_options(populate_existing=True)
+    )
     if lock:
-        # A share lock: calls with one token hold it together, and whatever changes or
-        # deletes the row (a revocation, a restriction) waits for all of them.
-        stmt = stmt.with_for_update(read=True, of=PersonalAccessToken)
-    row = (await session.execute(stmt)).one_or_none()
+        async with token_lock_timeout(session):
+            row = (
+                await session.execute(
+                    stmt.with_for_update(read=True, key_share=True, of=PersonalAccessToken)
+                )
+            ).one_or_none()
+    else:
+        row = (await session.execute(stmt)).one_or_none()
     return None if row is None else _token_principal(*row)
 
 
@@ -311,18 +320,14 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     """Resolve a personal access token and record its use."""
     if not token.startswith(PAT_PREFIX):
         return None
+    token_hash = hash_token(token)
     row = (
-        await session.execute(
-            _valid_token().where(PersonalAccessToken.token_hash == hash_token(token))
-        )
+        await session.execute(_valid_token().where(PersonalAccessToken.token_hash == token_hash))
     ).one_or_none()
     if row is None:
         return None
     pat, two_step_verified, kind, claude_code = row
-    now = datetime.now(UTC)
-    if pat.last_used_at is None or now - pat.last_used_at > _LAST_USED_RESOLUTION:
-        pat.last_used_at = now
-        await session.commit()
+    record_token_use(pat.id, token_hash)
     return _token_principal(pat, two_step_verified, kind, claude_code)
 
 

@@ -169,6 +169,8 @@ class IdentityLink(Base):
 
 
 class PersonalAccessToken(Base):
+    """Take FOR UPDATE on an existing row before changing its access or credential."""
+
     __tablename__ = "personal_access_tokens"
 
     user_id: Mapped[uuid.UUID] = mapped_column(

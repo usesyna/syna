@@ -62,6 +62,7 @@ os.environ["SYNA_CORS_ORIGINS"] = ""
 os.environ["SYNA_SETUP_TOKEN"] = SETUP_TOKEN = "test-setup-token"
 
 from syna import security  # noqa: E402
+from syna.auth import token_usage  # noqa: E402
 from syna.auth.principal import SESSION_COOKIE, Principal  # noqa: E402
 from syna.auth.throttle import login_throttle  # noqa: E402
 from syna.db import Base, SessionLocal, engine  # noqa: E402
@@ -129,6 +130,7 @@ async def _clean_state() -> AsyncIterator[None]:
 async def clean_state() -> None:
     """Empty every table, for the next test."""
     login_throttle.clear()
+    token_usage._pending.clear()
     tables = ", ".join([table.name for table in Base.metadata.sorted_tables] + _JOB_TABLES)
     async with engine.begin() as conn:
         # The audit log rejects TRUNCATE; only the test cleanup lifts that, in its transaction.

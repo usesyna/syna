@@ -59,20 +59,25 @@ async def presence_of(
     return presence
 
 
-async def _presence_before_change(session: AsyncSession, user_id: uuid.UUID) -> Presence:
-    """The current presence, with the user locked until the transaction ends.
+async def _presence_before_change(session: AsyncSession, user_id: uuid.UUID) -> Presence | None:
+    """Read presence if the per-user lock is immediately available.
 
-    Two connections of a person changing at the same time would otherwise each
-    see the other unchanged, and the change of presence would never be announced.
+    Under contention, connection changes still update their own rows to keep them
+    in sync with the hub's heartbeats. Notifications and manual away changes can be skipped.
     """
-    await session.execute(
-        select(func.pg_advisory_xact_lock(_PRESENCE_LOCK, func.hashtext(str(user_id))))
-    )
+    if not await session.scalar(
+        select(func.pg_try_advisory_xact_lock(_PRESENCE_LOCK, func.hashtext(str(user_id))))
+    ):
+        return None
     return (await presence_of(session, [user_id]))[user_id]
 
 
-async def _announce_change(session: AsyncSession, user_id: uuid.UUID, before: Presence) -> None:
+async def _announce_change(
+    session: AsyncSession, user_id: uuid.UUID, before: Presence | None
+) -> None:
     """Tell the people who see the user when their presence changed."""
+    if before is None:
+        return
     after = (await presence_of(session, [user_id]))[user_id]
     if after == before:
         return
@@ -119,6 +124,8 @@ async def disconnect(session: AsyncSession, connection_id: uuid.UUID, user_id: u
 async def set_away(session: AsyncSession, user_id: uuid.UUID, away: bool) -> None:
     """Show the user as away while connected (``away``), or as their connections say."""
     before = await _presence_before_change(session, user_id)
+    if before is None:
+        return
     await session.execute(update(User).where(User.id == user_id).values(away=away))
     await _announce_change(session, user_id, before)
 

@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
 from syna.auth.models import PersonalAccessToken, User, UserKind
+from syna.auth.token_locks import lock_tokens_for_change
 from syna.errors import ApiError, raise_on_unique
 from syna.messaging import throttle
 from syna.messaging.access import ConversationAccess, active_conversation, recipients
@@ -283,12 +284,15 @@ async def create_token(
     return token, value
 
 
-async def _get_token(session: AsyncSession, bot: Bot, token_id: uuid.UUID) -> PersonalAccessToken:
-    token = await session.scalar(
-        select(PersonalAccessToken).where(
-            PersonalAccessToken.id == token_id, PersonalAccessToken.user_id == bot.user_id
+async def _lock_token(session: AsyncSession, bot: Bot, token_id: uuid.UUID) -> PersonalAccessToken:
+    token = (
+        await lock_tokens_for_change(
+            session,
+            select(PersonalAccessToken).where(
+                PersonalAccessToken.id == token_id, PersonalAccessToken.user_id == bot.user_id
+            ),
         )
-    )
+    ).one_or_none()
     if token is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "token.not_found", "Token not found")
     return token
@@ -300,7 +304,7 @@ async def rotate_token(
     """Give a token a new value: the previous one stops working at once."""
     if bot.deactivated_at is not None:
         raise _inactive()
-    token = await _get_token(session, bot, token_id)
+    token = await _lock_token(session, bot, token_id)
     value = new_token(PAT_PREFIX)
     token.token_hash = hash_token(value)
     token.last_used_at = None
@@ -311,7 +315,7 @@ async def rotate_token(
 
 
 async def revoke_token(session: AsyncSession, bot: Bot, token_id: uuid.UUID) -> None:
-    token = await _get_token(session, bot, token_id)
+    token = await _lock_token(session, bot, token_id)
     await session.delete(token)
     await session.flush()
     await _emit(session, "bot_token.revoke", bot, token_id=token_id, token_name=token.name)

@@ -21,6 +21,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from syna import events, permissions
 from syna.audiences.models import AudienceMember
 from syna.auth.models import PersonalAccessToken, User
+from syna.auth.token_locks import token_lock_timeout
 from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.workspaces.models import (
@@ -545,16 +546,17 @@ async def _revoke_workspace_tokens(
         )
         .exists()
     )
-    revoked = (
-        await session.execute(
-            delete(PersonalAccessToken)
-            .where(
-                PersonalAccessToken.user_id == user_id,
-                or_(PersonalAccessToken.workspace_id == workspace_id, in_workspace),
+    async with token_lock_timeout(session):
+        revoked = (
+            await session.execute(
+                delete(PersonalAccessToken)
+                .where(
+                    PersonalAccessToken.user_id == user_id,
+                    or_(PersonalAccessToken.workspace_id == workspace_id, in_workspace),
+                )
+                .returning(PersonalAccessToken.id, PersonalAccessToken.name)
             )
-            .returning(PersonalAccessToken.id, PersonalAccessToken.name)
-        )
-    ).all()
+        ).all()
     for token_id, name in revoked:
         await events.emit(
             session,

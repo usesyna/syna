@@ -11,6 +11,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from syna.auth.principal import _bot_endpoints
+from syna.auth.token_usage import flush_token_usage
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks
 
@@ -272,8 +273,14 @@ async def test_a_deactivated_bot_or_a_revoked_token_reaches_nothing(
     rotated = await world.admin.client.post(f"/bots/{bot['id']}/tokens/{tokens[1]['id']}/rotate")
     assert rotated.status_code == 200
     assert (await client.get("/bots/me")).status_code == 401
+    await flush_token_usage()
+    [listed] = (await world.admin.client.get(f"/bots/{bot['id']}/tokens")).json()
+    assert listed["last_used_at"] is None
     fresh = api.client(headers={"Authorization": f"Bearer {rotated.json()['token']}"})
     assert (await fresh.get("/bots/me")).status_code == 200
+    await flush_token_usage()
+    [listed] = (await world.admin.client.get(f"/bots/{bot['id']}/tokens")).json()
+    assert listed["last_used_at"] is not None
 
 
 async def test_reactivating_a_bot_needs_a_browser_session(

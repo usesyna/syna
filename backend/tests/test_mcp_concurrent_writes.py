@@ -10,10 +10,13 @@ import uuid
 from datetime import datetime
 
 import pytest
+from mcp.shared.exceptions import MCPError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
+from syna.auth.token_locks import lock_tokens_for_change
+from syna.auth.token_usage import flush_token_usage
 from syna.db import SessionLocal
 from syna.mcp import tools as pages_tools
 from syna.messaging import messages
@@ -436,73 +439,97 @@ async def _posts(world: World, *channels: dict) -> int:
         )
 
 
-async def test_two_posts_of_one_token_both_finish_and_both_count(
+async def test_a_burst_with_one_token_finishes_and_flushes_while_a_write_holds_it(
     api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two calls with one token hold its row together, each until it commits: neither
-    writes that row while it holds it (the count of calls is written after the commit),
-    so neither waits for the other to let go of what it holds itself."""
     here = await create_channel(world.editor, world.general, "here")
     there = await create_channel(world.editor, world.general, "there")
-    _, created = await api.token(world.editor, include_conversations=True)
+    rest, created = await api.token(world.editor, include_conversations=True)
+    token_id = uuid.UUID(created["id"])
     post_message = messages.post_message
-    second: list[asyncio.Task] = []
+    locked = asyncio.Event()
+    release = asyncio.Event()
 
-    async with connect(created["token"]) as client:
-        await client.list_tools()
+    async def hold_first_write(*args, **kwargs):
+        if kwargs["body"] == "one":
+            locked.set()
+            await release.wait()
+        return await post_message(*args, **kwargs)
 
-        async def another_post_meanwhile(*args, **kwargs):
-            if not second:
-                second.append(
-                    asyncio.create_task(
-                        call(client, "post_message", conversation_id=there["id"], text="two")
-                    )
-                )
-                await wait_until_blocked(second[0])
-            return await post_message(*args, **kwargs)
+    monkeypatch.setattr(messages, "post_message", hold_first_write)
+    burst = 24
 
-        monkeypatch.setattr(messages, "post_message", another_post_meanwhile)
-        async with asyncio.timeout(20):
-            first = await call(client, "post_message", conversation_id=here["id"], text="one")
-            late = await second[0]
-
-    assert not first.is_error, first.text
-    assert not late.is_error, late.text
-    assert await _posts(world, here, there) == 2
-    counted = await db.scalar(
-        select(PersonalAccessToken.mcp_calls).where(
-            PersonalAccessToken.id == uuid.UUID(created["id"])
+    async with (
+        connect(created["token"]) as client,
+        asyncio.timeout(15),
+        asyncio.TaskGroup() as writing,
+    ):
+        writing.create_task(ok(client, "post_message", conversation_id=here["id"], text="one"))
+        await locked.wait()
+        async with asyncio.TaskGroup() as concurrent:
+            for _ in range(burst):
+                concurrent.create_task(ok(client, "list_workspaces"))
+            concurrent.create_task(
+                ok(client, "post_message", conversation_id=there["id"], text="two")
+            )
+            me = concurrent.create_task(rest.get("/auth/me"))
+        assert me.result().status_code == 200
+        await flush_token_usage()
+        counted = await db.scalar(
+            select(PersonalAccessToken.mcp_calls).where(PersonalAccessToken.id == token_id)
         )
+        assert counted == burst + 1
+        release.set()
+
+    assert await _posts(world, here, there) == 2
+    await flush_token_usage()
+    counted = await db.scalar(
+        select(PersonalAccessToken.mcp_calls).where(PersonalAccessToken.id == token_id)
     )
-    assert counted == 2
+    assert counted == burst + 2
 
 
-async def test_a_revocation_waits_for_a_write_that_holds_the_token(
-    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("change", ["revoke", "restrict"])
+async def test_an_access_change_waits_for_a_write_that_holds_the_token(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    """Sharing the lock is between calls only: revoking the token deletes its row, which
-    waits for the write that holds it. The write finishes as allowed; the token is gone
-    right after."""
     channel = await create_channel(world.editor, world.general, "here")
     _, created = await api.token(world.editor, include_conversations=True)
+    token_id = uuid.UUID(created["id"])
     post_message = messages.post_message
-    revoking: list[asyncio.Task] = []
+    locked = asyncio.Event()
+    release = asyncio.Event()
 
+    async def hold_write(*args, **kwargs):
+        locked.set()
+        await release.wait()
+        return await post_message(*args, **kwargs)
+
+    async def change_access() -> None:
+        if change == "revoke":
+            response = await world.editor.client.delete(f"/auth/tokens/{token_id}")
+            assert response.status_code == 204, response.text
+        else:
+            async with SessionLocal.begin() as session:
+                tokens = await lock_tokens_for_change(
+                    session, select(PersonalAccessToken).where(PersonalAccessToken.id == token_id)
+                )
+                tokens.one().include_conversations = False
+
+    monkeypatch.setattr(messages, "post_message", hold_write)
     async with connect(created["token"]) as client:
-        await client.list_tools()
+        async with asyncio.timeout(15), asyncio.TaskGroup() as tasks:
+            tasks.create_task(ok(client, "post_message", conversation_id=channel["id"], text="one"))
+            await locked.wait()
+            changing = tasks.create_task(change_access())
+            await wait_until_blocked(changing)
+            assert not changing.done()
+            release.set()
 
-        async def revoked_meanwhile(*args, **kwargs):
-            revoking.append(asyncio.create_task(revoke(created["id"])))
-            await wait_until_blocked(revoking[0])
-            assert not revoking[0].done()
-            return await post_message(*args, **kwargs)
-
-        monkeypatch.setattr(messages, "post_message", revoked_meanwhile)
-        async with asyncio.timeout(20):
-            posted = await call(client, "post_message", conversation_id=channel["id"], text="one")
-            await revoking[0]
-
-    assert not posted.is_error, posted.text
+        if change == "revoke":
+            with pytest.raises(MCPError):
+                await call(client, "post_message", conversation_id=channel["id"], text="two")
+        else:
+            refused = await call(client, "post_message", conversation_id=channel["id"], text="two")
+            assert refused.error["code"] == "tool.not_found"
     assert await _posts(world, channel) == 1
-    async with SessionLocal() as session:
-        assert await session.get(PersonalAccessToken, uuid.UUID(created["id"])) is None

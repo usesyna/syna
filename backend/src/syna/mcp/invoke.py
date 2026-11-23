@@ -16,11 +16,11 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import update
 
 from syna.ask.provenance import Provenance, private_projects_of, readable_by_id
-from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import Principal
+from syna.auth.token_locks import LOCK_NOT_AVAILABLE
+from syna.auth.token_usage import record_mcp_call
 from syna.db import SessionLocal
 
 # The tools, registered when their modules are imported: the knowledge tools of
@@ -244,10 +244,11 @@ async def invoke(
         except Exception as exc:
             await session.rollback()
             outcome = None
-            if getattr(getattr(exc, "orig", None), "sqlstate", None) == DEADLOCK:
-                # Calls and the changes of a person's access take their locks in one
-                # order, so none is expected to cross; whatever the database ended in a
-                # deadlock all the same wrote nothing and can be made again.
+            if getattr(getattr(exc, "orig", None), "sqlstate", None) in (
+                DEADLOCK,
+                LOCK_NOT_AVAILABLE,
+            ):
+                # The database ended the statement on lock contention. The caller can retry.
                 error = _tool_error(
                     "server.busy",
                     "Another change ran at the same time: nothing was written, try again.",
@@ -271,19 +272,8 @@ async def invoke(
             shown = {key: {} for key in _shown(call)} | call.authorization.seen
         computed = dict(call.authorization.depends)
         await session.commit()
-        if principal.token_id is not None:
-            # After the commit, in a transaction of its own: calls with one token hold
-            # its row together until they commit, and a call that wrote the row while
-            # holding it would wait for the others while they wait for it.
-            await session.execute(
-                update(PersonalAccessToken)
-                .where(PersonalAccessToken.id == principal.token_id)
-                .values(
-                    mcp_calls=PersonalAccessToken.mcp_calls + 1,
-                    last_mcp_client=client_name[:120] if client_name else None,
-                )
-            )
-            await session.commit()
+    if principal.token_id is not None:
+        record_mcp_call(principal.token_id, client_name)
     return Invocation(
         outcome,
         error,

@@ -110,7 +110,13 @@ def _drop_after_end(session: Session, transaction: SessionTransaction) -> None:
         session.info[_AFTER_COMMIT].clear()
 
 
-engine = create_async_engine(get_settings().database_url)
+_settings = get_settings()
+engine = create_async_engine(
+    _settings.database_url,
+    pool_size=_settings.db_pool_size,
+    max_overflow=_settings.db_max_overflow,
+    pool_timeout=10,
+)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

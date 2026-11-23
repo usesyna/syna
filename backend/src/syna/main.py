@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from syna import errors, openapi
 from syna.api import api_router
+from syna.auth import token_usage
 from syna.capture import service as capture_service
 from syna.config import get_settings
 from syna.cross_site import CrossSiteMiddleware
@@ -82,9 +83,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "Cannot use the database: check that it is running, that SYNA_DATABASE_URL is "
             "right and that migrations are applied (`make migrate`)."
         ) from exc
-    async with mcp_server.endpoint.running():
-        yield
-    await engine.dispose()
+    try:
+        async with token_usage.running(), mcp_server.endpoint.running():
+            yield
+    finally:
+        await engine.dispose()
 
 
 def create_app() -> FastAPI:

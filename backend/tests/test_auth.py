@@ -16,6 +16,7 @@ from syna.auth import throttle
 from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.auth.principal import Principal
 from syna.auth.providers import Identity, provision_user
+from syna.auth.token_usage import flush_token_usage
 from syna.config import Settings
 from syna.instance import users as instance_users
 from syna.permissions import UNLIMITED_CLEARANCE, Role
@@ -791,6 +792,7 @@ async def test_token_lifecycle(api: Api) -> None:
     assert me.status_code == 200
     assert me.json()["user"]["id"] == str(owner.id)
 
+    await flush_token_usage()
     [listed] = (await owner.client.get("/auth/tokens")).json()
     assert listed["id"] == created["id"]
     assert listed["last_used_at"] is not None

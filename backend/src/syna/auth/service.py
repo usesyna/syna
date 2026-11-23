@@ -24,6 +24,7 @@ from syna.auth.models import (
     UserSession,
 )
 from syna.auth.principal import confirmed_access_token
+from syna.auth.token_locks import lock_tokens_for_change, token_lock_timeout
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal
@@ -98,15 +99,18 @@ async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[
     """End every session and revoke every token of a user. Returns how many of each."""
     await session.execute(delete(TwoStepChallenge).where(TwoStepChallenge.user_id == user_id))
     sessions = await session.execute(delete(UserSession).where(UserSession.user_id == user_id))
-    revoked = (
-        await session.execute(
-            delete(PersonalAccessToken)
-            .where(PersonalAccessToken.user_id == user_id)
-            .returning(
-                PersonalAccessToken.id, PersonalAccessToken.workspace_id, PersonalAccessToken.name
+    async with token_lock_timeout(session):
+        revoked = (
+            await session.execute(
+                delete(PersonalAccessToken)
+                .where(PersonalAccessToken.user_id == user_id)
+                .returning(
+                    PersonalAccessToken.id,
+                    PersonalAccessToken.workspace_id,
+                    PersonalAccessToken.name,
+                )
             )
-        )
-    ).all()
+        ).all()
     for token_id, workspace_id, name in revoked:
         await events.emit(
             session,
@@ -278,11 +282,14 @@ async def create_access_token(
 async def delete_access_token(
     session: AsyncSession, user_id: uuid.UUID, token_id: uuid.UUID
 ) -> None:
-    pat = await session.scalar(
-        select(PersonalAccessToken)
-        .where(PersonalAccessToken.id == token_id, PersonalAccessToken.user_id == user_id)
-        .with_for_update()
-    )
+    pat = (
+        await lock_tokens_for_change(
+            session,
+            select(PersonalAccessToken).where(
+                PersonalAccessToken.id == token_id, PersonalAccessToken.user_id == user_id
+            ),
+        )
+    ).one_or_none()
     if pat is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "token.not_found", "Token not found")
     from syna.messaging.models import ScheduledMessage, ScheduledState

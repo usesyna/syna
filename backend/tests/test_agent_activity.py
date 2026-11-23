@@ -2,6 +2,7 @@
 
 import pytest
 
+from syna.auth.token_usage import flush_token_usage
 from syna.mcp.server import rate_limit
 
 from .conftest import PASSWORD, Api, World
@@ -28,6 +29,7 @@ async def test_member_sees_own_writes_reports_and_revoked_token(api: Api, world:
         await ok(client, "give_feedback", kind="other", description="Private report text")
     page_id = created.data["page"]["id"]
 
+    await flush_token_usage()
     listed = (await browser.get("/auth/tokens")).json()
     assert listed[0]["last_mcp_client"]
     assert "token" not in listed[0]

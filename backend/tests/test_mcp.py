@@ -13,7 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.models import PersonalAccessToken
+from syna.auth.token_usage import flush_token_usage, record_mcp_call
 from syna.config import get_settings
+from syna.db import SessionLocal
+from syna.main import app
 from syna.mcp import content
 from syna.mcp.server import endpoint, rate_limit
 from syna.memory.models import MemoryItem
@@ -350,11 +353,52 @@ async def test_calls_are_counted_per_token(api: Api, world: World, db: AsyncSess
     async with connect(created["token"]) as client:
         await ok(client, "list_workspaces")
         await call(client, "get_memory_item", id=str(uuid.uuid4()))
-    pat = await db.get(PersonalAccessToken, uuid.UUID(created["id"]))
+    token_id = uuid.UUID(created["id"])
+    pat = await db.get(PersonalAccessToken, token_id)
+    assert (pat.mcp_calls, pat.last_used_at, pat.last_mcp_client) == (0, None, None)
+
+    await flush_token_usage()
+    await flush_token_usage()
+    await db.refresh(pat)
     assert pat.mcp_calls == 2
     assert pat.last_used_at is not None
+    assert pat.last_mcp_client
     listed = (await world.editor.client.get("/auth/tokens")).json()
     assert listed[0]["mcp_calls"] == 2
+
+
+async def test_usage_flush_retries_busy_tokens_independently(api: Api, world: World) -> None:
+    _, busy = await api.token(world.editor)
+    _, free = await api.token(world.editor)
+    busy_id, free_id = uuid.UUID(busy["id"]), uuid.UUID(free["id"])
+    record_mcp_call(busy_id, "Earlier client")
+    record_mcp_call(free_id, "Other client")
+    async with SessionLocal() as holder:
+        locked = await holder.get(PersonalAccessToken, busy_id, with_for_update=True)
+        assert locked is not None
+        await flush_token_usage()
+        await holder.refresh(locked)
+        assert locked.mcp_calls == 0
+        assert (await holder.get(PersonalAccessToken, free_id)).mcp_calls == 1
+    record_mcp_call(busy_id, "Later client")
+
+    await flush_token_usage()
+    async with SessionLocal() as session:
+        saved = await session.get(PersonalAccessToken, busy_id)
+        assert (saved.mcp_calls, saved.last_mcp_client) == (2, "Later client")
+
+
+async def test_shutting_down_the_app_flushes_token_usage(api: Api, world: World) -> None:
+    _, created = await api.token(world.editor)
+    token_id = uuid.UUID(created["id"])
+
+    async with app.router.lifespan_context(app), connect(created["token"]) as client:
+        await ok(client, "list_workspaces")
+
+    async with SessionLocal() as session:
+        saved = await session.get(PersonalAccessToken, token_id)
+        assert saved.mcp_calls == 1
+        assert saved.last_used_at is not None
 
 
 async def test_no_tool_reaches_a_privilege_path(

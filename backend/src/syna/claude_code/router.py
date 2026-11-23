@@ -19,6 +19,7 @@ from syna.auth.principal import (
     principal_of_session,
     principal_of_user,
 )
+from syna.auth.token_locks import lock_tokens_for_change, token_lock_timeout
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.instance import settings as instance_settings
@@ -433,13 +434,14 @@ async def _lock_install_credential(
         .where(WorkspaceMember.user_id == owner_id, WorkspaceMember.workspace_id == workspace_id)
         .with_for_update(read=True)
     )
-    row = (
-        await session.execute(
-            lookup.add_columns(ClaudeCodeBinding)
-            .join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id)
-            .with_for_update(of=PersonalAccessToken)
-        )
-    ).one_or_none()
+    async with token_lock_timeout(session):
+        row = (
+            await session.execute(
+                lookup.add_columns(ClaudeCodeBinding)
+                .join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id)
+                .with_for_update(of=PersonalAccessToken)
+            )
+        ).one_or_none()
     if row is None:
         raise _gone()
     pat, binding = row
@@ -520,9 +522,7 @@ async def finalize_claude_code_install(
         tuple_(PersonalAccessToken.created_at, PersonalAccessToken.id) < (pat.created_at, pat.id)
     )
     events.set_actor(pat.user_id, None)
-    token_ids = await session.scalars(
-        older.order_by(PersonalAccessToken.id).with_for_update(of=PersonalAccessToken)
-    )
+    token_ids = await lock_tokens_for_change(session, older.order_by(PersonalAccessToken.id))
     if pat.expires_at is not None:
         if pat.expires_at <= datetime.now(UTC):
             raise _gone()

@@ -28,6 +28,7 @@ from syna.auth.principal import (
     principal_from_session_token,
     principal_of_token,
 )
+from syna.auth.token_locks import lock_tokens_for_change
 from syna.db import SessionLocal
 from syna.mcp import tools
 from syna.memory.models import MemoryItem
@@ -70,6 +71,8 @@ async def _page(api: Api, world: World, level_rank: int = 10) -> dict:
 async def _set(model: type, where: object, **values: object) -> None:
     """Change a row from another transaction, as someone else would meanwhile."""
     async with SessionLocal() as other:
+        if model is PersonalAccessToken:
+            await lock_tokens_for_change(other, select(PersonalAccessToken.id).where(where))
         await other.execute(update(model).where(where).values(**values))
         await other.commit()
 

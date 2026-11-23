@@ -126,7 +126,7 @@ async def _credential_holds(
     session: AsyncSession, principal: Principal, *, lock: bool | Literal["no_key_update"] = False
 ) -> bool:
     """Whether the token or the session of ``principal`` still authenticates with the same
-    restrictions; with ``lock`` its row stays share-locked until the transaction ends."""
+    restrictions; with ``lock`` its row stays locked against access changes until commit."""
     if principal.token_id is not None:
         current = await principal_of_token(session, principal.token_id, lock=bool(lock))
     else:
