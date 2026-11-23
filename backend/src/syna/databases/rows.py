@@ -500,6 +500,8 @@ async def _renumber(session: AsyncSession, row_ids: Select[tuple[uuid.UUID]]) ->
         .where(Page.id.in_(row_ids))
         .subquery()
     )
+    # Preserve placement revisions when the order stays the same.
+    await session.execute(text("SET LOCAL syna.renumbering_database_rows = 'on'"))
     await session.execute(
         update(DatabaseRow)
         .where(
@@ -509,6 +511,7 @@ async def _renumber(session: AsyncSession, row_ids: Select[tuple[uuid.UUID]]) ->
         .values(position=ordered.c.position)
         .execution_options(synchronize_session=False)
     )
+    await session.execute(text("SET LOCAL syna.renumbering_database_rows = 'off'"))
 
 
 def _adjacent_row(candidates: Select, key, *, before: bool) -> Select:
@@ -1042,6 +1045,10 @@ async def _replay_position(
     anchors = receipt.visible_anchors
     if anchors is None:
         raise change_history.changed()
+    if receipt.visible_neighbours is not None:
+        neighbours = await row_neighbours(session, found)
+        if (neighbours.after_id, neighbours.before_id) != receipt.visible_neighbours:
+            raise change_history.changed()
     previous, following = anchors
     readable = _readable_row_ids(found.database_id, Reader(found.principal)).where(
         Page.id != found.id

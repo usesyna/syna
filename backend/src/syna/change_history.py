@@ -42,6 +42,7 @@ class PlacementAnchor(BaseModel):
 
 
 type PlacementAnchors = tuple[PlacementAnchor | None, PlacementAnchor | None]
+type PlacementNeighbours = tuple[uuid.UUID | None, uuid.UUID | None]
 
 
 def changed(code: str = "database.conflict") -> ApiError:
@@ -118,6 +119,7 @@ class Receipt(BaseModel):
     expires: datetime
     checkpoint: uuid.UUID | None = None
     visible_anchors: PlacementAnchors | None = None
+    visible_neighbours: PlacementNeighbours | None = None
 
     @classmethod
     def read(
@@ -147,6 +149,7 @@ class Receipt(BaseModel):
         target: str,
         state: Sequences,
         visible_anchors: PlacementAnchors | None,
+        visible_neighbours: PlacementNeighbours | None,
     ) -> str:
         return encrypt(
             cls(
@@ -157,6 +160,7 @@ class Receipt(BaseModel):
                 expires=replay.expires,
                 checkpoint=replay.id,
                 visible_anchors=visible_anchors,
+                visible_neighbours=visible_neighbours,
             ).model_dump_json(exclude_none=True)
         )
 
@@ -263,12 +267,16 @@ class Replay:
         token: str | None,
         *,
         keep_revision: bool = False,
+        receipt_state: Sequences | None = None,
+        placement_state: Sequences | None = None,
     ) -> Action:
         if token is None:
             return Action(state)
         receipt = Receipt.read(token, self.actor, action, target, keep_revision=keep_revision)
+        if receipt.visible_neighbours is not None:
+            receipt_state = placement_state
         original = await self.check(
-            state.sequences,
+            state.sequences if receipt_state is None else receipt_state,
             receipt.state,
             receipt.checkpoint,
             recorded_at=receipt.expires - LIFETIME if keep_revision else None,
@@ -295,10 +303,17 @@ class Replay:
         *,
         key: str | None = None,
         visible_anchors: PlacementAnchors | None = None,
+        visible_neighbours: PlacementNeighbours | None = None,
+        receipt_state: Sequences | None = None,
     ) -> None:
         self.record(action, state)
         self.tokens[key or target] = Receipt.issue(
-            self, inverse, target, state.sequences, visible_anchors
+            self,
+            inverse,
+            target,
+            state.sequences if receipt_state is None else receipt_state,
+            visible_anchors,
+            visible_neighbours,
         )
 
     async def save(self) -> None:

@@ -7,7 +7,7 @@ from hashlib import sha256
 from typing import Any, Self
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -186,19 +186,34 @@ async def _row_states(
 ) -> dict[UUID, change_history.Snapshot]:
     if not ids:
         return {}
+    row_revisions = change_history.revisions(DatabaseRow, DatabaseRow.id.in_(ids))
     all_rows = await change_history.snapshot(
         session,
         change_history.revisions(Page, Page.id.in_(ids)),
-        change_history.revisions(DatabaseRow, DatabaseRow.id.in_(ids)),
+        row_revisions,
+        row_revisions.with_only_columns(
+            literal("database_row_values").label("object_type"),
+            DatabaseRow.id,
+            DatabaseRow.version.label("sequence"),
+            row_revisions.selected_columns.written,
+        ),
     )
     states = {}
     for id_ in ids:
-        keys = {f"pages:{id_}", f"database_rows:{id_}"}
+        keys = {f"pages:{id_}", f"database_rows:{id_}", f"database_row_values:{id_}"}
         states[id_] = change_history.Snapshot(
             {key: all_rows.sequences[key] for key in keys & all_rows.sequences.keys()},
             all_rows.written & keys,
         )
     return states
+
+
+def _receipt_state(state: change_history.Snapshot, *, placement: bool) -> change_history.Sequences:
+    # A board receipt guards the row's content and checks its placement separately.
+    row_key = "database_row_values:" if placement else "database_rows:"
+    return {
+        key: value for key, value in state.sequences.items() if key.startswith(("pages:", row_key))
+    }
 
 
 def _history_target(id_: UUID, properties: Collection[str], placement: bool) -> str:
@@ -233,7 +248,13 @@ async def apply(
                 # A table step can outlast the short-lived checkpoint. Its
                 # signed revision can still be checked against recent replays.
                 actions[id_] = await replay.start(
-                    state, "spreadsheet.replay", target, token, keep_revision=True
+                    state,
+                    "spreadsheet.replay",
+                    target,
+                    token,
+                    keep_revision=True,
+                    receipt_state=_receipt_state(state, placement=False),
+                    placement_state=_receipt_state(state, placement=True),
                 )
             except ApiError:
                 # A replay without a usable receipt needs an exact history revision.
@@ -358,6 +379,10 @@ async def apply(
             action = actions[row_id]
             if previous_values.keys() != requested[row_id]:
                 action = change_history.Action(action.before)
+            visible_neighbours = None
+            if placed:
+                current_placement = await rows.row_neighbours(session, before.access)
+                visible_neighbours = current_placement.after_id, current_placement.before_id
             replay.finish(
                 action,
                 saved_states[row_id],
@@ -365,6 +390,8 @@ async def apply(
                 _history_target(row_id, previous_values.keys(), placed),
                 key=str(row_id),
                 visible_anchors=visible_anchors if placed else None,
+                visible_neighbours=visible_neighbours,
+                receipt_state=_receipt_state(saved_states[row_id], placement=placed),
             )
         updated.append(
             SpreadsheetUpdatedRow(

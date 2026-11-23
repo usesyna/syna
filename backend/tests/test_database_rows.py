@@ -1621,9 +1621,18 @@ async def test_board_placement_ignores_a_hidden_cards_trash_state(world: World) 
 
 @pytest.mark.parametrize(
     "intervening",
-    ["none", "hidden_out", "hidden_tie", "visible_moved", "visible_inserted", "visible_trashed"],
+    [
+        "none",
+        "hidden_out",
+        "hidden_tie",
+        "card_repositioned",
+        "visible_card_moved",
+        "visible_moved",
+        "visible_inserted",
+        "visible_trashed",
+    ],
 )
-async def test_board_undo_uses_the_actors_visible_gap(world: World, intervening: str) -> None:
+async def test_board_history_uses_the_actors_visible_gap(world: World, intervening: str) -> None:
     actor = world.editor
     database = await create_database(actor, world.general)
     prop = (await add_property(actor, database, "Column", "text"))["id"]
@@ -1633,6 +1642,12 @@ async def test_board_undo_uses_the_actors_visible_gap(world: World, intervening:
     right = await create_row(actor, database, "Right")
     end = await create_row(actor, database, "End")
     assert await titles(world.owner, database) == ["Left", "Card", "Hidden", "Right", "End"]
+    if intervening == "hidden_tie":
+        moved_end = await world.owner.client.post(
+            f"/database-rows/{end['id']}/move",
+            json={"after_id": right["id"], "position_hint": 8},
+        )
+        assert moved_end.status_code == 200, moved_end.text
 
     async def place(row, value, *, token=None, **placement):
         return await actor.client.post(
@@ -1645,6 +1660,7 @@ async def test_board_undo_uses_the_actors_visible_gap(world: World, intervening:
                         "row_id": row["id"],
                         "property_id": prop,
                         "expected_version": row["version"],
+                        "expected_history_revision": row["history_revision"],
                         "expected_value": row["values"][prop],
                         "value": value,
                     }
@@ -1667,6 +1683,8 @@ async def test_board_undo_uses_the_actors_visible_gap(world: World, intervening:
         row, placement = {
             "hidden_out": (hidden, {"before_id": end["id"]}),
             "hidden_tie": (hidden, {"after_id": left["id"]}),
+            "card_repositioned": (card, {"after_id": end["id"], "position_hint": 8}),
+            "visible_card_moved": (card, {"after_id": right["id"]}),
             "visible_moved": (right, {"after_id": left["id"]}),
             "visible_inserted": (end, {"after_id": left["id"]}),
         }[intervening]
@@ -1692,11 +1710,34 @@ async def test_board_undo_uses_the_actors_visible_gap(world: World, intervening:
     assert saved["row"]["position"] == midpoint
     assert saved["row"]["values"][prop] == "old"
     assert await titles(actor, database) == ["Left", "Card", "Right", "End"]
-    if intervening == "hidden_tie":
-        assert (await get_row(world.owner, hidden))["position"] == midpoint
-        # The owner can drop a row between two cards whose positions were tied.
+    if intervening in {"hidden_out", "hidden_tie"}:
+        if intervening == "hidden_tie":
+            assert (await get_row(world.owner, hidden))["position"] == midpoint == 2.5
+        second_hidden = await create_row(world.owner, database, "Second hidden", level_rank=20)
         dropped = await world.owner.client.post(
-            f"/database-rows/{end['id']}/move", json={"before_id": hidden["id"]}
+            f"/database-rows/{second_hidden['id']}/move", json={"after_id": card["id"]}
         )
         assert dropped.status_code == 200, dropped.text
-        assert await titles(world.owner, database) == ["Left", "Card", "End", "Hidden", "Right"]
+        if intervening == "hidden_tie":
+            assert await titles(world.owner, database) == [
+                "Left",
+                "Card",
+                "Second hidden",
+                "Hidden",
+                "Right",
+                "End",
+            ]
+            assert (await get_row(actor, card))["position"] == 2
+            assert (await get_row(actor, end))["position"] == 5
+        assert await titles(actor, database) == ["Left", "Card", "Right", "End"]
+
+        redone = await place(
+            saved["row"],
+            "new",
+            token=undone.json()["undo_tokens"][card["id"]],
+            position_hint=saved["previous"]["position"],
+            **saved["previous_placement"],
+        )
+        assert redone.status_code == 200, redone.text
+        assert redone.json()["updated"][0]["row"]["values"][prop] == "new"
+        assert await titles(actor, database) == ["Left", "Right", "End", "Card"]
