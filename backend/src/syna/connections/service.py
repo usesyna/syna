@@ -529,12 +529,15 @@ async def _retarget(
 
 
 async def move_project_connections(
-    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID
+    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID, user_id: uuid.UUID
 ) -> None:
     """Move feeds with their existing items, and restart any sync using the old target."""
     connections = await session.scalars(
         select(Connection)
-        .where(Connection.project_id == source_id)
+        .where(
+            Connection.project_id == source_id,
+            Connection.owner_id.is_(None) | (Connection.owner_id == user_id),
+        )
         .order_by(Connection.id)
         # A worker may already hold the connection and be waiting for the workspace.
         .with_for_update(key_share=True, nowait=True)

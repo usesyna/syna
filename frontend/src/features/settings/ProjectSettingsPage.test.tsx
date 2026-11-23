@@ -44,12 +44,14 @@ function renderProject(
     projectRole = project.role,
     defaultOptions = null,
     merge = false,
+    mergeConflict,
     projectName = project.name,
   }: {
     workspaceRole?: Workspace['role']
     projectRole?: Project['role']
     defaultOptions?: Schemas['TrashSummary']['default_project_options']
     merge?: boolean
+    mergeConflict?: Schemas['ErrorResponse']
     projectName?: string
   } = {},
 ) {
@@ -90,7 +92,7 @@ function renderProject(
         previewTargets.push(destination)
         if (destination === 'blocked') {
           return Response.json(
-            {
+            mergeConflict ?? {
               detail: 'Private pages stay in their project',
               code: 'page.private_move',
               params: {},
@@ -273,6 +275,55 @@ describe('personal project settings', () => {
     await user.type(name, 'General')
     expect(submit).toBeEnabled()
   })
+
+  it.each([
+    {
+      language: 'en',
+      title: 'Move into another project',
+      destination: 'Destination project',
+      code: 'project.merge_personal_connections',
+      params: { count: 2 },
+      message: '2 personal connections belong to other people.',
+    },
+    {
+      language: 'it',
+      title: 'Sposta in un altro progetto',
+      destination: 'Progetto di destinazione',
+      code: 'project.merge_personal_connections',
+      params: { count: 1 },
+      message: '1 connessione personale appartiene a un’altra persona.',
+    },
+    {
+      language: 'en',
+      title: 'Move into another project',
+      destination: 'Destination project',
+      code: 'project.merge_claude_database',
+      params: { kind: 'tasks', level_rank: 10 },
+      message: 'Both projects have a Claude Code task database at level 10.',
+    },
+    {
+      language: 'it',
+      title: 'Sposta in un altro progetto',
+      destination: 'Progetto di destinazione',
+      code: 'project.merge_claude_receipts',
+      params: {},
+      message: 'Le ricevute Claude Code corrispondenti fanno riferimento a contenuti diversi.',
+    },
+  ])(
+    'shows $code in $language',
+    async ({ language, title, destination, code, params, message }) => {
+      await i18n.changeLanguage(language)
+      const user = userEvent.setup()
+      renderProject('/settings/w/personal/p/notes', {
+        merge: true,
+        mergeConflict: { detail: 'Conflict', code, params },
+      })
+      await user.click(await screen.findByRole('button', { name: title }))
+      const dialog = within(screen.getByRole('dialog', { name: title }))
+      await user.selectOptions(dialog.getByRole('combobox', { name: destination }), 'blocked')
+      expect(await dialog.findByRole('alert')).toHaveTextContent(message)
+    },
+  )
 
   it('opens the shared project trash dialog from General settings', async () => {
     const user = userEvent.setup()

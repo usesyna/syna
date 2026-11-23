@@ -13,7 +13,7 @@ from syna import permissions, realtime
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.connections.models import Connection, ConnectionScope, ConnectionState
 from syna.db import SessionDep
-from syna.errors import ApiError, responses
+from syna.errors import responses
 from syna.memory.models import MemoryItem
 from syna.memory.router import _review_inbox
 from syna.permissions import (
@@ -231,9 +231,7 @@ async def merge_project(
     except OperationalError as error:
         if getattr(error.orig, "sqlstate", None) not in {"40P01", "55P03"}:
             raise
-        raise ApiError(
-            409, "project.merge_busy", "Project content is being updated. Try again."
-        ) from error
+        raise project_merge.busy_error() from error
     return merged
 
 

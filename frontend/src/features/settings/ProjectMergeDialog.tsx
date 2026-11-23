@@ -43,6 +43,9 @@ const errors = {
   'project.merge_site': 'site',
   'project.merge_ingest': 'ingest',
   'project.merge_questions': 'questions',
+  'project.merge_personal_connections': 'personalConnections',
+  'project.merge_claude_database': 'claudeDatabase',
+  'project.merge_claude_receipts': 'claudeReceipts',
   'project.merge_busy': 'busy',
   'page.tree_forbidden': 'tree',
 } as const
@@ -107,7 +110,13 @@ function ProjectMergeDialog({ project }: { project: Project }) {
     target && preview.isSuccess && !preview.isFetching && name === preview.data.source_name
   const pending = merge.isPending
   const error = merge.error ?? preview.error ?? projects.error
-  const code = isApiError(error) ? errors[error.code as keyof typeof errors] : undefined
+  const apiError = isApiError(error) ? error : undefined
+  const code = apiError?.code ? errors[apiError.code as keyof typeof errors] : undefined
+  const { count, kind, level_rank: level } = apiError?.params ?? {}
+  const translation =
+    code === 'claudeDatabase' && (kind === 'diary' || kind === 'tasks')
+      ? (`claudeDatabase_${kind}` as const)
+      : code
   const number = new Intl.NumberFormat(i18n.language)
 
   function submit(event: FormEvent) {
@@ -152,7 +161,14 @@ function ProjectMergeDialog({ project }: { project: Project }) {
           ) : null}
           {target && preview.isFetching ? <p role="status">{t('merge.loadingPreview')}</p> : null}
           {error ? (
-            <FormAlert>{code ? t(`merge.errors.${code}`) : errorMessage(error)}</FormAlert>
+            <FormAlert>
+              {translation
+                ? t(`merge.errors.${translation}`, {
+                    count: typeof count === 'number' ? count : undefined,
+                    level: typeof level === 'number' ? number.format(level) : undefined,
+                  })
+                : errorMessage(error)}
+            </FormAlert>
           ) : null}
           {target && preview.data && !preview.isError ? (
             <>

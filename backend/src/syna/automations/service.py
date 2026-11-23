@@ -668,14 +668,28 @@ async def rebind_moved_databases(
 
 
 async def retarget_project_rules(
-    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID
+    session: AsyncSession, workspace_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID
 ) -> list[AutomationRule]:
-    """Update explicit project filters on the rules that follow a project."""
-    rules = list(
-        await session.scalars(select(AutomationRule).where(AutomationRule.project_id == source_id))
-    )
+    """Update project references across the workspace and return the rules to move."""
     source, target = str(source_id), str(target_id)
+    rules = list(
+        await session.scalars(
+            select(AutomationRule)
+            .where(
+                AutomationRule.workspace_id == workspace_id,
+                or_(
+                    AutomationRule.project_id == source_id,
+                    AutomationRule.conditions["project_ids"].contains([source]),
+                    AutomationRule.action["project_ids"].contains([source]),
+                ),
+            )
+            .order_by(AutomationRule.id)
+            .with_for_update(key_share=True, nowait=True)
+            .execution_options(populate_existing=True)
+        )
+    )
     for rule in rules:
+        changed = []
         for field in ("conditions", "action"):
             settings = getattr(rule, field)
             projects = settings.get("project_ids") or []
@@ -684,8 +698,11 @@ async def retarget_project_rules(
                     dict.fromkeys(target if id_ == source else id_ for id_ in projects)
                 )
                 setattr(rule, field, {**settings, "project_ids": replacement})
+                changed.append(field)
+        if changed and rule.project_id != source_id:
+            await _emit(session, "update", rule, changed=changed)
     await session.flush()
-    return rules
+    return [rule for rule in rules if rule.project_id == source_id]
 
 
 async def move_project_rules(

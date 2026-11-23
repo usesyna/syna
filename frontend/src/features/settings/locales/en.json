@@ -77,6 +77,12 @@
       "site": "Both projects have a public site. Choose a destination without a site.",
       "ingest": "Both projects have imports with the same source identifier. Choose a different project.",
       "questions": "Both projects have matching knowledge health entries. Choose a different project.",
+      "personalConnections_one": "{{count}} personal connection belongs to someone else. Ask its owner to change its destination or remove it.",
+      "personalConnections_other": "{{count}} personal connections belong to other people. Ask their owners to change their destination or remove them.",
+      "claudeDatabase": "Both projects have the same type of Claude Code database at level {{level}}. Choose a different project.",
+      "claudeDatabase_diary": "Both projects have a Claude Code session database at level {{level}}. Choose a different project.",
+      "claudeDatabase_tasks": "Both projects have a Claude Code task database at level {{level}}. Choose a different project.",
+      "claudeReceipts": "Matching Claude Code receipts refer to different content. Choose a different project.",
       "busy": "Project content is being updated. Try again.",
       "tree": "You need access to the entire page tree to move this project."
     }

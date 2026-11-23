@@ -77,6 +77,12 @@
       "site": "Entrambi i progetti hanno un sito pubblico. Scegli una destinazione senza sito.",
       "ingest": "I due progetti contengono importazioni con lo stesso identificativo di origine. Scegli un altro progetto.",
       "questions": "I due progetti contengono voci uguali nella sezione sulla qualità della conoscenza. Scegli un altro progetto.",
+      "personalConnections_one": "{{count}} connessione personale appartiene a un’altra persona. Chiedile di cambiare la destinazione o rimuoverla.",
+      "personalConnections_other": "{{count}} connessioni personali appartengono ad altre persone. Chiedi loro di cambiare la destinazione o rimuoverle.",
+      "claudeDatabase": "Entrambi i progetti hanno lo stesso tipo di database Claude Code al livello {{level}}. Scegli un altro progetto.",
+      "claudeDatabase_diary": "Entrambi i progetti hanno un database delle sessioni Claude Code al livello {{level}}. Scegli un altro progetto.",
+      "claudeDatabase_tasks": "Entrambi i progetti hanno un database delle attività Claude Code al livello {{level}}. Scegli un altro progetto.",
+      "claudeReceipts": "Le ricevute Claude Code corrispondenti fanno riferimento a contenuti diversi. Scegli un altro progetto.",
       "busy": "I contenuti del progetto sono in fase di aggiornamento. Riprova.",
       "tree": "Per spostare il progetto devi avere accesso a tutte le pagine e sottopagine."
     }

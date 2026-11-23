@@ -2,30 +2,41 @@
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.ask import health
+from syna.ask.models import AskConversation, AskTurn, AskUnanswered
 from syna.audiences import service as audiences
 from syna.audit.models import AuditEvent
+from syna.auth.models import UserSession
 from syna.automations.models import AutomationRule
-from syna.connections.models import Connection
+from syna.claude_code.models import ClaudeCodeDatabase, ClaudeCodeInstall, ClaudeCodeReceipt
+from syna.connections import service as connections
+from syna.connections.models import Connection, ConnectionScope
 from syna.databases.models import DatabaseForm
 from syna.memory import service as memory
-from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
+from syna.memory.content import SourceItem
+from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, TrashReason
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page
 from syna.sites.models import PublicSite, site_slug_reservations
+from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces import trash
 from syna.workspaces.models import Project
 
 from .automation_support import create_rule
 from .conftest import Api, World
 from .connection_fakes import install
 from .database_support import create_database, create_row
+from .messaging import create_channel
 from .search_support import imported, note
-from .test_connections_engine import connect
+from .test_automations_living import add_block
+from .test_connections_engine import TOKEN, WEBHOOK_SECRET, connect
 from .test_pages import create as create_page
 from .test_sharing import allow
 from .test_sites import publish
@@ -246,20 +257,370 @@ async def test_merge_requires_a_browser_session(world: World, api: Api) -> None:
         assert response.json()["code"] == "auth.session_required"
 
 
+@pytest.mark.parametrize("owner_in_audience", [True, False])
 async def test_preview_respects_a_restricted_memory_audience(
-    world: World, db: AsyncSession
+    world: World, db: AsyncSession, owner_in_audience: bool
 ) -> None:
     await create_page(world.owner, world.secret, "Confidential", level_rank=30)
-    audience = await audiences.create_audience(
-        db, uuid.UUID(world.acme), [world.owner.id, world.viewer.id]
-    )
+    members = [world.viewer.id, world.owner.id] if owner_in_audience else [world.viewer.id]
+    audience = await audiences.create_audience(db, uuid.UUID(world.acme), members)
     await imported(db, world.secret, "Restricted to an audience", audience_id=audience.id)
     response = await world.owner.client.get(
         f"{route(world.secret)}/preview", params={"target_project_id": world.general}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["counts"]["memory_items"] == 1
+    assert response.json()["counts"]["memory_items"] == int(owner_in_audience)
     assert response.json()["gained_access"] == [{"role": "viewer", "clearance_rank": 0, "count": 1}]
+
+
+async def test_other_peoples_personal_connections_block_a_merge(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install(monkeypatch)
+    owner = world.owner
+    source_id, target_id = uuid.UUID(world.secret), uuid.UUID(world.general)
+    await create_page(owner, world.secret, "High", level_rank=20)
+    for private in (False, True):
+        connection = await connections.create_connection(
+            db,
+            world.admin.principal,
+            uuid.UUID(world.acme),
+            connector_key="fake",
+            name="Personal feed",
+            scope=ConnectionScope.PERSONAL,
+            project_id=source_id,
+            level_rank=10,
+            private=private,
+            secrets={"token": TOKEN, "webhook_secret": WEBHOOK_SECRET},
+        )
+        await db.commit()
+        await connections.activate(db, world.admin.principal, connection.id)
+        await db.commit()
+
+    params = {"target_project_id": world.general}
+    preview = await owner.client.get(f"{route(world.secret)}/preview", params=params)
+    merge = await owner.client.post(route(world.secret), json={**params, "confirm_name": "Secret"})
+    for response in (preview, merge):
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "project.merge_personal_connections"
+        assert response.json()["params"] == {"count": 2}
+    assert (await db.get_one(Project, source_id)).trashed_at is None
+    assert list(await db.scalars(select(Connection.project_id))) == [source_id, source_id]
+    assert not await db.scalar(select(Page.id).where(Page.project_id == target_id))
+
+
+@pytest.mark.parametrize(
+    ("scope", "private", "gained"),
+    [
+        (ConnectionScope.SHARED, False, 1),
+        (ConnectionScope.PERSONAL, False, 1),
+        (ConnectionScope.PERSONAL, True, 0),
+    ],
+)
+async def test_merge_moves_shared_and_own_connections_and_previews_their_levels(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, scope, private, gained
+) -> None:
+    install(monkeypatch)
+    owner = world.owner
+    await create_page(owner, world.secret, "High", level_rank=20)
+    connection = await connections.create_connection(
+        db,
+        owner.principal,
+        uuid.UUID(world.acme),
+        connector_key="fake",
+        name="Feed",
+        scope=scope,
+        project_id=uuid.UUID(world.secret),
+        level_rank=10,
+        private=private,
+    )
+    await db.commit()
+    params = {"target_project_id": world.general}
+    preview = await owner.client.get(f"{route(world.secret)}/preview", params=params)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["counts"]["connections"] == 1
+    assert preview.json()["gained_total"] == gained
+    merged = await owner.client.post(route(world.secret), json={**params, "confirm_name": "Secret"})
+    assert merged.status_code == 200, merged.text
+    await db.refresh(connection)
+    assert connection.project_id == uuid.UUID(world.general)
+    assert connection.level_rank == 10
+    assert (connection.audience_id is not None) == private
+
+
+async def test_preview_includes_readers_of_an_archived_channel(world: World) -> None:
+    owner = world.owner
+    await create_page(owner, world.secret, "High", level_rank=20)
+    channel = await create_channel(owner, world.secret, "old", level_rank=10)
+    url = f"/conversations/{channel['id']}"
+    posted = await owner.client.post(f"{url}/messages", json={"body": "Archived content"})
+    assert posted.is_success, posted.text
+    assert (await owner.client.post(f"{url}/archive")).is_success
+    assert (await world.editor.client.get(f"{url}/messages")).status_code == 404
+
+    params = {"target_project_id": world.general}
+    preview = await owner.client.get(f"{route(world.secret)}/preview", params=params)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["gained_access"] == [{"role": "editor", "clearance_rank": 10, "count": 1}]
+    merged = await owner.client.post(route(world.secret), json={**params, "confirm_name": "Secret"})
+    assert merged.status_code == 200, merged.text
+    history = await world.editor.client.get(f"{url}/messages")
+    assert history.status_code == 200, history.text
+    assert "Archived content" in history.text
+
+
+@pytest.mark.parametrize("kind", ["attachment", "memory_item"])
+async def test_preview_includes_trashed_content(world: World, db: AsyncSession, kind: str) -> None:
+    owner = world.owner
+    await create_page(owner, world.secret, "High", level_rank=20)
+    if kind == "attachment":
+        content = Attachment(
+            workspace_id=uuid.UUID(world.acme),
+            project_id=uuid.UUID(world.secret),
+            level_rank=10,
+            file_name="notes.txt",
+            content_type="text/plain",
+            size_bytes=0,
+            sha256="0" * 64,
+            storage_key="notes",
+        )
+        db.add(content)
+    else:
+        content = await note(db, owner, world.secret, "Old note", level_rank=10)
+        content.trash_reason = TrashReason.USER
+    content.trashed_at = datetime.now(UTC)
+    await db.commit()
+
+    params = {"target_project_id": world.general}
+    preview = await owner.client.get(f"{route(world.secret)}/preview", params=params)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["counts"]["memory_items"] == 0
+    assert preview.json()["gained_access"] == [{"role": "editor", "clearance_rank": 10, "count": 1}]
+    merged = await owner.client.post(route(world.secret), json={**params, "confirm_name": "Secret"})
+    assert merged.status_code == 200, merged.text
+    await db.refresh(content)
+    assert content.project_id == uuid.UUID(world.general)
+    assert content.trashed_at is not None
+
+
+async def test_merge_keeps_ask_history_after_the_source_is_purged(
+    world: World, db: AsyncSession
+) -> None:
+    source_id, target_id = uuid.UUID(world.secret), uuid.UUID(world.general)
+    conversation = AskConversation(
+        user_id=world.owner.id,
+        title="History",
+        workspace_id=uuid.UUID(world.acme),
+        project_id=source_id,
+    )
+    db.add(conversation)
+    await db.flush()
+    turn = AskTurn(
+        conversation_id=conversation.id,
+        question="Where is the plan?",
+        mode="answer",
+        outcome="answered",
+        answer="In the handbook.",
+    )
+    db.add(turn)
+    await db.commit()
+    merged = await world.owner.client.post(
+        route(world.secret), json={"target_project_id": world.general, "confirm_name": "Secret"}
+    )
+    assert merged.status_code == 200, merged.text
+    await db.execute(
+        update(Project)
+        .where(Project.id == source_id)
+        .values(trashed_at=datetime.now(UTC) - trash.RETENTION)
+    )
+    assert await trash.purge(db, "project", source_id)
+    await db.commit()
+    await db.refresh(conversation)
+    await db.refresh(turn)
+    assert conversation.project_id == target_id
+    assert turn.answer == "In the handbook."
+
+
+async def test_merge_retargets_references_in_workspace_and_other_project_rules(
+    world: World, db: AsyncSession
+) -> None:
+    owner = world.owner
+    rule = await create_rule(
+        owner,
+        world.acme,
+        name="Workspace rule",
+        project_id=None,
+        trigger={"type": "manual"},
+        conditions={"project_ids": [world.general, world.secret]},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    page = await create_page(owner, world.secret, "Summary")
+    block = await add_block(owner, page, project_ids=[world.general, world.secret])
+    merged = await owner.client.post(
+        route(world.general), json={"target_project_id": world.secret, "confirm_name": "General"}
+    )
+    assert merged.status_code == 200, merged.text
+    workspace_rule = await db.get_one(AutomationRule, uuid.UUID(rule["id"]))
+    other_rule = await db.get_one(AutomationRule, uuid.UUID(block["id"]))
+    assert workspace_rule.project_id is None
+    assert workspace_rule.conditions["project_ids"] == [world.secret]
+    assert other_rule.project_id == uuid.UUID(world.secret)
+    assert other_rule.action["project_ids"] == [world.secret]
+
+
+async def test_merge_retargets_knowledge_health_project_restrictions(
+    world: World, db: AsyncSession, api: Api
+) -> None:
+    workspace_id = uuid.UUID(world.acme)
+    source_id, target_id = uuid.UUID(world.secret), uuid.UUID(world.general)
+    third = uuid.UUID((await api.create_project(world.owner, world.acme, "Another project"))["id"])
+    entry_id = await health.log(
+        db,
+        world.owner.id,
+        workspace_id=workspace_id,
+        project_id=None,
+        kind="answered_badly",
+        question="How do we file an expense?",
+        restrictions=health.Restrictions(project_ids=frozenset({source_id, third, target_id})),
+    )
+    await db.commit()
+    merged = await world.owner.client.post(
+        route(world.secret), json={"target_project_id": world.general, "confirm_name": "Secret"}
+    )
+    assert merged.status_code == 200, merged.text
+    entry = await db.get_one(AskUnanswered, entry_id)
+    assert entry.project_id is None
+    assert len(entry.project_ids) == 2
+    assert set(entry.project_ids) == {target_id, third}
+    feed = await world.owner.client.get(f"/workspaces/{world.acme}/ask/unanswered")
+    assert feed.status_code == 200, feed.text
+    assert [item["id"] for item in feed.json()["items"]] == [str(entry_id)]
+
+
+@pytest.mark.parametrize("committed", [True, False])
+async def test_merge_rolls_back_if_a_background_writer_adds_content(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, committed: bool
+) -> None:
+    owner = world.owner
+    source_id, target_id = uuid.UUID(world.secret), uuid.UUID(world.general)
+    root = await create_page(owner, world.secret, "Content")
+    publish_move = memory.publish_project_move
+    connection_id = uuid.uuid4()
+
+    async def write_during_merge(session, item_ids, project_id):
+        await publish_move(session, item_ids, project_id)
+        await memory.upsert_source_item(
+            db,
+            connection_id=connection_id,
+            project_id=source_id,
+            level_rank=10,
+            source_type="github",
+            item=SourceItem(external_id="late-item", title="Latest import", body="New content"),
+        )
+        if committed:
+            await db.commit()
+
+    payload = {"target_project_id": world.general, "confirm_name": "Secret"}
+    with monkeypatch.context() as patch:
+        patch.setattr(memory, "publish_project_move", write_during_merge)
+        blocked = await asyncio.wait_for(owner.client.post(route(world.secret), json=payload), 5)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["code"] == "project.merge_busy"
+    await db.commit()
+    assert (await db.get_one(Project, source_id)).trashed_at is None
+    assert not await db.scalar(select(Page.id).where(Page.project_id == target_id))
+    page = await db.get_one(Page, uuid.UUID(root["id"]))
+    assert page.project_id == source_id
+    item = await db.scalar(select(MemoryItem).where(MemoryItem.connection_id == connection_id))
+    assert item.project_id == source_id
+
+    merged = await owner.client.post(route(world.secret), json=payload)
+    assert merged.status_code == 200, merged.text
+    await db.refresh(item)
+    assert item.project_id == target_id
+
+
+async def test_merge_retargets_claude_code_and_deduplicates_receipts(
+    world: World, db: AsyncSession
+) -> None:
+    owner = world.owner
+    source_id, target_id = uuid.UUID(world.secret), uuid.UUID(world.general)
+    database = await create_database(owner, world.secret)
+    source_page = uuid.UUID(database["id"])
+    target_page = uuid.UUID((await create_page(owner, world.general, "Note"))["id"])
+    session_id = await db.scalar(select(UserSession.id).where(UserSession.user_id == owner.id))
+    install = ClaudeCodeInstall(
+        session_id=session_id,
+        project_id=source_id,
+        grant_hash="a" * 64,
+        expires_at=datetime.now(UTC),
+        scope="user",
+        level_rank=10,
+        hooks=["save"],
+    )
+    link = ClaudeCodeDatabase(
+        project_id=source_id, level_rank=10, kind="diary", page_id=source_page, properties={}
+    )
+    target_receipt = ClaudeCodeReceipt(
+        project_id=target_id, user_id=owner.id, level_rank=10, key="duplicate", page_id=target_page
+    )
+    duplicate = ClaudeCodeReceipt(
+        project_id=source_id, user_id=owner.id, level_rank=10, key="duplicate"
+    )
+    unique = ClaudeCodeReceipt(
+        project_id=source_id, user_id=owner.id, level_rank=10, key="unique", page_id=source_page
+    )
+    db.add_all([install, link, target_receipt, duplicate, unique])
+    await db.commit()
+
+    merged = await owner.client.post(
+        route(world.secret), json={"target_project_id": world.general, "confirm_name": "Secret"}
+    )
+    assert merged.status_code == 200, merged.text
+    for record in (install, link, unique):
+        await db.refresh(record)
+        assert record.project_id == target_id
+    receipts = (await db.execute(select(ClaudeCodeReceipt.id, ClaudeCodeReceipt.page_id))).all()
+    assert set(receipts) == {(target_receipt.id, target_page), (unique.id, source_page)}
+    assert (await db.get_one(Page, source_page)).project_id == target_id
+    assert (await db.get_one(Page, target_page)).project_id == target_id
+
+
+@pytest.mark.parametrize("collision", ["database", "receipts"])
+async def test_merge_refuses_conflicting_claude_code_content(
+    world: World, db: AsyncSession, collision: str
+) -> None:
+    owner = world.owner
+    source_id, target_id = uuid.UUID(world.secret), uuid.UUID(world.general)
+    rows = []
+    for project_id in (source_id, target_id):
+        page = await create_database(owner, str(project_id))
+        page_id = uuid.UUID(page["id"])
+        if collision == "database":
+            row = ClaudeCodeDatabase(
+                project_id=project_id, level_rank=10, kind="tasks", page_id=page_id, properties={}
+            )
+        else:
+            row = ClaudeCodeReceipt(
+                project_id=project_id, user_id=owner.id, level_rank=10, key="same", page_id=page_id
+            )
+        rows.append(row)
+    db.add_all(rows)
+    await db.commit()
+
+    params = {"target_project_id": world.general}
+    preview = await owner.client.get(f"{route(world.secret)}/preview", params=params)
+    merge = await owner.client.post(route(world.secret), json={**params, "confirm_name": "Secret"})
+    for response in (preview, merge):
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == f"project.merge_claude_{collision}"
+        if collision == "database":
+            assert response.json()["params"] == {"kind": "tasks", "level_rank": 10}
+    assert (await db.get_one(Project, source_id)).trashed_at is None
+    for row, project_id in zip(rows, (source_id, target_id), strict=True):
+        await db.refresh(row)
+        assert row.project_id == project_id
+        assert (await db.get_one(Page, row.page_id)).project_id == project_id
 
 
 async def test_only_one_concurrent_merge_creates_a_container(world: World, api: Api) -> None:
