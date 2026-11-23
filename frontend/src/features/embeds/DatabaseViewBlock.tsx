@@ -196,6 +196,8 @@ function DatabaseEmbed(props: EmbedProps) {
       data-embed="database"
       contentEditable={false}
       suppressContentEditableWarning
+      // The editor would turn a click inside the embed into a selection of the whole block.
+      onMouseDown={(event) => event.stopPropagation()}
     >
       {body}
     </div>
