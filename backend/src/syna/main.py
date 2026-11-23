@@ -46,6 +46,7 @@ def _mcp_body_limit() -> int:
 BODY_LIMITS = (
     (mcp_server.PATH, _mcp_body_limit),
     (rf"{API_PREFIX}/projects/[^/]+/attachments", _upload_limit),
+    (rf"{API_PREFIX}/mcp/uploads/[^/]+", _upload_limit),
     (rf"{API_PREFIX}/conversations/[^/]+/attachments", _upload_limit),
     (rf"{API_PREFIX}/whiteboards/[^/]+/images", _upload_limit),
     (rf"{API_PREFIX}/pages/[^/]+/cover", _upload_limit),

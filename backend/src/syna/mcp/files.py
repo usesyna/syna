@@ -3,7 +3,12 @@
 import asyncio
 import base64
 import binascii
+import hashlib
+import hmac
+import json
+import time
 import uuid
+from contextvars import ContextVar
 from email.message import EmailMessage
 from io import BytesIO
 from typing import Self
@@ -17,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 
 from syna import net, permissions
+from syna.config import get_settings
 from syna.errors import ApiError
 from syna.files import service as files
 from syna.mcp.tools import (
@@ -25,6 +31,7 @@ from syna.mcp.tools import (
     Id,
     LevelRank,
     Outcome,
+    ToolError,
     _agent_label,
     _room_write,
     revision_agent,
@@ -42,6 +49,10 @@ from syna.storage.download import INLINE_TYPES
 _PUBLIC_ONLY = net.Allowlist()
 _MAX_REDIRECTS = 4
 _DOWNLOAD_TIMEOUT = 10
+# A file sent to an upload link reaches upload_file through this, never through arguments.
+STAGED_PREFIX = "syna-upload:"
+STAGED: ContextVar[tuple[str, UploadFile] | None] = ContextVar("staged_upload", default=None)
+LINK_SECONDS = 15 * 60
 
 
 class UploadFileArgs(Arguments):
@@ -167,7 +178,12 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
     )
 
     limit = storage.upload_limit_bytes()
-    if args.url is not None:
+    if args.url is not None and args.url.startswith(STAGED_PREFIX):
+        staged = STAGED.get()
+        if staged is None or staged[0] != args.url:
+            raise ApiError(422, "attachment.url_not_public", "Use a public HTTP or HTTPS URL")
+        upload = staged[1]
+    elif args.url is not None:
         upload = await _download(args.url, limit)
     else:
         assert args.content_base64 is not None
@@ -251,3 +267,89 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
     finally:
         await upload.close()
     return result
+
+
+class UploadLinkArgs(Arguments):
+    page_id: Id
+    filename: str = Field(min_length=1, max_length=255, description="Name of the file.")
+    mime_type: str | None = Field(default=None, description="Optional MIME hint.")
+    after_block_id: str | None = Field(
+        default=None, min_length=1, description="Insert after this block. Omit to append."
+    )
+    level_rank: LevelRank | None = Field(
+        default=None, description="Confidentiality level, at least the page's level."
+    )
+
+
+def _signature(body: str) -> str:
+    key = get_settings().secret_key.get_secret_value().encode()
+    digest = hmac.new(key, b"syna mcp upload link v1:" + body.encode(), hashlib.sha256)
+    return base64.urlsafe_b64encode(digest.digest()).decode().rstrip("=")
+
+
+def sign_link(payload: dict) -> str:
+    body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode())
+    text = body.decode().rstrip("=")
+    return f"{text}.{_signature(text)}"
+
+
+def read_link(link: str) -> dict | None:
+    """The payload of a link signed here and not expired, else None."""
+    text, _, signature = link.partition(".")
+    if not text or not hmac.compare_digest(signature, _signature(text)):
+        return None
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)))
+    except (ValueError, binascii.Error):
+        return None
+    if not isinstance(payload, dict) or payload.get("e", 0) < time.time():
+        return None
+    return payload
+
+
+@tool(
+    "create_upload_link",
+    UploadLinkArgs,
+    target="page",
+    writes=True,
+    description=(
+        "Get a one-time link to upload a large local file (photos, PDFs) to a page you can edit "
+        "without base64. Send the raw bytes with an HTTP PUT within 15 minutes, for example "
+        "curl -sS -X PUT --data-binary @photo.jpg '<url>'. The file is added like upload_file: "
+        "an image or file block at the end of the page or after the block you specify, and saved "
+        "in the project's Files. The PUT answers with the attachment, memory item and block ids."
+    ),
+)
+async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
+    if call.principal.token_id is None:
+        raise ToolError("upload_link.token_only", "Upload links are only for access tokens.")
+    found = await pages.get_page(
+        call.session, call.principal, args.page_id, Role.EDITOR, in_trash=False
+    )
+    if found.page.kind not in DOCUMENT_KINDS:
+        raise ApiError(409, "page.not_text", "Only doc pages and rows hold file blocks")
+    permissions.ensure_can_assign_level(
+        found.access, pages.project_attachment_level(found.page, args.level_rank)
+    )
+    expires = int(time.time()) + LINK_SECONDS
+    link = sign_link(
+        {
+            "t": str(call.principal.token_id),
+            "u": str(call.principal.user_id),
+            "p": str(args.page_id),
+            "f": args.filename,
+            "m": args.mime_type,
+            "a": args.after_block_id,
+            "l": args.level_rank,
+            "c": call.client_name,
+            "n": uuid.uuid4().hex,
+            "e": expires,
+        }
+    )
+    base = get_settings().public_base_url.rstrip("/")
+    url = f"{base}/api/v1/mcp/uploads/{link}"
+    return Outcome(
+        {"upload_url": url, "method": "PUT", "expires_in_seconds": LINK_SECONDS},
+        "Send the file with: curl -sS -X PUT --data-binary @<path> '" + url + "'. "
+        "The link works once, for 15 minutes.",
+    )

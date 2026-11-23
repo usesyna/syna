@@ -2,20 +2,27 @@
 
 import uuid
 from datetime import UTC, datetime
+from io import BytesIO
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from syna import errors
 from syna.auth.models import User
-from syna.auth.principal import PrincipalDep
-from syna.db import SessionDep
+from syna.auth.principal import PrincipalDep, principal_of_token
+from syna.db import SessionDep, SessionLocal
 from syna.instance import settings as instance_settings
+from syna.mcp import files as mcp_files
+from syna.mcp import tools as mcp_tools
+from syna.mcp.invoke import invoke
 from syna.mcp.models import FeedbackKind, McpFeedback
 from syna.mcp.server import mcp_url
 from syna.permissions import Principal, require_instance_admin
+from syna.storage import service as storage
 
 router = APIRouter(tags=["mcp"])
 
@@ -152,3 +159,62 @@ async def update_mcp_feedback(
         await session.commit()
     user_name = await session.scalar(select(User.name).where(User.id == report.user_id))
     return _feedback_out(report, user_name)
+
+
+# --- Upload links -----------------------------------------------------------
+
+_USED_LINKS: set[str] = set()
+
+
+def _refusal(status_code: int, code: str, detail: str) -> JSONResponse:
+    return JSONResponse({"detail": detail, "code": code, "params": {}}, status_code=status_code)
+
+
+@router.put("/mcp/uploads/{link}", include_in_schema=False)
+async def upload_through_link(link: str, request: Request) -> JSONResponse:
+    """The raw bytes of a file sent to a link from ``create_upload_link``, added to its page
+    by ``upload_file`` as the token that asked for the link, with every check of a call."""
+    payload = mcp_files.read_link(link)
+    if payload is None:
+        return _refusal(404, "upload_link.invalid", "This upload link is invalid or expired")
+    nonce = str(payload["n"])
+    if nonce in _USED_LINKS:
+        return _refusal(409, "upload_link.used", "This upload link was used already")
+    limit = storage.upload_limit_bytes()
+    data = BytesIO()
+    async for chunk in request.stream():
+        if data.tell() + len(chunk) > limit:
+            return _refusal(413, "attachment.too_large", f"The file is larger than {limit} bytes")
+        data.write(chunk)
+    size = data.tell()
+    if size == 0:
+        return _refusal(422, "attachment.empty", "Send the file as the body of the PUT")
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(payload["t"]))
+    if principal is None or str(principal.user_id) != payload["u"]:
+        return _refusal(401, "auth.token_invalid", "The token behind this link no longer works")
+    _USED_LINKS.add(nonce)
+    marker = mcp_files.STAGED_PREFIX + nonce
+    staged = mcp_files.STAGED.set(
+        (marker, mcp_files._upload(data, size, payload["f"], payload.get("m")))
+    )
+    try:
+        arguments: dict[str, Any] = {"page_id": payload["p"], "url": marker}
+        if payload.get("a") is not None:
+            arguments["after_block_id"] = payload["a"]
+        if payload.get("l") is not None:
+            arguments["level_rank"] = payload["l"]
+        result = await invoke(
+            principal, mcp_tools.MCP, "upload_file", arguments, client_name=payload.get("c")
+        )
+    finally:
+        mcp_files.STAGED.reset(staged)
+    if result.error is not None or result.outcome is None:
+        _USED_LINKS.discard(nonce)
+        error = result.error
+        return _refusal(
+            400,
+            error.code if error else "upload_link.failed",
+            error.message if error else "The upload failed",
+        )
+    return JSONResponse(jsonable_encoder(result.outcome.data))
