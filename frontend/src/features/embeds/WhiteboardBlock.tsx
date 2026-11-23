@@ -43,6 +43,9 @@ export const whiteboardBlockSpec = createReactBlockSpec(
     content: 'none',
   },
   {
+    // Clicks inside the embed (view tabs, filters, cells) belong to it: the editor must not
+    // turn them into a selection of the whole block.
+    meta: { selectable: false },
     render: function WhiteboardRender({ block, editor }) {
       return (
         <WhiteboardEmbed
@@ -147,8 +150,6 @@ function WhiteboardEmbed(props: EmbedProps) {
       data-embed="whiteboard"
       contentEditable={false}
       suppressContentEditableWarning
-      // The editor would turn a click inside the embed into a selection of the whole block.
-      onMouseDown={(event) => event.stopPropagation()}
     >
       {body}
     </div>
