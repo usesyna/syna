@@ -51,6 +51,7 @@ from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
+from syna.auth.token_locks import lock_token_owner_for_call
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.messaging.models import (
@@ -240,7 +241,9 @@ def access_from_row(principal: Principal, row: Row) -> ConversationAccess:
     )
 
 
-async def lock_person(session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+async def lock_person(
+    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, *, uses_token: bool = False
+) -> None:
     """The first lock of whatever acts for a person in a conversation of a workspace (a
     scheduled send, an agent's write, a post): their account and their membership of the
     workspace, share-locked until the transaction ends, before the conversation and the
@@ -251,6 +254,8 @@ async def lock_person(session: AsyncSession, user_id: uuid.UUID, workspace_id: u
     membership first, and deactivating them their account: the two sides wait for each
     other in one order and never cross. Access is resolved after this lock.
     """
+    if uses_token:
+        await lock_token_owner_for_call(session, user_id)
     await session.execute(select(User.id).where(User.id == user_id).with_for_update(read=True))
     await session.execute(
         select(WorkspaceMember.id)

@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, permissions, weblinks
 from syna.auth.principal import principal_of_token, principal_of_user
 from syna.db import SessionLocal
-from syna.errors import ApiError
+from syna.errors import ApiError, DatabaseBusy, is_lock_unavailable
 from syna.limits import MAX_SCHEDULED_MESSAGES_PER_PERSON
 from syna.messaging import messages
 from syna.messaging.access import (
@@ -348,7 +348,8 @@ async def send(
         return row
     # Lock the account before the workspace, in the same order as workspace trash.
     # Membership, conversation and token locks keep the sender's access stable through posting.
-    await lock_person(session, row.author_id, row.workspace_id)
+    token_id = row.token_id if requested_by is None else requested_by.token_id
+    await lock_person(session, row.author_id, row.workspace_id, uses_token=token_id is not None)
     tenancy = (
         await session.execute(
             select(Conversation.workspace_id, Conversation.project_id).where(
@@ -421,32 +422,30 @@ async def send(
 
 async def send_due(scheduled_id: uuid.UUID) -> None:
     """The task: send it if it is due and still pending. Safe to run twice."""
-    async with SessionLocal() as session:
-        row = await session.scalar(
-            select(ScheduledMessage)
-            .where(
-                ScheduledMessage.id == scheduled_id,
-                active_conversation(ScheduledMessage.conversation_id),
+    try:
+        async with SessionLocal.begin() as session:
+            row = await session.scalar(
+                select(ScheduledMessage)
+                .where(
+                    ScheduledMessage.id == scheduled_id,
+                    active_conversation(ScheduledMessage.conversation_id),
+                )
+                .with_for_update(skip_locked=True)
             )
-            .with_for_update(skip_locked=True)
-        )
-        if (
-            row is None
-            or row.state is not ScheduledState.PENDING
-            or row.send_at > datetime.now(UTC) + timedelta(seconds=1)
-        ):
-            return
-        try:
+            if (
+                row is None
+                or row.state is not ScheduledState.PENDING
+                or row.send_at > datetime.now(UTC) + timedelta(seconds=1)
+            ):
+                return
             await send(session, row)
-            await session.commit()
-        except DBAPIError as error:
-            if getattr(error.orig, "sqlstate", None) != DEADLOCK:
-                raise
-            # Whatever the database ends in a deadlock (the send and a removal take the
-            # person's membership first, so they do not cross): nothing is posted, the
-            # message stays pending and the sweep sends it again.
-            await session.rollback()
-            logger.info("Scheduled message %s lost a deadlock: it is sent again", scheduled_id)
+    except (DatabaseBusy, DBAPIError) as error:
+        if isinstance(error, DBAPIError) and not (
+            is_lock_unavailable(error) or getattr(error.orig, "sqlstate", None) == DEADLOCK
+        ):
+            raise
+        # The transaction rolled back. The sweep picks up the pending message again.
+        logger.info("Scheduled message %s is pending after lock contention", scheduled_id)
 
 
 async def sweep(session: AsyncSession) -> int:

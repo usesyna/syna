@@ -188,6 +188,7 @@
     "conflict": "Something changed in the meantime. Reload the page and try again.",
     "invalid": "Some of the details aren't valid. Check the fields and try again.",
     "server": "Something went wrong on the server. Try again in a moment; if it keeps happening, tell whoever runs Syna.",
+    "serverBusy": "Another change is in progress. Try again in a moment.",
     "unknown": "Something went wrong. Try again in a moment.",
     "invalidCredentials": "That email and password don't match. Check them and try again.",
     "throttled": "Too many attempts in a short time. Wait a few minutes, then try again.",

@@ -73,7 +73,7 @@ allow_guests(set_message_reminder)
 @router.post(
     "/conversations/{conversation_id}/messages",
     status_code=status.HTTP_201_CREATED,
-    responses=responses(404, 409, 422, 429),
+    responses=responses(404, 409, 422, 429, 503),
 )
 async def post_message(
     payload: MessageCreate, access: ConversationDep, principal: PrincipalDep, session: SessionDep
@@ -84,7 +84,12 @@ async def post_message(
     # The author's membership first, as whatever acts for a person in a conversation
     # takes it; access is read again after it, so a removal or a suspension either waits
     # for the post or is seen by it.
-    await lock_person(session, principal.user_id, access.conversation.workspace_id)
+    await lock_person(
+        session,
+        principal.user_id,
+        access.conversation.workspace_id,
+        uses_token=principal.token_id is not None,
+    )
     access = await require_access(session, principal, access.conversation.id)
     message = await messages.post_message(
         session,

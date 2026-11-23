@@ -10,8 +10,9 @@ Several workers can run at the same time, on one or more machines.
 import logging
 import socket
 
+from syna.config import get_settings
 from syna.crypto import verify_secret_key
-from syna.db import SessionLocal, engine
+from syna.db import SessionLocal, engine, make_engine
 from syna.extensions import load_extensions
 from syna.jobs import app, load_tasks
 
@@ -25,6 +26,9 @@ async def run(*, concurrency: int = 4, queues: list[str] | None = None, wait: bo
     """Run jobs until stopped (SIGINT, SIGTERM), or until the queues are empty when not ``wait``."""
     load_extensions()
     load_tasks()
+    settings = get_settings()
+    worker_engine = make_engine(settings.worker_db_pool_size, settings.worker_db_max_overflow)
+    SessionLocal.configure(bind=worker_engine)
     try:
         async with SessionLocal() as session:
             await verify_secret_key(session)
@@ -42,4 +46,5 @@ async def run(*, concurrency: int = 4, queues: list[str] | None = None, wait: bo
                 install_signal_handlers=wait,
             )
     finally:
-        await engine.dispose()
+        SessionLocal.configure(bind=engine)
+        await worker_engine.dispose()

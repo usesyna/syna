@@ -25498,6 +25498,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description A concurrent change is in progress. Retry after the `Retry-After` delay. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   get_meeting_link: {
@@ -32610,6 +32619,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description A concurrent change is in progress. Retry after the `Retry-After` delay. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   list_pinned_messages: {
@@ -38727,6 +38745,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description A concurrent change is in progress. Retry after the `Retry-After` delay. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   claude_code_tasks: {
@@ -38778,6 +38805,15 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description A concurrent change is in progress. Retry after the `Retry-After` delay. */
+      503: {
         headers: {
           [name: string]: unknown
         }
@@ -47767,6 +47803,15 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description A concurrent change is in progress. Retry after the `Retry-After` delay. */
+      503: {
         headers: {
           [name: string]: unknown
         }

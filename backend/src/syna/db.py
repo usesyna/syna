@@ -9,13 +9,19 @@ visible to other sessions goes through :func:`after_outer_commit`.
 import enum
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy import BigInteger, DateTime, Enum, MetaData, Uuid, func, text
 from sqlalchemy import event as sqlalchemy_event
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, SessionTransaction, mapped_column
 
 from syna.config import get_settings
@@ -76,6 +82,19 @@ def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> En
     )
 
 
+@asynccontextmanager
+async def lock_timeout(session: AsyncSession, duration: str) -> AsyncIterator[None]:
+    previous = await session.scalar(text("SHOW lock_timeout"))
+    await session.execute(
+        text("SELECT set_config('lock_timeout', :duration, true)"), {"duration": duration}
+    )
+    yield
+    # On failure, rolling back the transaction or savepoint restores the local setting.
+    await session.execute(
+        text("SELECT set_config('lock_timeout', :previous, true)"), {"previous": previous}
+    )
+
+
 _AFTER_COMMIT = "syna_after_outer_commit"
 
 
@@ -110,13 +129,17 @@ def _drop_after_end(session: Session, transaction: SessionTransaction) -> None:
         session.info[_AFTER_COMMIT].clear()
 
 
+def make_engine(pool_size: int, max_overflow: int) -> AsyncEngine:
+    return create_async_engine(
+        get_settings().database_url,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        pool_timeout=10,
+    )
+
+
 _settings = get_settings()
-engine = create_async_engine(
-    _settings.database_url,
-    pool_size=_settings.db_pool_size,
-    max_overflow=_settings.db_max_overflow,
-    pool_timeout=10,
-)
+engine = make_engine(_settings.db_pool_size, _settings.db_max_overflow)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

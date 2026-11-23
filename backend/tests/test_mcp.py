@@ -3,6 +3,7 @@
 What the tools never reveal is in ``test_mcp_permissions``.
 """
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -12,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.auth import token_usage
 from syna.auth.models import PersonalAccessToken
 from syna.auth.token_usage import flush_token_usage, record_mcp_call
 from syna.config import get_settings
@@ -399,6 +401,36 @@ async def test_shutting_down_the_app_flushes_token_usage(api: Api, world: World)
         saved = await session.get(PersonalAccessToken, token_id)
         assert saved.mcp_calls == 1
         assert saved.last_used_at is not None
+
+
+async def test_usage_flush_keeps_running_after_an_unexpected_error(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, created = await api.token(world.editor)
+    token_id = uuid.UUID(created["id"])
+    record_mcp_call(token_id, "Earlier client")
+    persist = token_usage._persist
+    flushed = asyncio.Event()
+    failed = False
+
+    async def fail_once(token_id, usage):
+        nonlocal failed
+        if not failed:
+            failed = True
+            record_mcp_call(token_id, "Later client")
+            raise RuntimeError("Unexpected flush error")
+        await persist(token_id, usage)
+        flushed.set()
+
+    monkeypatch.setattr(token_usage, "_persist", fail_once)
+    monkeypatch.setattr(token_usage, "FLUSH_INTERVAL", 0.01)
+    async with token_usage.running(), asyncio.timeout(2):
+        await flushed.wait()
+
+    assert "Unexpected flush error" in caplog.text
+    async with SessionLocal() as session:
+        saved = await session.get(PersonalAccessToken, token_id)
+        assert (saved.mcp_calls, saved.last_mcp_client) == (2, "Later client")
 
 
 async def test_no_tool_reaches_a_privilege_path(

@@ -20,11 +20,12 @@ class Settings(BaseSettings):
     )
 
     database_url: str = "postgresql+psycopg://syna:syna@localhost:5440/syna"
-    # Per API process: 10 pooled connections, up to 20 more in a burst.
-    # A request waits up to 10 seconds for a connection. Budget across all
-    # processes alongside worker and realtime connections (production allows 100).
+    # SQLAlchemy limits per process. One API and one worker use up to 40
+    # connections combined. Budget separately for the job queue and realtime.
     db_pool_size: int = Field(default=10, gt=0)
     db_max_overflow: int = Field(default=20, ge=0)
+    worker_db_pool_size: int = Field(default=5, gt=0)
+    worker_db_max_overflow: int = Field(default=5, ge=0)
     secret_key: SecretStr = SecretStr(DEV_SECRET_KEY)
     public_base_url: str = "http://localhost:5180"
     # Protects first-time setup. When empty, a token is generated and logged at startup.

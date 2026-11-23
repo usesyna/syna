@@ -24,7 +24,7 @@ from syna.auth.models import (
     UserSession,
 )
 from syna.auth.principal import confirmed_access_token
-from syna.auth.token_locks import lock_tokens_for_change, token_lock_timeout
+from syna.auth.token_locks import lock_tokens_for_change
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal
@@ -99,18 +99,20 @@ async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[
     """End every session and revoke every token of a user. Returns how many of each."""
     await session.execute(delete(TwoStepChallenge).where(TwoStepChallenge.user_id == user_id))
     sessions = await session.execute(delete(UserSession).where(UserSession.user_id == user_id))
-    async with token_lock_timeout(session):
-        revoked = (
-            await session.execute(
-                delete(PersonalAccessToken)
-                .where(PersonalAccessToken.user_id == user_id)
-                .returning(
-                    PersonalAccessToken.id,
-                    PersonalAccessToken.workspace_id,
-                    PersonalAccessToken.name,
-                )
+    token_ids = await lock_tokens_for_change(
+        session, select(PersonalAccessToken.id).where(PersonalAccessToken.user_id == user_id)
+    )
+    revoked = (
+        await session.execute(
+            delete(PersonalAccessToken)
+            .where(PersonalAccessToken.id.in_(list(token_ids)))
+            .returning(
+                PersonalAccessToken.id,
+                PersonalAccessToken.workspace_id,
+                PersonalAccessToken.name,
             )
-        ).all()
+        )
+    ).all()
     for token_id, workspace_id, name in revoked:
         await events.emit(
             session,

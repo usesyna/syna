@@ -9,7 +9,9 @@ import pytest
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.auth import token_locks
 from syna.auth.models import PersonalAccessToken
+from syna.auth.token_locks import lock_tokens_for_change
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.limits import MAX_SCHEDULED_MESSAGES_PER_PERSON
@@ -543,6 +545,34 @@ async def test_a_token_expiring_while_the_send_waits_posts_nothing(
     assert (await history(world.editor, channel))["items"] == []
     failed = (await world.editor.client.get(f"/scheduled-messages/{scheduled_id}")).json()
     assert (failed["state"], failed["failure"]) == ("failed", "no_access")
+
+
+@pytest.mark.parametrize("lock", ["advisory", "row"])
+async def test_a_send_that_finds_a_busy_token_stays_pending_for_retry(
+    api: Api, db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch, lock: str
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    scheduled_id, token_id = await _scheduled_with_a_token(api, world, channel)
+    await _due(db, scheduled_id)
+    stmt = select(PersonalAccessToken.id).where(PersonalAccessToken.id == uuid.UUID(token_id))
+    lock_timeout = token_locks.lock_timeout
+    monkeypatch.setattr(
+        token_locks, "lock_timeout", lambda session, _: lock_timeout(session, "50ms")
+    )
+    async with SessionLocal.begin() as holder:
+        if lock == "advisory":
+            await lock_tokens_for_change(holder, stmt)
+        else:
+            await holder.execute(stmt.with_for_update())
+        await scheduled.send_due(uuid.UUID(scheduled_id))
+        pending = (await world.editor.client.get(f"/scheduled-messages/{scheduled_id}")).json()
+        assert pending["state"] == "pending"
+        assert (await history(world.editor, channel))["items"] == []
+
+    await scheduled.send_due(uuid.UUID(scheduled_id))
+    sent = (await world.editor.client.get(f"/scheduled-messages/{scheduled_id}")).json()
+    assert sent["state"] == "sent"
+    assert len((await history(world.editor, channel))["items"]) == 1
 
 
 async def test_a_send_that_loses_a_deadlock_stays_pending_and_is_sent_again(

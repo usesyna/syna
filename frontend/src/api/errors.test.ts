@@ -80,6 +80,14 @@ describe('errorMessage', () => {
     expect(errorKey(new Error('boom'))).toBe('unknown')
   })
 
+  it('tells the user to retry when a concurrent change makes the server busy', () => {
+    const error = new ApiError(503, { code: 'server.busy' })
+    expect(errorMessage(error, t)).toBe('Another change is in progress. Try again in a moment.')
+    expect(errorMessage(error, i18n.getFixedT('it'))).toBe(
+      'È in corso un’altra modifica. Riprova tra poco.',
+    )
+  })
+
   it('tells how long to wait when throttled', () => {
     const error = new ApiError(429, { code: 'auth.throttled', retryAfter: 600 })
     expect(errorMessage(error, t)).toBe(

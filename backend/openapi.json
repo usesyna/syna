@@ -38782,6 +38782,16 @@
               }
             },
             "description": "Too many attempts: retry after `params.retry_after` seconds."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A concurrent change is in progress. Retry after the `Retry-After` delay."
           }
         },
         "security": [
@@ -49212,6 +49222,16 @@
               }
             },
             "description": "Too many attempts: retry after `params.retry_after` seconds."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A concurrent change is in progress. Retry after the `Retry-After` delay."
           }
         },
         "security": [
@@ -58988,6 +59008,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A concurrent change is in progress. Retry after the `Retry-After` delay."
           }
         },
         "security": [
@@ -59060,6 +59090,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A concurrent change is in progress. Retry after the `Retry-After` delay."
           }
         },
         "security": [
@@ -73122,6 +73162,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A concurrent change is in progress. Retry after the `Retry-After` delay."
           }
         },
         "security": [

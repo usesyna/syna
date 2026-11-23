@@ -58,6 +58,7 @@ from syna import permissions
 from syna.audiences.models import AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import Principal, principal_of_session, principal_of_token
+from syna.auth.token_locks import lock_token_owner_for_call
 from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
 
 # The columns access to a content row depends on, when its table has them.
@@ -225,6 +226,8 @@ class Authorization:
         if not _checked(principal):
             return None
         if lock:
+            if principal.token_id is not None:
+                await lock_token_owner_for_call(session, principal.user_id)
             await _lock_person(session, principal.user_id)
         if not await _credential_holds(session, principal, lock=lock):
             return "revoked"

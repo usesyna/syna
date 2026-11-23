@@ -19,7 +19,7 @@ from syna.auth.principal import (
     principal_of_session,
     principal_of_user,
 )
-from syna.auth.token_locks import lock_tokens_for_change, token_lock_timeout
+from syna.auth.token_locks import lock_token_owner_for_change, lock_tokens_for_change
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.instance import settings as instance_settings
@@ -418,12 +418,21 @@ async def _lock_install_credential(
             )
             .join(User, User.id == PersonalAccessToken.user_id)
             .where(User.is_active)
-            .with_for_update(key_share=True, of=User)
         )
     ).one_or_none()
     if scope is None:
         raise _gone()
     owner_id, workspace_id, project_id = scope
+    await lock_token_owner_for_change(session, owner_id)
+    if (
+        await session.scalar(
+            select(User.id)
+            .where(User.id == owner_id, User.is_active)
+            .with_for_update(key_share=True)
+        )
+        is None
+    ):
+        raise _gone()
     # A project visibility change needs no membership locks.
     await session.execute(
         select(Project.id).where(Project.id == project_id).with_for_update(read=True)
@@ -434,17 +443,19 @@ async def _lock_install_credential(
         .where(WorkspaceMember.user_id == owner_id, WorkspaceMember.workspace_id == workspace_id)
         .with_for_update(read=True)
     )
-    async with token_lock_timeout(session):
-        row = (
-            await session.execute(
-                lookup.add_columns(ClaudeCodeBinding)
-                .join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id)
-                .with_for_update(of=PersonalAccessToken)
-            )
-        ).one_or_none()
-    if row is None:
+    pat = (
+        await lock_tokens_for_change(
+            session,
+            lookup.join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id),
+        )
+    ).one_or_none()
+    if pat is None:
         raise _gone()
-    pat, binding = row
+    binding = await session.scalar(
+        select(ClaudeCodeBinding).where(ClaudeCodeBinding.token_id == pat.id)
+    )
+    if binding is None:
+        raise _gone()
     if project_id is None or pat.project_ids != [project_id] or pat.max_level_rank is None:
         raise _gone()
     if pat.expires_at is not None and pat.expires_at <= datetime.now(UTC):
@@ -583,7 +594,7 @@ async def claude_code_context(principal: PrincipalDep, session: SessionDep) -> S
     return result
 
 
-@router.post("/hooks/finish", status_code=204, responses=responses(403, 404))
+@router.post("/hooks/finish", status_code=204, responses=responses(403, 404, 503))
 async def claude_code_finish(
     report: HookInput, principal: PrincipalDep, session: SessionDep
 ) -> None:
@@ -595,7 +606,7 @@ async def claude_code_finish(
     await session.commit()
 
 
-@router.post("/hooks/tasks", status_code=204, responses=responses(403, 404))
+@router.post("/hooks/tasks", status_code=204, responses=responses(403, 404, 503))
 async def claude_code_tasks(
     report: HookInput, principal: PrincipalDep, session: SessionDep
 ) -> None:

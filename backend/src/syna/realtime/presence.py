@@ -7,17 +7,22 @@ refreshes the rows of its own connections; a row that is no longer refreshed
 (a process that died) stops counting after :data:`PRESENCE_TTL`.
 """
 
+import asyncio
+import logging
 import uuid
 from collections.abc import Collection
 from datetime import timedelta
 from typing import Literal
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.models import User
 from syna.auth.principal import Principal
+from syna.db import SessionLocal, after_outer_commit, lock_timeout
+from syna.errors import is_lock_unavailable
 from syna.realtime.models import RealtimeConnection
 from syna.realtime.publishing import publish_ephemeral
 from syna.realtime.recipients import to_person
@@ -30,8 +35,12 @@ PRESENCE_TTL = timedelta(seconds=3 * HEARTBEAT_INTERVAL)
 
 # First key of the advisory locks taken per user while their presence changes.
 _PRESENCE_LOCK = 0x7379
+_LOCK_WAIT = "1s"
 
 _LIVE = RealtimeConnection.last_seen_at > func.now() - PRESENCE_TTL
+logger = logging.getLogger(__name__)
+_pending_announcements: set[uuid.UUID] = set()
+_announcement_tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
 
 
 async def presence_of(
@@ -59,17 +68,50 @@ async def presence_of(
     return presence
 
 
-async def _presence_before_change(session: AsyncSession, user_id: uuid.UUID) -> Presence | None:
-    """Read presence if the per-user lock is immediately available.
+async def _lock_presence(session: AsyncSession, user_id: uuid.UUID) -> None:
+    await session.execute(
+        select(func.pg_advisory_xact_lock(_PRESENCE_LOCK, func.hashtext(str(user_id))))
+    )
 
-    Under contention, connection changes still update their own rows to keep them
-    in sync with the hub's heartbeats. Notifications and manual away changes can be skipped.
-    """
-    if not await session.scalar(
-        select(func.pg_try_advisory_xact_lock(_PRESENCE_LOCK, func.hashtext(str(user_id))))
-    ):
-        return None
+
+async def _presence_before_change(session: AsyncSession, user_id: uuid.UUID) -> Presence | None:
+    """Let connection changes proceed after a brief wait for the per-user lock."""
+    try:
+        async with session.begin_nested(), lock_timeout(session, _LOCK_WAIT):
+            await _lock_presence(session, user_id)
+    except DBAPIError as exc:
+        if is_lock_unavailable(exc):
+            return None
+        raise
     return (await presence_of(session, [user_id]))[user_id]
+
+
+def _schedule_announcement(user_id: uuid.UUID) -> None:
+    _pending_announcements.add(user_id)
+    if user_id not in _announcement_tasks:
+        _announcement_tasks[user_id] = asyncio.create_task(_announce_current(user_id))
+
+
+async def _announce_current(user_id: uuid.UUID) -> None:
+    try:
+        while user_id in _pending_announcements:
+            try:
+                async with SessionLocal.begin() as session, lock_timeout(session, _LOCK_WAIT):
+                    await _lock_presence(session, user_id)
+                    # Commits from here on can request another read.
+                    _pending_announcements.discard(user_id)
+                    current = (await presence_of(session, [user_id]))[user_id]
+                    await _publish_presence(session, user_id, current)
+            except DBAPIError as exc:
+                if not is_lock_unavailable(exc):
+                    raise
+                _pending_announcements.add(user_id)
+                await asyncio.sleep(0.25)
+    except Exception:
+        logger.exception("Could not announce current presence")
+    finally:
+        _pending_announcements.discard(user_id)
+        _announcement_tasks.pop(user_id, None)
 
 
 async def _announce_change(
@@ -77,10 +119,14 @@ async def _announce_change(
 ) -> None:
     """Tell the people who see the user when their presence changed."""
     if before is None:
+        after_outer_commit(session, f"presence:{user_id}", lambda: _schedule_announcement(user_id))
         return
     after = (await presence_of(session, [user_id]))[user_id]
-    if after == before:
-        return
+    if after != before:
+        await _publish_presence(session, user_id, after)
+
+
+async def _publish_presence(session: AsyncSession, user_id: uuid.UUID, current: Presence) -> None:
     # Every workspace where the membership gives access, whatever the person signed in with:
     # a stream whose session does not satisfy a workspace's two-step requirement gets none.
     person = Principal(user_id=user_id, two_step_verified=True)
@@ -89,7 +135,7 @@ async def _announce_change(
         await publish_ephemeral(
             session,
             "presence.changed",
-            {"user_id": user_id, "presence": after},
+            {"user_id": user_id, "presence": current},
             to_person(workspace_id, user_id),
         )
 
@@ -123,11 +169,11 @@ async def disconnect(session: AsyncSession, connection_id: uuid.UUID, user_id: u
 
 async def set_away(session: AsyncSession, user_id: uuid.UUID, away: bool) -> None:
     """Show the user as away while connected (``away``), or as their connections say."""
-    before = await _presence_before_change(session, user_id)
-    if before is None:
-        return
-    await session.execute(update(User).where(User.id == user_id).values(away=away))
-    await _announce_change(session, user_id, before)
+    async with lock_timeout(session, _LOCK_WAIT):
+        await _lock_presence(session, user_id)
+        before = (await presence_of(session, [user_id]))[user_id]
+        await session.execute(update(User).where(User.id == user_id).values(away=away))
+        await _announce_change(session, user_id, before)
 
 
 async def refresh(session: AsyncSession, hub_id: uuid.UUID) -> None:

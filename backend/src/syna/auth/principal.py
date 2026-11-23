@@ -46,7 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserKind, UserSession
-from syna.auth.token_locks import token_lock_timeout
+from syna.auth.token_locks import token_call_lock
 from syna.auth.token_usage import record_token_use
 from syna.claude_code.models import ClaudeCodeBinding
 from syna.db import SessionDep
@@ -305,7 +305,7 @@ async def principal_of_token(
         .execution_options(populate_existing=True)
     )
     if lock:
-        async with token_lock_timeout(session):
+        async with token_call_lock(session, token_id):
             row = (
                 await session.execute(
                     stmt.with_for_update(read=True, key_share=True, of=PersonalAccessToken)

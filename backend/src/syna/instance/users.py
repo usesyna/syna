@@ -14,6 +14,7 @@ from syna.auth import service as auth
 from syna.auth import two_step
 from syna.auth.models import User
 from syna.auth.principal import Principal
+from syna.auth.token_locks import lock_token_owner_for_change
 from syna.errors import ApiError
 
 
@@ -56,6 +57,8 @@ async def update_user(
     or gives it back by reactivating an admin, needs a recent second step of the
     ``actor`` when they have two-step verification on.
     """
+    if is_active is False:
+        await lock_token_owner_for_change(session, user_id)
     # Locking the admins with the target makes the last-admin rule hold under concurrency.
     rows = (
         await session.scalars(

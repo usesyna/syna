@@ -9,11 +9,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import case, func, text, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from syna.auth.models import PersonalAccessToken
-from syna.auth.token_locks import LOCK_NOT_AVAILABLE
 from syna.db import SessionLocal
+from syna.errors import is_lock_unavailable
 
 logger = logging.getLogger(__name__)
 FLUSH_INTERVAL = 15.0
@@ -70,7 +70,7 @@ async def flush_token_usage() -> None:
                 try:
                     await _persist(token_id, usage)
                 except SQLAlchemyError as exc:
-                    if getattr(getattr(exc, "orig", None), "sqlstate", None) == LOCK_NOT_AVAILABLE:
+                    if isinstance(exc, DBAPIError) and is_lock_unavailable(exc):
                         continue
                     logger.exception("Could not flush access token usage")
                     break
@@ -91,7 +91,14 @@ async def _run(stop: asyncio.Event) -> None:
         try:
             await asyncio.wait_for(stop.wait(), FLUSH_INTERVAL)
         except TimeoutError:
-            await flush_token_usage()
+            await _flush_safely()
+
+
+async def _flush_safely() -> None:
+    try:
+        await flush_token_usage()
+    except Exception:
+        logger.exception("Could not flush access token usage")
 
 
 @asynccontextmanager
@@ -103,4 +110,4 @@ async def running() -> AsyncIterator[None]:
     finally:
         stop.set()
         await task
-        await flush_token_usage()
+        await _flush_safely()

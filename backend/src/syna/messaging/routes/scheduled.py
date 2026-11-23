@@ -81,7 +81,7 @@ async def cancel_scheduled_message(
     await session.commit()
 
 
-@router.post("/scheduled-messages/{scheduled_id}/send", responses=responses(404, 409))
+@router.post("/scheduled-messages/{scheduled_id}/send", responses=responses(404, 409, 503))
 async def send_scheduled_message_now(
     scheduled_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> ScheduledOut:

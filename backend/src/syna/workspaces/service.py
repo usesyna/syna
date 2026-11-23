@@ -21,7 +21,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from syna import events, permissions
 from syna.audiences.models import AudienceMember
 from syna.auth.models import PersonalAccessToken, User
-from syna.auth.token_locks import token_lock_timeout
+from syna.auth.token_locks import lock_token_owner_for_change, lock_tokens_for_change
 from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.workspaces.models import (
@@ -504,6 +504,7 @@ async def _lock_member(
     with an active membership and an active account while no other owner has
     both. Locking the owners makes the last-owner rule hold under concurrent changes.
     """
+    await lock_token_owner_for_change(session, user_id)
     rows = (
         await session.execute(
             select(WorkspaceMember, User.is_active)
@@ -546,17 +547,20 @@ async def _revoke_workspace_tokens(
         )
         .exists()
     )
-    async with token_lock_timeout(session):
-        revoked = (
-            await session.execute(
-                delete(PersonalAccessToken)
-                .where(
-                    PersonalAccessToken.user_id == user_id,
-                    or_(PersonalAccessToken.workspace_id == workspace_id, in_workspace),
-                )
-                .returning(PersonalAccessToken.id, PersonalAccessToken.name)
-            )
-        ).all()
+    token_ids = await lock_tokens_for_change(
+        session,
+        select(PersonalAccessToken.id).where(
+            PersonalAccessToken.user_id == user_id,
+            or_(PersonalAccessToken.workspace_id == workspace_id, in_workspace),
+        ),
+    )
+    revoked = (
+        await session.execute(
+            delete(PersonalAccessToken)
+            .where(PersonalAccessToken.id.in_(list(token_ids)))
+            .returning(PersonalAccessToken.id, PersonalAccessToken.name)
+        )
+    ).all()
     for token_id, name in revoked:
         await events.emit(
             session,

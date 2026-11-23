@@ -30,6 +30,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private_copy': 'pagePrivateCopy',
   'page.private_evidence': 'pagePrivateEvidence',
   'request.invalid': 'invalid',
+  'server.busy': 'serverBusy',
   'messaging.invalid_cursor': 'invalid',
   'conversation.read_only': 'conversationReadOnly',
   'conversation.participants_changed': 'conversationParticipantsChanged',
@@ -133,6 +134,7 @@ type ErrorKey =
   | 'conflict'
   | 'invalid'
   | 'server'
+  | 'serverBusy'
   | 'unknown'
   | 'invalidCredentials'
   | 'statusTooOften'

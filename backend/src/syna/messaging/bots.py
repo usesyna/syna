@@ -49,7 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
 from syna.auth.models import PersonalAccessToken, User, UserKind
-from syna.auth.token_locks import lock_tokens_for_change
+from syna.auth.token_locks import lock_token_owner_for_change, lock_tokens_for_change
 from syna.errors import ApiError, raise_on_unique
 from syna.messaging import throttle
 from syna.messaging.access import ConversationAccess, active_conversation, recipients
@@ -217,6 +217,8 @@ async def set_active(session: AsyncSession, principal: Principal, bot: Bot, acti
         permissions.ensure_browser_session(principal)
     if (bot.deactivated_at is None) == active:
         return
+    if not active:
+        await lock_token_owner_for_change(session, bot.user_id)
     account = await session.get_one(User, bot.user_id, with_for_update=True)
     account.is_active = active
     bot.deactivated_at = None if active else datetime.now(UTC)

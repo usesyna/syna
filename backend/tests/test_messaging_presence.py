@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.auth.models import User
 from syna.db import SessionLocal
 from syna.messaging import throttle
 from syna.messaging.models import UserStatus
@@ -131,9 +132,19 @@ async def test_away_by_hand_shows_as_away_while_connected(world: World, db: Asyn
     assert (await presence(world.owner, world.acme))[str(world.editor.id)]["presence"] == "online"
 
 
-async def test_presence_merges_connection_changes_when_the_user_lock_is_busy(world: World) -> None:
+async def test_presence_reannounces_after_the_user_lock_is_busy(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     user_id = world.editor.id
     hub_id, connection_id = uuid.uuid4(), uuid.uuid4()
+    announcements = []
+    publish = realtime_presence.publish_ephemeral
+
+    async def capture(session, event, data, recipients):
+        announcements.append((event, data))
+        await publish(session, event, data, recipients)
+
+    monkeypatch.setattr(realtime_presence, "publish_ephemeral", capture)
     async with SessionLocal.begin() as holder:
         await holder.execute(
             select(
@@ -145,15 +156,26 @@ async def test_presence_merges_connection_changes_when_the_user_lock_is_busy(wor
         async with asyncio.timeout(3), SessionLocal.begin() as other:
             await realtime_presence.connect(other, hub_id, connection_id, user_id)
         assert (await realtime_presence.presence_of(holder, [user_id]))[user_id] == "online"
+        assert announcements == []
         async with asyncio.timeout(3):
             away = await world.editor.client.put("/auth/me/away", json={"away": True})
-        assert (away.status_code, away.json()["away"]) == (200, False)
-        async with asyncio.timeout(3), SessionLocal.begin() as other:
-            await realtime_presence.set_active(other, connection_id, user_id, False)
-        assert (await realtime_presence.presence_of(holder, [user_id]))[user_id] == "away"
-        async with asyncio.timeout(3), SessionLocal.begin() as other:
-            await realtime_presence.disconnect(other, connection_id, user_id)
-        assert (await realtime_presence.presence_of(holder, [user_id]))[user_id] == "offline"
+        assert (away.status_code, away.json()["code"]) == (503, "server.busy")
+        assert away.headers["Retry-After"] == "1"
+        repair = realtime_presence._announcement_tasks[user_id]
+
+    async with asyncio.timeout(3):
+        await repair
+    assert announcements
+    assert all(
+        event == "presence.changed" and data == {"user_id": user_id, "presence": "online"}
+        for event, data in announcements
+    )
+    async with SessionLocal.begin() as holder, asyncio.timeout(3):
+        await holder.get(User, user_id, with_for_update=True)
+        away = await world.editor.client.put("/auth/me/away", json={"away": True})
+        assert (away.status_code, away.json()["code"]) == (503, "server.busy")
+    away = await world.editor.client.put("/auth/me/away", json={"away": True})
+    assert (away.status_code, away.json()["away"]) == (200, True)
 
 
 async def test_only_a_browser_session_changes_status_away_or_the_pause(

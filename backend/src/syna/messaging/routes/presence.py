@@ -59,7 +59,7 @@ async def clear_my_status(principal: SessionPrincipalDep, session: SessionDep) -
     return shown
 
 
-@router.put("/auth/me/away", tags=["auth"], responses=responses(403, 429))
+@router.put("/auth/me/away", tags=["auth"], responses=responses(403, 429, 503))
 async def set_my_away(
     payload: AwayUpdate, principal: SessionPrincipalDep, session: SessionDep
 ) -> MyStatus:

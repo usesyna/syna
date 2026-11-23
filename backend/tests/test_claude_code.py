@@ -24,12 +24,13 @@ from sqlalchemy import event, select, update
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from syna.auth import service as auth_service
+from syna.auth import token_locks
 from syna.auth.models import PersonalAccessToken
 from syna.claude_code import artifacts, hook_client, install_client
 from syna.claude_code.models import ClaudeCodeBinding, ClaudeCodeInstall, ClaudeCodeTaskReport
 from syna.config import get_settings
 from syna.databases.models import DatabaseRow
-from syna.db import engine
+from syna.db import SessionLocal, engine
 from syna.main import app
 from syna.mcp import authorization
 from syna.mcp.models import McpFeedback
@@ -263,6 +264,30 @@ async def test_install_link_is_single_use_scoped_and_revocable(api: Api, world: 
     ).status_code == 403
     assert (await actor.client.delete(f"/auth/tokens/{listed['id']}")).status_code == 204
     assert (await client.get(f"{PREFIX}/hooks/context")).status_code == 401
+
+
+async def test_hook_write_is_retryable_when_the_token_lock_times_out(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actor = world.editor
+    token = await redeem_confirmed(api, actor, await prepare(actor, world.general, ["save"]))
+    client = credential(api, token.text)
+    path = f"{PREFIX}/hooks/finish"
+    report = {"session_id": "one", "summary": "Finished the work"}
+    lock_timeout = token_locks.lock_timeout
+    monkeypatch.setattr(
+        token_locks, "lock_timeout", lambda session, _: lock_timeout(session, "50ms")
+    )
+    async with SessionLocal.begin() as holder:
+        await holder.execute(
+            select(PersonalAccessToken.id)
+            .where(PersonalAccessToken.token_hash == hash_token(token.text.strip()))
+            .with_for_update()
+        )
+        response = await client.post(path, json=report)
+        assert (response.status_code, response.json()["code"]) == (503, "server.busy")
+        assert response.headers["Retry-After"] == "1"
+    assert (await client.post(path, json=report)).status_code == 204
 
 
 @pytest.mark.parametrize("file", ["token", "zip"])

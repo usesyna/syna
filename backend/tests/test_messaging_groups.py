@@ -1,11 +1,13 @@
 """Changing who is in a group conversation: adding gives the history, removing takes it back."""
 
+import asyncio
 import uuid
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import realtime
 from syna.audiences import service as audiences
 from syna.messaging.integration_models import Bot
 from syna.messaging.models import Conversation
@@ -79,7 +81,7 @@ async def test_the_group_is_found_again_by_its_new_set_of_people(world: World, p
 
 
 async def test_adding_and_removing_are_told_to_the_people_concerned_and_to_the_history(
-    world: World, peer: Actor, streams: Streams, db: AsyncSession
+    world: World, peer: Actor, streams: Streams, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     group = await group_of(world, peer)
     connected = {
@@ -88,9 +90,22 @@ async def test_adding_and_removing_are_told_to_the_people_concerned_and_to_the_h
         "viewer": await streams.connect(world.viewer),
     }
 
-    await add(world.editor, group, world.owner)
-    removed = await world.editor.client.delete(f"/conversations/{group['id']}/members/{peer.id}")
-    assert removed.status_code == 204, removed.text
+    removed = asyncio.Event()
+    dispatch = realtime.hub._dispatch_stored
+
+    async def dispatch_after_removal(until=None):
+        await removed.wait()
+        await dispatch(until=until)
+
+    monkeypatch.setattr(realtime.hub, "_dispatch_stored", dispatch_after_removal)
+    try:
+        await add(world.editor, group, world.owner)
+        response = await world.editor.client.delete(
+            f"/conversations/{group['id']}/members/{peer.id}"
+        )
+        assert response.status_code == 204, response.text
+    finally:
+        removed.set()
     frames = await received(db, connected)
 
     assert types(frames["viewer"]) == []

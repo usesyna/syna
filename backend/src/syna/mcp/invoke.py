@@ -19,9 +19,9 @@ from pydantic import ValidationError
 
 from syna.ask.provenance import Provenance, private_projects_of, readable_by_id
 from syna.auth.principal import Principal
-from syna.auth.token_locks import LOCK_NOT_AVAILABLE
 from syna.auth.token_usage import record_mcp_call
 from syna.db import SessionLocal
+from syna.errors import LOCK_NOT_AVAILABLE
 
 # The tools, registered when their modules are imported: the knowledge tools of
 # ``syna.mcp.tools`` first (every area imports it), then one module per area.

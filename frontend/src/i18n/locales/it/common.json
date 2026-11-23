@@ -188,6 +188,7 @@
     "conflict": "Nel frattempo qualcosa è cambiato. Ricarica la pagina e riprova.",
     "invalid": "Alcuni dati non sono validi. Controlla i campi e riprova.",
     "server": "Qualcosa è andato storto sul server. Riprova tra poco; se continua a succedere, avvisa chi gestisce Syna.",
+    "serverBusy": "È in corso un’altra modifica. Riprova tra poco.",
     "unknown": "Qualcosa è andato storto. Riprova tra poco.",
     "invalidCredentials": "Email e password non corrispondono. Controllale e riprova.",
     "throttled": "Troppi tentativi in poco tempo. Aspetta qualche minuto e riprova.",

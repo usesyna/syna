@@ -188,7 +188,12 @@ async def _locked_access(call: Call, conversation_id: uuid.UUID) -> Conversation
     lock of the conversation together with the token (``still_authorized``), so a token
     revoked or a conversation lost while the call waited writes nothing."""
     access = await require_access(call.session, call.principal, conversation_id)
-    await lock_person(call.session, call.principal.user_id, access.conversation.workspace_id)
+    await lock_person(
+        call.session,
+        call.principal.user_id,
+        access.conversation.workspace_id,
+        uses_token=call.principal.token_id is not None,
+    )
     await call.session.refresh(access.conversation, with_for_update=ROW_LOCK)
     await still_authorized(call, writes=True)
     return await require_access(call.session, call.principal, conversation_id)

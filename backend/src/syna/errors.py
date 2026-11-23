@@ -27,7 +27,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from pydantic_core import to_jsonable_python
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 __all__ = [
@@ -48,7 +48,10 @@ STATUS_DESCRIPTIONS = {
     413: "The content is too large.",
     422: "The request is not valid.",
     429: "Too many attempts: retry after `params.retry_after` seconds.",
+    503: "A concurrent change is in progress. Retry after the `Retry-After` delay.",
 }
+
+LOCK_NOT_AVAILABLE = "55P03"
 
 
 class ErrorResponse(BaseModel):
@@ -74,6 +77,23 @@ class ApiError(HTTPException):
         super().__init__(status_code, detail, dict(headers) if headers else None)
         self.code = code
         self.params = dict(params or {})
+
+
+class DatabaseBusy(ApiError):
+    """A database lock would delay the request. The caller can try again."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "server.busy",
+            "Another change is in progress. Try again.",
+            params={"retry_after": 1},
+            headers={"Retry-After": "1"},
+        )
+
+
+def is_lock_unavailable(exc: DBAPIError) -> bool:
+    return getattr(exc.orig, "sqlstate", None) == LOCK_NOT_AVAILABLE
 
 
 def responses(*status_codes: int) -> dict[int | str, dict[str, Any]]:
@@ -179,8 +199,15 @@ async def _integrity_error(request: Request, exc: IntegrityError) -> Response:
     )
 
 
+async def _database_error(request: Request, exc: DBAPIError) -> Response:
+    if not is_lock_unavailable(exc):
+        raise exc
+    return await _http_error(request, DatabaseBusy())
+
+
 def install(app: FastAPI) -> None:
     """Answer every error of ``app`` with an :class:`ErrorResponse` body."""
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(IntegrityError, _integrity_error)
+    app.add_exception_handler(DBAPIError, _database_error)

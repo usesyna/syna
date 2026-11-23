@@ -489,6 +489,71 @@ async def test_a_burst_with_one_token_finishes_and_flushes_while_a_write_holds_i
     assert counted == burst + 2
 
 
+@pytest.mark.parametrize("change", ["revoke", "deactivate", "suspend", "remove"])
+async def test_revocation_completes_during_a_continuous_write_burst(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    held = await create_channel(world.editor, world.general, "held")
+    burst = await create_channel(world.editor, world.general, "burst")
+    _, created = await api.token(world.editor, workspace_id=world.acme, include_conversations=True)
+    token_id = created["id"]
+    post_message = messages.post_message
+    locked, release, revoked = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    replies: asyncio.Queue[str] = asyncio.Queue()
+
+    async def hold_first_write(*args, **kwargs):
+        if kwargs["body"] == "in flight":
+            locked.set()
+            await release.wait()
+        return await post_message(*args, **kwargs)
+
+    async def revoke_token() -> None:
+        member_url = f"/workspaces/{world.acme}/members/{world.editor.id}"
+        if change == "revoke":
+            response = await world.editor.client.delete(f"/auth/tokens/{token_id}")
+        elif change == "deactivate":
+            response = await world.owner.client.patch(
+                f"/instance/users/{world.editor.id}", json={"is_active": False}
+            )
+        elif change == "suspend":
+            response = await world.owner.client.patch(member_url, json={"status": "suspended"})
+        else:
+            response = await world.owner.client.delete(member_url)
+        assert response.is_success, response.text
+        revoked.set()
+
+    async def write_repeatedly(client) -> None:
+        while not revoked.is_set():
+            try:
+                result = await call(
+                    client, "post_message", conversation_id=burst["id"], text="burst"
+                )
+            except MCPError:
+                return
+            assert result.error is not None
+            replies.put_nowait(result.error["code"])
+
+    monkeypatch.setattr(messages, "post_message", hold_first_write)
+    async with connect(created["token"]) as client, asyncio.timeout(10):
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(
+                ok(client, "post_message", conversation_id=held["id"], text="in flight")
+            )
+            await locked.wait()
+            changing = tasks.create_task(revoke_token())
+            await wait_until_blocked(changing)
+            for _ in range(4):
+                tasks.create_task(write_repeatedly(client))
+            async with asyncio.timeout(2):
+                assert [await replies.get() for _ in range(4)] == ["server.busy"] * 4
+                release.set()
+                await changing
+
+        with pytest.raises(MCPError):
+            await call(client, "post_message", conversation_id=burst["id"], text="after revocation")
+    assert await _posts(world, held, burst) == 1
+
+
 @pytest.mark.parametrize("change", ["revoke", "restrict"])
 async def test_an_access_change_waits_for_a_write_that_holds_the_token(
     api: Api, world: World, monkeypatch: pytest.MonkeyPatch, change: str
