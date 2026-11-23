@@ -303,12 +303,13 @@ test('opens and edits centered rows from an inline table and board', async ({ pa
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(dialog).toBeHidden()
 
-  const widened = await page.request.patch(`/api/v1/pages/${host.id}`, {
-    data: { full_width: true },
+  const narrowed = await page.request.patch(`/api/v1/pages/${host.id}`, {
+    data: { full_width: false },
   })
-  expect(widened.ok()).toBe(true)
+  expect(narrowed.ok()).toBe(true)
   await page.reload()
-  await expect(page.locator('article[data-wide]')).toBeVisible()
+  await expect(embed.getByRole('tab', { name: 'Table' })).toBeVisible()
+  await expect(page.locator('article[data-wide]')).toHaveCount(0)
   await openFromTable(firstRow)
   await expect(body).toContainText('Row notes 24')
   await expectCentered()

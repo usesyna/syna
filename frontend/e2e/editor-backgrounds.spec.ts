@@ -57,12 +57,13 @@ test('block backgrounds stay within the text column and the handles follow the h
     await page.screenshot({ path: testInfo.outputPath(`${theme}.png`), animations: 'disabled' })
   }
 
-  for (const wide of [false, true]) {
-    if (wide) {
+  await expect(page.locator('article[data-wide]')).toBeVisible()
+  for (const wide of [true, false]) {
+    if (!wide) {
       await page.getByRole('button', { name: 'Page actions' }).click()
       await page.getByRole('menuitem', { name: /^Width/ }).press('ArrowRight')
-      await page.getByRole('menuitemradio', { name: 'Wide', exact: true }).click()
-      await expect(page.locator('article[data-wide]')).toBeVisible()
+      await page.getByRole('menuitemradio', { name: 'Narrow', exact: true }).click()
+      await expect(page.locator('article[data-wide]')).toHaveCount(0)
     }
 
     const column = (await editor.boundingBox())!

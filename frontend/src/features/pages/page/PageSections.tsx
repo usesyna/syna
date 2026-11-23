@@ -28,8 +28,10 @@ export function PageSections({ workspace, page }: { workspace: Workspace; page: 
   return (
     // Nothing to show leaves nothing behind: no rule, no room.
     <div className="mt-16 grid gap-6 empty:hidden">
-      {page.show_subpages ? <PageSubpages workspace={workspace} page={page} /> : null}
-      {page.show_backlinks ? <PageBacklinks workspace={workspace} pageId={page.id} /> : null}
+      {(page.show_subpages ?? true) ? <PageSubpages workspace={workspace} page={page} /> : null}
+      {(page.show_backlinks ?? true) ? (
+        <PageBacklinks workspace={workspace} pageId={page.id} />
+      ) : null}
     </div>
   )
 }

@@ -27,7 +27,7 @@ ProjectRole = Literal[Role.ADMIN, Role.EDITOR, Role.VIEWER]
 class WorkspacePageDisplay(BaseModel):
     """Display defaults for pages that follow their workspace."""
 
-    full_width: bool = False
+    full_width: bool = True
     show_subpages: bool = True
     show_backlinks: bool = True
 

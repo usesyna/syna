@@ -104,7 +104,7 @@ export function usePageCommands(
     })
   }
   if (viewed && !phone && canEdit(viewed.role) && !viewed.trashed_at) {
-    const next = !viewed.full_width
+    const next = !(viewed.full_width ?? true)
     commands.push({
       id: 'page-full-width',
       label: t(next ? 'palette.fullWidthOn' : 'palette.fullWidthOff'),

@@ -12,7 +12,7 @@ from .conftest import BACKEND_DIR, World
 from .database_support import create_database, create_row
 from .test_pages import create
 
-DEFAULTS = {"full_width": False, "show_subpages": True, "show_backlinks": True}
+DEFAULTS = {"full_width": True, "show_subpages": True, "show_backlinks": True}
 INHERIT = dict.fromkeys(DEFAULTS)
 OPPOSITE = {field: not value for field, value in DEFAULTS.items()}
 
@@ -50,11 +50,11 @@ async def test_display_resolves_each_field_and_can_return_to_default(world: Worl
     assert inherited["display_overrides"] == INHERIT
     assert_defaults(inherited, OPPOSITE, dict.fromkeys(DEFAULTS, "workspace"))
 
-    project_display = {"full_width": False, "show_subpages": True, "show_backlinks": None}
+    project_display = {"full_width": True, "show_subpages": True, "show_backlinks": None}
     assert (await change(admin, project, {"page_display": project_display}))[
         "page_display"
     ] == project_display
-    mixed = {"full_width": False, "show_subpages": True, "show_backlinks": False}
+    mixed = {"full_width": True, "show_subpages": True, "show_backlinks": False}
     sources = {"full_width": "project", "show_subpages": "project", "show_backlinks": "workspace"}
     assert_defaults((await editor.get(path)).json(), mixed, sources)
 
@@ -74,7 +74,7 @@ async def test_workspace_and_project_defaults_are_readable_to_editors(world: Wor
     workspace = f"/workspaces/{world.acme}"
     project = f"/projects/{world.general}"
     editor = world.editor.client
-    patch = {"page_display": {"full_width": True}}
+    patch = {"page_display": {"full_width": False}}
     assert (await editor.get(workspace)).json()["page_display"] == DEFAULTS
     assert (await editor.get(project)).json()["page_display"] == INHERIT
     assert (await editor.patch(workspace, json=patch)).status_code == 403
@@ -118,7 +118,7 @@ async def test_database_and_rows_use_the_same_display_defaults(world: World) -> 
     project = f"/projects/{world.general}"
     await change(world.admin.client, project, {"page_display": OPPOSITE})
     database = await create_database(world.editor, world.general)
-    assert database["full_width"] is True
+    assert database["full_width"] is False
     row = await create_row(world.editor, database, "Inherits")
     row_path = f"/pages/{row['id']}"
     assert effective((await editor.get(row_path)).json()) == OPPOSITE
@@ -129,16 +129,23 @@ async def test_database_and_rows_use_the_same_display_defaults(world: World) -> 
     copy = (await editor.get(f"/pages/{duplicate.json()['id']}")).json()
     assert copy["display_overrides"] == {**INHERIT, "show_backlinks": True}
     await change(world.admin.client, project, {"page_display": {"full_width": None}})
-    assert (await editor.get(f"/databases/{database['id']}")).json()["full_width"] is False
-    assert (await editor.get(row_path)).json()["full_width"] is False
+    assert (await editor.get(f"/databases/{database['id']}")).json()["full_width"] is True
+    assert (await editor.get(row_path)).json()["full_width"] is True
 
 
 async def test_migration_preserves_page_display_on_upgrade_and_downgrade(
     world: World, db: AsyncSession
 ) -> None:
+    historical_defaults = {"full_width": False, "show_subpages": True, "show_backlinks": True}
+    overrides = {field: not value for field, value in historical_defaults.items()}
+    await change(
+        world.admin.client,
+        f"/workspaces/{world.acme}",
+        {"page_display": historical_defaults},
+    )
     normal = await create(world.owner, world.general, "Normal")
     different = await create(world.owner, world.general, "Different")
-    await change(world.owner.client, f"/pages/{different['id']}", OPPOSITE)
+    await change(world.owner.client, f"/pages/{different['id']}", overrides)
     config = Config(BACKEND_DIR / "alembic.ini")
     revision = ScriptDirectory.from_config(config).get_revision("d97619aac783").module
 
@@ -155,12 +162,12 @@ async def test_migration_preserves_page_display_on_upgrade_and_downgrade(
 
         with Operations.context(MigrationContext.configure(connection)):
             revision.downgrade()
-            assert values(normal) == tuple(DEFAULTS.values())
-            assert values(different) == tuple(OPPOSITE.values())
+            assert values(normal) == tuple(historical_defaults.values())
+            assert values(different) == tuple(overrides.values())
 
             revision.upgrade()
             assert values(normal) == (None, None, None)
-            assert values(different) == tuple(OPPOSITE.values())
+            assert values(different) == tuple(overrides.values())
 
             connection.execute(
                 text("UPDATE workspaces SET default_full_width = true WHERE id = :id"),
@@ -172,7 +179,7 @@ async def test_migration_preserves_page_display_on_upgrade_and_downgrade(
             )
             revision.downgrade()
             assert values(normal) == (True, False, True)
-            assert values(different) == tuple(OPPOSITE.values())
+            assert values(different) == tuple(overrides.values())
 
     connection = await db.connection()
     await connection.run_sync(run)

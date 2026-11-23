@@ -245,6 +245,7 @@ function PageView({
       : null
 
   const isRow = page.kind === 'row'
+  const wide = page.full_width ?? true
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
   const mayEdit = roleCanEdit(page.role)
@@ -524,10 +525,10 @@ function PageView({
       </TopBarSlot>
 
       <CommentsColumn
-        wide={page.full_width}
+        wide={wide}
         className={cn(
           'mx-auto px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12',
-          page.full_width
+          wide
             ? 'max-w-full xl:px-24'
             : isRow
               ? 'max-w-[760px]'

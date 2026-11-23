@@ -93,7 +93,7 @@ export function PublicPage() {
       ) : (
         <SharedView token={token} data={shared.data} />
       )}
-      <PublicFooter wide={shared.data?.full_width} />
+      <PublicFooter wide={shared.data && (shared.data.full_width ?? true)} />
     </div>
   )
 }
@@ -118,7 +118,7 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
 
   return (
     <PublicFrame
-      wide={data.full_width}
+      wide={data.full_width ?? true}
       nav={
         tree ? (
           <PageTree token={token} pages={data.pages} currentId={data.id} rootId={rootId} />
@@ -166,7 +166,7 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
             />
           ) : null}
         </div>
-        {data.show_subpages &&
+        {(data.show_subpages ?? true) &&
         subpages.length &&
         !listsSubpages(data.content as unknown as DocNode) ? (
           <section aria-labelledby="public-subpages" className="mt-14 border-t border-border pt-5">

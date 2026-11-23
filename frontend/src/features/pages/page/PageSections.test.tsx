@@ -93,7 +93,7 @@ afterEach(() => {
 
 describe('the sections under a page', () => {
   it('lists the sub-pages and whiteboards the reader can open, above the pages that link here', () => {
-    setup(host(), {
+    setup(host({ show_subpages: undefined, show_backlinks: undefined }), {
       children: [child({ id: 'a', title: 'Plan', icon: '📌' }), board],
       backlinks: [linker],
     })

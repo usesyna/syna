@@ -192,7 +192,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   cover: null,
   card_size: 'medium',
   wrap_cells: false,
-  row_open: 'side',
+  row_open: 'center',
   calculations: {},
 }
 

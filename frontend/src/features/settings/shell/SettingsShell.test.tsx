@@ -51,7 +51,7 @@ function renderShell(path: string, role: Workspace['role']) {
     role,
     kind: 'company',
     icon: null,
-    page_display: { full_width: false, show_subpages: true, show_backlinks: true },
+    page_display: { full_width: true, show_subpages: true, show_backlinks: true },
   } as Workspace
   const handbook = {
     id: 'p1',
@@ -152,10 +152,10 @@ describe('a page of Settings the person cannot change', () => {
     const { writes } = renderShell('/settings/w/acme/pages', 'admin')
     const user = userEvent.setup()
     const width = within(await screen.findByRole('radiogroup', { name: 'Width' }))
-    expect(width.getByRole('radio', { name: 'Narrow' })).toBeChecked()
-    await user.click(width.getByRole('radio', { name: 'Wide' }))
-    expect(await width.findByRole('radio', { name: 'Wide', checked: true })).toBeVisible()
-    expect(writes).toEqual([{ page_display: { full_width: true } }])
+    expect(width.getByRole('radio', { name: 'Wide' })).toBeChecked()
+    await user.click(width.getByRole('radio', { name: 'Narrow' }))
+    expect(await width.findByRole('radio', { name: 'Narrow', checked: true })).toBeVisible()
+    expect(writes).toEqual([{ page_display: { full_width: false } }])
     expect(await screen.findByRole('link', { name: /Handbook.*Width · Wide/ })).toHaveAttribute(
       'href',
       '/settings/w/acme/p/handbook#page-display',

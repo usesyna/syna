@@ -58,6 +58,16 @@ async def test_new_workspace_has_default_levels_and_general_project(api: Api) ->
     assert (creator["user_id"], creator["role"]) == (str(owner.id), "owner")
 
 
+async def test_new_workspace_enables_all_page_display_defaults(api: Api) -> None:
+    owner = await api.setup()
+    workspace = await api.create_workspace(owner, "Acme")
+    assert workspace["page_display"] == {
+        "full_width": True,
+        "show_subpages": True,
+        "show_backlinks": True,
+    }
+
+
 async def test_every_user_gets_a_personal_workspace(api: Api, world: World) -> None:
     for actor in (world.owner, world.editor, world.outsider):
         workspaces = (await actor.client.get("/workspaces")).json()

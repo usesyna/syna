@@ -520,7 +520,7 @@ export function useDatabaseActions(database: Database) {
           if (currentView?.config.row_open === body.config.row_open) {
             setView({
               ...currentView,
-              config: { ...currentView.config, row_open: before.config.row_open ?? 'side' },
+              config: { ...currentView.config, row_open: before.config.row_open ?? 'center' },
             })
           }
         }

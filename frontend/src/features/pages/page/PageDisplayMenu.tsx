@@ -32,7 +32,7 @@ export function PageDisplayMenu({
   const update = useUpdatePage()
   const notify = useToast()
   const change = (field: PageDisplayField, value: boolean | null) => {
-    if (page.display_overrides[field] === value) return
+    if ((page.display_overrides?.[field] ?? null) === value) return
     update.mutate(
       { pageId: page.id, [field]: value },
       {
@@ -49,8 +49,8 @@ export function PageDisplayMenu({
         .filter((field) => showWidth || field !== 'full_width')
         .map((field) => {
           const Icon = icons[field]
-          const override = page.display_overrides[field] ?? null
-          const { value, source } = page.display_defaults[field]
+          const override = page.display_overrides?.[field] ?? null
+          const { value = true, source = 'workspace' } = page.display_defaults?.[field] ?? {}
           const inherited = t(`display.${field}.${displayValue(value)}`)
           const origin =
             source === 'project' && projectName

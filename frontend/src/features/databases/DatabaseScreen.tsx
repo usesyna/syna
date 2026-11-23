@@ -124,7 +124,7 @@ function DatabaseView({
   const pageActions = usePageActions(workspace, project)
   // The width of the page is the editors' choice, as for any page; a phone has nothing to choose.
   const phoneScreen = useMediaQuery(PHONE)
-  const column = page.full_width ? 'max-w-full' : 'max-w-6xl'
+  const column = (page.full_width ?? true) ? 'max-w-full' : 'max-w-6xl'
   const [params, setParams] = useSearchParams()
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const trashed = database.trashed_at !== null

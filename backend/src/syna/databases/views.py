@@ -73,7 +73,7 @@ _DEFAULTS: dict[str, Any] = {
     "cover": None,
     "card_size": "medium",
     "wrap_cells": False,
-    "row_open": "side",
+    "row_open": "center",
     "calculations": {},
     "chart": None,
 }

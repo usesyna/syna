@@ -23363,7 +23363,7 @@ export interface components {
     WorkspacePageDisplay: {
       /**
        * Full Width
-       * @default false
+       * @default true
        */
       full_width: boolean
       /**

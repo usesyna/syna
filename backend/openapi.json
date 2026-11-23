@@ -35342,7 +35342,7 @@
         "description": "Display defaults for pages that follow their workspace.",
         "properties": {
           "full_width": {
-            "default": false,
+            "default": true,
             "title": "Full Width",
             "type": "boolean"
           },

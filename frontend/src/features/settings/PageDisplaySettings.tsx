@@ -40,7 +40,7 @@ export function WorkspacePagesSettingsPage() {
   const editable = isAdminRole(workspace.role)
   const projects = useProjects(workspace.id)
   const overridden = projects.data?.filter((project) =>
-    pageDisplayFields.some((field) => project.page_display[field] != null),
+    pageDisplayFields.some((field) => project.page_display?.[field] != null),
   )
 
   return (
@@ -193,8 +193,8 @@ function PageDisplayRows({
   return (
     <div className="border-t border-border">
       {pageDisplayFields.map((field) => {
-        const value =
-          (project ? project.page_display[field] : workspace.page_display[field]) ?? null
+        const workspaceValue = workspace.page_display?.[field] ?? true
+        const value = project ? (project.page_display?.[field] ?? null) : workspaceValue
         const label = t(`pageDisplay.${field}.label`)
         const options: SegmentedOption<ReturnType<typeof displayChoice>>[] = displayOptions(
           field,
@@ -202,7 +202,7 @@ function PageDisplayRows({
           value: displayChoice(option),
           label: tPages(`display.${field}.${displayValue(option)}`),
         }))
-        const inherited = tPages(`display.${field}.${displayValue(workspace.page_display[field])}`)
+        const inherited = tPages(`display.${field}.${displayValue(workspaceValue)}`)
         const inherit = t('pageDisplay.inherit', { name })
         if (project) {
           options.unshift({
@@ -266,7 +266,7 @@ function ProjectOverride({ workspace, project }: { workspace: Workspace; project
         <span className="text-fg-muted">
           {pageDisplayFields
             .flatMap((field) => {
-              const value = project.page_display[field]
+              const value = project.page_display?.[field]
               return value == null
                 ? []
                 : [

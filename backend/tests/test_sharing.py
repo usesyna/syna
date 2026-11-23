@@ -609,23 +609,23 @@ async def test_the_public_page_carries_the_width_of_the_page(
     child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=0)
     token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
 
-    assert (await read(anonymous, token)).json()["full_width"] is False
-    await world.editor.client.patch(f"/pages/{root['id']}", json={"full_width": True})
     assert (await read(anonymous, token)).json()["full_width"] is True
-    assert (await read(anonymous, token, f"/pages/{child['id']}")).json()["full_width"] is False
-    changed = await world.owner.client.patch(
-        f"/workspaces/{world.acme}", json={"page_display": {"full_width": True}}
-    )
-    assert changed.status_code == 200, changed.text
+    await world.editor.client.patch(f"/pages/{root['id']}", json={"full_width": False})
+    assert (await read(anonymous, token)).json()["full_width"] is False
     assert (await read(anonymous, token, f"/pages/{child['id']}")).json()["full_width"] is True
     changed = await world.owner.client.patch(
-        f"/projects/{world.general}", json={"page_display": {"full_width": False}}
+        f"/workspaces/{world.acme}", json={"page_display": {"full_width": False}}
     )
     assert changed.status_code == 200, changed.text
-    assert (await read(anonymous, token)).json()["full_width"] is True
     assert (await read(anonymous, token, f"/pages/{child['id']}")).json()["full_width"] is False
-    await world.editor.client.patch(f"/pages/{root['id']}", json={"full_width": None})
+    changed = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"page_display": {"full_width": True}}
+    )
+    assert changed.status_code == 200, changed.text
     assert (await read(anonymous, token)).json()["full_width"] is False
+    assert (await read(anonymous, token, f"/pages/{child['id']}")).json()["full_width"] is True
+    await world.editor.client.patch(f"/pages/{root['id']}", json={"full_width": None})
+    assert (await read(anonymous, token)).json()["full_width"] is True
     assert (await state(world.editor, root["id"]))["published"] is True
 
 

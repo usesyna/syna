@@ -70,6 +70,7 @@ test.fixme('view modes, width, keyboard navigation and returning from a row page
   })
   const databaseUrl = `${base}/${database.id}`
   await page.goto(databaseUrl)
+  await setMode(page, 'Side panel')
 
   const scroller = page.locator('[data-database-scroller]')
   await expect(tableRow(page, first.id)).toBeVisible()
@@ -115,6 +116,7 @@ test.fixme('view modes, width, keyboard navigation and returning from a row page
   await expect(center).toHaveCount(0)
 
   await page.goto(`${databaseUrl}?v=${secondView.id}`)
+  await setMode(page, 'Side panel')
   await openRow(page, first.id)
   await expect(side).toBeVisible()
   await setMode(page, 'Full page')
@@ -260,10 +262,10 @@ test('closing a keyboard-opened preview restores the grid and its active cell', 
   await page.keyboard.press('ArrowRight')
   await expect(firstCell).toHaveAttribute('data-cursor', 'true')
   await page.keyboard.press('Shift+Enter')
-  const side = page.getByRole('complementary', { name: 'Open row' })
-  await expect(side.getByRole('textbox', { name: 'Title' })).toHaveValue('First task')
+  const center = page.getByRole('dialog', { name: 'Open row' })
+  await expect(center.getByRole('textbox', { name: 'Title' })).toHaveValue('First task')
   await page.keyboard.press('Escape')
-  await expect(side).toHaveCount(0)
+  await expect(center).toHaveCount(0)
   await expect(grid).toBeFocused()
   await expect(firstCell).toHaveAttribute('data-cursor', 'true')
   await page.keyboard.press('ArrowDown')

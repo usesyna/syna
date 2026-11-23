@@ -62,7 +62,8 @@ async function open(data: Record<string, unknown>) {
 
 describe('the public page', () => {
   it('lists only the sub-pages the link serves, under the text', async () => {
-    await open(shared())
+    await open(shared({ full_width: undefined, show_subpages: undefined }))
+    expect(screen.getByRole('main').parentElement).toHaveClass('max-w-full')
     const section = screen.getByRole('region', { name: 'Pages inside' })
     expect(section).toHaveTextContent('Onboarding')
     expect(section).not.toHaveTextContent('Handbook')

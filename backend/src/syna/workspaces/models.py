@@ -68,7 +68,7 @@ class Workspace(UpdatedAtMixin, Base):
     kind: Mapped[WorkspaceKind] = mapped_column(string_enum(WorkspaceKind, "kind"))
     # An emoji, like the icon of a page.
     icon: Mapped[str | None] = mapped_column(String(64))
-    default_full_width: Mapped[bool] = mapped_column(server_default=text("false"))
+    default_full_width: Mapped[bool] = mapped_column(server_default=text("true"))
     default_show_subpages: Mapped[bool] = mapped_column(server_default=text("true"))
     default_show_backlinks: Mapped[bool] = mapped_column(server_default=text("true"))
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))

@@ -702,14 +702,11 @@ test('move cards between board columns with the mouse and with the keyboard', as
   await page.getByRole('tab', { name: 'Table' }).click()
 })
 
-test('open a row beside the table, write in it, and see the change in the table', async () => {
+test('open a row in the center, write in it, and see the change in the table', async () => {
   const row = grid(page).locator('[role=row]').filter({ hasText: 'Translate the site' })
   await row.hover()
   await row.getByRole('button', { name: 'Open' }).click()
-  // Docked beside the table on wide screens, a floating sheet narrower.
-  const peek = page
-    .getByRole('complementary', { name: 'Open row' })
-    .or(page.getByRole('dialog', { name: 'Open row' }))
+  const peek = page.getByRole('dialog', { name: 'Open row' })
   await expect(peek).toBeVisible()
   await expect(peek.getByRole('heading', { name: 'Translate the site' })).toBeVisible()
 
