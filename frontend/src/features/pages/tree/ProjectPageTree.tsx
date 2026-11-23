@@ -462,8 +462,6 @@ function PageList({
   const children = usePageChildren(context.project.id, parentId)
   const [shown, setShown] = useState(BATCH)
   const guide = 16 + depth * INDENT
-  // The line hangs from the parent's chevron: the project's for top-level pages.
-  const line = depth === 0 ? 9 : depth * INDENT - 3
 
   if (children.isPending) {
     return (
@@ -504,8 +502,8 @@ function PageList({
     <div className="relative">
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0.5 border-l border-fg-subtle/30"
-        style={{ left: line }}
+        className="pointer-events-none absolute inset-y-0.5 border-l border-border-canvas"
+        style={{ left: guide }}
       />
       {pages
         .slice(0, shown)
