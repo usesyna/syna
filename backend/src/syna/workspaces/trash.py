@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel
-from sqlalchemy import delete, func, literal, or_, select, union_all, update
+from sqlalchemy import Select, delete, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, mail, permissions, realtime
@@ -49,6 +49,11 @@ TrashKind = Literal["workspace", "project"]
 Target = Workspace | Project
 
 
+class DefaultProjectOption(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
 class TrashSummary(BaseModel):
     name: str
     projects: int | None
@@ -61,11 +66,13 @@ class TrashSummary(BaseModel):
     file_bytes: int
     members: int
     last_company_workspace: bool = False
+    default_project_options: list[DefaultProjectOption] | None = None
 
 
 class TrashConfirmation(BaseModel):
     name: str
     confirm_last_company_workspace: bool = False
+    new_default_project_id: uuid.UUID | None = None
 
 
 class TrashEntry(BaseModel):
@@ -143,13 +150,23 @@ async def _active_target(
             select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(key_share=True)
         )
         await _authorize(session, principal, kind, target_id)
-        stmt = stmt.with_for_update(key_share=True)
+        stmt = stmt.with_for_update(key_share=True).execution_options(populate_existing=True)
     target = await session.scalar(stmt)
     if target is None:
         raise _not_found()
     if isinstance(target, Workspace) and target.kind == WorkspaceKind.PERSONAL:
         raise ApiError(409, "trash.personal_workspace", "A personal workspace cannot be deleted")
     return target
+
+
+def _default_project_options(principal: permissions.Principal, project: Project) -> Select:
+    scope = permissions.access_scope_cte(principal, workspace_id=project.workspace_id)
+    return (
+        select(Project)
+        .join(scope, scope.c.project_id == Project.id)
+        .where(Project.id != project.id, scope.c.role.in_([Role.OWNER, Role.ADMIN]))
+        .order_by(Project.updated_at.desc(), Project.id)
+    )
 
 
 async def _last_company(
@@ -231,6 +248,12 @@ async def summary(
     else:
         overview = permissions.workspace_access_overview(workspace_id).subquery()
         members = select(overview.c.user_id).where(overview.c.project_id == project_id)
+    options = None
+    if isinstance(target, Project) and target.is_default:
+        options = [
+            DefaultProjectOption(id=row.id, name=row.name)
+            for row in await session.scalars(_default_project_options(principal, target))
+        ]
     return TrashSummary(
         name=target.name,
         projects=(
@@ -248,6 +271,7 @@ async def summary(
         members=await session.scalar(select(func.count()).select_from(members.subquery())),
         last_company_workspace=project_id is None
         and await _last_company(session, principal, workspace_id),
+        default_project_options=options,
     )
 
 
@@ -355,26 +379,37 @@ async def move_to_trash(
         recipients = await permissions.members_with_access(
             session, workspace_id, members, guests=True
         )
+    replacement = None
+    requested = confirmation.new_default_project_id
+    if isinstance(target, Project) and target.is_default:
+        options = _default_project_options(principal, target)
+        if requested is not None:
+            options = options.where(Project.id == requested)
+        replacement = await session.scalar(options.limit(1))
+    if requested is not None and replacement is None:
+        raise ApiError(409, "trash.invalid_default_project", "Choose an active project you manage")
+
     target.trashed_at = datetime.now(UTC)
     if isinstance(target, Project):
         target.was_default_when_trashed = target.is_default
         target.is_default = False
     await session.flush()
     if isinstance(target, Project) and target.was_default_when_trashed:
-        # Keep an implicit destination without moving anything out of the deleted project.
-        replacement = await service.create_project(
-            session,
-            permissions.WorkspaceAccess(
-                principal.user_id, workspace_id, Role.ADMIN, permissions.UNLIMITED_CLEARANCE
-            ),
-            name=service.DEFAULT_PROJECT_NAME,
-            slug=None,
-            visibility=ProjectVisibility.WORKSPACE,
-            default_level_rank=target.default_level_rank,
-            fact_review_mode=FactReviewMode.AUTO,
-        )
-        replacement.is_default = True
-        target.trash_replacement_id = replacement.id
+        if replacement is None:
+            replacement = await service.create_project(
+                session,
+                permissions.WorkspaceAccess(
+                    principal.user_id, workspace_id, Role.ADMIN, permissions.UNLIMITED_CLEARANCE
+                ),
+                name=service.DEFAULT_PROJECT_NAME,
+                slug=None,
+                visibility=ProjectVisibility.WORKSPACE,
+                default_level_rank=target.default_level_rank,
+                fact_review_mode=FactReviewMode.AUTO,
+            )
+            # Only generated replacements can be retired on restore.
+            target.trash_replacement_id = replacement.id
+        await service.set_default_project(session, replacement)
     await _record(session, target, kind, "trash")
     await enqueue_purge(session, kind, target_id, delay=RETENTION)
     if isinstance(target, Workspace):
@@ -520,17 +555,9 @@ async def restore(
     if target.trashed_at <= (datetime.now(UTC) - RETENTION):
         raise ApiError(409, "trash.expired", "The restore period has ended")
     if isinstance(target, Project) and target.was_default_when_trashed:
-        await _retire_replacement(session, target)
-        await session.execute(
-            update(Project)
-            .where(
-                Project.workspace_id == target.workspace_id,
-                Project.trashed_at.is_(None),
-                Project.is_default,
-            )
-            .values(is_default=False, updated_at=Project.updated_at)
-        )
-        target.is_default = True
+        if target.trash_replacement_id is not None:
+            await _retire_replacement(session, target)
+            await service.set_default_project(session, target)
         target.was_default_when_trashed = False
     target.trashed_at = None
     await session.flush()

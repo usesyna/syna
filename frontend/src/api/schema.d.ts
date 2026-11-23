@@ -6616,6 +6616,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/make-default': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Make Default Project */
+    post: operations['make_default_project']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/members': {
     parameters: {
       query?: never
@@ -13701,6 +13718,16 @@ export interface components {
       output_tokens: number
       /** Unpriced Calls */
       unpriced_calls: number
+    }
+    /** DefaultProjectOption */
+    DefaultProjectOption: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
     }
     /**
      * DeliveryStatus
@@ -22382,6 +22409,8 @@ export interface components {
       confirm_last_company_workspace?: boolean
       /** Name */
       name: string
+      /** New Default Project Id */
+      new_default_project_id?: string | null
     }
     /** TrashEntry */
     TrashEntry: {
@@ -22421,6 +22450,8 @@ export interface components {
       conversations: number
       /** Databases */
       databases: number
+      /** Default Project Options */
+      default_project_options: components['schemas']['DefaultProjectOption'][] | null
       /** File Bytes */
       file_bytes: number
       /** Files */
@@ -45474,6 +45505,62 @@ export interface operations {
       }
       /** @description The content is too large. */
       413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  make_default_project: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

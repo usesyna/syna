@@ -122,6 +122,7 @@
     "project_rename": "Progetto rinominato",
     "project_change_visibility": "Visibilità del progetto cambiata",
     "project_change_default_level": "Livello predefinito del progetto cambiato",
+    "project_make_default": "Progetto predefinito dello spazio di lavoro cambiato",
     "project_change_fact_review_mode": "Revisione dei fatti cambiata",
     "project_member_add": "Aggiunto a un progetto",
     "project_member_change_role": "Ruolo nel progetto cambiato",

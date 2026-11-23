@@ -28,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { FormField } from '@/components/ui/FormField'
-import { Input } from '@/components/ui/Input'
+import { Input, Select } from '@/components/ui/Input'
 import { ExportPanel } from '@/features/exports/ExportPanel'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -145,6 +145,11 @@ function useDeleteForm(kind: TrashKind, id: string, enabled = true) {
   )
   const [name, setName] = useState('')
   const [lastConfirmed, setLastConfirmed] = useState(false)
+  const [selectedProjectId, setSelectedProjectId] = useState('')
+  const defaultOptions = summary.data?.default_project_options
+  const newDefaultProjectId =
+    defaultOptions?.find((project) => project.id === selectedProjectId)?.id ??
+    defaultOptions?.[0]?.id
   const last = summary.data?.last_company_workspace ?? false
   const valid = !!summary.data && name === summary.data.name && (!last || lastConfirmed)
   const error = mutation.error
@@ -154,6 +159,8 @@ function useDeleteForm(kind: TrashKind, id: string, enabled = true) {
       message = t('trash.lastCompany')
     } else if (isApiError(error) && error.code === 'trash.name_mismatch') {
       message = t('trash.nameMismatch')
+    } else if (isApiError(error) && error.code === 'trash.invalid_default_project') {
+      message = t('trash.invalidDefaultProject')
     } else {
       message = errorMessage(error)
     }
@@ -162,7 +169,11 @@ function useDeleteForm(kind: TrashKind, id: string, enabled = true) {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!valid || mutation.isPending) return
-    mutation.mutate({ name, confirm_last_company_workspace: lastConfirmed })
+    mutation.mutate({
+      name,
+      confirm_last_company_workspace: lastConfirmed,
+      new_default_project_id: newDefaultProjectId,
+    })
   }
 
   return {
@@ -172,6 +183,9 @@ function useDeleteForm(kind: TrashKind, id: string, enabled = true) {
     last,
     lastConfirmed,
     setLastConfirmed,
+    defaultOptions,
+    newDefaultProjectId,
+    setSelectedProjectId,
     valid,
     message,
     pending: mutation.isPending,
@@ -199,6 +213,23 @@ function Confirmation({ form }: { form: ReturnType<typeof useDeleteForm> }) {
             disabled={form.pending}
           />
         </div>
+      ) : null}
+      {form.defaultOptions?.length ? (
+        <FormField label={t('trash.newDefaultProject')}>
+          <Select
+            value={form.newDefaultProjectId}
+            onChange={(event) => form.setSelectedProjectId(event.target.value)}
+            disabled={form.pending}
+          >
+            {form.defaultOptions.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      ) : form.defaultOptions ? (
+        <p className="text-sm text-fg-muted">{t('trash.freshDefaultProject')}</p>
       ) : null}
       <FormField label={t('trash.typeName', { name: form.summary.data.name })}>
         <Input

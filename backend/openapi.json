@@ -12042,6 +12042,25 @@
         "title": "DayUsage",
         "type": "object"
       },
+      "DefaultProjectOption": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DefaultProjectOption",
+        "type": "object"
+      },
       "DeliveryStatus": {
         "enum": [
           "pending",
@@ -33335,6 +33354,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "new_default_project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Default Project Id"
           }
         },
         "required": [
@@ -33411,6 +33442,20 @@
             "title": "Databases",
             "type": "integer"
           },
+          "default_project_options": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DefaultProjectOption"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Project Options"
+          },
           "file_bytes": {
             "title": "File Bytes",
             "type": "integer"
@@ -33467,7 +33512,8 @@
           "files",
           "file_bytes",
           "members",
-          "last_company_workspace"
+          "last_company_workspace",
+          "default_project_options"
         ],
         "title": "TrashSummary",
         "type": "object"
@@ -69657,6 +69703,80 @@
         "summary": "Create Import",
         "tags": [
           "imports"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/make-default": {
+      "post": {
+        "operationId": "make_default_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Make Default Project",
+        "tags": [
+          "projects"
         ]
       }
     },

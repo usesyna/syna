@@ -138,6 +138,7 @@ async def test_project_disappears_across_read_paths_and_restores_in_place(
     world: World, api: Api, anonymous: AsyncClient, db: AsyncSession, monkeypatch
 ) -> None:
     await allow(world)
+    alternate_project = await api.create_project(world.owner, world.acme, "Handbooks")
     document = await page(world.owner, world.general, "Treasury handbook", level_rank=0)
     await page(world.owner, world.general, "Private handbook", level_rank=30)
     link = await publish(world.owner, document["id"])
@@ -200,7 +201,7 @@ async def test_project_disappears_across_read_paths_and_restores_in_place(
     ).status_code == 404
     assert await engine.run_sync(source, force=True) is None
     alternate = await api.default_project(world.owner, world.acme)
-    assert alternate["id"] != world.general
+    assert alternate["id"] == alternate_project["id"]
     monkeypatch.setattr(favourites_router, "FAVOURITES_MAX", 1)
     await add(world.editor, world.acme, "project", alternate["id"])
     async with mcp_connect(mcp_token["token"]) as client:
@@ -209,7 +210,7 @@ async def test_project_disappears_across_read_paths_and_restores_in_place(
 
     restored = await world.owner.client.post(f"{endpoint}/restore")
     assert restored.status_code == 204, restored.text
-    assert (await api.default_project(world.owner, world.acme))["id"] == world.general
+    assert (await api.default_project(world.owner, world.acme))["id"] == alternate["id"]
     assert (await world.editor.client.get(f"/pages/{document['id']}")).json()["title"] == document[
         "title"
     ]
@@ -252,16 +253,74 @@ async def test_project_trash_requires_workspace_ownership(world: World, db: Asyn
     assert (await world.owner.client.post(endpoint + "/restore")).status_code == 204
 
 
+async def test_trash_default_uses_selected_active_project(world: World, api: Api) -> None:
+    projects = f"/workspaces/{world.acme}/projects"
+    endpoint = f"/trash/project/{world.general}"
+    client = world.owner.client
+    recent = await api.create_project(world.owner, world.acme, "Recently updated")
+    old = await api.create_project(world.owner, world.acme, "Archived")
+    assert (await client.post(f"/trash/project/{old['id']}", json={"name": old["name"]})).is_success
+
+    summary = (await client.get(f"{endpoint}/summary")).json()
+    assert summary["default_project_options"] == [
+        {"id": recent["id"], "name": recent["name"]},
+        {"id": world.secret, "name": "Secret"},
+    ]
+    for invalid in (world.other_general, world.general, old["id"]):
+        response = await client.post(
+            endpoint, json={"name": "General", "new_default_project_id": invalid}
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "trash.invalid_default_project"
+
+    moved = await client.post(
+        endpoint, json={"name": "General", "new_default_project_id": world.secret}
+    )
+    assert moved.is_success, moved.text
+    assert (await api.default_project(world.owner, world.acme))["id"] == world.secret
+    assert {entry["id"] for entry in (await client.get(projects)).json()} == {
+        world.secret,
+        recent["id"],
+    }
+
+    assert (await client.post(f"{endpoint}/restore")).status_code == 204
+    entries = {entry["id"]: entry["is_default"] for entry in (await client.get(projects)).json()}
+    assert entries == {world.general: False, world.secret: True, recent["id"]: False}
+
+
+async def test_workspace_owners_and_admins_can_make_a_project_default(
+    world: World, api: Api
+) -> None:
+    endpoint = f"/projects/{world.secret}/make-default"
+    promotion = await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.editor.id), "role": "admin"},
+    )
+    assert promotion.is_success, promotion.text
+    assert (await world.editor.client.post(endpoint)).status_code == 403
+    assert (await world.admin.client.post(endpoint)).status_code == 204
+    assert (await world.admin.client.post(endpoint)).status_code == 204
+    assert (await api.default_project(world.owner, world.acme))["id"] == world.secret
+    [event] = await api.audit(world.owner, world.acme, action="project.make_default")
+    assert event["target_id"] == world.secret
+    assert (await world.owner.client.post(f"/projects/{world.general}/make-default")).is_success
+    assert (await api.default_project(world.owner, world.acme))["id"] == world.general
+
+
 async def test_restore_retires_only_unused_default_replacements(world: World, api: Api) -> None:
+    await trash_secret(world)
     projects = f"/workspaces/{world.acme}/projects"
     before = {entry["id"] for entry in (await world.owner.client.get(projects)).json()}
     endpoint = f"/trash/project/{world.general}"
+    summary = (await world.owner.client.get(f"{endpoint}/summary")).json()
+    assert summary["default_project_options"] == []
     for _ in range(2):
         assert (
             await world.owner.client.post(endpoint, json={"name": "General"})
         ).status_code == 200
         replacement = await api.default_project(world.owner, world.acme)
         assert replacement["id"] not in before
+        assert replacement["name"] == "General"
         assert (await world.owner.client.post(endpoint + "/restore")).status_code == 204
         assert {entry["id"] for entry in (await world.owner.client.get(projects)).json()} == before
 
@@ -276,6 +335,7 @@ async def test_restore_retires_only_unused_default_replacements(world: World, ap
 async def test_restore_keeps_the_replacement_named_in_a_pending_invite(
     world: World, api: Api
 ) -> None:
+    await trash_secret(world)
     endpoint = f"/trash/project/{world.general}"
     assert (await world.owner.client.post(endpoint, json={"name": "General"})).is_success
     replacement = await api.default_project(world.owner, world.acme)
@@ -316,6 +376,7 @@ async def test_trash_preview_counts_only_message_attachments_the_owner_can_read(
 
 
 async def test_restore_defaults_out_of_order(world: World, api: Api) -> None:
+    await trash_secret(world)
     first = f"/trash/project/{world.general}"
     assert (await world.owner.client.post(first, json={"name": "General"})).is_success
     b = await api.default_project(world.owner, world.acme)
@@ -326,6 +387,11 @@ async def test_restore_defaults_out_of_order(world: World, api: Api) -> None:
     assert (await world.owner.client.post(second + "/restore")).is_success
     entries = (await world.owner.client.get(f"/workspaces/{world.acme}/projects")).json()
     assert c["id"] not in {entry["id"] for entry in entries}
+
+
+async def trash_secret(world: World) -> None:
+    moved = await world.owner.client.post(f"/trash/project/{world.secret}", json={"name": "Secret"})
+    assert moved.is_success, moved.text
 
 
 async def test_expired_project_is_purged_under_a_trashed_workspace(

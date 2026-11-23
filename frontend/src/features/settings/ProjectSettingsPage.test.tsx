@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Me, Project, Workspace } from '@/api/hooks'
 import { queryKeys } from '@/api/hooks'
+import type { Schemas } from '@/api/client'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { ProjectLayout } from '@/features/projects/ProjectLayout'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
@@ -41,12 +42,18 @@ function renderProject(
   {
     workspaceRole = workspace.role,
     projectRole = project.role,
-  }: { workspaceRole?: Workspace['role']; projectRole?: Project['role'] } = {},
+    defaultOptions = null,
+  }: {
+    workspaceRole?: Workspace['role']
+    projectRole?: Project['role']
+    defaultOptions?: Schemas['TrashSummary']['default_project_options']
+  } = {},
 ) {
   const currentWorkspace = { ...workspace, role: workspaceRole }
-  let saved = { ...project, role: projectRole }
+  let saved = { ...project, role: projectRole, is_default: defaultOptions !== null }
   const requests: string[] = []
   const updates: Partial<Project>[] = []
+  const trashRequests: Schemas['TrashConfirmation'][] = []
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>().mockImplementation(async (input) => {
@@ -66,6 +73,30 @@ function renderProject(
         updates.push(update)
         saved = { ...saved, ...update }
         body = saved
+      }
+      if (pathname.endsWith('/projects/p1/make-default') && request.method === 'POST') {
+        saved = { ...saved, is_default: true }
+        return new Response(null, { status: 204 })
+      }
+      if (pathname.endsWith('/trash/project/p1/summary')) {
+        body = {
+          name: project.name,
+          projects: null,
+          pages: 0,
+          databases: 0,
+          whiteboards: 0,
+          sources: 0,
+          conversations: 0,
+          files: 0,
+          file_bytes: 0,
+          members: 1,
+          last_company_workspace: false,
+          default_project_options: defaultOptions,
+        } satisfies Schemas['TrashSummary']
+      }
+      if (pathname.endsWith('/trash/project/p1') && request.method === 'POST') {
+        trashRequests.push((await request.json()) as Schemas['TrashConfirmation'])
+        body = { name: project.name, purge_at: '2026-12-23T00:00:00Z' }
       }
       return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
     }),
@@ -87,6 +118,7 @@ function renderProject(
         ),
         children: [{ path: 'w/:ws/p/:project', element: <ProjectSettingsFrame /> }],
       },
+      { path: '/settings/trash', element: null },
       { path: '/w/:ws/p/:project', element: <ProjectLayout /> },
     ],
     { initialEntries: [path] },
@@ -106,7 +138,7 @@ function renderProject(
       </ShellPageContext.Provider>
     </QueryClientProvider>,
   )
-  return { requests, updates }
+  return { requests, updates, trashRequests }
 }
 
 describe('personal project settings', () => {
@@ -128,6 +160,46 @@ describe('personal project settings', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(dialog).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
+  })
+
+  it('preselects the most recently updated replacement and submits the selected project', async () => {
+    const user = userEvent.setup()
+    const { trashRequests } = renderProject('/settings/w/personal/p/notes', {
+      defaultOptions: [
+        { id: 'recent', name: 'Recent' },
+        { id: 'archive', name: 'Archive' },
+      ],
+    })
+    await user.click(await screen.findByRole('button', { name: 'Delete project…' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Delete Notes?' }))
+    const replacement = await dialog.findByRole('combobox', {
+      name: 'This is the default project; new captures and items without a project will go to:',
+    })
+    expect(replacement).toHaveValue('recent')
+    await user.selectOptions(replacement, 'archive')
+    await user.type(dialog.getByRole('textbox', { name: 'Type Notes to confirm' }), 'Notes')
+    await user.click(dialog.getByRole('button', { name: 'Move to trash' }))
+    expect(trashRequests).toEqual([
+      { name: 'Notes', confirm_last_company_workspace: false, new_default_project_id: 'archive' },
+    ])
+  })
+
+  it('explains what happens when deleting the only active project', async () => {
+    const user = userEvent.setup()
+    renderProject('/settings/w/personal/p/notes', { defaultOptions: [] })
+    await user.click(await screen.findByRole('button', { name: 'Delete project…' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Delete Notes?' }))
+    expect(await dialog.findByText(/A new General project will become the default/)).toBeVisible()
+    expect(dialog.queryByRole('combobox')).not.toBeInTheDocument()
+  })
+
+  it('lets a workspace admin make the project the default', async () => {
+    const user = userEvent.setup()
+    renderProject('/settings/w/personal/p/notes', { workspaceRole: 'admin', projectRole: 'admin' })
+    await user.click(await screen.findByRole('button', { name: 'Make default project' }))
+    expect(
+      await screen.findByText('New captures and items without a project go here.'),
+    ).toBeVisible()
   })
 
   it.each([

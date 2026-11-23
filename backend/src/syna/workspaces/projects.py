@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, select
 
-from syna import permissions
+from syna import permissions, realtime
 from syna.auth.principal import PrincipalDep
 from syna.connections.models import Connection, ConnectionScope, ConnectionState
 from syna.db import SessionDep
@@ -259,6 +259,28 @@ async def update_project(
     else:
         await session.rollback()
     return updated
+
+
+@router.post("/projects/{project_id}/make-default", status_code=204, responses=responses(403, 404))
+async def make_default_project(
+    access: AsProjectAdmin, principal: PrincipalDep, session: SessionDep
+) -> None:
+    permissions.ensure_browser_session(principal)
+    await permissions.require_workspace_access(session, principal, access.workspace_id, Role.ADMIN)
+    await session.execute(
+        select(Workspace.id)
+        .where(Workspace.id == access.workspace_id)
+        .with_for_update(key_share=True)
+    )
+    await permissions.require_workspace_access(session, principal, access.workspace_id, Role.ADMIN)
+    await permissions.require_project_access(session, principal, access.project_id, Role.ADMIN)
+    project = await session.get_one(Project, access.project_id, populate_existing=True)
+    if not project.is_default:
+        await service.set_default_project(session, project)
+        await realtime.publish(
+            session, "tenancy.changed", {}, realtime.to_workspace(access.workspace_id)
+        )
+    await session.commit()
 
 
 # --- Members ----------------------------------------------------------------

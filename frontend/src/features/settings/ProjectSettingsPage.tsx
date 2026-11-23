@@ -101,6 +101,7 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
   return (
     <>
       <SettingsForm key={project.id} project={project} />
+      {isAdminRole(workspace.role) && <DefaultProjectSection key={project.id} project={project} />}
       <ProjectPageDisplay workspace={workspace} project={project} editable />
       {personal ? (
         <div className="mt-6 flex flex-wrap gap-2">
@@ -121,6 +122,42 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
       <ExportSection workspaceId={project.workspace_id} project={project} />
       <ProjectTrashSection key={`trash-${project.id}`} project={project} />
     </>
+  )
+}
+
+function DefaultProjectSection({ project }: { project: Project }) {
+  const { t } = useTranslation('settings')
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const makeDefault = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/projects/{project_id}/make-default', {
+          params: { path: { project_id: project.id } },
+        }),
+      ),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries()
+      notify({ title: t('project.defaultSaved') })
+    },
+  })
+  return (
+    <section className="mt-8 grid gap-3 border-t border-border pt-6">
+      <h2 className="font-display text-xl font-semibold tracking-heading">
+        {t('project.defaultTitle')}
+      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-fg-muted">
+          {t(project.is_default ? 'project.currentDefault' : 'project.defaultHelp')}
+        </p>
+        {!project.is_default && (
+          <Button loading={makeDefault.isPending} onClick={() => makeDefault.mutate()}>
+            {t('project.makeDefault')}
+          </Button>
+        )}
+      </div>
+      {makeDefault.error && <FormAlert>{errorMessage(makeDefault.error)}</FormAlert>}
+    </section>
   )
 }
 

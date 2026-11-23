@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Collection
 
 from fastapi import status
-from sqlalchemy import ColumnElement, Select, delete, func, or_, select
+from sqlalchemy import ColumnElement, Select, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -779,6 +779,26 @@ async def create_project(
         },
     )
     return project
+
+
+async def set_default_project(session: AsyncSession, project: Project) -> None:
+    """Set the default while holding the workspace write lock."""
+    if project.is_default:
+        return
+    await session.execute(
+        update(Project)
+        .where(Project.workspace_id == project.workspace_id, Project.is_default)
+        .values(is_default=False, updated_at=Project.updated_at)
+    )
+    project.is_default = True
+    await session.flush()
+    await events.emit(
+        session,
+        "project.make_default",
+        workspace_id=project.workspace_id,
+        target_type="project",
+        target_id=project.id,
+    )
 
 
 async def _visibility_gain(session: AsyncSession, project: Project) -> list[AudienceGain]:
