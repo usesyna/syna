@@ -83,7 +83,12 @@ def _conflict(code: str, detail: str) -> ApiError:
 
 
 async def get_target(
-    session: AsyncSession, principal: Principal, target_type: str, target_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    target_type: str,
+    target_id: uuid.UUID,
+    *,
+    lock: bool = False,
 ) -> Target:
     """The target, when the caller can read it now; otherwise 404."""
     if targets.get_type(target_type) is None:
@@ -92,6 +97,11 @@ async def get_target(
             "comment_target.unknown_type",
             "Comments cannot be added to this kind of content",
             params={"types": targets.types()},
+        )
+    if lock and (model := {"page": Page, "memory_item": MemoryItem}.get(target_type)) is not None:
+        # A project transfer locks its content before moving the threads with it.
+        await session.execute(
+            select(model.id).where(model.id == target_id).with_for_update(read=True, key_share=True)
         )
     found = await targets.find(session, principal, target_type, [target_id])
     if target_id not in found:

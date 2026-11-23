@@ -49,6 +49,7 @@ from syna.automations.schemas import (
     RuleScheduleTrigger,
 )
 from syna.connections import service as connections
+from syna.connections.models import Connection
 from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.access import ReferenceState, resolve_references
@@ -677,23 +678,41 @@ async def retarget_project_rules(
 ) -> list[AutomationRule]:
     """Update project references across the workspace and return the rules to move."""
     source, target = str(source_id), str(target_id)
-    rules = list(
-        await session.scalars(
-            select(AutomationRule)
-            .where(
-                AutomationRule.workspace_id == workspace_id,
-                or_(
-                    AutomationRule.project_id == source_id,
-                    AutomationRule.conditions["project_ids"].contains([source]),
-                    AutomationRule.action["project_ids"].contains([source]),
-                ),
+    moved_destination = and_(
+        cross_workspace,
+        AutomationRule.project_id.is_(None),
+        or_(
+            *(
+                AutomationRule.action[field].astext.in_(
+                    select(cast(model.id, Text)).where(model.project_id == source_id)
+                )
+                for field, model in (
+                    ("page_id", Page),
+                    ("conversation_id", Conversation),
+                    ("connection_id", Connection),
+                )
             )
-            .order_by(AutomationRule.id)
-            .with_for_update(key_share=True, nowait=True)
-            .execution_options(populate_existing=True)
-        )
+        ),
     )
-    for rule in rules:
+    rules = await session.execute(
+        select(AutomationRule, moved_destination.label("moved_destination"))
+        .where(
+            AutomationRule.workspace_id == workspace_id,
+            or_(
+                AutomationRule.project_id == source_id,
+                AutomationRule.conditions["project_ids"].contains([source]),
+                AutomationRule.action["project_ids"].contains([source]),
+                moved_destination,
+            ),
+        )
+        .order_by(AutomationRule.id)
+        .with_for_update(key_share=True, nowait=True)
+        .execution_options(populate_existing=True)
+    )
+    moving = []
+    for rule, destination_moved in rules:
+        if rule.project_id == source_id:
+            moving.append(rule)
         changed = []
         original_projects = [
             id_
@@ -717,6 +736,14 @@ async def retarget_project_rules(
                 changed.append(field)
         if changed and rule.project_id != source_id:
             await _emit(session, "update", rule, changed=changed)
+        if destination_moved:
+            await engine.pause(
+                session,
+                rule,
+                engine.PAUSE_PROJECT_WORKSPACE_MOVED,
+                "The rule's action points to content that moved to another workspace.",
+            )
+        elif changed and rule.project_id != source_id:
             await engine.pause(
                 session,
                 rule,
@@ -739,7 +766,7 @@ async def retarget_project_rules(
                 "Review the project filters after moving this rule to another workspace.",
             )
     await session.flush()
-    return [rule for rule in rules if rule.project_id == source_id]
+    return moving
 
 
 async def move_project_rules(

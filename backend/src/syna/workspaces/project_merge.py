@@ -105,9 +105,7 @@ async def _authorize(session, principal, source_id, target_id, new_workspace_id)
     )
     workspace_id = target.workspace_id if target else new_workspace_id
     cross_workspace = source.workspace_id != workspace_id
-    await permissions.require_workspace_access(
-        session, principal, source.workspace_id, Role.ADMIN if cross_workspace else Role.OWNER
-    )
+    await permissions.require_workspace_access(session, principal, source.workspace_id, Role.OWNER)
     destination = await permissions.require_workspace_access(
         session, principal, workspace_id, Role.ADMIN
     )
@@ -146,11 +144,16 @@ def _receipt_conflict() -> ApiError:
     )
 
 
-def _matching_receipt(target_id: uuid.UUID, receipt):
+def _matching_receipt(target_id: uuid.UUID, receipt, ranks: dict[int, int] | None):
+    rank = (
+        project_transfer.mapped_rank(ClaudeCodeReceipt, ranks)
+        if ranks
+        else ClaudeCodeReceipt.level_rank
+    )
     return (
         receipt.project_id == target_id,
         receipt.user_id == ClaudeCodeReceipt.user_id,
-        receipt.level_rank == ClaudeCodeReceipt.level_rank,
+        receipt.level_rank == rank,
         receipt.key == ClaudeCodeReceipt.key,
     )
 
@@ -253,18 +256,10 @@ async def _check_conflicts(
             exists().where(
                 ClaudeCodeReceipt.project_id == source.id,
                 ClaudeCodeReceipt.page_id.is_not(None),
-                receipt.project_id == target.id,
-                receipt.user_id == ClaudeCodeReceipt.user_id,
-                receipt.key == ClaudeCodeReceipt.key,
-                receipt.level_rank
-                == (
-                    project_transfer.mapped_rank(ClaudeCodeReceipt, ranks)
-                    if ranks
-                    else ClaudeCodeReceipt.level_rank
-                ),
+                *_matching_receipt(target.id, receipt, ranks),
                 (
                     ClaudeCodeReceipt.page_id.is_distinct_from(receipt.page_id)
-                    if not ranks
+                    if ranks is None
                     else True
                 ),
             )
@@ -504,20 +499,24 @@ async def _retarget_questions(session: AsyncSession, source: Project, target: Pr
         )
 
 
-async def _move_project_records(session, source, target, container, site, forms, rules) -> None:
-    # Content and its original owners/audiences follow. Project capabilities and historical
-    # confirmations stay scoped to their original project.
+async def _deduplicate_receipts(session, source_id, target_id, ranks=None) -> None:
     receipt = aliased(ClaudeCodeReceipt)
     await session.execute(
         delete(ClaudeCodeReceipt).where(
-            ClaudeCodeReceipt.project_id == source.id,
+            ClaudeCodeReceipt.project_id == source_id,
             exists().where(
-                *_matching_receipt(target.id, receipt),
+                *_matching_receipt(target_id, receipt, ranks),
                 ClaudeCodeReceipt.page_id.is_(None)
                 | (ClaudeCodeReceipt.page_id == receipt.page_id),
             ),
         )
     )
+
+
+async def _move_project_records(session, source, target, container, site, forms, rules) -> None:
+    # Content and its original owners/audiences follow. Project capabilities and historical
+    # confirmations stay scoped to their original project.
+    await _deduplicate_receipts(session, source.id, target.id)
     for model in _PROJECT_RECORDS:
         await session.execute(
             update(model).where(model.project_id == source.id).values(project_id=target.id)
@@ -860,6 +859,7 @@ async def _apply_transfer(
     rules = await automations.retarget_project_rules(
         session, source.workspace_id, source.id, target.id, cross_workspace=True
     )
+    await _deduplicate_receipts(session, source.id, target.id, plan.ranks)
     moved_ids = await project_transfer.move_content(
         session, source, target, plan.ranks, container_id
     )
@@ -872,7 +872,7 @@ async def _apply_transfer(
     await automations.move_project_rules(
         session, source.id, target.id, rules, workspace_id=target.workspace_id
     )
-    await project_transfer.move_automation_state(session, source, target)
+    await project_transfer.move_automation_state(session, source, target, rules)
     if site is not None:
         site.level_rank = plan.ranks[site.level_rank]
         await sites.move_site(session, site, source.workspace_id, target.id, container_id)
@@ -884,7 +884,6 @@ async def _apply_transfer(
         "project",
         source.id,
         trash.TrashConfirmation(name=confirm_name),
-        project_workspace_role=Role.ADMIN,
     )
     await events.emit(
         session,

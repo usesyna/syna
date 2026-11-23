@@ -66,6 +66,7 @@ from syna.messaging.access import (
     readers,
     readers_now,
     recipients,
+    require_access,
     require_live_direct_participants,
     to_readers,
 )
@@ -1553,7 +1554,8 @@ async def set_following(
 
 async def upload_attachment(
     session: AsyncSession,
-    access: ConversationAccess,
+    principal: Principal,
+    conversation_id: uuid.UUID,
     upload: storage.Readable,
     *,
     file_name: str | None,
@@ -1565,6 +1567,13 @@ async def upload_attachment(
     through :func:`get_attachment`, by whoever can read the conversation at
     that moment.
     """
+    # Serialize with a project transfer before resolving the channel's workspace and access.
+    await session.execute(
+        select(Conversation.id)
+        .where(Conversation.id == conversation_id)
+        .with_for_update(read=True, key_share=True)
+    )
+    access = await require_access(session, principal, conversation_id)
     conversation = access.conversation
     await require_live_direct_participants(session, conversation)
     _require_writable(conversation)

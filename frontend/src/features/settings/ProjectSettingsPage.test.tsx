@@ -58,7 +58,13 @@ function renderProject(
   } = {},
 ) {
   const currentWorkspace = { ...workspace, role: workspaceRole }
-  const destinationWorkspace = { ...workspace, id: 'w2', slug: 'studio', name: 'Studio' }
+  const destinationWorkspace = {
+    ...workspace,
+    id: 'w2',
+    slug: 'studio',
+    name: 'Studio',
+    role: 'admin',
+  }
   let saved = {
     ...project,
     name: projectName,
@@ -291,8 +297,6 @@ describe('personal project settings', () => {
     const { mergeRequests, router } = renderProject('/settings/w/personal/p/notes', {
       merge: true,
       crossWorkspace: true,
-      workspaceRole: 'admin',
-      projectRole: 'admin',
     })
     await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Move into another project' }))
@@ -314,6 +318,19 @@ describe('personal project settings', () => {
     await user.click(submit)
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/w/studio/p/notes'))
     expect(mergeRequests).toEqual([{ target_workspace_id: 'w2', confirm_name: 'Notes' }])
+  })
+
+  it('hides the move action from a source workspace admin', async () => {
+    renderProject('/settings/w/personal/p/notes', {
+      merge: true,
+      crossWorkspace: true,
+      workspaceRole: 'admin',
+      projectRole: 'admin',
+    })
+    await screen.findByRole('button', { name: 'Make default project' })
+    expect(
+      screen.queryByRole('button', { name: 'Move into another project' }),
+    ).not.toBeInTheDocument()
   })
 
   it('uses the stored name for confirmation when the default project name is translated', async () => {

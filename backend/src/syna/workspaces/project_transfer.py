@@ -17,6 +17,7 @@ from syna.automations.models import (
     AutomationOutboundWrite,
     AutomationPageBlock,
     AutomationRule,
+    AutomationRun,
 )
 from syna.claude_code.models import ClaudeCodeDatabase, ClaudeCodeReceipt
 from syna.comments.models import Comment, CommentThread
@@ -823,7 +824,12 @@ async def _move_favourites(session, source, target, pages, boards, channels):
     )
 
 
-async def move_automation_state(session, source, target):
+async def move_automation_state(session, source, target, rules):
+    await session.execute(
+        update(AutomationRun)
+        .where(AutomationRun.rule_id.in_([rule.id for rule in rules]))
+        .values(workspace_id=target.workspace_id)
+    )
     moved_rules = select(AutomationRule.id).where(AutomationRule.project_id == target.id)
     await session.execute(
         update(AutomationOutboundWrite)

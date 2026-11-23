@@ -95,7 +95,9 @@ async def add_comments(context: SampleContext) -> None:
         quote = spec.get("quote")
         if quote:
             await _anchor(context, page_id, quote, thread_id)
-        target = await comments.get_target(session, context.principal(persona), "page", page_id)
+        target = await comments.get_target(
+            session, context.principal(persona), "page", page_id, lock=True
+        )
         thread, _ = await comments.create_thread(
             session,
             context.principal(persona),

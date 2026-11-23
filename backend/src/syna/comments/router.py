@@ -100,7 +100,9 @@ async def create_comment_thread(
     ``syna.pages.document``) using the thread id; choosing ``id`` lets it write
     the mark before this call.
     """
-    target = await service.get_target(session, principal, payload.target_type, payload.target_id)
+    target = await service.get_target(
+        session, principal, payload.target_type, payload.target_id, lock=True
+    )
     thread, hidden = await service.create_thread(
         session,
         principal,

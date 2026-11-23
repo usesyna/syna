@@ -72,9 +72,7 @@ function ProjectMergeDialog({ project }: { project: Project }) {
   const navigate = useNavigate()
   const [targetId, setTargetId] = useState('')
   const [name, setName] = useState('')
-  const workspaces = useWorkspaces().filter(
-    (item) => isAdminRole(item.role) && (item.id !== workspace.id || workspace.role === 'owner'),
-  )
+  const workspaces = useWorkspaces().filter((item) => isAdminRole(item.role))
   const projectNames = useProjectNames()
   const projects = useQueries({
     queries: workspaces.map((item) => ({ ...projectQuery(item.id), select: projectNames })),

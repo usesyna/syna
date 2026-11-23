@@ -139,14 +139,19 @@ async def list_pinned_messages(
 @router.post(
     "/conversations/{conversation_id}/attachments",
     status_code=status.HTTP_201_CREATED,
-    responses=responses(409, 413),
+    responses=responses(404, 409, 413),
 )
 async def upload_message_attachment(
-    file: UploadFile, access: ConversationDep, session: SessionDep
+    conversation_id: uuid.UUID, file: UploadFile, principal: PrincipalDep, session: SessionDep
 ) -> MessageAttachmentOut:
     """Upload a file to attach to the next message: pass its id in `attachment_ids`."""
     attachment = await messages.upload_attachment(
-        session, access, file, file_name=file.filename, content_type=file.content_type
+        session,
+        principal,
+        conversation_id,
+        file,
+        file_name=file.filename,
+        content_type=file.content_type,
     )
     await session.commit()
     return MessageAttachmentOut.model_validate(attachment)

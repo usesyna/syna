@@ -13,7 +13,8 @@ from syna.ask.models import AskConversation, AskTurn, AskUnanswered
 from syna.audiences import service as audiences
 from syna.audit.models import AuditEvent
 from syna.auth.models import UserSession
-from syna.automations.models import AutomationRule
+from syna.automations import engine as automation_engine
+from syna.automations.models import AutomationRule, AutomationRun, RunStatus
 from syna.claude_code.models import ClaudeCodeDatabase, ClaudeCodeInstall, ClaudeCodeReceipt
 from syna.comments.models import CommentThread
 from syna.connections import service as connections
@@ -30,17 +31,18 @@ from syna.sites.models import PublicSite, site_slug_reservations
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms as board_rooms
-from syna.workspaces import trash
+from syna.workspaces import project_transfer, trash
 from syna.workspaces.models import Project
 
 from .automation_support import create_rule
-from .conftest import Api, World
+from .conftest import Api, World, wait_until_blocked
 from .connection_fakes import install
 from .database_support import add_property, create_database, create_row, get_row
 from .messaging import add_member, create_channel, post
 from .search_support import imported, note
 from .test_automations_living import add_block
 from .test_comments import open_thread
+from .test_comments import text as comment_text
 from .test_connections_engine import TOKEN, WEBHOOK_SECRET, connect
 from .test_pages import create as create_page
 from .test_pages_realtime import Collaborator, Server
@@ -735,12 +737,6 @@ async def test_cross_workspace_move(
     world: World, api: Api, db: AsyncSession, monkeypatch, as_new: bool
 ):
     owner = world.owner
-    operator = owner
-    if as_new:
-        operator = await api.join(
-            owner, world.acme, "operator@example.com", role="admin", clearance_rank=20
-        )
-        await api.add(owner, world.other, operator, role="admin", clearance_rank=30)
     install(monkeypatch)
     level = await owner.client.post(
         f"/workspaces/{world.acme}/levels",
@@ -805,9 +801,6 @@ async def test_cross_workspace_move(
     attachment_id = attachment.json()["id"]
     channel = await create_channel(owner, source_id, "fieldwork", level_rank=15)
     await post(owner, channel, "Sequoia fieldwork")
-    if as_new:
-        response = await add_member(owner, channel, operator)
-        assert response.is_success, response.text
     rule = await create_rule(
         world.admin,
         world.acme,
@@ -838,7 +831,7 @@ async def test_cross_workspace_move(
         if as_new
         else {"target_project_id": world.other_general}
     )
-    response = await operator.client.get(f"{route(source_id)}/preview", params=params)
+    response = await owner.client.get(f"{route(source_id)}/preview", params=params)
     assert response.is_success, response.text
     preview = response.json()
     assert preview["blockers"] == []
@@ -852,7 +845,7 @@ async def test_cross_workspace_move(
         next(row for row in preview["level_mapping"] if row["source_rank"] == 15)["target_rank"]
         == 20
     )
-    response = await operator.client.post(
+    response = await owner.client.post(
         route(source_id), json={**params, "confirm_name": "Field notes"}
     )
     assert response.is_success, response.text
@@ -918,6 +911,216 @@ async def test_cross_workspace_move(
         search = await actor.client.get("/search", params={"q": "Sequoia"})
         assert search.is_success, search.text
         assert (str(memo.id) in search.text) == found
+
+
+async def test_cross_workspace_move_deduplicates_receipts_at_the_mapped_level(
+    world: World, db: AsyncSession
+) -> None:
+    owner = world.owner
+    level = await owner.client.post(
+        f"/workspaces/{world.acme}/levels",
+        json={"rank": 15, "name": "Team only", "color": "#135790"},
+    )
+    assert level.is_success, level.text
+    target_page = await create_page(owner, world.other_general, "Existing", level_rank=20)
+    destination = ClaudeCodeReceipt(
+        project_id=uuid.UUID(world.other_general),
+        user_id=owner.id,
+        level_rank=20,
+        key="duplicate",
+        page_id=uuid.UUID(target_page["id"]),
+    )
+    db.add_all(
+        [
+            destination,
+            ClaudeCodeReceipt(
+                project_id=uuid.UUID(world.general),
+                user_id=owner.id,
+                level_rank=15,
+                key="duplicate",
+            ),
+        ]
+    )
+    await db.commit()
+
+    params = {"target_project_id": world.other_general}
+    preview = await owner.client.get(f"{route(world.general)}/preview", params=params)
+    assert preview.is_success, preview.text
+    assert preview.json()["blockers"] == []
+    moved = await owner.client.post(
+        route(world.general), json={**params, "confirm_name": "General"}
+    )
+    assert moved.is_success, moved.text
+    assert list(await db.scalars(select(ClaudeCodeReceipt.id))) == [destination.id]
+
+
+async def test_cross_workspace_move_keeps_automation_history_and_retry(
+    world: World, db: AsyncSession
+) -> None:
+    owner = world.owner
+    created = await create_rule(
+        owner,
+        world.acme,
+        name="Project rule",
+        project_id=world.general,
+        trigger={"type": "memory_item"},
+        action={"type": "notify", "user_ids": [str(owner.id)]},
+    )
+    rule_id = uuid.UUID(created["id"])
+    item = await note(db, owner, world.general, "Field notes", "Findings")
+    run = AutomationRun(
+        rule_id=rule_id,
+        workspace_id=uuid.UUID(world.acme),
+        trigger="memory_item",
+        dedupe_key=f"item:{item.id}:{item.content_hash}",
+        status=RunStatus.FAILED,
+        target_type="memory_item",
+        target_id=item.id,
+        input_ids=[item.id],
+    )
+    db.add(run)
+    await db.commit()
+
+    response = await owner.client.post(
+        route(world.general),
+        json={"target_project_id": world.other_general, "confirm_name": "General"},
+    )
+    assert response.is_success, response.text
+    history = await owner.client.get(f"/automation-rules/{rule_id}/runs")
+    assert history.is_success, history.text
+    assert [(entry["id"], entry["status"]) for entry in history.json()["items"]] == [
+        (str(run.id), "failed")
+    ]
+    overview = await owner.client.get(f"/workspaces/{world.other}/automation-overview")
+    assert overview.is_success, overview.text
+    [stats] = [entry for entry in overview.json()["rules"] if entry["id"] == str(rule_id)]
+    assert (stats["runs_24h"], stats["failures_24h"], stats["last_status"]) == (1, 1, "failed")
+
+    rule = await db.get_one(AutomationRule, rule_id)
+    retried = await automation_engine._claim(
+        db,
+        rule,
+        trigger=run.trigger,
+        dedupe_key=run.dedupe_key,
+        target_type=run.target_type,
+        target_id=run.target_id,
+    )
+    assert retried is not None
+    assert retried.id == run.id
+    assert retried.workspace_id == uuid.UUID(world.other)
+    assert (retried.status, retried.attempts) == (RunStatus.RUNNING, 2)
+
+
+async def test_cross_workspace_move_pauses_rules_that_point_to_moved_content(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install(monkeypatch)
+    owner = world.owner
+    page = await create_page(owner, world.general, "Digest")
+    channel = await create_channel(owner, world.general, "digest", level_rank=10)
+    connection = await connections.create_connection(
+        db,
+        owner.principal,
+        uuid.UUID(world.acme),
+        connector_key="fake",
+        name="Notes",
+        scope=ConnectionScope.SHARED,
+        project_id=uuid.UUID(world.general),
+        level_rank=10,
+        private=False,
+        secrets={"token": TOKEN, "webhook_secret": WEBHOOK_SECRET},
+    )
+    await db.commit()
+    rules = []
+    for trigger, action in (
+        ("manual", {"type": "digest", "page_id": page["id"]}),
+        ("memory_item", {"type": "notify", "conversation_id": channel["id"]}),
+        (
+            "memory_item",
+            {
+                "type": "connection_action",
+                "connection_id": str(connection.id),
+                "action": "create_note",
+                "inputs": {"title": "{{item.title}}"},
+            },
+        ),
+    ):
+        rule = await create_rule(
+            owner, world.acme, name=action["type"], trigger={"type": trigger}, action=action
+        )
+        rules.append(rule)
+
+    response = await owner.client.post(
+        route(world.general), json={"target_workspace_id": world.other, "confirm_name": "General"}
+    )
+    assert response.is_success, response.text
+    for created in rules:
+        rule = await db.get_one(AutomationRule, uuid.UUID(created["id"]))
+        assert rule.workspace_id == uuid.UUID(world.acme)
+        assert rule.project_id is None
+        assert rule.action == created["action"]
+        assert rule.paused_at is not None
+        assert rule.pause_code == automation_engine.PAUSE_PROJECT_WORKSPACE_MOVED
+        assert "action points to content that moved" in rule.pause_reason
+
+
+@pytest.mark.parametrize("kind", ["thread", "attachment"])
+async def test_cross_workspace_move_serializes_concurrent_child_creation(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    owner = world.owner
+    if kind == "thread":
+        target = await create_page(owner, world.general, "Notes")
+        create = owner.client.post(
+            "/comment-threads",
+            json={
+                "target_type": "page",
+                "target_id": target["id"],
+                "body": comment_text("Question"),
+            },
+        )
+    else:
+        target = await create_channel(owner, world.general, "notes", level_rank=10)
+        create = owner.client.post(
+            f"/conversations/{target['id']}/attachments", files={"file": ("notes.txt", b"Notes")}
+        )
+    content_moved = asyncio.Event()
+    finish_move = asyncio.Event()
+    move_content = project_transfer.move_content
+
+    async def hold_move(*args):
+        moved = await move_content(*args)
+        content_moved.set()
+        await finish_move.wait()
+        return moved
+
+    monkeypatch.setattr(project_transfer, "move_content", hold_move)
+    move = asyncio.create_task(
+        owner.client.post(
+            route(world.general),
+            json={"target_workspace_id": world.other, "confirm_name": "General"},
+        )
+    )
+    writing = None
+    try:
+        await asyncio.wait_for(content_moved.wait(), 5)
+        writing = asyncio.create_task(create)
+        await wait_until_blocked(writing)
+        assert not writing.done()
+    finally:
+        finish_move.set()
+        moved = await move
+        if writing is not None:
+            response = await writing
+        else:
+            create.close()
+    assert moved.is_success, moved.text
+    assert response.status_code == 201, response.text
+    if kind == "thread":
+        child = await db.get_one(CommentThread, uuid.UUID(response.json()["thread"]["id"]))
+    else:
+        child = await db.get_one(Attachment, uuid.UUID(response.json()["id"]))
+    assert child.workspace_id == uuid.UUID(world.other)
 
 
 @pytest.mark.parametrize(
@@ -995,21 +1198,33 @@ async def test_cross_workspace_blockers(
         assert restored.status_code == 422, restored.text
 
 
-async def test_cross_workspace_move_requires_management_in_both_workspaces(world: World, api: Api):
-    await api.add(world.owner, world.other, world.admin, role="viewer", clearance_rank=30)
-    for params in (
-        {"target_workspace_id": world.other},
-        {"target_project_id": world.other_general},
-    ):
-        for method in ("get", "post"):
-            response = (
-                await world.admin.client.get(f"{route(world.general)}/preview", params=params)
-                if method == "get"
-                else await world.admin.client.post(
-                    route(world.general), json={**params, "confirm_name": "General"}
-                )
-            )
-            assert response.status_code == 403, response.text
+@pytest.mark.parametrize("as_new", [False, True])
+async def test_cross_workspace_move_requires_source_owner_and_destination_admin(
+    world: World, api: Api, as_new: bool
+) -> None:
+    destination = (await api.create_workspace(world.admin, "Destination"))["id"]
+    target = (await api.default_project(world.admin, destination))["id"]
+    await api.add(world.admin, destination, world.owner, role="viewer", clearance_rank=30)
+    params = {"target_workspace_id": destination} if as_new else {"target_project_id": target}
+    for actor, role in ((world.admin, "owner"), (world.owner, "admin")):
+        preview = await actor.client.get(f"{route(world.general)}/preview", params=params)
+        move = await actor.client.post(
+            route(world.general), json={**params, "confirm_name": "General"}
+        )
+        for result in (preview, move):
+            assert result.status_code == 403, result.text
+            assert result.json()["params"] == {"role": role}
+
+    changed = await world.admin.client.patch(
+        f"/workspaces/{destination}/members/{world.owner.id}", json={"role": "admin"}
+    )
+    assert changed.is_success, changed.text
+    preview = await world.owner.client.get(f"{route(world.general)}/preview", params=params)
+    assert preview.is_success, preview.text
+    moved = await world.owner.client.post(
+        route(world.general), json={**params, "confirm_name": "General"}
+    )
+    assert moved.is_success, moved.text
 
 
 async def test_cross_workspace_move_rechecks_open_rooms(
