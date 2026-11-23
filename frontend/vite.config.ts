@@ -38,6 +38,47 @@ function excalidrawFonts(): Plugin {
   }
 }
 
+// PDF.js requests decoders, character maps and fallback fonts by their original names.
+// Keep them on this origin and serve each only when a document needs it.
+const PDF_ASSETS = fileURLToPath(new URL('./node_modules/pdfjs-dist', import.meta.url))
+const PDF_ASSETS_URL = '/pdf-assets'
+const PDF_ASSET_DIRS = ['cmaps', 'iccs', 'standard_fonts', 'wasm']
+
+function pdfAssets(): Plugin {
+  return {
+    name: 'syna-pdf-assets',
+    configureServer(server) {
+      server.middlewares.use(PDF_ASSETS_URL, (req, res, next) => {
+        const match = /^\/([\w-]+)\/([\w.-]+)(?:\?.*)?$/.exec(req.url ?? '')
+        if (!match || !PDF_ASSET_DIRS.includes(match[1]!)) return next()
+        const filename = match[2]!
+        if (filename === '.' || filename === '..') return next()
+        const file = path.join(PDF_ASSETS, match[1]!, filename)
+        if (!existsSync(file)) return next()
+        const type = filename.endsWith('.wasm')
+          ? 'application/wasm'
+          : filename.endsWith('.js')
+            ? 'text/javascript'
+            : 'application/octet-stream'
+        res.setHeader('Content-Type', type)
+        createReadStream(file).pipe(res)
+      })
+    },
+    generateBundle() {
+      for (const dir of PDF_ASSET_DIRS) {
+        for (const entry of readdirSync(path.join(PDF_ASSETS, dir), { withFileTypes: true })) {
+          if (!entry.isFile()) continue
+          this.emitFile({
+            type: 'asset',
+            fileName: `${PDF_ASSETS_URL.slice(1)}/${dir}/${entry.name}`,
+            source: readFileSync(path.join(PDF_ASSETS, dir, entry.name)),
+          })
+        }
+      }
+    },
+  }
+}
+
 function publicSitePaths(target: string): Plugin {
   const guard: import('vite').Connect.NextHandleFunction = (req, res, next) => {
     if (!req.url?.startsWith('/s/') || !['GET', 'HEAD'].includes(req.method ?? '')) return next()
@@ -141,7 +182,14 @@ const backend = process.env.SYNA_API_URL ?? 'http://localhost:8010'
 const port = Number(process.env.SYNA_WEB_PORT ?? 5180)
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), excalidrawFonts(), startupPreloads(), publicSitePaths(backend)],
+  plugins: [
+    react(),
+    tailwindcss(),
+    excalidrawFonts(),
+    pdfAssets(),
+    startupPreloads(),
+    publicSitePaths(backend),
+  ],
   build: {
     rolldownOptions: {
       output: {

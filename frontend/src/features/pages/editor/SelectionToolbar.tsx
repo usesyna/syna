@@ -1,30 +1,78 @@
 import { isTouchDevice } from '@blocknote/core'
 import { FormattingToolbarExtension } from '@blocknote/core/extensions'
 import {
+  FileCaptionButton,
+  FileDownloadButton,
+  FileRenameButton,
   FormattingToolbar,
   GenericPopover,
   MobileFormattingToolbarController,
   getFormattingToolbarItems,
   useBlockNoteEditor,
+  useComponentsContext,
   useEditorDOMElement,
+  useEditorState,
   useExtension,
   useVirtualKeyboard,
 } from '@blocknote/react'
+import { Eye, EyeOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CommentButton } from '@/features/comments/CommentsInEditor'
+import { attachmentKind, fileAddress, useFileAttachment } from './fileAttachment'
 import type { PageEditor } from './schema'
+import { isolateUndo } from './undo'
 import { WritingToolbarButton } from './WritingTools'
 
 const OWN_BLOCKS = new Set(['livingBlock', 'databaseView', 'whiteboard'])
+const FILE_DETAILS = [FileCaptionButton, FileDownloadButton, FileRenameButton]
 
 function Toolbar() {
-  const editor = useBlockNoteEditor()
+  const editor = useBlockNoteEditor() as unknown as PageEditor
+  const components = useComponentsContext()!
+  const { t } = useTranslation('pages')
+  const file = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      const blocks = editor.getSelection()?.blocks ?? [editor.getTextCursorPosition().block]
+      const [block] = blocks
+      return blocks.length === 1 && block?.type === 'file' ? block : undefined
+    },
+  })
+  const address = fileAddress(file?.props.url ?? '')
+  const attachment = useFileAttachment(address?.id)
+  const readable =
+    !file?.props.url || (address && (!address.id || (attachment.data && !attachment.isError)))
+  const pdf = readable && attachment.data && attachmentKind(attachment.data) === 'pdf'
+  const showPreview = file?.props.showFilePreview !== false
+  const previewLabel = t(showPreview ? 'file.hidePreview' : 'file.showPreview')
   const selection = editor.prosemirrorState.selection as { node?: { type: { name: string } } }
   if (selection.node && OWN_BLOCKS.has(selection.node.type.name)) return null
 
   return (
     <FormattingToolbar>
-      {getFormattingToolbarItems()}
+      {getFormattingToolbarItems().filter(
+        (item) => readable || !FILE_DETAILS.some((button) => button === item.type),
+      )}
+      {file && pdf && editor.isEditable && (
+        <components.FormattingToolbar.Button
+          className="bn-button"
+          label={previewLabel}
+          mainTooltip={previewLabel}
+          icon={showPreview ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+          isSelected={showPreview}
+          onClick={() => {
+            if (!editor.isEditable) return
+            const current = editor.getBlock(file.id)
+            if (current?.type !== 'file') return
+            isolateUndo(editor, () =>
+              editor.updateBlock(current, {
+                props: { showFilePreview: !current.props.showFilePreview },
+              }),
+            )
+          }}
+        />
+      )}
       <CommentButton key="comment" />
       <WritingToolbarButton key="writing" />
     </FormattingToolbar>
@@ -134,7 +182,8 @@ function DesktopSelectionToolbar() {
     })
     const stopFocus = editor.onFocusChange(
       (_, { focused }) => {
-        if (!focused) close()
+        if (focused) capture()
+        else close()
       },
       { includeEditorUI: true },
     )

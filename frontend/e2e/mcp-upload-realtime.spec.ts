@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
+import { pdf } from './documents'
 import { createWorkspace, signInAdmin } from './support'
 
 async function create<T>(request: APIRequestContext, path: string, data: object): Promise<T> {
@@ -37,7 +38,7 @@ test('an MCP file survives reopening an empty row with a warm editor', async ({ 
   await expect(page).toHaveURL(`${base}/${database.id}`)
   await expect(editor).toHaveCount(0)
 
-  const filename = 'release-notes.txt'
+  const filename = 'release-notes.pdf'
   const upload = await request.post('/mcp', {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream' },
     data: {
@@ -49,7 +50,8 @@ test('an MCP file survives reopening an empty row with a warm editor', async ({ 
         arguments: {
           page_id: row.id,
           filename,
-          content_base64: Buffer.from('Ship on Friday.').toString('base64'),
+          mime_type: 'application/pdf',
+          content_base64: pdf('Ship on Friday.').toString('base64'),
         },
       },
     },
@@ -66,9 +68,50 @@ test('an MCP file survives reopening an empty row with a warm editor', async ({ 
   await tableRow.getByRole('button', { name: 'Open', exact: true }).click()
   await page.getByRole('button', { name: 'Open as page' }).click()
   await expect(page).toHaveURL(rowUrl)
-  await expect(editor).toContainText(filename)
+  const file = editor.locator('[data-content-type="file"]')
+  const open = file.getByRole('button', { name: `Open ${filename}` })
+  const thumbnail = file.locator('canvas')
+  await expect(open).toBeVisible()
+  await expect(thumbnail).toBeVisible()
+  await expect(file).toContainText('1 page')
+  await expect(file.getByRole('link', { name: `Download ${filename}` })).toHaveAttribute(
+    'download',
+    filename,
+  )
+
+  await open.press('Enter')
+  const viewer = page.getByRole('dialog', { name: filename })
+  await expect(viewer.locator('iframe')).toHaveAttribute('src', /^blob:/)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+
   await page.reload()
-  await expect(editor).toContainText(filename)
+  await expect(thumbnail).toBeVisible()
+  await file.getByRole('button', { name: 'File options' }).click()
+  await page.getByRole('button', { name: 'Hide preview' }).click()
+  await expect(thumbnail).toHaveCount(0)
+  await expect(open).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(thumbnail).toBeVisible()
+  await page.getByRole('button', { name: 'Hide preview' }).click()
+  await expect
+    .poll(async () => (await request.get(`/api/v1/pages/${row.id}/content`)).text())
+    .toContain('"showFilePreview":false')
+  await page.reload()
+  await expect(open).toBeVisible()
+  await expect(thumbnail).toHaveCount(0)
   const stored = await request.get(`/api/v1/pages/${row.id}/content`)
   expect(await stored.text()).toContain(filename)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await file.getByRole('button', { name: 'File options' }).click()
+  await page.getByRole('button', { name: 'Show preview' }).click()
+  await expect(thumbnail).toBeVisible()
+  const bounds = (await open.locator('..').boundingBox())!
+  const preview = (await thumbnail.boundingBox())!
+  expect(bounds.width).toBeGreaterThan(240)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
+  expect(preview.x + preview.width).toBeLessThan(bounds.x + bounds.width)
 })

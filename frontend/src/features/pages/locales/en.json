@@ -339,6 +339,18 @@
   "upload": {
     "failed": "“{{name}}” couldn't be uploaded"
   },
+  "file": {
+    "unavailable": "File unavailable",
+    "open": "Open {{name}}",
+    "options": "File options",
+    "extension": "{{extension}} file",
+    "thumbnail": "First page of the PDF",
+    "loading": "Opening file…",
+    "noViewer": "Download the file to open it.",
+    "newTab": "Open in new tab",
+    "showPreview": "Show preview",
+    "hidePreview": "Hide preview"
+  },
   "icon": {
     "label": "Icon",
     "add": "Add icon",

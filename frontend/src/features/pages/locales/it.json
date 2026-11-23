@@ -339,6 +339,18 @@
   "upload": {
     "failed": "Non è stato possibile caricare «{{name}}»"
   },
+  "file": {
+    "unavailable": "File non disponibile",
+    "open": "Apri {{name}}",
+    "options": "Opzioni file",
+    "extension": "File {{extension}}",
+    "thumbnail": "Prima pagina del PDF",
+    "loading": "Apertura del file…",
+    "noViewer": "Scarica il file per aprirlo.",
+    "newTab": "Apri in una nuova scheda",
+    "showPreview": "Mostra anteprima",
+    "hidePreview": "Nascondi anteprima"
+  },
   "icon": {
     "label": "Icona",
     "add": "Aggiungi icona",

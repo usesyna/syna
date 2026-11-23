@@ -6,6 +6,7 @@ import { databaseViewBlockSpec } from '@/features/embeds/DatabaseViewBlock'
 import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
 import { calloutBlock } from './CalloutBlock'
 import { childPagesBlockSpec } from './ChildPagesBlock'
+import { pageFileBlockSpec } from './PageFileBlock'
 import { memoryCitation, pageMention, userMention } from './referenceSpecs'
 
 const {
@@ -20,7 +21,6 @@ const {
   table,
   divider,
   image,
-  file,
 } = defaultBlockSpecs
 const textBlocks = {
   paragraph,
@@ -34,7 +34,7 @@ const textBlocks = {
   table,
   divider,
   image,
-  file,
+  file: pageFileBlockSpec,
 }
 
 /*
