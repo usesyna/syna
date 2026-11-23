@@ -354,6 +354,7 @@ async def threads_out(
                 target_id=thread.target_id,
                 anchored=thread.anchored,
                 quote=thread.quote,
+                block_id=thread.block_id,
                 detached=thread.id in detached,
                 status="resolved" if thread.resolved_at else "open",
                 created_by=users.get(thread.created_by_id),
@@ -878,17 +879,22 @@ async def create_thread(
     body: list[dict[str, Any]],
     quote: str | None,
     thread_id: uuid.UUID | None = None,
+    block_id: str | None = None,
 ) -> tuple[CommentThread, list[CommentUser]]:
     """Open a thread with its first comment. Anyone who can read the target may."""
+    if block_id is not None and target.type != "page":
+        raise _conflict("comment_thread.anchor_unsupported", "Only page blocks can be anchored")
+    anchored = quote is not None or block_id is not None
     mentioned = await _check_mentions(session, target, body)
     now = datetime.now(UTC)
     thread = CommentThread(
         workspace_id=target.workspace_id,
         target_type=target.type,
         target_id=target.id,
-        anchored=quote is not None,
+        anchored=anchored,
         quote=quote,
-        anchor_version=target.version if quote is not None else None,
+        block_id=block_id,
+        anchor_version=target.version if anchored else None,
         created_by_id=principal.user_id,
         last_activity_at=now,
         created_at=now,

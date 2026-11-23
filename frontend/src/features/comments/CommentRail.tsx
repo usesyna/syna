@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
 import { cn } from '@/lib/cn'
-import { ANCHOR_ATTRIBUTE } from './anchor'
+import { anchorElement } from './anchor'
 import { RAIL_ARTICLE_CLASS, RAIL_WIDE_ARTICLE_CLASS, useComments } from './CommentsContext'
 import { Composer } from './Composer'
 import { stackCards } from './layout'
@@ -80,6 +80,7 @@ export function CommentRail() {
   const threads = comments ? railThreads(comments) : []
   const ids = threads.map((thread) => thread.id).join(',')
   const textVersion = comments?.textVersion
+  const blockAnchors = comments?.blockAnchors
 
   const draftId = draft?.id ?? null
   // Bumped when the text or the window changes size: the passages moved.
@@ -95,7 +96,7 @@ export function CommentRail() {
     const wanted = ids ? ids.split(',') : []
     if (draftId) wanted.push(draftId)
     for (const id of wanted) {
-      const element = root.querySelector(`[${ANCHOR_ATTRIBUTE}="${id}"]`)
+      const element = anchorElement(root, id, blockAnchors?.get(id))
       if (!element) continue
       const rect = element.getBoundingClientRect()
       next.set(id === draftId ? DRAFT : id, rect.top - base.top)
@@ -107,7 +108,7 @@ export function CommentRail() {
     }
     setFloating(box)
     setTops(next)
-  }, [editor, ids, draftId, railMode, textVersion, heights, resized])
+  }, [editor, ids, draftId, railMode, textVersion, heights, resized, blockAnchors])
 
   useEffect(() => {
     const root = editor?.domElement

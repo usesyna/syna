@@ -6,7 +6,7 @@ import { databaseViewBlockSpec } from '@/features/embeds/DatabaseViewBlock'
 import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
 import { calloutBlock } from './CalloutBlock'
 import { childPagesBlockSpec } from './ChildPagesBlock'
-import { pageFileBlockSpec } from './PageFileBlock'
+import { filePreviewKeys, pageFileBlockSpec } from './PageFileBlock'
 import { memoryCitation, pageMention, userMention } from './referenceSpecs'
 
 const {
@@ -70,4 +70,4 @@ export type PageEditor = typeof pageSchema.BlockNoteEditor
 export type PageBlock = typeof pageSchema.PartialBlock
 
 /** Editor extensions every editor of a page needs, such as the marks of its shared document. */
-export const pageExtensions = [commentAnchors]
+export const pageExtensions = [commentAnchors, filePreviewKeys]

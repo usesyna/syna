@@ -1,3 +1,5 @@
+import { commentBlockSelector } from './anchor'
+
 /** A card beside the text: where its passage starts, and how tall it is. */
 export interface RailItem {
   id: string
@@ -36,9 +38,13 @@ const SAFE_ID = /^[0-9a-fA-F-]{1,64}$/
  * The stylesheet that highlights the passages of open threads, the active one
  * more strongly. Ids that are not plain UUIDs are skipped.
  */
-export function highlightRules(open: string[], active: string | null): string {
+export function highlightRules(
+  open: string[],
+  active: string | null,
+  blockAnchors: ReadonlyMap<string, string> = new Map(),
+): string {
   const selector = (id: string) => `.syna-editor [data-comment-thread="${id}"]`
-  const ids = open.filter((id) => SAFE_ID.test(id))
+  const ids = open.filter((id) => SAFE_ID.test(id) && !blockAnchors.has(id))
   const rules: string[] = []
   if (ids.length) {
     rules.push(
@@ -46,10 +52,21 @@ export function highlightRules(open: string[], active: string | null): string {
         `box-shadow:inset 0 -1.5px 0 var(--comment-underline);cursor:pointer}`,
     )
   }
-  if (active && SAFE_ID.test(active)) {
+  if (active && SAFE_ID.test(active) && !blockAnchors.has(active)) {
     rules.push(
       `${selector(active)}{background-color:var(--comment-highlight-active);` +
         `box-shadow:inset 0 -3px 0 var(--comment-underline-active)}`,
+    )
+  }
+  for (const id of [
+    ...open.filter((id) => id !== active),
+    ...(active && open.includes(active) ? [active] : []),
+  ]) {
+    const blockId = blockAnchors.get(id)
+    if (!blockId) continue
+    const color = id === active ? '--comment-underline-active' : '--comment-underline'
+    rules.push(
+      `.syna-editor ${commentBlockSelector(blockId)}{border-radius:var(--radius-lg);outline:1px solid var(${color});outline-offset:2px}`,
     )
   }
   return rules.join('\n')

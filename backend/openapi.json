@@ -6432,6 +6432,22 @@
         "title": "CommentAnchorWrite",
         "type": "object"
       },
+      "CommentBlockAnchor": {
+        "properties": {
+          "block_id": {
+            "description": "The id of the whole page block.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Block Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id"
+        ],
+        "title": "CommentBlockAnchor",
+        "type": "object"
+      },
       "CommentCitation": {
         "properties": {
           "attrs": {
@@ -6948,10 +6964,14 @@
                 "$ref": "#/components/schemas/CommentAnchor"
               },
               {
+                "$ref": "#/components/schemas/CommentBlockAnchor"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Null for a thread on the whole target."
+            "description": "Null for a thread on the whole target.",
+            "title": "Anchor"
           },
           "body": {
             "items": {
@@ -7068,6 +7088,18 @@
             "title": "Anchored",
             "type": "boolean"
           },
+          "block_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of an anchored page block.",
+            "title": "Block Id"
+          },
           "can_resolve": {
             "title": "Can Resolve",
             "type": "boolean"
@@ -7101,7 +7133,7 @@
             ]
           },
           "detached": {
-            "description": "Anchored threads: the passage is no longer there.",
+            "description": "The anchored passage or block is no longer there.",
             "title": "Detached",
             "type": "boolean"
           },
@@ -7178,6 +7210,7 @@
           "target_id",
           "anchored",
           "quote",
+          "block_id",
           "detached",
           "status",
           "created_by",

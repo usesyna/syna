@@ -35,7 +35,11 @@ class CommentThread(Base):
     __tablename__ = "comment_threads"
     __table_args__ = (
         Index(None, "target_type", "target_id", "created_at"),
-        CheckConstraint("anchored = (quote IS NOT NULL)", name="anchor_quote"),
+        CheckConstraint(
+            "anchored = (quote IS NOT NULL OR block_id IS NOT NULL) AND "
+            "(quote IS NULL OR block_id IS NULL)",
+            name="anchor_target",
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
@@ -46,6 +50,7 @@ class CommentThread(Base):
     # Anchored to a passage: the passage as it read when the thread was opened.
     anchored: Mapped[bool] = mapped_column(server_default=text("false"))
     quote: Mapped[str | None] = mapped_column(Text)
+    block_id: Mapped[str | None] = mapped_column(String(64))
     # Version of the page content when the thread was opened: an anchor missing
     # from a later version means the passage is gone (the thread is detached).
     anchor_version: Mapped[int | None] = mapped_column(Integer)

@@ -1,18 +1,13 @@
 import { AnnotationMode, GlobalWorkerOptions, getDocument } from 'pdfjs-dist'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
-/** Draws the first page at thumbnail resolution, then releases the worker and document. */
-export async function drawPdfThumbnail(
-  url: string,
-  canvas: HTMLCanvasElement,
-  signal: AbortSignal,
-  onPageCount: (count: number) => void,
-) {
+export function loadPdf(url: string, signal: AbortSignal) {
   signal.throwIfAborted()
   const assets = new URL(`${import.meta.env.BASE_URL}pdf-assets/`, window.location.origin)
-  const document = getDocument({
+  const loading = getDocument({
     url,
     withCredentials: true,
     cMapUrl: new URL('cmaps/', assets).href,
@@ -20,21 +15,34 @@ export async function drawPdfThumbnail(
     wasmUrl: new URL('wasm/', assets).href,
     iccUrl: new URL('iccs/', assets).href,
   })
-  const destroy = () => document.destroy().catch(() => {})
-  signal.addEventListener('abort', destroy, { once: true })
+  signal.addEventListener('abort', () => void loading.destroy().catch(() => {}), { once: true })
+  return loading.promise
+}
+
+export async function drawPdfPage(
+  pdf: PDFDocumentProxy,
+  pageNumber: number,
+  pixelWidth: number,
+  signal: AbortSignal,
+  onRatio: (ratio: number) => void,
+) {
+  const page = await pdf.getPage(pageNumber)
+  signal.throwIfAborted()
+  const { width, height } = page.getViewport({ scale: 1 })
+  onRatio(height / width)
+  // Bound allocation for large zoom levels, high-density displays and unusually tall PDFs.
+  const scale = Math.min(pixelWidth / width, Math.sqrt(8_000_000 / (width * height)))
+  const viewport = page.getViewport({ scale })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(viewport.width)
+  canvas.height = Math.ceil(viewport.height)
+  const render = page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE })
+  const cancel = () => render.cancel()
+  signal.addEventListener('abort', cancel, { once: true })
   try {
-    const pdf = await document.promise
-    signal.throwIfAborted()
-    onPageCount(pdf.numPages)
-    const page = await pdf.getPage(1)
-    signal.throwIfAborted()
-    const original = page.getViewport({ scale: 1 })
-    const viewport = page.getViewport({ scale: 240 / Math.max(original.width, original.height) })
-    canvas.width = Math.ceil(viewport.width)
-    canvas.height = Math.ceil(viewport.height)
-    await page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE }).promise
+    await render.promise
+    return canvas
   } finally {
-    signal.removeEventListener('abort', destroy)
-    if (!signal.aborted) await destroy()
+    signal.removeEventListener('abort', cancel)
   }
 }

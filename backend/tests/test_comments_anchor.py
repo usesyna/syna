@@ -3,11 +3,14 @@
 import uuid
 
 import pytest
+from pycrdt import XmlFragment
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.comments import targets
+from syna.db import SessionLocal
 from syna.pages import document
+from syna.pages import service as page_service
 from syna.pages.models import Page
 
 from .conftest import Actor, World
@@ -169,3 +172,40 @@ async def test_a_range_must_be_a_passage(world: World, bad: dict) -> None:
     )
 
     assert response.status_code == 422
+
+
+async def test_whole_block_threads_follow_the_block_id(world: World, db: AsyncSession) -> None:
+    target = await page(world.owner, world.general, level_rank=0)
+    page_id = target["id"]
+    await store(page_id, (SENTENCE, None))
+    version = (await stored(db, page_id)).version
+
+    created = await open_thread(world.editor, page_id, anchor={"block_id": "b1"})
+    assert created["thread"]["anchored"] is True
+    assert created["thread"]["block_id"] == "b1"
+    assert created["thread"]["quote"] is None
+    assert (await stored(db, page_id)).version == version
+    await open_thread(world.outsider, page_id, anchor={"block_id": "b1"}, expect=404)
+
+    await store(page_id, ("Rewritten block", None))
+    [thread] = (await threads(world.viewer, page_id))["items"]
+    assert thread["detached"] is False
+
+    doc = document.load((await stored(db, page_id)).state)
+    group = doc.get(document.FRAGMENT, type=XmlFragment).children[0]
+    with doc.transaction():
+        group.children[0].attributes["id"] = "replacement"
+    plain, snapshot = document.derive(doc)
+    async with SessionLocal() as session:
+        await page_service.store_content(
+            session,
+            uuid.UUID(page_id),
+            state=doc.get_update(),
+            text=plain,
+            snapshot=snapshot,
+            editor_id=None,
+        )
+        await session.commit()
+
+    [thread] = (await threads(world.viewer, page_id))["items"]
+    assert thread["detached"] is True

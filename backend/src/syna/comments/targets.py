@@ -253,7 +253,24 @@ class PageTarget:
         )
         snapshot = (await reading.content(session, target.id)).snapshot if readable else None
         present = anchors(snapshot)
-        return {thread.id for thread in candidates if str(thread.id) not in present}
+        blocks = (
+            {
+                (node.get("attrs") or {}).get("id")
+                for node in document.nodes(snapshot)
+                if node.get("type") == "blockContainer"
+            }
+            if any(thread.block_id is not None for thread in candidates)
+            else set()
+        )
+        return {
+            thread.id
+            for thread in candidates
+            if (
+                thread.block_id not in blocks
+                if thread.block_id is not None
+                else str(thread.id) not in present
+            )
+        }
 
 
 # --- Memory items -------------------------------------------------------------

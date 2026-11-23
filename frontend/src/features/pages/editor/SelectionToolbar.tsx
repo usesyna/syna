@@ -19,9 +19,14 @@ import { Eye, EyeOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CommentButton } from '@/features/comments/CommentsInEditor'
-import { attachmentKind, fileAddress, useFileAttachment } from './fileAttachment'
+import {
+  attachmentKind,
+  fileAddress,
+  isFileControl,
+  toggleFilePreview,
+  useFileAttachment,
+} from './fileAttachment'
 import type { PageEditor } from './schema'
-import { isolateUndo } from './undo'
 import { WritingToolbarButton } from './WritingTools'
 
 const OWN_BLOCKS = new Set(['livingBlock', 'databaseView', 'whiteboard'])
@@ -47,7 +52,13 @@ function Toolbar() {
   const showPreview = file?.props.showFilePreview !== false
   const previewLabel = t(showPreview ? 'file.hidePreview' : 'file.showPreview')
   const selection = editor.prosemirrorState.selection as { node?: { type: { name: string } } }
-  if (selection.node && OWN_BLOCKS.has(selection.node.type.name)) return null
+  if (selection.node && OWN_BLOCKS.has(selection.node.type.name)) {
+    return (
+      <FormattingToolbar>
+        <CommentButton />
+      </FormattingToolbar>
+    )
+  }
 
   return (
     <FormattingToolbar>
@@ -61,16 +72,7 @@ function Toolbar() {
           mainTooltip={previewLabel}
           icon={showPreview ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
           isSelected={showPreview}
-          onClick={() => {
-            if (!editor.isEditable) return
-            const current = editor.getBlock(file.id)
-            if (current?.type !== 'file') return
-            isolateUndo(editor, () =>
-              editor.updateBlock(current, {
-                props: { showFilePreview: !current.props.showFilePreview },
-              }),
-            )
-          }}
+          onClick={() => toggleFilePreview(editor, file.id)}
         />
       )}
       <CommentButton key="comment" />
@@ -162,6 +164,7 @@ function DesktopSelectionToolbar() {
     }
     const onDown = (event: PointerEvent) => {
       if (!event.isPrimary || event.button !== 0) return
+      if (isFileControl(event.target)) return
       pointer = event.pointerId
       close()
     }

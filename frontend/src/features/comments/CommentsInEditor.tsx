@@ -1,9 +1,15 @@
-import { useBlockNoteEditor, useComponentsContext } from '@blocknote/react'
+import { useBlockNoteEditor, useComponentsContext, useEditorState } from '@blocknote/react'
 import { MessageSquarePlus } from 'lucide-react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { modKeyLabel } from '@/components/ui/Kbd'
-import { ANCHOR_ATTRIBUTE, COMMENT_EVENT, threadsAtCursor } from './anchor'
+import {
+  ANCHOR_ATTRIBUTE,
+  COMMENT_EVENT,
+  selectedCommentBlock,
+  selectedPassage,
+  threadsAtCursor,
+} from './anchor'
 import { useComments } from './CommentsContext'
 import type { AnyEditor } from './CommentsContext'
 
@@ -41,18 +47,24 @@ export function CommentsInEditor() {
   const activate = comments?.activate
   const activeId = comments?.activeId ?? null
   const draftId = comments?.draft?.id ?? null
+  const blockAnchors = comments?.blockAnchors
   useEffect(() => {
     if (!activate) return
     return editor.onSelectionChange(() => {
       if (!editor.prosemirrorView?.hasFocus()) return
-      const here = threadsAtCursor(editor)
-      if (here.length && editor.prosemirrorState.selection.empty) {
+      const block = selectedCommentBlock(editor)
+      const here = block
+        ? Array.from(blockAnchors ?? [])
+            .filter(([, id]) => id === block)
+            .map(([id]) => id)
+        : threadsAtCursor(editor)
+      if (here.length && (block || editor.prosemirrorState.selection.empty)) {
         if (!activeId || !here.includes(activeId)) activate(here[0]!)
       } else if (activeId && activeId !== draftId && !here.includes(activeId)) {
         activate(null)
       }
     })
-  }, [editor, activate, activeId, draftId])
+  }, [editor, activate, activeId, draftId, blockAnchors])
 
   // A click on a highlighted passage opens its thread; the shortcut comments or opens.
   const startDraft = comments?.startDraft
@@ -88,7 +100,12 @@ export function CommentButton() {
   const { t } = useTranslation('comments')
   const Components = useComponentsContext()!
   const comments = useComments()
-  if (!comments?.canAnchor) return null
+  const editor = useBlockNoteEditor()
+  const canComment = useEditorState({
+    editor,
+    selector: ({ editor }) => Boolean(selectedCommentBlock(editor) || selectedPassage(editor)),
+  })
+  if (!comments?.canAnchor || !canComment) return null
   return (
     <Components.FormattingToolbar.Button
       className="bn-button"

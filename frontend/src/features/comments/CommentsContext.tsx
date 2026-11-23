@@ -11,7 +11,16 @@ import type { Workspace } from '@/api/hooks'
 import { useMembers } from '@/features/people/api'
 import { useToast } from '@/lib/toast'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { addAnchor, anchorsInOrder, focusAnchor, removeAnchor, selectedPassage } from './anchor'
+import {
+  addAnchor,
+  anchorElement,
+  anchorsInOrder,
+  commentBlockPositions,
+  focusAnchor,
+  removeAnchor,
+  selectedCommentBlock,
+  selectedPassage,
+} from './anchor'
 import {
   commentKeys,
   useCreateThread,
@@ -56,10 +65,7 @@ export interface Mentionable {
   canRead: boolean
 }
 
-interface Draft {
-  id: string
-  quote: string
-}
+type Draft = { id: string } & ({ quote: string } | { blockId: string })
 
 interface CommentsValue {
   page: PageInfo
@@ -76,6 +82,7 @@ interface CommentsValue {
   openCount: number
   /** The threads anchored in the text, in reading order. */
   order: Map<string, number>
+  blockAnchors: Map<string, string>
   isOrphaned: (thread: CommentThread) => boolean
   editor: AnyEditor | null
   registerEditor: (editor: AnyEditor | null) => void
@@ -152,7 +159,8 @@ export function CommentsProvider({
   const resolveMutation = useResolveThread(page.id)
 
   const [editor, setEditor] = useState<AnyEditor | null>(null)
-  const [order, setOrder] = useState<Map<string, number>>(() => new Map())
+  const [textAnchors, setTextAnchors] = useState<Map<string, number>>(() => new Map())
+  const [blockPositions, setBlockPositions] = useState<Map<string, number>>(() => new Map())
   const [textVersion, setTextVersion] = useState(0)
   const [activeId, setActiveId] = useState<string | null>(initialThreadId)
   const [replyRequest, setReplyRequest] = useState<CommentsValue['replyRequest']>(null)
@@ -177,9 +185,26 @@ export function CommentsProvider({
 
   const textChanged = useCallback(() => {
     if (!editor) return
-    setOrder(anchorsInOrder(editor))
+    setTextAnchors(anchorsInOrder(editor))
+    setBlockPositions(commentBlockPositions(editor))
     setTextVersion((version) => version + 1)
   }, [editor])
+
+  const blockAnchors = useMemo(() => {
+    const ids = new Map<string, string>()
+    for (const thread of threads) if (thread.block_id) ids.set(thread.id, thread.block_id)
+    if (draft && 'blockId' in draft) ids.set(draft.id, draft.blockId)
+    return ids
+  }, [threads, draft])
+
+  const order = useMemo(() => {
+    const positions = new Map(textAnchors)
+    for (const [threadId, blockId] of blockAnchors) {
+      const position = blockPositions.get(blockId)
+      if (position !== undefined) positions.set(threadId, position)
+    }
+    return positions
+  }, [textAnchors, blockPositions, blockAnchors])
 
   // Someone else opened a thread on a passage: fetch it now rather than at the next refresh.
   const { refetch } = query
@@ -212,14 +237,17 @@ export function CommentsProvider({
       if (options.reply) setReplyRequest({ id, at: Date.now() })
       if (!options.reveal) return
       if (railMode && order.has(id)) {
-        editor?.domElement
-          ?.querySelector(`[data-comment-thread="${id}"]`)
-          ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        const root = editor?.domElement
+        if (root)
+          anchorElement(root, id, blockAnchors.get(id))?.scrollIntoView({
+            block: 'center',
+            behavior: 'smooth',
+          })
       } else {
         setPanelOpen(true)
       }
     },
-    [railMode, order, editor],
+    [railMode, order, editor, blockAnchors],
   )
 
   // A thread asked for by a link: shown once the threads and the text are there.
@@ -231,33 +259,36 @@ export function CommentsProvider({
       if (!(railMode && thread?.status === 'open' && order.has(initialThreadId))) setPanelOpen(true)
     }
   }
+  const initialBlockId = initialThreadId ? blockAnchors.get(initialThreadId) : undefined
   useEffect(() => {
     if (!initialShown || !initialThreadId || !railMode) return
-    editor?.domElement
-      ?.querySelector(`[data-comment-thread="${initialThreadId}"]`)
-      ?.scrollIntoView({ block: 'center' })
-  }, [initialShown, initialThreadId, railMode, editor])
+    const root = editor?.domElement
+    if (root)
+      anchorElement(root, initialThreadId, initialBlockId)?.scrollIntoView({ block: 'center' })
+  }, [initialShown, initialThreadId, initialBlockId, railMode, editor])
 
   const startDraft = useCallback(() => {
     if (!editor || !canAnchor) return false
-    const passage = selectedPassage(editor)
-    if (!passage) return false
-    if (draft) removeAnchor(editor, draft.id)
+    const blockId = selectedCommentBlock(editor)
+    const passage = blockId ? null : selectedPassage(editor)
     const id = crypto.randomUUID()
-    addAnchor(editor, passage, id)
-    // The passage is no longer selected, so a key pressed before the comment box
-    // takes the focus cannot replace it.
-    editor._tiptapEditor.commands.setTextSelection(passage.to)
-    // The box renders now, and takes the focus within the same keystroke.
+    const next = blockId ? { id, blockId } : passage && { id, quote: passage.quote.slice(0, 1000) }
+    if (!next) return false
+    if (draft && 'quote' in draft) removeAnchor(editor, draft.id)
+    if (passage) {
+      addAnchor(editor, passage, id)
+      // Collapse the selection before the composer takes focus.
+      editor._tiptapEditor.commands.setTextSelection(passage.to)
+    }
     flushSync(() => {
-      setDraft({ id, quote: passage.quote.slice(0, 1000) })
+      setDraft(next)
       setActiveId(id)
     })
     return true
   }, [editor, canAnchor, draft])
 
   const cancelDraft = useCallback(() => {
-    if (draft && editor) removeAnchor(editor, draft.id)
+    if (draft && 'quote' in draft && editor) removeAnchor(editor, draft.id)
     setDraft(null)
     setActiveId(null)
     editor?.focus()
@@ -281,7 +312,7 @@ export function CommentsProvider({
   const submitDraft = useCallback(
     async (body: CommentNode[]) => {
       if (!draft) return
-      const created = await createThread.mutateAsync({ id: draft.id, quote: draft.quote, body })
+      const created = await createThread.mutateAsync({ ...draft, body })
       setDraft(null)
       setActiveId(created.thread.id)
       tellHidden(created.mentioned_without_access)
@@ -324,7 +355,12 @@ export function CommentsProvider({
             .getQueryData<{ threads: CommentThread[] }>(commentKeys.page(page.id))
             ?.threads.find((item) => item.id === comment.thread_id)
           // The last comment took its thread along: its passage is plain text again.
-          if (thread && !withoutComments(thread, new Set([comment.id])) && editor && canAnchor) {
+          if (
+            thread?.quote &&
+            !withoutComments(thread, new Set([comment.id])) &&
+            editor &&
+            canAnchor
+          ) {
             removeAnchor(editor, thread.id)
           }
         },
@@ -417,9 +453,20 @@ export function CommentsProvider({
     (threadId: string) => {
       if (!editor) return
       setPanelOpen(false)
-      requestAnimationFrame(() => focusAnchor(editor, threadId))
+      requestAnimationFrame(() => {
+        const blockId = blockAnchors.get(threadId)
+        if (!blockId) {
+          focusAnchor(editor, threadId)
+          return
+        }
+        if (!editor.getBlock(blockId)) return
+        editor.setTextCursorPosition(blockId)
+        editor.focus()
+        const root = editor.domElement
+        if (root) anchorElement(root, threadId, blockId)?.scrollIntoView({ block: 'center' })
+      })
     },
-    [editor],
+    [editor, blockAnchors],
   )
 
   const mentionable = useMemo<Mentionable[]>(
@@ -453,6 +500,7 @@ export function CommentsProvider({
       references: data?.references ?? { users: [], pages: [], items: [] },
       openCount,
       order,
+      blockAnchors,
       isOrphaned,
       editor,
       registerEditor: setEditor,
@@ -490,6 +538,7 @@ export function CommentsProvider({
       data,
       openCount,
       order,
+      blockAnchors,
       isOrphaned,
       editor,
       textChanged,
@@ -516,7 +565,7 @@ export function CommentsProvider({
 
   return (
     <CommentsContext.Provider value={value}>
-      <style>{highlightRules(openIds, activeId)}</style>
+      <style>{highlightRules(openIds, activeId, blockAnchors)}</style>
       {children}
     </CommentsContext.Provider>
   )

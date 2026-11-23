@@ -117,3 +117,36 @@ export function withPlainAnchors<T>(snapshot: T): T {
   }
   return out as T
 }
+
+/** A node selection can cover a block body or its whole container. */
+export function selectedCommentBlock(editor: AnyEditor): string | undefined {
+  const { selection, doc } = editor.prosemirrorState
+  if (selection.toJSON().type !== 'node') return
+  const node = doc.nodeAt(selection.from)
+  if (!node || node.isInline) return
+  const id =
+    node.type.name === 'blockContainer'
+      ? node.attrs.id
+      : node.type.isInGroup('blockContent') && editor.getTextCursorPosition().block.id
+  if (typeof id === 'string' && id.length > 0 && id.length <= 64) return id
+}
+
+export function commentBlockPositions(editor: AnyEditor): Map<string, number> {
+  const blocks = new Map<string, number>()
+  editor.prosemirrorState.doc.descendants((node, pos) => {
+    if (node.type.name === 'blockContainer' && typeof node.attrs.id === 'string') {
+      blocks.set(node.attrs.id, pos)
+    }
+  })
+  return blocks
+}
+
+export function commentBlockSelector(blockId: string): string {
+  return `.bn-block[data-id="${CSS.escape(blockId)}"] > :is(.bn-block-content, .bn-react-node-view-renderer)`
+}
+
+export function anchorElement(root: HTMLElement, threadId: string, blockId?: string) {
+  return root.querySelector(
+    blockId ? commentBlockSelector(blockId) : `[${ANCHOR_ATTRIBUTE}="${CSS.escape(threadId)}"]`,
+  )
+}

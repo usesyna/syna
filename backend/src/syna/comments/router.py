@@ -8,7 +8,9 @@ from fastapi import APIRouter, Path, Query, status
 from syna.auth.principal import PrincipalDep
 from syna.comments import service
 from syna.comments.schemas import (
+    CommentAnchor,
     CommentAnchorWrite,
+    CommentBlockAnchor,
     CommentCount,
     CommentPage,
     CommentPosted,
@@ -104,7 +106,10 @@ async def create_comment_thread(
         principal,
         target,
         body=_body(payload),
-        quote=payload.anchor.quote if payload.anchor else None,
+        quote=payload.anchor.quote if isinstance(payload.anchor, CommentAnchor) else None,
+        block_id=payload.anchor.block_id
+        if isinstance(payload.anchor, CommentBlockAnchor)
+        else None,
         thread_id=payload.id,
     )
     await session.commit()

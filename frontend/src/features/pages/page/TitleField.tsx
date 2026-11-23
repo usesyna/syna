@@ -67,14 +67,22 @@ export function TitleField({
     const element = field.current
     if (!element || typeof ResizeObserver === 'undefined') return
     let width = element.clientWidth
+    let frame = 0
     const resize = new ResizeObserver(() => {
       if (width === element.clientWidth) return
       width = element.clientWidth
-      element.style.height = 'auto'
-      element.style.height = `${element.scrollHeight}px`
+      cancelAnimationFrame(frame)
+      // Resizing the observed field during delivery can trigger a second layout in the same frame.
+      frame = requestAnimationFrame(() => {
+        element.style.height = 'auto'
+        element.style.height = `${element.scrollHeight}px`
+      })
     })
     resize.observe(element)
-    return () => resize.disconnect()
+    return () => {
+      resize.disconnect()
+      cancelAnimationFrame(frame)
+    }
   }, [editable])
 
   useEffect(

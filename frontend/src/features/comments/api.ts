@@ -131,20 +131,21 @@ export interface NewThread {
   id: string
   /** The passage, for a thread on a selection; absent for one on the whole page. */
   quote?: string
+  blockId?: string
   body: CommentNode[]
 }
 
 export function useCreateThread(pageId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, quote, body }: NewThread) =>
+    mutationFn: ({ id, quote, blockId, body }: NewThread) =>
       unwrap(
         api.POST('/api/v1/comment-threads', {
           body: {
             id,
             target_type: 'page',
             target_id: pageId,
-            anchor: quote ? { quote } : null,
+            anchor: blockId ? { block_id: blockId } : quote ? { quote } : null,
             body: toWrite(body),
           },
         }),

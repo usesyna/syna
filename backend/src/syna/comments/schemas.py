@@ -101,6 +101,12 @@ class CommentAnchor(BaseModel):
     )
 
 
+class CommentBlockAnchor(BaseModel):
+    block_id: str = Field(
+        min_length=1, max_length=64, description="The id of the whole page block."
+    )
+
+
 class CommentThreadCreate(BaseModel):
     id: uuid.UUID | None = Field(
         default=None,
@@ -109,7 +115,7 @@ class CommentThreadCreate(BaseModel):
     )
     target_type: TargetType = Field(description="`page` or `memory_item`.")
     target_id: uuid.UUID
-    anchor: CommentAnchor | None = Field(
+    anchor: CommentAnchor | CommentBlockAnchor | None = Field(
         default=None, description="Null for a thread on the whole target."
     )
     body: CommentBody
@@ -190,7 +196,8 @@ class CommentThreadOut(BaseModel):
     target_id: uuid.UUID
     anchored: bool
     quote: str | None = Field(description="Anchored threads: the passage when it was opened.")
-    detached: bool = Field(description="Anchored threads: the passage is no longer there.")
+    block_id: str | None = Field(default=None, description="The id of an anchored page block.")
+    detached: bool = Field(description="The anchored passage or block is no longer there.")
     status: Literal["open", "resolved"]
     created_by: CommentUser | None
     created_at: datetime

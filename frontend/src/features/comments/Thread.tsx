@@ -61,10 +61,10 @@ export function ThreadView({ thread, variant, active }: ThreadViewProps) {
             <p className="min-w-0 flex-1 border-l-2 border-border-strong pl-2 text-sm text-fg-subtle">
               <span className="mb-0.5 flex items-center gap-1 text-xs font-semibold">
                 <Unlink aria-hidden className={iconXs} />
-                {t('thread.orphaned')}
+                {t(thread.block_id ? 'thread.blockRemoved' : 'thread.orphaned')}
               </span>
               <span className="line-clamp-2 line-through decoration-fg-disabled">
-                {thread.quote}
+                {thread.quote ?? t('thread.wholeBlock')}
               </span>
             </p>
           ) : (
@@ -72,9 +72,9 @@ export function ThreadView({ thread, variant, active }: ThreadViewProps) {
               type="button"
               onClick={() => comments.backToText(thread.id)}
               className="min-w-0 flex-1 cursor-pointer rounded-xs border-l-2 border-warning pl-2 text-left text-sm text-fg-muted hover:text-fg"
-              title={t('thread.showInText')}
+              title={t(thread.block_id ? 'thread.showBlock' : 'thread.showInText')}
             >
-              <span className="line-clamp-2">{thread.quote}</span>
+              <span className="line-clamp-2">{thread.quote ?? t('thread.wholeBlock')}</span>
             </button>
           )}
         </div>

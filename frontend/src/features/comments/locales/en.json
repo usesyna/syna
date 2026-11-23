@@ -49,6 +49,9 @@
     "allMine": "All the threads you take part in"
   },
   "thread": {
+    "wholeBlock": "Entire block",
+    "blockRemoved": "Its block was deleted",
+    "showBlock": "Show block",
     "orphaned": "Its text was deleted",
     "showInText": "Show in the text",
     "replies_one": "{{count}} reply",

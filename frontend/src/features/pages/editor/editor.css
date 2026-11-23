@@ -556,3 +556,118 @@
     transition: none !important;
   }
 }
+
+/* Replace BlockNote's selection overlay at its source. It also intercepts clicks. */
+.syna-editor .bn-block-content.ProseMirror-selectednode > *,
+.syna-editor .ProseMirror-selectednode > .bn-block-content > * {
+  &::after {
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px var(--color-border-control);
+    border-radius: var(--radius-lg);
+  }
+}
+
+.syna-editor
+  :is(.bn-block-content.ProseMirror-selectednode, .ProseMirror-selectednode > .bn-block-content)
+  > [contenteditable='false']:has([data-page-file-card])::after {
+  content: none;
+}
+
+.syna-editor
+  :is(.bn-block-content.ProseMirror-selectednode, .ProseMirror-selectednode > .bn-block-content)
+  [data-page-file-card] {
+  border-color: var(--color-border-control);
+  box-shadow: var(--shadow-control);
+}
+
+.syna-inline-pdf {
+  max-height: 30rem;
+}
+
+.syna-inline-pdf-cropped::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--space-12);
+  background: linear-gradient(to bottom, transparent, var(--color-subtle));
+}
+
+@media (hover: hover) {
+  .syna-inline-pdf-arrow {
+    opacity: 0;
+    transition: opacity var(--duration-fast) var(--ease-out);
+  }
+
+  .syna-inline-pdf:is(:hover, :focus-within) .syna-inline-pdf-arrow {
+    opacity: 1;
+  }
+}
+
+.syna-quick-look-veil {
+  backdrop-filter: blur(var(--space-1));
+}
+
+.syna-quick-look {
+  inset: var(--space-6);
+  max-width: 76rem;
+  margin-inline: auto;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow-2);
+}
+
+.syna-quick-look[data-state='open'] {
+  animation: syna-quick-look-in var(--duration-slow) var(--ease-out) both;
+}
+
+.syna-quick-look[data-state='closed'] {
+  animation: syna-quick-look-out var(--duration-fast) var(--ease-in) both;
+}
+
+@keyframes syna-quick-look-in {
+  from {
+    opacity: 0;
+    transform: translate(
+        calc(var(--quick-look-x, 0px) * 0.18),
+        calc(var(--quick-look-y, 0px) * 0.18)
+      )
+      scale(0.95);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes syna-quick-look-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(
+        calc(var(--quick-look-x, 0px) * 0.18),
+        calc(var(--quick-look-y, 0px) * 0.18)
+      )
+      scale(0.95);
+  }
+}
+
+@media (max-width: 40rem) {
+  .syna-quick-look {
+    inset: 0;
+    border: 0;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .syna-quick-look[data-state] {
+    animation: none;
+  }
+}

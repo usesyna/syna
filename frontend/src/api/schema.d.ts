@@ -11422,6 +11422,14 @@ export interface components {
        */
       start: number
     }
+    /** CommentBlockAnchor */
+    CommentBlockAnchor: {
+      /**
+       * Block Id
+       * @description The id of the whole page block.
+       */
+      block_id: string
+    }
     /** CommentCitation */
     CommentCitation: {
       attrs: components['schemas']['CommentCitationAttrs']
@@ -11636,8 +11644,12 @@ export interface components {
     }
     /** CommentThreadCreate */
     CommentThreadCreate: {
-      /** @description Null for a thread on the whole target. */
-      anchor?: components['schemas']['CommentAnchor'] | null
+      /**
+       * Anchor
+       * @description Null for a thread on the whole target.
+       */
+      anchor?:
+        components['schemas']['CommentAnchor'] | components['schemas']['CommentBlockAnchor'] | null
       /** Body */
       body: (
         | components['schemas']['CommentTextInput']
@@ -11681,6 +11693,11 @@ export interface components {
     CommentThreadOut: {
       /** Anchored */
       anchored: boolean
+      /**
+       * Block Id
+       * @description The id of an anchored page block.
+       */
+      block_id: string | null
       /** Can Resolve */
       can_resolve: boolean
       /**
@@ -11701,7 +11718,7 @@ export interface components {
       created_by: components['schemas']['CommentUser'] | null
       /**
        * Detached
-       * @description Anchored threads: the passage is no longer there.
+       * @description The anchored passage or block is no longer there.
        */
       detached: boolean
       /**

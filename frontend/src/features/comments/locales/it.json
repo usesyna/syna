@@ -49,6 +49,9 @@
     "allMine": "Tutte le discussioni a cui partecipi"
   },
   "thread": {
+    "wholeBlock": "Intero blocco",
+    "blockRemoved": "Il blocco è stato cancellato",
+    "showBlock": "Mostra blocco",
     "orphaned": "Il testo è stato cancellato",
     "showInText": "Mostra nel testo",
     "replies_one": "{{count}} risposta",
