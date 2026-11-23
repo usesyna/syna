@@ -986,5 +986,8 @@
       "undo": "Annulla modifica"
     },
     "lastRun": "Ultima esecuzione {{when}}"
+  },
+  "projectList": {
+    "title": "Database"
   }
 }

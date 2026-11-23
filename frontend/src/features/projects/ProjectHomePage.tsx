@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { ProjectDatabases } from '@/features/databases/ProjectDatabases'
 import { importPaths } from '@/features/imports/paths'
 import { ProjectPages } from '@/features/pages/ProjectPages'
 import { canEditIn } from '@/features/pages/roles'
@@ -80,6 +81,7 @@ export function ProjectHomePage() {
             />
           }
         />
+        <ProjectDatabases workspace={workspace} project={project} />
         <ProjectBoards workspace={workspace} project={project} />
       </div>
     </div>

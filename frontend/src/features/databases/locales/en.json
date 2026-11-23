@@ -986,5 +986,8 @@
       "undo": "Undo change"
     },
     "lastRun": "Last run {{when}}"
+  },
+  "projectList": {
+    "title": "Databases"
   }
 }
