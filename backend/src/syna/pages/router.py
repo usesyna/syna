@@ -551,7 +551,7 @@ async def get_page_revision(
     )
     text, content = "", None
     if found.page.kind in DOCUMENT_KINDS:
-        text, content = document.derive(_without_generated(revision.state))
+        text, content = document.derive(revisions.without_generated(revision.state))
         content = await references.visible_snapshot(
             session, found.principal, found.page.workspace_id, content
         )
@@ -560,13 +560,6 @@ async def get_page_revision(
         text=text,
         content=content,
     )
-
-
-def _without_generated(state: bytes | None) -> Doc:
-    """A revision with its living blocks waiting for a refresh: their sources may have changed."""
-    doc = document.load(state)
-    document.blank_living_blocks(doc)
-    return doc
 
 
 @router.get("/pages/{page_id}/revision-comparison")
@@ -690,7 +683,7 @@ async def restore_page_revision(
         rooms.recheck(changed)
 
     def restore(doc: Doc, source: PageRevision) -> None:
-        document.replace_content(doc, document.to_json(_without_generated(source.state)))
+        revisions.restore_document(doc, source.state)
 
     try:
         version = await rooms.restore(found, revision_id, restore)

@@ -8,8 +8,6 @@ import { calloutBlock } from './CalloutBlock'
 import { childPagesBlockSpec } from './ChildPagesBlock'
 import { memoryCitation, pageMention, userMention } from './referenceSpecs'
 
-// Images go to the project's attachments at the level of the page. Video, audio
-// and generic files are left out until pages have a place to show them.
 const {
   paragraph,
   heading,
@@ -22,6 +20,7 @@ const {
   table,
   divider,
   image,
+  file,
 } = defaultBlockSpecs
 const textBlocks = {
   paragraph,
@@ -35,6 +34,7 @@ const textBlocks = {
   table,
   divider,
   image,
+  file,
 }
 
 /*

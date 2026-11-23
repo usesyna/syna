@@ -772,12 +772,14 @@ class Room:
             self._overflow()
         self.apply_stored(row.state, row.version, size)
 
-    def apply_stored(self, state: bytes, version: int, size: int) -> None:
+    def apply_stored(
+        self, state: bytes, version: int, size: int, *, update: bytes | None = None
+    ) -> None:
         """Publish committed content after asking each connection to confirm its access."""
         self.recheck()
         self._applying_stored = True
         try:
-            self.doc.apply_update(state)
+            self.doc.apply_update(update if update is not None else state)
         finally:
             self._applying_stored = False
         self._mark_agent_revision_unknown()
@@ -1032,18 +1034,22 @@ class RoomManager:
                         draft = document.load(room.doc.get_update())
                         with store_context():
                             await draft_change(session, draft)
-                            version = await self._store_draft(
-                                room, session, draft, editor_id, agent_revision, record
+                            return await self._store_draft(
+                                room,
+                                session,
+                                draft,
+                                editor_id,
+                                agent_revision=agent_revision,
+                                record=record,
                             )
-                    else:
-                        assert change is not None
-                        if not room.apply_measured(change):
-                            return room.version
-                        room.note_editor(editor_id)
-                        room.agent_revision = agent_revision
-                        room.dirty = True
-                        with store_context():
-                            version = await room.store(session=session, record=record)
+                    assert change is not None
+                    if not room.apply_measured(change):
+                        return room.version
+                    room.note_editor(editor_id)
+                    room.agent_revision = agent_revision
+                    room.dirty = True
+                    with store_context():
+                        version = await room.store(session=session, record=record)
         await announce_stored(page_id)
         return version
 
@@ -1053,8 +1059,10 @@ class RoomManager:
         session: AsyncSession,
         draft: Doc,
         editor_id: uuid.UUID | None,
-        agent_revision: service.AgentRevision | None,
-        record: Record | None,
+        *,
+        agent_revision: service.AgentRevision | None = None,
+        record: Record | None = None,
+        restored_from_id: uuid.UUID | None = None,
     ) -> int:
         for guard in document_guards:
             await guard(session, room.page_id, draft)
@@ -1062,6 +1070,7 @@ class RoomManager:
         limit = get_settings().realtime_max_document_bytes
         if len(state) > limit:
             raise DocumentTooLarge(f"Document too large: the limit is {limit} bytes")
+        update = draft.get_update(room.doc.get_state())
         text, snapshot = document.derive(draft)
         version = await service.store_content(
             session,
@@ -1071,13 +1080,18 @@ class RoomManager:
             snapshot=snapshot,
             editor_id=editor_id,
             agent_revision=agent_revision,
+            restored_from_id=restored_from_id,
+            restore_via_cli=restored_from_id is not None and editor_id is None,
         )
         if version is None:
             raise PageGone(room.page_id)
         if record is not None:
             await record(session, version)
+        await announce_stored(room.page_id, session)
         await session.commit()
-        room.apply_stored(state, version, len(state))
+        if editor_id is not None:
+            room.last_editor_id = editor_id
+        room.apply_stored(state, version, len(state), update=update)
         return version
 
     async def update_text(
@@ -1097,12 +1111,15 @@ class RoomManager:
     async def restore(
         self,
         found: service.PageAccess,
-        revision_id: uuid.UUID,
+        revision_id: uuid.UUID | None,
         change: Callable[[Doc, PageRevision], None],
         *,
         base_version: int | None = None,
     ) -> int:
-        """Authorize and commit a restore before applying it to the live room."""
+        """Authorize and commit a restore before applying it to the live room.
+
+        The recovery command passes no id to use the latest revision under the page lock.
+        """
         page_id = found.page.id
         async with self.open(page_id) as room, SessionLocal() as session:
             found = await service.lock_for_content(session, found)
@@ -1117,41 +1134,24 @@ class RoomManager:
                     found = await service.get_page(
                         session, found.principal, page_id, Role.EDITOR, in_trash=False
                     )
-                    source, _, _ = await service.get_revision(
-                        session, found.principal, page_id, revision_id
-                    )
-                    if source.level_rank > found.page.level_rank:
-                        raise ApiError(
-                            409,
-                            "page.revision_level",
-                            "Raise the page's confidentiality to restore this version.",
+                    if revision_id is None:
+                        source = await service.latest_revision(session, found.principal, page_id)
+                    else:
+                        source, _, _ = await service.get_revision(
+                            session, found.principal, page_id, revision_id
                         )
+                    service.require_restorable_level(found, source)
                     if base_version is not None and room.version != base_version:
                         raise VersionConflict(room.version)
                     draft = document.load(room.doc.get_update())
                     change(draft, source)
-                    for guard in document_guards:
-                        await guard(session, page_id, draft)
-                    state = draft.get_update()
-                    if len(state) > get_settings().realtime_max_document_bytes:
-                        raise DocumentTooLarge("Document too large")
-                    text, snapshot = document.derive(draft)
-                    version = await service.store_content(
+                    return await self._store_draft(
+                        room,
                         session,
-                        page_id,
-                        state=state,
-                        text=text,
-                        snapshot=snapshot,
-                        editor_id=found.access.user_id,
+                        draft,
+                        found.access.user_id if revision_id is not None else None,
                         restored_from_id=source.id,
                     )
-                    if version is None:
-                        raise PageGone(page_id)
-                    await announce_stored(page_id, session)
-                    await session.commit()
-                    room.last_editor_id = found.access.user_id
-                    room.apply_stored(state, version, len(state))
-        return version
 
     async def pull(self, page_id: uuid.UUID) -> None:
         """Bring the open room of a page up to what another process stored, if any."""

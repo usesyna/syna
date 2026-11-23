@@ -255,6 +255,25 @@ def _deleted_block_position(source: Block, after: Layout) -> RestorePlan:
     return start if start is not None else _group_start(after.root)
 
 
+def without_generated(state: bytes | None) -> Doc:
+    """Load a revision with its living blocks waiting for a refresh."""
+    doc = document.load(state)
+    document.blank_living_blocks(doc)
+    return doc
+
+
+def restore_document(doc: Doc, state: bytes, *, require_missing: bool = False) -> None:
+    """Restore a revision as an in-place edit of the current document."""
+    source = without_generated(state)
+    if require_missing and _layout(source).blocks.keys() <= _layout(doc).blocks.keys():
+        raise ApiError(
+            409,
+            "page.revision_already_present",
+            "The page already contains the revision's blocks.",
+        )
+    document.replace_content(doc, document.to_json(source))
+
+
 def restore(doc: Doc, state: bytes, block_id: str) -> bool:
     """Restore one block from a revision."""
     before = _layout(document.load(state))

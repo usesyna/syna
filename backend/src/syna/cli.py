@@ -7,6 +7,8 @@
     syna admin remove-passkeys <email>   remove the passkeys of a user who lost a device, and
                                          end the sessions opened with them
     syna pages backfill-memory           mirror the pages that are not in the memory yet
+    syna pages restore-latest-revision --page ID [--page ID ...] [--dry-run]
+                                         recover missing blocks from the latest page revisions
     syna worker [--concurrency N] [--queue NAME ...]
                                          run background jobs until stopped
     syna search reindex [--workspace ID] [--embeddings]
@@ -39,22 +41,29 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
+from fastapi import HTTPException
+from pycrdt import Doc
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import backup, events
+from syna import backup, domains, events, permissions
 from syna.auth import passkeys, two_step
 from syna.auth import service as auth
 from syna.auth.models import User
+from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.crypto import SecretKeyMismatch
 from syna.db import SessionLocal, engine
+from syna.errors import ApiError
 from syna.extensions import load_extensions
 from syna.instance import setup, users
 from syna.jobs import worker
-from syna.pages import mirror
+from syna.pages import document, mirror, reading, realtime, revisions
+from syna.pages import service as pages
+from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision
 from syna.sample import demo, topup
 from syna.search import indexing
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Role, Workspace
 
 MIN_PASSWORD_LENGTH = 8
 
@@ -128,6 +137,72 @@ async def backfill_page_memory(session: AsyncSession) -> str:
         await session.commit()
         total += synced
     return f"{total} page(s) synced with the memory."
+
+
+async def _recovery_access(session: AsyncSession, page_id: uuid.UUID) -> pages.PageAccess:
+    # Find the tenancy to look up eligible editors. Content and revisions are read through
+    # the selected editor's current scope; the restore is recorded as an operator action.
+    tenancy = (
+        await session.execute(select(Page.workspace_id, Page.project_id).where(Page.id == page_id))
+    ).one_or_none()
+    if tenancy is not None:
+        scope = permissions.workspace_access_overview(tenancy.workspace_id).subquery()
+        editors = await session.scalars(
+            select(scope.c.user_id)
+            .where(
+                scope.c.project_id == tenancy.project_id,
+                scope.c.role.in_((Role.OWNER, Role.ADMIN, Role.EDITOR)),
+            )
+            .order_by(scope.c.clearance_rank.desc(), scope.c.user_id)
+        )
+        for user_id in editors:
+            principal = await principal_of_user(session, user_id, include_active_sessions=True)
+            found = await pages.find_page(session, principal, page_id)
+            if found is not None and found.access.role.at_least(Role.EDITOR):
+                if found.page.trashed_at is not None or found.page.kind not in DOCUMENT_KINDS:
+                    break
+                return found
+    raise ApiError(404, "page.not_found", "No editable document page was found.")
+
+
+async def restore_latest_page_revisions(
+    session: AsyncSession, page_ids: Sequence[uuid.UUID], *, dry_run: bool = False
+) -> str:
+    # Register the same content-change subscribers as an API restore, including public links.
+    domains.routers()
+
+    def restore(doc: Doc, source: PageRevision) -> None:
+        revisions.restore_document(doc, source.state, require_missing=True)
+
+    lines = []
+    failed = False
+    for page_id in dict.fromkeys(page_ids):
+        try:
+            found = await _recovery_access(session, page_id)
+            if dry_run:
+                source = await pages.latest_revision(session, found.principal, page_id)
+                current = await pages.current_revision_state(session, found)
+                await reading.require_writable(session, page_id)
+                pages.require_restorable_level(found, source)
+                restore(document.load(current.state), source)
+                lines.append(f"{page_id}: would restore revision {source.id}.")
+            else:
+                version = await realtime.rooms.restore(found, None, restore)
+                lines.append(f"{page_id}: restored the latest revision as version {version}.")
+        except HTTPException as exc:
+            already_present = (
+                isinstance(exc, ApiError) and exc.code == "page.revision_already_present"
+            )
+            failed |= not already_present
+            lines.append(f"{page_id}: skipped. {exc.detail}")
+        except (realtime.PageGone, realtime.DocumentTooLarge) as exc:
+            failed = True
+            detail = str(exc) if isinstance(exc, realtime.DocumentTooLarge) else "Page not found."
+            lines.append(f"{page_id}: skipped. {detail}")
+    message = "\n".join(lines)
+    if failed:
+        raise CommandError(message)
+    return message
 
 
 async def reindex(
@@ -346,6 +421,13 @@ def _parser() -> argparse.ArgumentParser:
     page_commands.add_parser(
         "backfill-memory", help="mirror the pages that are not in the memory yet"
     )
+    restore_parser = page_commands.add_parser(
+        "restore-latest-revision", help="recover missing blocks from the latest page revision"
+    )
+    restore_parser.add_argument(
+        "--page", type=uuid.UUID, action="append", required=True, help="repeat for each page id"
+    )
+    restore_parser.add_argument("--dry-run", action="store_true", help="preview the recovery")
 
     search = groups.add_parser("search", help="search index")
     search_commands = search.add_subparsers(dest="command", required=True)
@@ -455,6 +537,10 @@ def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str
         return lambda session: demo_remove(session, force=args.force)
     if args.group == "sample":
         return lambda session: sample_top_up(session, args.workspace)
+    if args.group == "pages" and args.command == "restore-latest-revision":
+        return lambda session: restore_latest_page_revisions(
+            session, args.page, dry_run=args.dry_run
+        )
     if args.group == "pages":
         return backfill_page_memory
     if args.command == "reindex":

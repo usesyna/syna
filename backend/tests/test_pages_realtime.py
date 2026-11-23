@@ -7,6 +7,7 @@ loop; the clients are pycrdt documents that speak the y-websocket protocol.
 import asyncio
 import contextlib
 import json
+import sys
 import uuid
 from collections.abc import AsyncIterator, Callable
 from typing import Any, Self
@@ -34,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from syna import events
+from syna import cli, events
 from syna.auth.principal import SESSION_COOKIE
 from syna.config import get_settings
 from syna.cross_site import origin_allowed
@@ -47,6 +48,7 @@ from syna.pages.models import Page
 from syna.pages.realtime import rooms
 
 from .conftest import PASSWORD, Actor, Api, World
+from .database_support import create_database, create_row
 from .mcp_support import connect as connect_mcp
 from .mcp_support import ok
 from .test_comments import threads
@@ -115,9 +117,9 @@ async def server(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Server]:
 class Collaborator:
     """A Yjs client: a document kept in sync with the server over a WebSocket."""
 
-    def __init__(self, socket: ClientConnection) -> None:
+    def __init__(self, socket: ClientConnection, doc: Doc | None = None) -> None:
         self.socket = socket
-        self.doc: Doc = Doc()
+        self.doc = doc if doc is not None else Doc()
         self.synced = asyncio.Event()
         self.writable = None
         self.document_identity = None
@@ -128,14 +130,20 @@ class Collaborator:
 
     @classmethod
     async def join(
-        cls, server: Server, actor: Actor | None, page: dict | str, **options: Any
+        cls,
+        server: Server,
+        actor: Actor | None,
+        page: dict | str,
+        *,
+        doc: Doc | None = None,
+        **options: Any,
     ) -> Self:
         page_id = page if isinstance(page, str) else page["id"]
         headers = dict(options.pop("headers", {}))
         if actor is not None:
             headers["Cookie"] = f"{SESSION_COOKIE}={actor.client.cookies[SESSION_COOKIE]}"
         socket = await connect(f"{server.url}/{page_id}", additional_headers=headers, **options)
-        client = cls(socket)
+        client = cls(socket, doc)
         # A refused connection may already be closed: the test reads the close code.
         with contextlib.suppress(ConnectionClosed):
             await socket.send(create_sync_message(client.doc))
@@ -1261,6 +1269,141 @@ async def test_comparison_uses_checkpoint_for_a_batch_with_multiple_editors(
     finally:
         await alice.leave()
         await bob.leave()
+
+
+@pytest.mark.parametrize("room_open", [True, False])
+async def test_mcp_file_survives_a_warm_row_client_reconnecting(
+    api: Api, world: World, server: Server, db: AsyncSession, room_open: bool
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    row = await create_row(world.editor, database, "Release notes")
+    page_id = uuid.UUID(row["id"])
+    url = f"/pages/{page_id}"
+    browser = world.editor.client
+    _, token = await api.token(world.editor)
+
+    warm = await Collaborator.join(server, world.editor, f"{page_id}?identity=1")
+    await warm.synced.wait()
+    await warm.edit(lambda doc: document.append_content(doc, document.from_text("\n")))
+    await rooms.flush(page_id)
+    first_group = warm.fragment.children[0]
+    identity = warm.document_identity
+    if not room_open:
+        await warm.leave()
+        await eventually(lambda: page_id not in rooms.open_pages)
+
+    try:
+        async with asyncio.timeout(20), connect_mcp(token["token"]) as client:
+            upload = await ok(
+                client,
+                "upload_file",
+                page_id=row["id"],
+                filename="release-notes.txt",
+                content_base64="U2hpcCBvbiBGcmlkYXku",
+            )
+        block_id = upload.data["block_id"]
+        [revision] = (await browser.get(f"{url}/revisions")).json()
+        detail = (await browser.get(f"{url}/revisions/{revision['id']}")).json()
+        assert any(
+            node.get("attrs", {}).get("id") == block_id
+            for node in document.nodes(detail["content"])
+        )
+        if room_open:
+            await eventually(lambda: len(first_group.children) == 2)
+    finally:
+        if room_open:
+            await warm.leave()
+
+    reconnected = await Collaborator.join(
+        server, world.editor, f"{page_id}?identity=1", doc=warm.doc
+    )
+    try:
+        await reconnected.synced.wait()
+        assert reconnected.document_identity == identity == "shared"
+        # The cached editor's existing root owns the newly inserted block.
+        assert len(reconnected.fragment.children) == 1
+        assert first_group.children[1].attributes["id"] == block_id
+        await reconnected.delivered()
+        await rooms.flush(page_id)
+        state = await db.scalar(select(Page.state).where(Page.id == page_id))
+        [file] = [
+            node
+            for node in document.nodes(document.to_json(document.load(state)))
+            if node["type"] == "file"
+        ]
+        assert file["attrs"]["url"] == upload.data["url"]
+    finally:
+        await reconnected.leave()
+
+
+async def test_recovery_restores_the_latest_revision_and_skips_pages_with_its_blocks(
+    api: Api, world: World, server: Server, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    lost = await create_row(world.editor, database, "Lost content")
+    intact = await create_row(world.editor, database, "Intact content")
+    for row in (lost, intact):
+        await write(world.editor, row, "Older revision")
+        url = f"/pages/{row['id']}/revisions"
+        assert (await world.editor.client.post(url, json={})).status_code == 201
+        await write(world.editor, row, "Latest revision")
+        assert (await world.editor.client.post(url, json={})).status_code == 201
+
+    lost_id = uuid.UUID(lost["id"])
+    intact_id = uuid.UUID(intact["id"])
+    warm = await Collaborator.join(server, world.editor, f"{lost_id}?identity=1")
+    try:
+        await eventually(lambda: warm.text == "Latest revision")
+        latest, _ = (await world.editor.client.get(f"/pages/{lost_id}/revisions")).json()
+        await warm.edit(lambda doc: document.replace_content(doc, document.from_text("")))
+        await rooms.flush(lost_id)
+        original_state = await db.scalar(select(Page.state).where(Page.id == lost_id))
+
+        args = [
+            "pages",
+            "restore-latest-revision",
+            "--page",
+            str(lost_id),
+            "--page",
+            str(intact_id),
+        ]
+        preview = cli._command(cli._parser().parse_args([*args, "--dry-run"]))
+        report = await preview(db)
+        assert f"{lost_id}: would restore revision {latest['id']}" in report
+        assert f"{intact_id}: skipped. The page already contains" in report
+        assert await db.scalar(select(Page.state).where(Page.id == lost_id)) == original_state
+        assert warm.text == ""
+
+        async with asyncio.timeout(20):
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-c",
+                "import sys; from syna.cli import main; sys.exit(main())",
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await process.communicate()
+        assert process.returncode == 0, stderr.decode()
+        report = stdout.decode()
+        assert f"{lost_id}: restored the latest revision" in report
+        assert f"{intact_id}: skipped. The page already contains" in report
+        await eventually(lambda: warm.text == "Latest revision")
+        assert warm.document_identity == "shared"
+        assert await stored_text(world.editor, lost) == "Latest revision"
+        restored = (await world.editor.client.get(f"/pages/{lost_id}/revisions")).json()[0]
+        assert (restored["kind"], restored["restored_from_id"]) == ("restore", latest["id"])
+        audit = await api.audit(world.owner, world.acme, action="page_revision.create")
+        [by_cli] = [event for event in audit if event["metadata"].get("via") == "cli"]
+        assert by_cli["actor"] is None
+
+        await warm.type("Later edit")
+        await rooms.flush(lost_id)
+        recover = cli._command(cli._parser().parse_args(args))
+        assert (await recover(db)).count("skipped. The page already contains") == 2
+        assert await stored_text(world.editor, lost) == "Latest revision\nLater edit"
+    finally:
+        await warm.leave()
 
 
 async def test_mcp_revision_excludes_a_later_browser_edit_by_the_same_person(

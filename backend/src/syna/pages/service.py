@@ -1717,6 +1717,7 @@ async def _add_revision(
     label: str | None = None,
     agent: PageRevisionAgent | None = None,
     restored_from_id: uuid.UUID | None = None,
+    via_cli: bool = False,
 ) -> PageRevision:
     revision = PageRevision(
         page_id=page_id,
@@ -1735,13 +1736,16 @@ async def _add_revision(
     )
     session.add(revision)
     await session.flush()
+    metadata = {"page_id": page_id, "kind": kind, "restored_from_id": restored_from_id}
+    if via_cli:
+        metadata["via"] = "cli"
     await events.emit(
         session,
         "page_revision.create",
         workspace_id=workspace_id,
         target_type="page_revision",
         target_id=revision.id,
-        metadata={"page_id": page_id, "kind": kind, "restored_from_id": restored_from_id},
+        metadata=metadata,
         actor_user_id=user_id,
         # Automatic revisions are routine: only the ones a person asked for are audited.
         audit=kind is not PageRevisionKind.AUTO,
@@ -1759,6 +1763,7 @@ async def store_content(
     editor_id: uuid.UUID | None,
     content_author_known: bool = True,
     restored_from_id: uuid.UUID | None = None,
+    restore_via_cli: bool = False,
     agent_revision: AgentRevision | None = None,
     editor_ids: Collection[uuid.UUID] | None = None,
     has_inserted_answer: bool = False,
@@ -1851,7 +1856,7 @@ async def store_content(
     )
     if editor_ids is None:
         editor_ids = (editor_id,) if editor_id is not None else ()
-    if editor_ids and state != page.state:
+    if (editor_ids or restore_via_cli) and state != page.state:
         await verification.reset_after_edit(session, page_id, editor_ids)
     if restored_from_id is not None or agent_revision is not None:
         await _add_revision(
@@ -1868,6 +1873,7 @@ async def store_content(
             label=agent_revision.label if agent_revision else None,
             agent=agent_revision.agent if agent_revision else None,
             restored_from_id=restored_from_id,
+            via_cli=restore_via_cli,
         )
     if title != page.title:
         await _record_rename(
@@ -2074,6 +2080,33 @@ async def get_revision(
     return row.PageRevision, row.name, row.restored_from_shown
 
 
+async def latest_revision(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID
+) -> PageRevision:
+    """Load the latest revision through the page and revision access scope."""
+    latest = aliased(PageRevision)
+    latest_id = (
+        select(latest.id)
+        .where(latest.page_id == page_id)
+        .order_by(latest.created_at.desc(), latest.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    row = await _get_revision(
+        session, _revisions(principal, page_id).where(PageRevision.id == latest_id)
+    )
+    return row.PageRevision
+
+
+def require_restorable_level(found: PageAccess, revision: PageRevision) -> None:
+    if revision.level_rank > found.page.level_rank:
+        raise ApiError(
+            409,
+            "page.revision_level",
+            "Raise the page's confidentiality to restore this version.",
+        )
+
+
 async def get_restore_revision(
     session: AsyncSession, principal: Principal, page_id: uuid.UUID, version: int
 ) -> tuple[PageRevision, str | None, bool]:
@@ -2100,10 +2133,15 @@ async def current_revision_state(session: AsyncSession, found: PageAccess) -> Ro
             select(
                 Page.state, Page.version, Page.updated_at, User.name, Page.level_rank, Page.title
             )
-            .join(
+            .join_from(
+                Page,
                 scope,
                 permissions.content_visible(
-                    found.principal, scope, Page.project_id, Page.level_rank
+                    found.principal,
+                    scope,
+                    Page.project_id,
+                    Page.level_rank,
+                    audience_id=Page.audience_id,
                 ),
             )
             .outerjoin(User, User.id == Page.content_author_id)
