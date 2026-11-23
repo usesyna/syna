@@ -8,9 +8,12 @@ from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import query as query_module
+from syna.databases import service
+from syna.databases.access import load_database
 from syna.databases.models import DETACHED_VIEW_OPTIONS, DatabaseView
+from syna.databases.properties import Schema
 
-from .conftest import World
+from .conftest import Api, World
 from .database_support import (
     add_property,
     create_database,
@@ -20,6 +23,7 @@ from .database_support import (
     run_query,
     titles,
 )
+from .mcp_support import connect, ok
 
 
 @pytest.fixture
@@ -585,6 +589,149 @@ async def test_group_by_relation_respects_visibility_filters_and_view_options(
     assert listed.status_code == 200, listed.text
     saved = next(view["config"] for view in listed.json() if view["id"] == view_id)
     assert saved["group_order"] == saved["hidden_groups"] == []
+
+
+async def test_relation_group_edits_preserve_keys_above_the_editors_clearance(
+    api: Api, world: World, relation_groups: dict
+) -> None:
+    database = relation_groups["database"]
+    alpha, secret, zulu = (relation_groups[key]["id"] for key in ("alpha", "secret", "zulu"))
+    admin, editor = world.admin.client, world.editor.client
+    url = f"/databases/{database['id']}/views"
+    created = await admin.post(
+        url,
+        json={
+            "name": "Board",
+            "layout": "board",
+            "config": {
+                "group_by": relation_groups["prop"],
+                "group_order": [alpha, secret, zulu],
+                "hidden_groups": [alpha, secret],
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    view_id = created.json()["id"]
+
+    listed = await editor.get(url)
+    assert listed.status_code == 200, listed.text
+    saved = next(view["config"] for view in listed.json() if view["id"] == view_id)
+    assert saved["group_order"] == [alpha, zulu]
+    assert saved["hidden_groups"] == [alpha]
+    path = f"/database-views/{view_id}"
+    changed = await editor.patch(
+        path, json={"config": {"group_order": [zulu, alpha], "hidden_groups": []}}
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["config"]["group_order"] == [zulu, alpha]
+    assert changed.json()["config"]["hidden_groups"] == []
+
+    listed = await admin.get(url)
+    assert listed.status_code == 200, listed.text
+    saved = next(view["config"] for view in listed.json() if view["id"] == view_id)
+    assert saved["group_order"] == [zulu, secret, alpha]
+    assert saved["hidden_groups"] == [secret]
+
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        updated = await ok(
+            client,
+            "update_view",
+            database_id=database["id"],
+            view_id=view_id,
+            config={"group_order": [alpha, zulu], "hidden_groups": [None]},
+        )
+    saved = updated.data["view"]["config"]
+    assert saved["group_order"] == [alpha, zulu]
+    assert saved["hidden_groups"] == [None]
+
+    listed = await admin.get(url)
+    assert listed.status_code == 200, listed.text
+    saved = next(view["config"] for view in listed.json() if view["id"] == view_id)
+    assert saved["group_order"] == [alpha, secret, zulu]
+    assert set(saved["hidden_groups"]) == {None, secret}
+
+    cleared = await admin.patch(path, json={"config": {"group_order": [], "hidden_groups": []}})
+    assert cleared.status_code == 200, cleared.text
+    assert (
+        cleared.json()["config"]["group_order"] == cleared.json()["config"]["hidden_groups"] == []
+    )
+
+
+@pytest.mark.parametrize("change", ["switch grouping", "convert property"])
+async def test_group_keys_clear_when_a_view_starts_grouping_by_relation(
+    db: AsyncSession, world: World, change: str
+) -> None:
+    client = world.owner.client
+    database = await create_database(world.owner, world.general, "Tasks")
+    target = await create_database(world.owner, world.general, "Projects")
+    kind = await add_property(
+        world.owner, database, "Kind", "select", options=[{"name": "Internal"}]
+    )
+    internal = option_id(kind, "Internal")
+    url = f"/databases/{database['id']}"
+    created = await client.post(
+        f"{url}/views",
+        json={
+            "name": "Board",
+            "layout": "board",
+            "config": {
+                "group_by": kind["id"],
+                "group_order": [internal, None],
+                "hidden_groups": [internal, None],
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    view_id = created.json()["id"]
+    if change == "switch grouping":
+        relation = await add_property(
+            world.owner, database, "Project", "relation", database_id=target["id"]
+        )
+        group_by = relation["id"]
+        changed = await client.patch(
+            f"/database-views/{view_id}", json={"config": {"group_by": group_by}}
+        )
+    else:
+        group_by = kind["id"]
+        changed = await client.post(
+            f"{url}/properties/{group_by}/convert",
+            json={"type": "relation", "config": {"database_id": target["id"]}},
+        )
+    assert changed.status_code == 200, changed.text
+    stored = await db.get(DatabaseView, UUID(view_id))
+    assert stored is not None
+    assert stored.config["group_by"] == group_by
+    assert stored.config["group_order"] == stored.config["hidden_groups"] == []
+
+
+async def test_saving_a_new_relation_target_discards_keys_from_the_previous_target(
+    db: AsyncSession, world: World, relation_groups: dict
+) -> None:
+    database_id = UUID(relation_groups["database"]["id"])
+    prop = relation_groups["prop"]
+    alpha = relation_groups["alpha"]["id"]
+    created = await world.owner.client.post(
+        f"/databases/{database_id}/views",
+        json={
+            "name": "Board",
+            "layout": "board",
+            "config": {"group_by": prop, "group_order": [None, alpha], "hidden_groups": [alpha]},
+        },
+    )
+    assert created.status_code == 201, created.text
+    target = await create_database(world.owner, world.general, "New projects")
+
+    # Direct relation retargeting is unavailable in the property API. Exercise schema saving.
+    database = await load_database(db, database_id, for_update=True)
+    schema = Schema(database.properties)
+    schema.require(prop).config["database_id"] = target["id"]
+    await service._save(db, database, schema)
+
+    stored = await db.get(DatabaseView, UUID(created.json()["id"]))
+    assert stored is not None
+    assert stored.config["group_by"] == prop
+    assert stored.config["group_order"] == stored.config["hidden_groups"] == []
 
 
 async def test_relation_board_move_preserves_other_links_and_validates_destination(

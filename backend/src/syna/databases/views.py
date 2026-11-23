@@ -32,13 +32,14 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, permissions
 from syna.databases import calculations, query
 from syna.databases.access import (
     DatabaseAccess,
+    Reader,
     conflict,
     load_database,
     not_found,
@@ -53,7 +54,7 @@ from syna.databases.models import (
     DatabaseView,
     DatabaseViewLayout,
 )
-from syna.databases.properties import PropertyType, Schema, invalid
+from syna.databases.properties import Property, PropertyType, Schema, invalid
 from syna.errors import ApiError
 from syna.pages import service as pages
 from syna.pages.models import Page
@@ -211,6 +212,13 @@ def has_missing_properties(config: dict[str, Any], schema: Schema) -> bool:
     return _prune_config(config, lambda property_id: schema.get(property_id) is None) != config
 
 
+async def _readable_relation_group_keys(
+    computer: Computer, prop: Property, keys: list[str | None]
+) -> set[str | None]:
+    rows = await computer.related_rows(prop, _uuids(keys))
+    return {None, *(str(row.id) for row in rows)}
+
+
 async def visible_config(
     computer: Computer, schema: Schema, config: dict[str, Any]
 ) -> dict[str, Any]:
@@ -218,29 +226,48 @@ async def visible_config(
     prop = schema.get(config.get("group_by") or "")
     if prop is None or prop.type is not T.RELATION:
         return config
-    ids = _uuids([key for option in _GROUP_KEY_OPTIONS for key in config.get(option, [])])
-    readable = {str(row.id) for row in await computer.related_rows(prop, ids)}
+    readable = await _readable_relation_group_keys(
+        computer, prop, [key for option in _GROUP_KEY_OPTIONS for key in config.get(option, [])]
+    )
     return {
         **config,
         **{
-            option: [key for key in config.get(option, []) if key is None or key in readable]
+            option: [key for key in config.get(option, []) if key in readable]
             for option in _GROUP_KEY_OPTIONS
         },
     }
 
 
+def _merge_group_keys(
+    original: list[str | None], edited: list[str | None], readable: set[str | None]
+) -> list[str | None]:
+    preserved = set(original) - readable
+    result = [key for key in edited if key not in preserved]
+    # Keep unreadable keys in their original slots, appending if the list got shorter.
+    for index, key in enumerate(original):
+        if key in preserved:
+            result.insert(index, key)
+    return result
+
+
 async def clear_relation_group_keys(
     session: AsyncSession, database_id: uuid.UUID, property_id: str
 ) -> None:
-    """Discard related row IDs when a group's property stops being a relation."""
-    await session.execute(
-        update(DatabaseView)
-        .where(
+    """Discard group keys when the relation target changes or a conversion crosses types."""
+    detached = DatabaseView.config[DETACHED_VIEW_OPTIONS]["options"]
+    saved = await session.scalars(
+        select(DatabaseView).where(
             DatabaseView.database_id == database_id,
-            DatabaseView.config["group_by"].astext == property_id,
+            or_(
+                DatabaseView.config["group_by"].astext == property_id,
+                detached["group_by"].astext == property_id,
+            ),
         )
-        .values(config=DatabaseView.config.op("||")({option: [] for option in _GROUP_KEY_OPTIONS}))
     )
+    for view in saved:
+        config, detached_ids = _restorable_config(view)
+        config.update(group_order=[], hidden_groups=[])
+        _save_config(view, config, detached_ids)
 
 
 def _restorable_config(view: DatabaseView) -> tuple[dict[str, Any], set[str]]:
@@ -355,7 +382,8 @@ def clean_config(
     result = {**default_config(), **(previous or {})}
     if "group_by" in config and config["group_by"] != result["group_by"]:
         old_group = schema.get(result["group_by"] or "")
-        if old_group is not None and old_group.type is T.RELATION:
+        new_group = schema.get(str(config["group_by"]))
+        if any(prop is not None and prop.type is T.RELATION for prop in (old_group, new_group)):
             result.update(group_order=[], hidden_groups=[])
     for key, value in config.items():
         if key not in _DEFAULTS:
@@ -615,6 +643,18 @@ async def update_view(
             if "group_by" in patch and config.get("group_by") in detached_ids:
                 config.update(group_order=[], hidden_groups=[])
             next_config = clean_config(patch, schema, config)
+            group_by = next_config["group_by"]
+            prop = schema.get(group_by or "", deleted=True)
+            if prop is not None and prop.type is T.RELATION and group_by == config.get("group_by"):
+                old_keys = {key: config.get(key, []) for key in _GROUP_KEY_OPTIONS if key in patch}
+                if any(old_keys.values()):
+                    readable = await _readable_relation_group_keys(
+                        Computer(session, Reader(found.principal)),
+                        prop,
+                        [key for keys in old_keys.values() for key in keys],
+                    )
+                    for key, original in old_keys.items():
+                        next_config[key] = _merge_group_keys(original, next_config[key], readable)
             if detached_ids and "sorts" in patch:
                 next_config["sorts"] = _merge_sorts(
                     config.get("sorts", []), next_config["sorts"], detached_ids

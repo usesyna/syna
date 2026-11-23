@@ -281,6 +281,18 @@ async def _save(
                 .values(values=DatabaseTemplate.values.op("-")(property_id))
                 .execution_options(synchronize_session=False)
             )
+    previous = {prop.id: prop for prop in Schema(database.properties).all}
+    for prop in schema.all:
+        old = previous.get(prop.id)
+        if (
+            old is not None
+            and (old.type is T.RELATION or prop.type is T.RELATION)
+            and (
+                old.type != prop.type
+                or old.config.get("database_id") != prop.config.get("database_id")
+            )
+        ):
+            await views.clear_relation_group_keys(session, database.id, prop.id)
     database.properties = schema.dump()
     database.schema_version += 1
     if deleted is not None or restored is not None or expired:
@@ -1040,8 +1052,6 @@ async def convert_property(
         await _write_values(session, updates)
         for template, values in template_updates:
             template.values = values
-        if old.type is T.RELATION and type is not T.RELATION:
-            await views.clear_relation_group_keys(session, found.id, property_id)
         filter_undo = await views.suspend_property_filters(session, found.id, property_id)
         if old.type is T.RELATION and old.config.get("two_way"):
             await _unpair(session, found, schema, old)
@@ -1164,8 +1174,6 @@ async def undo_conversion(
             template.values = template_updates[template.id]
     restored = Property.load(backup["before"])
     restored.name = current.name
-    if current.type is T.RELATION and restored.type is not T.RELATION:
-        await views.clear_relation_group_keys(session, found.id, property_id)
     await views.suspend_property_filters(
         session, found.id, property_id, restore=backup.get("filters")
     )
