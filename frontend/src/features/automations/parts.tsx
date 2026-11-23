@@ -138,7 +138,10 @@ export function StateNote({
       ) : (
         <span className="text-xs text-fg-subtle">{t('fix.askAdminOwner')}</span>
       )
-    } else if ((code === 'repeated_failures' || code === 'database_moved') && rule.can_edit) {
+    } else if (
+      (code === 'repeated_failures' || code === 'database_moved' || code === 'project_merged') &&
+      rule.can_edit
+    ) {
       fix = (
         <Button
           size="xs"
@@ -162,7 +165,11 @@ export function StateNote({
     return null
   }
   const detail =
-    rule.state === 'paused' && rule.pause_code !== 'database_moved' ? rule.pause_reason : null
+    rule.state === 'paused' &&
+    rule.pause_code !== 'database_moved' &&
+    rule.pause_code !== 'project_merged'
+      ? rule.pause_reason
+      : null
   return (
     <div
       role="note"

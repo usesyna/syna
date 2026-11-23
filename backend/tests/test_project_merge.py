@@ -464,6 +464,9 @@ async def test_merge_retargets_references_in_workspace_and_other_project_rules(
     other_rule = await db.get_one(AutomationRule, uuid.UUID(block["id"]))
     assert workspace_rule.project_id is None
     assert workspace_rule.conditions["project_ids"] == [world.secret]
+    # Its scope widened to all of the target: it waits for its owner to review it.
+    assert workspace_rule.paused_at is not None
+    assert workspace_rule.pause_code == "project_merged"
     assert other_rule.project_id == uuid.UUID(world.secret)
     assert other_rule.action["project_ids"] == [world.secret]
 

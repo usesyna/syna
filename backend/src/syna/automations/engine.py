@@ -97,6 +97,7 @@ PAUSE_FAILURES = "repeated_failures"
 PAUSE_BLOCK = "block_removed"
 PAUSE_TWO_STEP = "two_step_required"
 PAUSE_DATABASE_MOVED = "database_moved"
+PAUSE_PROJECT_MERGED = "project_merged"
 PROVIDER_FAILED = "The model provider failed. Details are in the server log."
 
 

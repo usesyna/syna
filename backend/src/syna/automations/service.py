@@ -701,6 +701,14 @@ async def retarget_project_rules(
                 changed.append(field)
         if changed and rule.project_id != source_id:
             await _emit(session, "update", rule, changed=changed)
+            # The filter now covers everything in the target, not only what moved: its
+            # owner reviews the wider scope before the rule runs again.
+            await engine.pause(
+                session,
+                rule,
+                engine.PAUSE_PROJECT_MERGED,
+                "A project it filtered on was moved into another project.",
+            )
     await session.flush()
     return [rule for rule in rules if rule.project_id == source_id]
 
