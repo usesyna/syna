@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it } from 'vitest'
@@ -26,6 +26,8 @@ const column = (
   type,
   width: null,
   wrap_limit: null,
+  date_format: null,
+  time_format: null,
   ...layout,
 })
 
@@ -34,6 +36,7 @@ const cell = (text: string | null, fields?: Partial<Cell>): Cell => ({
   color: null,
   target: null,
   placeholder: false,
+  status_group: null,
   ...fields,
 })
 
@@ -46,10 +49,14 @@ function table(columns: Column[], cells: Record<string, Cell[]>) {
     columns,
     groups: [{ name: null, rows: [{ id: 'speaker', cells }] }],
   }
+  return database([view])
+}
+
+function database(views: SiteView[]) {
   return render(
     <MemoryRouter>
       <TooltipProvider>
-        <SiteDatabase views={[view]} slug="conference" />
+        <SiteDatabase views={views} slug="conference" />
       </TooltipProvider>
     </MemoryRouter>,
   )
@@ -124,6 +131,76 @@ it('shows separate chips, counts only additional public values and keeps placeho
       within(placeholder as HTMLElement).getByText('Private content').parentElement,
     ).toHaveClass('rounded-xs')
   }
+})
+
+it('keeps sticky headers inside the scroll region and renders status, checkbox and date values', () => {
+  table(
+    [
+      column('title', 'Name', 'title'),
+      column('status', 'Status', 'status'),
+      column('confirmed', 'Confirmed', 'checkbox'),
+      column('paid', 'Paid', 'checkbox'),
+      column('date', 'Date', 'date', { date_format: 'full' }),
+      column('notes', 'Notes', 'text'),
+    ],
+    {
+      title: [cell('Ada', { target: 'speaker' })],
+      status: [cell('Ready', { color: 'green', status_group: 'complete' })],
+      confirmed: [cell('✓')],
+      paid: [cell('—')],
+      date: [cell('2026-11-17 - 2026-11-20')],
+    },
+  )
+  const scroll = screen.getByRole('region', { name: 'Speakers table scroll area' })
+  expect(scroll).toHaveClass('overflow-x-auto', 'overflow-y-auto', 'syna-site-table-scroll')
+  expect(within(scroll).getByRole('table', { name: 'Speakers' })).toBeVisible()
+  expect(within(scroll).getByRole('columnheader', { name: 'Status' })).toHaveClass(
+    'sticky',
+    'top-0',
+  )
+  expect(
+    within(scroll).getByRole('columnheader', { name: 'Date' }).querySelector('svg'),
+  ).toBeTruthy()
+  Object.defineProperties(scroll, {
+    clientWidth: { value: 288 },
+    scrollWidth: { value: 920 },
+  })
+  fireEvent.scroll(scroll)
+  expect(scroll).toHaveAttribute('tabindex', '0')
+  expect(screen.getByText('Ready').parentElement).toHaveClass('rounded-full', 'bg-success-soft')
+  expect(screen.getByRole('img', { name: 'Checked' })).toHaveClass('bg-secondary')
+  expect(screen.getByRole('img', { name: 'Not checked' })).toHaveClass('border-border-control')
+  expect(screen.getByText('Nov 17, 2026 → Nov 20, 2026')).toBeVisible()
+  expect(screen.getByText('—')).toHaveClass('text-fg-subtle')
+})
+
+it('shows published board columns and switches to the published list', async () => {
+  const user = userEvent.setup()
+  const board: SiteView = {
+    id: 'board',
+    name: 'Schedule',
+    layout: 'board',
+    card_size: 'medium',
+    columns: [column('title', 'Name', 'title')],
+    groups: [
+      {
+        name: 'Morning',
+        rows: [{ id: 'ada', cells: { title: [cell('Ada', { target: 'ada' })] } }],
+      },
+      { name: 'Afternoon', rows: [] },
+    ],
+  }
+  database([board, { ...board, id: 'list', name: 'Speakers', layout: 'list' }])
+  const boardScroll = screen.getByRole('region', { name: 'Scroll Schedule horizontally' })
+  const morning = within(boardScroll).getByRole('region', { name: 'Morning' })
+  expect(morning).toHaveAttribute('style', 'width: min(272px, 85cqi);')
+  expect(within(morning).getByRole('link', { name: 'Ada' })).toBeVisible()
+  expect(within(boardScroll).getByRole('region', { name: 'Afternoon' })).toHaveTextContent(
+    'No rows in this view.',
+  )
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Database views' }), 'Speakers')
+  expect(boardScroll).not.toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Morning' })).getByRole('list')).toBeVisible()
 })
 
 it('opens published overflow links and keeps a row link when its title column is hidden', async () => {

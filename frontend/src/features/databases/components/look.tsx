@@ -3,6 +3,7 @@ import {
   AtSign,
   Calendar,
   CalendarClock,
+  Check,
   CircleChevronDown,
   CircleDashed,
   Clock,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import type { OptionColor, PropertyType, SelectOption, StatusGroup } from '../model/types'
 
@@ -57,6 +59,25 @@ export const TYPE_ICONS: Record<PropertyType, LucideIcon> = {
 export function TypeIcon({ type, className }: { type: PropertyType; className?: string }) {
   const Icon = TYPE_ICONS[type]
   return <Icon aria-hidden className={cn('size-3.5 stroke-[1.7]', className)} />
+}
+
+export function CheckboxGlyph({ checked, className }: { checked: boolean; className?: string }) {
+  const { t } = useTranslation('databases')
+  return (
+    <span
+      role="img"
+      aria-label={t(checked ? 'cell.checked' : 'cell.unchecked')}
+      className={cn(
+        'grid size-4 shrink-0 place-items-center rounded-xs border-[1.5px] transition-colors duration-(--duration-fast) ease-out',
+        checked
+          ? 'border-secondary bg-secondary text-on-secondary'
+          : 'border-border-control bg-surface',
+        className,
+      )}
+    >
+      {checked && <Check aria-hidden className="size-3 stroke-[2.4]" />}
+    </span>
+  )
 }
 
 /*

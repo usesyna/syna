@@ -31173,6 +31173,22 @@
             "title": "Placeholder",
             "type": "boolean"
           },
+          "status_group": {
+            "anyOf": [
+              {
+                "enum": [
+                  "to_do",
+                  "in_progress",
+                  "complete"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Group"
+          },
           "target": {
             "anyOf": [
               {
@@ -31201,13 +31217,31 @@
           "text",
           "target",
           "placeholder",
-          "color"
+          "color",
+          "status_group"
         ],
         "title": "SiteCell",
         "type": "object"
       },
       "SiteColumn": {
         "properties": {
+          "date_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "short",
+                  "iso",
+                  "relative"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Format"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -31215,6 +31249,21 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "time_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "12h",
+                  "24h"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Format"
           },
           "type": {
             "$ref": "#/components/schemas/PropertyType"
@@ -31252,7 +31301,9 @@
           "name",
           "type",
           "width",
-          "wrap_limit"
+          "wrap_limit",
+          "date_format",
+          "time_format"
         ],
         "title": "SiteColumn",
         "type": "object"
@@ -31337,6 +31388,17 @@
             ],
             "title": "Content"
           },
+          "full_width": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Width"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -31369,6 +31431,7 @@
         },
         "required": [
           "id",
+          "full_width",
           "content",
           "views",
           "board",

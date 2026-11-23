@@ -1,4 +1,4 @@
-import { Check, FileText, Paperclip, TriangleAlert } from 'lucide-react'
+import { FileText, Paperclip, TriangleAlert } from 'lucide-react'
 import { memo } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,7 +17,7 @@ import type {
   SelectOption,
   WrapLimit,
 } from '../model/types'
-import { OptionPill } from './look'
+import { CheckboxGlyph, OptionPill } from './look'
 
 interface CellDisplayProps {
   prop: Property
@@ -152,21 +152,7 @@ export const CellDisplay = memo(function CellDisplay({
       )
     }
     case 'checkbox':
-      return (
-        <span
-          aria-label={value === true ? t('cell.checked') : t('cell.unchecked')}
-          role="img"
-          className={cn(
-            'grid size-4 shrink-0 place-items-center rounded-xs border-[1.5px] transition-colors duration-(--duration-fast) ease-out',
-            value === true
-              ? 'border-secondary bg-secondary text-on-secondary'
-              : 'border-border-control bg-surface',
-            className,
-          )}
-        >
-          {value === true ? <Check aria-hidden className="size-3 stroke-[2.4]" /> : null}
-        </span>
-      )
+      return <CheckboxGlyph checked={value === true} className={className} />
     case 'date':
       return isDateValue(value) ? (
         <span className={cn('truncate text-fg-muted tabular-nums', className)}>

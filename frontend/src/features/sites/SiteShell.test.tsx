@@ -46,6 +46,7 @@ it('navigates the published tree, renders placeholders and only searches the pub
       item: item
         ? {
             id: item,
+            full_width: item === 'guide' ? false : undefined,
             views: null,
             board: null,
             content: {
@@ -82,10 +83,21 @@ it('navigates the published tree, renders placeholders and only searches the pub
   expect(
     (await screen.findByRole('heading', { name: 'Field guide' })).closest('[data-theme]'),
   ).toHaveAttribute('data-theme', 'dark')
+  const main = screen.getByRole('main')
+  const sidebar = screen.getByRole('complementary')
+  expect(sidebar.parentElement).toBe(main.parentElement)
+  expect(sidebar).toHaveClass('syna-site-sidebar', 'md:sticky', 'md:self-start')
+  expect(within(sidebar).getByRole('navigation', { name: 'Site navigation' })).toBeInTheDocument()
+  const drawer = main.parentElement?.querySelector('details')
+  expect(drawer).toHaveClass('md:hidden')
+  expect(drawer).toHaveTextContent('Site navigation')
   await user.click(within(screen.getByRole('main')).getByRole('link', { name: 'Guide' }))
-  expect(await screen.findByRole('heading', { name: 'Guide' })).toBeVisible()
+  const guide = await screen.findByRole('heading', { name: 'Guide' })
+  expect(guide.closest('article')).toHaveClass('max-w-(--measure)')
   await user.click(within(screen.getByRole('main')).getByRole('link', { name: 'Packing' }))
-  expect(await screen.findByRole('heading', { name: 'Packing' })).toBeVisible()
+  const packing = await screen.findByRole('heading', { name: 'Packing' })
+  expect(packing.closest('article')).toHaveClass('w-full')
+  expect(packing.closest('article')).not.toHaveClass('max-w-(--measure)')
   expect(screen.getByRole('navigation', { name: 'Breadcrumbs' })).toHaveTextContent('Guide')
   expect(screen.getByText('Private page')).toBeVisible()
   await user.type(screen.getByRole('searchbox', { name: 'Search this site' }), 'rain{Enter}')

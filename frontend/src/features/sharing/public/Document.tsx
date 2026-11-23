@@ -89,6 +89,10 @@ export function listsSubpages(doc: DocNode | null | undefined): boolean {
   return doc.type === 'childPages' || (doc.content ?? []).some(listsSubpages)
 }
 
+export function publicPageIsWide(fullWidth?: boolean | null): boolean {
+  return fullWidth ?? true
+}
+
 /** The share of the row a column takes, as the editor writes it; 1 when it is not a usable number. */
 export function columnWidth(column: DocNode): number {
   const width = Number(column.attrs?.width)

@@ -21676,6 +21676,8 @@ export interface components {
        * @default false
        */
       placeholder: boolean
+      /** Status Group */
+      status_group: ('to_do' | 'in_progress' | 'complete') | null
       /** Target */
       target: string | null
       /** Text */
@@ -21683,10 +21685,14 @@ export interface components {
     }
     /** SiteColumn */
     SiteColumn: {
+      /** Date Format */
+      date_format: ('full' | 'short' | 'iso' | 'relative') | null
       /** Id */
       id: string
       /** Name */
       name: string
+      /** Time Format */
+      time_format: ('12h' | '24h') | null
       type: components['schemas']['PropertyType']
       /** Width */
       width: number | null
@@ -21719,6 +21725,8 @@ export interface components {
       content: {
         [key: string]: unknown
       } | null
+      /** Full Width */
+      full_width: boolean | null
       /**
        * Id
        * Format: uuid

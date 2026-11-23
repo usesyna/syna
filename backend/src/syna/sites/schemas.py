@@ -56,6 +56,7 @@ class SiteCell(BaseModel):
     target: uuid.UUID | None = None
     placeholder: bool = False
     color: str | None = None
+    status_group: Literal["to_do", "in_progress", "complete"] | None = None
 
 
 class SiteColumn(BaseModel):
@@ -64,6 +65,8 @@ class SiteColumn(BaseModel):
     type: PropertyType
     width: int | None = None
     wrap_limit: Literal[1, 2, 3, "all"] | None = None
+    date_format: Literal["full", "short", "iso", "relative"] | None = None
+    time_format: Literal["12h", "24h"] | None = None
 
 
 class SiteRow(BaseModel):
@@ -116,6 +119,7 @@ class SiteBoardElement(BaseModel):
 
 class SiteItem(BaseModel):
     id: uuid.UUID
+    full_width: bool | None = None
     content: dict[str, Any] | None = None
     views: list[SiteView] | None = None
     board: list[SiteBoardElement] | None = None

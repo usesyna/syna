@@ -1,3 +1,27 @@
+.syna-site {
+  --site-header-height: calc(var(--space-1) * 14);
+}
+
+.syna-site-header {
+  min-height: var(--site-header-height);
+}
+
+.syna-site-sidebar {
+  inset-block-start: var(--site-header-height);
+  block-size: calc(100dvh - var(--site-header-height));
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.syna-site-table-scroll {
+  max-block-size: 65dvh;
+  scroll-padding-block-start: calc(var(--space-1) * 10);
+}
+
+.syna-site-board-canvas :is(.App-menu_bottom, .App-bottom-bar) {
+  display: none;
+}
+
 /* Top-level database blocks take the main column's width while prose stays centered. */
 .syna-public-doc > .syna-site-database-embed {
   width: 100cqi;

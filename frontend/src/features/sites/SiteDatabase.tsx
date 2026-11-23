@@ -7,10 +7,12 @@ import type { Schemas } from '@/api/client'
 import { Select } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Tooltip } from '@/components/ui/Tooltip'
-import { OptionPill, TypeIcon } from '@/features/databases/components/look'
+import { CheckboxGlyph, OptionPill, TypeIcon } from '@/features/databases/components/look'
+import { parseIso } from '@/features/databases/model/dates'
 import { BOARD_COLUMN_WIDTHS, defaultColumnWidth } from '@/features/databases/model/layout'
 import { OPTION_COLORS, WRAPPABLE_TYPES } from '@/features/databases/model/types'
 import type { WrapLimit } from '@/features/databases/model/types'
+import { formatDate } from '@/features/databases/model/values'
 import { cn } from '@/lib/cn'
 import { sitePath } from './api'
 import type { SiteView } from './api'
@@ -79,6 +81,14 @@ function RowLink({ slug, rowId }: { slug: string; rowId: string }) {
   )
 }
 
+function displayDate(value: string, column: SiteColumn, locale: string) {
+  const [start, end = null] = value.split(' - ')
+  if (!start || [start, end].some((part) => part !== null && !Number.isFinite(+parseIso(part)))) {
+    return value
+  }
+  return formatDate({ start, end }, column, locale)
+}
+
 function CellValue({
   cells,
   column,
@@ -92,12 +102,22 @@ function CellValue({
   full?: boolean
   limit?: WrapLimit
 }) {
-  const { t } = useTranslation('sites')
+  const { t, i18n } = useTranslation('sites')
   const type = column.type
   const name = (cell: SiteCell) =>
     cell.placeholder ? t('privateContent') : cell.text || (cell.target ? t('untitled') : '')
   const values = cells.filter((cell) => name(cell))
-  if (!values.length) return null
+  if (!values.length)
+    return (
+      <span aria-hidden className="text-fg-subtle">
+        —
+      </span>
+    )
+
+  const cell = values[0]!
+  if (type === 'checkbox' && !cell.placeholder) {
+    return <CheckboxGlyph checked={cell.text === '✓'} className="my-0.5" />
+  }
 
   const option = type === 'select' || type === 'multi_select' || type === 'status'
   const Icon = type && type in CHIP_ICONS ? CHIP_ICONS[type as keyof typeof CHIP_ICONS] : null
@@ -109,7 +129,7 @@ function CellValue({
     const compact = !full && limit === 1
     const moreValues = t('moreValues', { count: omitted.length })
     return (
-      <div className={cn('flex min-w-0 items-start gap-1', full && 'flex-wrap')}>
+      <div className={cn('flex min-w-0 items-start gap-1', !compact && 'flex-wrap')}>
         {shown.map((cell, index) => {
           const label = name(cell)
           const labelClass = TEXT_LINES[full ? 'all' : limit]
@@ -118,7 +138,8 @@ function CellValue({
             return (
               <OptionPill
                 key={index}
-                option={{ name: label, color }}
+                option={{ name: label, color, group: cell.status_group ?? undefined }}
+                status={type === 'status'}
                 className={compact ? undefined : 'h-auto min-h-5 py-0.5 leading-4'}
                 labelClassName={labelClass}
                 title={label}
@@ -201,9 +222,17 @@ function CellValue({
     )
   }
 
-  const value = values.map(name).join(', ')
-  const cell = values[0]!
-  const className = cn(TEXT_LINES[full ? 'all' : limit], VALUE_FOCUS)
+  const raw = values.map(name).join(', ')
+  const value =
+    type === 'date' && !cell.placeholder
+      ? displayDate(raw, column, i18n.resolvedLanguage ?? 'en')
+      : raw
+  const className = cn(
+    TEXT_LINES[full ? 'all' : limit],
+    VALUE_FOCUS,
+    type === 'date' && 'text-fg-muted tabular-nums',
+    type === 'number' && 'text-end tabular-nums',
+  )
   const body = cell.placeholder ? (
     <PrivateContent />
   ) : cell.target ? (
@@ -231,22 +260,29 @@ function CellValue({
 function HorizontalScroll({
   name,
   stickyWidth,
+  table = false,
   children,
 }: {
   name: string
   stickyWidth?: string
+  table?: boolean
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
-  const [edges, setEdges] = useState({ start: false, end: false })
+  const [edges, setEdges] = useState({ start: false, end: false, vertical: false })
   useEffect(() => {
     const element = ref.current!
     function update() {
       const position = Math.abs(element.scrollLeft)
       const start = position > 1
       const end = element.scrollWidth - element.clientWidth - position > 1
-      setEdges((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
+      const vertical = element.scrollHeight - element.clientHeight > 1
+      setEdges((prev) =>
+        prev.start === start && prev.end === end && prev.vertical === vertical
+          ? prev
+          : { start, end, vertical },
+      )
     }
     update()
     element.addEventListener('scroll', update, { passive: true })
@@ -258,7 +294,7 @@ function HorizontalScroll({
       element.removeEventListener('scroll', update)
     }
   }, [])
-  const overflowing = edges.start || edges.end
+  const overflowing = edges.start || edges.end || edges.vertical
   return (
     <div className="@container relative isolate min-w-0">
       <div
@@ -267,7 +303,10 @@ function HorizontalScroll({
         aria-label={name}
         tabIndex={overflowing ? 0 : undefined}
         style={{ scrollPaddingInlineStart: stickyWidth }}
-        className="overflow-x-auto overscroll-x-contain rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        className={cn(
+          'overflow-x-auto overscroll-x-contain rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+          table && 'syna-site-table-scroll overflow-y-auto border border-border',
+        )}
       >
         <div ref={content} className="w-max">
           {children}
@@ -309,11 +348,11 @@ function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: s
   const stickyWidth = `min(${widths[0]}px, ${columns.length > 1 ? 50 : 100}cqi)`
   const tableWidth = `calc(${widths.slice(1).reduce((sum, width) => sum + width, 0)}px + ${stickyWidth})`
   return (
-    <HorizontalScroll name={t('scrollDatabase', { name })} stickyWidth={stickyWidth}>
+    <HorizontalScroll name={t('tableScroll', { name })} stickyWidth={stickyWidth} table>
       <table
         aria-label={name}
         style={{ width: tableWidth }}
-        className="table-fixed border-separate border-spacing-0 border-s border-t border-border text-start text-sm leading-5"
+        className="table-fixed border-separate border-spacing-0 text-start text-sm leading-5"
       >
         <colgroup>
           {columns.map((column, index) => (
@@ -327,8 +366,8 @@ function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: s
                 scope="col"
                 key={column.id}
                 className={cn(
-                  'border-e border-b border-border bg-subtle px-2 py-2 text-start font-medium',
-                  index === 0 && 'sticky start-0 z-1',
+                  'sticky top-0 z-2 border-e border-b border-border bg-subtle px-2.5 py-2 text-start font-medium',
+                  index === 0 && 'start-0 z-3',
                 )}
               >
                 <span className="flex min-w-0 items-center gap-1.5" title={column.name}>
@@ -366,7 +405,7 @@ function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: s
                       key={column.id}
                       scope={index === 0 ? 'row' : undefined}
                       className={cn(
-                        'border-e border-b border-border bg-surface px-2 py-2 text-start align-top font-normal group-hover/row:bg-subtle',
+                        'border-e border-b border-border bg-surface px-2.5 py-2 text-start align-top font-normal group-hover/row:bg-subtle',
                         index === 0 && 'sticky start-0 z-1',
                       )}
                     >
@@ -407,7 +446,11 @@ function SiteCards({ view, slug, name }: { view: SiteView; slug: string; name: s
           key={index}
           aria-labelledby={grouped ? `${id}-${index}` : undefined}
           className={board ? 'shrink-0 rounded-lg bg-subtle p-2' : 'min-w-0'}
-          style={board ? { width: BOARD_COLUMN_WIDTHS[view.card_size ?? 'medium'] } : undefined}
+          style={
+            board
+              ? { width: `min(${BOARD_COLUMN_WIDTHS[view.card_size ?? 'medium']}px, 85cqi)` }
+              : undefined
+          }
         >
           {grouped && (
             <h2

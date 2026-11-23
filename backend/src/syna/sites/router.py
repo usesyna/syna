@@ -5,12 +5,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.pages import document
+from syna.pages.display import inherited_value
+from syna.pages.models import Page
 from syna.permissions import ProjectAccess, SessionPrincipalDep, require_project_role
 from syna.sharing.router import PUBLIC_HEADERS, Public, public_snapshot, stream_public_attachment
 from syna.sites import databases, render, scope, service
@@ -25,7 +27,7 @@ from syna.sites.schemas import (
     SiteState,
 )
 from syna.storage.models import Attachment
-from syna.workspaces.models import Role
+from syna.workspaces.models import Project, Role, Workspace
 
 router = APIRouter(tags=["sites"])
 Editor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
@@ -87,10 +89,6 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
     if entry is None:
         raise scope.not_found()
     slug = opened.site.slug
-    if entry.node.kind == "database":
-        return SiteItem(
-            id=key, views=(await databases.views_for(session, opened, {key})).get(key, [])
-        )
     if entry.node.kind == "whiteboard":
         boards = await render.board_snapshots(session, {key})
         allowed = await render.attachments(session, opened, {}, boards)
@@ -98,13 +96,28 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
             id=key,
             board=render.board_elements(boards.get(key), slug, opened.entries.keys(), allowed),
         )
+    full_width = await session.scalar(
+        select(func.coalesce(Page.full_width, inherited_value("full_width")))
+        .select_from(Page)
+        .join(Project, Project.id == Page.project_id)
+        .join(Workspace, Workspace.id == Project.workspace_id)
+        .where(Page.id == key, Project.id == opened.site.project_id)
+    )
+    if entry.node.kind == "database":
+        return SiteItem(
+            id=key,
+            full_width=full_width,
+            views=(await databases.views_for(session, opened, {key})).get(key, []),
+        )
     parent = entry.node.parent_id
     row = (
         await databases.row_detail(session, opened, key, parent)
         if entry.node.kind == "row" and parent is not None
         else None
     )
-    return SiteItem(id=key, content=await _page_content(session, opened, key), row=row)
+    return SiteItem(
+        id=key, full_width=full_width, content=await _page_content(session, opened, key), row=row
+    )
 
 
 @router.get("/public/sites/{slug}", dependencies=[Public], responses=responses(404, 429))

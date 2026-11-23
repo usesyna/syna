@@ -8,7 +8,7 @@ import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { PageIcon } from '@/features/pages/PageIcon'
-import { PublicDocument, listsSubpages } from '@/features/sharing/public/Document'
+import { PublicDocument, listsSubpages, publicPageIsWide } from '@/features/sharing/public/Document'
 import type { DocNode } from '@/features/sharing/public/Document'
 import { isApiError } from '@/api/client'
 import { cn } from '@/lib/cn'
@@ -113,7 +113,7 @@ function SiteContent({
     byId(id) ? sitePath(slug, id === data.root_id ? undefined : id) : null
   const label = (id: string) => (nodes.has(id) ? byId(id)?.title || t('untitled') : null)
   const entry = current ? byId(current) : null
-  const wide = entry?.kind === 'database'
+  const wide = publicPageIsWide(data.item?.full_width)
   const crumbs = []
   for (let node = entry; node; node = node.parent_id ? byId(node.parent_id) : undefined) {
     if (node.id !== data.root_id) crumbs.unshift(node)
@@ -121,17 +121,12 @@ function SiteContent({
   const roots = data.root_id ? children.get(data.root_id) : children.get(null)
 
   return (
-    <div data-theme={theme} className="group/site min-h-dvh bg-surface text-fg">
-      <header className="sticky top-0 z-10 border-b border-border bg-surface">
-        <div
-          className={cn(
-            'mx-auto flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6',
-            !wide && 'max-w-330 group-has-[.syna-site-database-embed]/site:max-w-none',
-          )}
-        >
+    <div data-theme={theme} className="syna-site min-h-dvh bg-surface text-fg">
+      <header className="sticky top-0 z-10 bg-surface">
+        <div className="syna-site-header flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 sm:px-6 md:flex-nowrap">
           <Link
             to={sitePath(slug)}
-            className="mr-auto flex min-w-0 items-center gap-2 font-display text-lg font-semibold"
+            className="flex min-w-0 flex-1 items-center gap-2 font-display text-lg font-semibold"
           >
             {data.icon ? (
               <span aria-hidden>{data.icon}</span>
@@ -147,40 +142,31 @@ function SiteContent({
             label={theme === 'light' ? t('dark') : t('light')}
             icon={theme === 'light' ? <Moon aria-hidden /> : <Sun aria-hidden />}
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            className="shrink-0"
           />
         </div>
       </header>
-      <div
-        className={cn(
-          'mx-auto grid md:grid-cols-[16rem_minmax(0,1fr)]',
-          !wide && 'max-w-330 has-[.syna-site-database-embed]:max-w-none',
-        )}
-      >
-        <aside className="border-b border-border bg-surface md:sticky md:top-14 md:max-h-[calc(100dvh-3.5rem)] md:self-start md:overflow-y-auto md:border-r md:border-b-0">
-          <details key={current ?? 'home'} className="group md:hidden">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
-              <Menu aria-hidden className="size-4" />
-              {t('menu')}
-              <ChevronRight aria-hidden className="ml-auto size-4 group-open:rotate-90" />
-            </summary>
-            <nav aria-label={t('menu')} className="px-3 pb-3">
-              <Navigation nodes={roots ?? []} children={children} current={current} href={href} />
-            </nav>
-          </details>
-          <nav aria-label={t('menu')} className="hidden px-3 py-5 md:block">
+      <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[--spacing(64)_minmax(0,1fr)]">
+        <details key={current ?? 'home'} className="group min-w-0 border-b border-border md:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            <Menu aria-hidden className="size-4" />
+            {t('menu')}
+            <ChevronRight aria-hidden className="ml-auto size-4 group-open:rotate-90" />
+          </summary>
+          <nav aria-label={t('menu')} className="overflow-x-clip px-3 pb-3">
+            <Navigation nodes={roots ?? []} children={children} current={current} href={href} />
+          </nav>
+        </details>
+        <aside className="syna-site-sidebar hidden min-w-0 border-e border-border bg-surface md:sticky md:block md:self-start">
+          <nav aria-label={t('menu')} className="overflow-x-clip px-3 py-5">
             <Navigation nodes={roots ?? []} children={children} current={current} href={href} />
           </nav>
         </aside>
-        <main className="@container min-w-0 px-4 pt-6 sm:px-8 md:px-10 lg:px-14">
+        <main className="@container min-w-0 px-4 pt-6 wrap-anywhere sm:px-8 md:px-10 lg:px-14">
           {pending ? (
-            <ListLoading className="mx-auto max-w-[72ch]" />
+            <ListLoading className={cn('mx-auto w-full', !wide && 'max-w-(--measure)')} />
           ) : (
-            <article
-              className={cn(
-                'mx-auto min-w-0',
-                wide ? 'w-full' : entry?.kind === 'whiteboard' ? 'max-w-240' : 'max-w-[72ch]',
-              )}
-            >
+            <article className={cn('mx-auto w-full min-w-0', !wide && 'max-w-(--measure)')}>
               {crumbs.length > 0 && (
                 <nav aria-label={t('breadcrumb')} className="mb-5 text-sm text-fg-muted">
                   <ol className="flex flex-wrap items-center gap-1.5">
@@ -190,8 +176,8 @@ function SiteContent({
                       </Link>
                     </li>
                     {crumbs.map((node) => (
-                      <li key={node.id} className="flex items-center gap-1.5">
-                        <ChevronRight aria-hidden className="size-3.5" />
+                      <li key={node.id} className="flex min-w-0 items-center gap-1.5">
+                        <ChevronRight aria-hidden className="size-3.5 shrink-0" />
                         {node.id === current ? (
                           <span aria-current="page">{label(node.id)}</span>
                         ) : (

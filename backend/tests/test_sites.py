@@ -59,6 +59,67 @@ async def publish(
     return shown.json()
 
 
+async def test_public_site_resolves_page_width_and_keeps_database_display_settings(
+    world: World, api: Api
+):
+    await allow(world)
+    editor = world.editor
+    home = await page(editor, world.general, "Home", level_rank=0)
+    database = await create_database(editor, world.general, parent_id=home["id"])
+    status = await add_property(editor, database, "Status", "status")
+    date = await add_property(
+        editor, database, "Due", "date", date_format="short", time_format="12h"
+    )
+    await create_row(
+        editor,
+        database,
+        "Published row",
+        values={status["id"]: option_id(status, "Done"), date["id"]: {"start": "2026-11-23"}},
+    )
+    db_url = f"/databases/{database['id']}"
+    view = (await editor.client.get(f"{db_url}/views")).json()[0]
+    update_view = await editor.client.patch(
+        f"/database-views/{view['id']}",
+        json={"config": {"visible_properties": ["title", status["id"], date["id"]]}},
+    )
+    assert update_view.status_code == 200, update_view.text
+    await publish(world, root_id=home["id"])
+    anon = api.client()
+
+    async def width():
+        response = await anon.get(PUBLIC)
+        assert response.status_code == 200, response.text
+        return response.json()["item"]["full_width"]
+
+    assert await width() is True
+    owner = world.owner.client
+    for url, payload, expected in (
+        (f"/workspaces/{world.acme}", {"page_display": {"full_width": False}}, False),
+        (f"/projects/{world.general}", {"page_display": {"full_width": True}}, True),
+        (f"/pages/{home['id']}", {"full_width": False}, False),
+    ):
+        changed = await owner.patch(url, json=payload)
+        assert changed.status_code == 200, changed.text
+        assert await width() is expected
+
+    response = await anon.get(f"{PUBLIC}/items/{database['id']}")
+    assert response.status_code == 200, response.text
+    item = response.json()
+    assert item["full_width"] is True
+    shown = item["views"][0]
+    assert [(col["date_format"], col["time_format"]) for col in shown["columns"]] == [
+        (None, None),
+        (None, None),
+        ("short", "12h"),
+    ]
+    cells = shown["groups"][0]["rows"][0]["cells"]
+    assert (cells[status["id"]][0]["color"], cells[status["id"]][0]["status_group"]) == (
+        "green",
+        "complete",
+    )
+    assert cells[date["id"]][0]["text"] == "2026-11-23"
+
+
 async def test_making_a_project_private_revokes_its_site(world: World, api: Api):
     await allow(world)
     owner = world.owner

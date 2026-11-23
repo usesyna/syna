@@ -275,7 +275,11 @@ class Cells:
         if kind in OPTION_TYPES:
             keys = (value or []) if kind == T.MULTI_SELECT else [value]
             return [
-                SiteCell(text=option["name"], color=option.get("color"))
+                SiteCell(
+                    text=option["name"],
+                    color=option.get("color"),
+                    status_group=option.get("group") if kind is T.STATUS else None,
+                )
                 for key in keys
                 if (option := prop.option(key)) and option["name"]
             ]
@@ -354,6 +358,8 @@ async def _definitions(
                         id=prop.id,
                         name=prop.name,
                         type=prop.type,
+                        date_format=prop.config.get("date_format") if prop.type is T.DATE else None,
+                        time_format=prop.config.get("time_format") if prop.type is T.DATE else None,
                         width=config.get("property_widths", {}).get(prop.id),
                         wrap_limit=config.get("property_wrap_limits", {}).get(
                             prop.id, "all" if config.get("wrap_cells") else None

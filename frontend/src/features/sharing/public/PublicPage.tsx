@@ -14,7 +14,7 @@ import { coverBackground } from '@/features/pages/coverTokens'
 import { cn } from '@/lib/cn'
 import { applyFontPair } from '@/lib/fontPair'
 import { applyPalette } from '@/lib/palette'
-import { listsSubpages, PublicDocument } from './Document'
+import { listsSubpages, PublicDocument, publicPageIsWide } from './Document'
 import type { DocNode } from './Document'
 import { PublicChartBlock } from './PublicChartBlock'
 import { PublicFooter, PublicFrame } from './PublicFrame'
@@ -93,7 +93,7 @@ export function PublicPage() {
       ) : (
         <SharedView token={token} data={shared.data} />
       )}
-      <PublicFooter wide={shared.data && (shared.data.full_width ?? true)} />
+      <PublicFooter wide={shared.data && publicPageIsWide(shared.data.full_width)} />
     </div>
   )
 }
@@ -118,7 +118,7 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
 
   return (
     <PublicFrame
-      wide={data.full_width ?? true}
+      wide={publicPageIsWide(data.full_width)}
       nav={
         tree ? (
           <PageTree token={token} pages={data.pages} currentId={data.id} rootId={rootId} />
