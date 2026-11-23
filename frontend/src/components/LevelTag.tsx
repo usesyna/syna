@@ -52,7 +52,7 @@ export function shieldFill(rank: number): ShieldFill {
 }
 
 interface LevelTagProps {
-  level: ApiLevel
+  level: Pick<ApiLevel, 'rank' | 'name'> & Partial<Pick<ApiLevel, 'color'>>
   /** Drops the fill, for dense lists. */
   plain?: boolean
   /** Adds a chevron, for the tag inside a button that changes the level. */
@@ -68,7 +68,7 @@ interface LevelTagProps {
 export function LevelTag({ level, plain = false, chevron = false, className }: LevelTagProps) {
   const { t } = useTranslation()
   const key = defaultLevelKey(level)
-  if (key && level.color.toLowerCase() === DEFAULT_COLORS[level.rank]) {
+  if (key && (!level.color || level.color.toLowerCase() === DEFAULT_COLORS[level.rank])) {
     return <LevelBadge level={key} plain={plain} chevron={chevron} className={className} />
   }
   return (

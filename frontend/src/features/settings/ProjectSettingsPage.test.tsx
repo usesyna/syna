@@ -136,6 +136,13 @@ function renderProject(
                     target_name: 'Restricted',
                     count: 2,
                   },
+                  {
+                    source_rank: 30,
+                    source_name: 'Confidential',
+                    target_rank: 30,
+                    target_name: 'Confidential',
+                    count: 1,
+                  },
                 ]
               : [],
           people_not_in_destination:
@@ -201,7 +208,7 @@ function renderProject(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.me, {
     user: { id: 'u1', name: 'Kate Bell' },
-    workspaces: crossWorkspace ? [currentWorkspace, destinationWorkspace] : [currentWorkspace],
+    workspaces: crossWorkspace ? [destinationWorkspace, currentWorkspace] : [currentWorkspace],
   } as Me)
   const router = createMemoryRouter(
     [
@@ -257,39 +264,101 @@ describe('personal project settings', () => {
     )
     await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Move into another project' }))
-    const target = dialog.getByRole('combobox', { name: 'Destination project' })
-    const submit = dialog.getByRole('button', { name: 'Move project' })
+    const archive = await dialog.findByRole('option', { name: 'Archive' })
     expect(dialog.queryByRole('option', { name: 'Notes' })).not.toBeInTheDocument()
     expect(dialog.queryByRole('option', { name: 'Read only' })).not.toBeInTheDocument()
     expect(dialog.queryByRole('option', { name: 'Elsewhere' })).not.toBeInTheDocument()
-    expect(submit).toBeDisabled()
+    expect(dialog.queryByRole('button', { name: 'Move project' })).not.toBeInTheDocument()
 
-    await user.selectOptions(target, 'target')
+    await user.click(archive)
     expect(await dialog.findByText('1 person gains access')).toBeInTheDocument()
     expect(dialog.getByText('Editor')).toBeInTheDocument()
-    expect(dialog.getByText('2', { selector: 'li span' })).toBeInTheDocument()
-    expect(dialog.getByText(/If you restore it later, it will still be empty/)).toBeInTheDocument()
+    expect(dialog.getByText('2', { selector: 'dd' })).toBeInTheDocument()
+    expect(dialog.getByText('pages', { selector: 'dt' })).toBeInTheDocument()
+    expect(dialog.queryByText('databases', { selector: 'dt' })).not.toBeInTheDocument()
+    expect(
+      dialog.getByText(/becomes the page “Notes” in “Archive”.*trash for 30 days/),
+    ).toBeVisible()
     const name = dialog.getByRole('textbox', { name: 'Type “Notes” to confirm' })
+    const submit = dialog.getByRole('button', { name: 'Move project' })
     await user.type(name, 'notes')
     expect(submit).toBeDisabled()
     await user.clear(name)
     await user.type(name, 'Notes')
     expect(submit).toBeEnabled()
 
-    await user.selectOptions(target, 'blocked')
+    await user.click(dialog.getByRole('button', { name: 'Back' }))
+    await user.click(dialog.getByRole('option', { name: 'Blocked' }))
     await dialog.findByRole('alert')
-    expect(submit).toBeDisabled()
+    expect(dialog.getByRole('button', { name: 'Move project' })).toBeDisabled()
     expect(dialog.queryByText('1 person gains access')).not.toBeInTheDocument()
-    await user.selectOptions(target, 'target')
+    await user.click(dialog.getByRole('button', { name: 'Back' }))
+    await user.click(dialog.getByRole('option', { name: 'Archive' }))
     const confirmation = await dialog.findByRole('textbox', { name: 'Type “Notes” to confirm' })
     expect(confirmation).toHaveValue('')
     await user.type(confirmation, 'Notes')
     expect(previewTargets).toEqual(['target', 'blocked', 'target'])
-    await user.click(submit)
+    await user.click(dialog.getByRole('button', { name: 'Move project' }))
     await vi.waitFor(() =>
       expect(router.state.location.pathname).toBe('/w/personal/p/archive/pages/container'),
     )
     expect(mergeRequests).toEqual([{ target_project_id: 'target', confirm_name: 'Notes' }])
+  })
+
+  it('filters by project and workspace and selects a result with the keyboard', async () => {
+    const user = userEvent.setup()
+    const { previewTargets } = renderProject('/settings/w/personal/p/notes', {
+      merge: true,
+      crossWorkspace: true,
+    })
+    await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
+    const dialog = within(screen.getByRole('dialog'))
+    const search = dialog.getByRole('combobox', { name: 'Search projects or workspaces' })
+    expect(search).toHaveFocus()
+    await dialog.findByRole('option', { name: 'Elsewhere' })
+    expect(dialog.getAllByRole('group')[0]).toHaveAccessibleName('Personal')
+
+    await user.type(search, 'arch')
+    expect(dialog.getAllByRole('option')).toHaveLength(1)
+    expect(dialog.getByRole('option', { name: 'Archive' })).toBeVisible()
+    await user.clear(search)
+    await user.type(search, 'missing{Enter}')
+    expect(dialog.getByRole('status')).toHaveTextContent('No destinations match your search.')
+    expect(previewTargets).toEqual([])
+    await user.clear(search)
+    await user.type(search, 'STUDIO')
+    expect(dialog.queryByRole('group', { name: 'Personal' })).not.toBeInTheDocument()
+    const existing = dialog.getByRole('option', { name: 'Elsewhere' })
+    const create = dialog.getByRole('option', { name: 'New project in Studio' })
+    expect(search).toHaveAttribute('aria-activedescendant', existing.id)
+    await user.keyboard('{ArrowDown}')
+    expect(search).toHaveAttribute('aria-activedescendant', create.id)
+    await user.keyboard('{ArrowUp}')
+    expect(existing).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(dialog.getByRole('heading', { name: 'Review move' })).toHaveFocus()
+    expect(await dialog.findByText(/becomes a new project in Studio/)).toBeVisible()
+    expect(previewTargets).toEqual(['w2'])
+  })
+
+  it('returns to the destination search with its filter and clears confirmation', async () => {
+    const user = userEvent.setup()
+    const { mergeRequests } = renderProject('/settings/w/personal/p/notes', { merge: true })
+    await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.type(dialog.getByRole('combobox'), 'archive')
+    await user.keyboard('{Enter}')
+    const confirmation = await dialog.findByRole('textbox', { name: 'Type “Notes” to confirm' })
+    await user.type(confirmation, 'Notes')
+    expect(dialog.getByRole('button', { name: 'Move project' })).toBeEnabled()
+    await user.click(dialog.getByRole('button', { name: 'Back' }))
+    const search = dialog.getByRole('combobox')
+    expect(search).toHaveFocus()
+    expect(search).toHaveValue('archive')
+    await user.keyboard('{Enter}')
+    expect(await dialog.findByRole('textbox', { name: 'Type “Notes” to confirm' })).toHaveValue('')
+    expect(dialog.getByRole('button', { name: 'Move project' })).toBeDisabled()
+    expect(mergeRequests).toEqual([])
   })
 
   it('shows workspace blockers and moves into a new project', async () => {
@@ -300,22 +369,23 @@ describe('personal project settings', () => {
     })
     await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Move into another project' }))
-    const target = await dialog.findByRole('combobox', { name: 'Destination project' })
-    const submit = dialog.getByRole('button', { name: 'Move project' })
     const studio = within(dialog.getByRole('group', { name: 'Studio' }))
     const existing = await studio.findByRole('option', { name: 'Elsewhere' })
-    await user.selectOptions(target, existing)
-    expect(await dialog.findByRole('alert')).toHaveTextContent('External database')
-    expect(submit).toBeDisabled()
+    await user.click(existing)
+    const blocker = await dialog.findByRole('alert')
+    expect(within(blocker).getByRole('heading', { name: 'Move blocked' })).toBeVisible()
+    expect(blocker).toHaveTextContent('Remove relations between databases')
+    expect(blocker).toHaveTextContent('External database')
+    expect(dialog.getByRole('button', { name: 'Move project' })).toBeDisabled()
 
-    await user.selectOptions(
-      target,
-      studio.getByRole('option', { name: 'As a new project in Studio' }),
-    )
-    expect(await dialog.findByText('Internal → Restricted')).toBeInTheDocument()
-    expect(dialog.getByText(/Alex Bell/)).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'Back' }))
+    await user.click(dialog.getByRole('option', { name: 'New project in Studio' }))
+    expect(await dialog.findByText('Internal')).toBeVisible()
+    expect(dialog.getByText('Restricted')).toBeVisible()
+    expect(dialog.queryByText('Confidential')).not.toBeInTheDocument()
+    expect(dialog.getByText('Alex Bell')).toBeVisible()
     await user.type(dialog.getByRole('textbox', { name: 'Type “Notes” to confirm' }), 'Notes')
-    await user.click(submit)
+    await user.click(dialog.getByRole('button', { name: 'Move project' }))
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/w/studio/p/notes'))
     expect(mergeRequests).toEqual([{ target_workspace_id: 'w2', confirm_name: 'Notes' }])
   })
@@ -343,10 +413,7 @@ describe('personal project settings', () => {
     })
     await user.click(await screen.findByRole('button', { name: 'Sposta in un altro progetto' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Sposta in un altro progetto' }))
-    await user.selectOptions(
-      dialog.getByRole('combobox', { name: 'Progetto di destinazione' }),
-      'target',
-    )
+    await user.click(await dialog.findByRole('option', { name: 'Archive' }))
     const name = await dialog.findByRole('textbox', { name: 'Digita «General» per confermare' })
     const submit = dialog.getByRole('button', { name: 'Sposta progetto' })
     await user.type(name, 'Generale')
@@ -360,7 +427,6 @@ describe('personal project settings', () => {
     {
       language: 'en',
       title: 'Move into another project',
-      destination: 'Destination project',
       code: 'project.merge_personal_connections',
       params: { count: 2 },
       message: '2 personal connections belong to other people.',
@@ -368,7 +434,6 @@ describe('personal project settings', () => {
     {
       language: 'it',
       title: 'Sposta in un altro progetto',
-      destination: 'Progetto di destinazione',
       code: 'project.merge_personal_connections',
       params: { count: 1 },
       message: '1 connessione personale appartiene a un’altra persona.',
@@ -376,7 +441,6 @@ describe('personal project settings', () => {
     {
       language: 'en',
       title: 'Move into another project',
-      destination: 'Destination project',
       code: 'project.merge_claude_database',
       params: { kind: 'tasks', level_rank: 10 },
       message: 'Both projects have a Claude Code task database at level 10.',
@@ -384,26 +448,22 @@ describe('personal project settings', () => {
     {
       language: 'it',
       title: 'Sposta in un altro progetto',
-      destination: 'Progetto di destinazione',
       code: 'project.merge_claude_receipts',
       params: {},
       message: 'Le ricevute Claude Code corrispondenti fanno riferimento a contenuti diversi.',
     },
-  ])(
-    'shows $code in $language',
-    async ({ language, title, destination, code, params, message }) => {
-      await i18n.changeLanguage(language)
-      const user = userEvent.setup()
-      renderProject('/settings/w/personal/p/notes', {
-        merge: true,
-        mergeConflict: { detail: 'Conflict', code, params },
-      })
-      await user.click(await screen.findByRole('button', { name: title }))
-      const dialog = within(screen.getByRole('dialog', { name: title }))
-      await user.selectOptions(dialog.getByRole('combobox', { name: destination }), 'blocked')
-      expect(await dialog.findByRole('alert')).toHaveTextContent(message)
-    },
-  )
+  ])('shows $code in $language', async ({ language, title, code, params, message }) => {
+    await i18n.changeLanguage(language)
+    const user = userEvent.setup()
+    renderProject('/settings/w/personal/p/notes', {
+      merge: true,
+      mergeConflict: { detail: 'Conflict', code, params },
+    })
+    await user.click(await screen.findByRole('button', { name: title }))
+    const dialog = within(screen.getByRole('dialog', { name: title }))
+    await user.click(await dialog.findByRole('option', { name: 'Blocked' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent(message)
+  })
 
   it('opens the shared project trash dialog from General settings', async () => {
     const user = userEvent.setup()
