@@ -34,9 +34,17 @@ def _upload_limit() -> int:
     return get_settings().upload_max_mb * MB + MULTIPART_ENVELOPE
 
 
+def _mcp_body_limit() -> int:
+    """Allow one base64 file and its JSON-RPC envelope."""
+    settings = get_settings()
+    encoded_file = 4 * ((settings.upload_max_mb * MB + 2) // 3)
+    return max(settings.request_max_mb * MB, encoded_file + 64 * 1024)
+
+
 # Routes that take files or large documents, with the limit of their body in bytes;
 # every other request gets SYNA_REQUEST_MAX_MB.
 BODY_LIMITS = (
+    (mcp_server.PATH, _mcp_body_limit),
     (rf"{API_PREFIX}/projects/[^/]+/attachments", _upload_limit),
     (rf"{API_PREFIX}/conversations/[^/]+/attachments", _upload_limit),
     (rf"{API_PREFIX}/whiteboards/[^/]+/images", _upload_limit),

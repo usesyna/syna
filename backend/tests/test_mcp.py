@@ -37,6 +37,7 @@ WRITE_TOOLS = {
     "add_fact",
     "create_page",
     "update_page",
+    "upload_file",
     "set_page_icon",
     "move_page",
     "duplicate_page",
@@ -401,6 +402,11 @@ async def test_no_tool_reaches_a_privilege_path(
             "create_note": {"project_id": world.general, "text": "Check the seals"},
             "add_fact": {"project_id": world.general, "text": "Seals last a year."},
             "update_page": {"id": page_id, "markdown": "More.", "mode": "append"},
+            "upload_file": {
+                "page_id": page_id,
+                "content_base64": "UHVtcCBtYWludGVuYW5jZS4=",
+                "filename": "pump-notes.txt",
+            },
             "set_page_icon": {"id": page_id, "icon": "📄"},
             "move_page": {"id": page_id, "project_id": world.secret},
             "duplicate_page": {"id": page_id, "include_subpages": True},
@@ -468,7 +474,8 @@ async def test_no_tool_reaches_a_privilege_path(
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():
-            await call(client, name, **arguments)
+            invoke_tool = ok if name == "upload_file" else call
+            await invoke_tool(client, name, **arguments)
     assert reached == []
 
 

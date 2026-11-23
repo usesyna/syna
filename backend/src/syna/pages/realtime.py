@@ -167,6 +167,7 @@ Denied = _Denied
 # What a server-side write commits together with its change, given the transaction and
 # the version the change makes (see `RoomManager.write`).
 type Record = Callable[[AsyncSession, int], Awaitable[None]]
+type DraftChange = Callable[[AsyncSession, Doc], Awaitable[None]]
 
 
 @dataclass
@@ -959,7 +960,7 @@ class RoomManager:
     async def write(
         self,
         page_id: uuid.UUID,
-        change: Callable[[Doc], bool],
+        change: Callable[[Doc], bool] | None,
         *,
         base_version: int | None = None,
         editor_id: uuid.UUID | None = None,
@@ -969,6 +970,7 @@ class RoomManager:
         authorize: Callable[[], Awaitable[None]] | None = None,
         record: Record | None = None,
         agent_revision: service.AgentRevision | None = None,
+        draft_change: DraftChange | None = None,
     ) -> int:
         """Change the document of a page from the server while people may be editing it.
 
@@ -998,9 +1000,13 @@ class RoomManager:
 
         With ``agent_revision``, client edits wait while the write and its checkpoint
         are stored together.
+
+        Use ``draft_change`` in place of ``change`` when the edit needs to create other
+        rows in the same transaction. Only the committed document reaches the room.
         """
         async with self.open(page_id) as room, room.lock:
-            with room.pause_client_updates() if agent_revision else contextlib.nullcontext():
+            pause = agent_revision is not None or draft_change is not None
+            with room.pause_client_updates() if pause else contextlib.nullcontext():
                 # Until nothing is pending: an edit can arrive while the previous ones are stored.
                 while room.dirty:
                     await room.store()
@@ -1022,14 +1028,56 @@ class RoomManager:
                         # Keep the first title observed under the page lock across store retries.
                         title = await session.scalar(select(Page.title).where(Page.id == page_id))
                         agent_revision = replace(agent_revision, expected_title=title)
-                    if not room.apply_measured(change):
-                        return room.version
-                    room.note_editor(editor_id)
-                    room.agent_revision = agent_revision
-                    room.dirty = True
-                    with store_context():
-                        version = await room.store(session=session, record=record)
+                    if draft_change is not None:
+                        draft = document.load(room.doc.get_update())
+                        with store_context():
+                            await draft_change(session, draft)
+                            version = await self._store_draft(
+                                room, session, draft, editor_id, agent_revision, record
+                            )
+                    else:
+                        assert change is not None
+                        if not room.apply_measured(change):
+                            return room.version
+                        room.note_editor(editor_id)
+                        room.agent_revision = agent_revision
+                        room.dirty = True
+                        with store_context():
+                            version = await room.store(session=session, record=record)
         await announce_stored(page_id)
+        return version
+
+    async def _store_draft(
+        self,
+        room: Room,
+        session: AsyncSession,
+        draft: Doc,
+        editor_id: uuid.UUID | None,
+        agent_revision: service.AgentRevision | None,
+        record: Record | None,
+    ) -> int:
+        for guard in document_guards:
+            await guard(session, room.page_id, draft)
+        state = draft.get_update()
+        limit = get_settings().realtime_max_document_bytes
+        if len(state) > limit:
+            raise DocumentTooLarge(f"Document too large: the limit is {limit} bytes")
+        text, snapshot = document.derive(draft)
+        version = await service.store_content(
+            session,
+            room.page_id,
+            state=state,
+            text=text,
+            snapshot=snapshot,
+            editor_id=editor_id,
+            agent_revision=agent_revision,
+        )
+        if version is None:
+            raise PageGone(room.page_id)
+        if record is not None:
+            await record(session, version)
+        await session.commit()
+        room.apply_stored(state, version, len(state))
         return version
 
     async def update_text(

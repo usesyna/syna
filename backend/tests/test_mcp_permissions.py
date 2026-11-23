@@ -282,6 +282,7 @@ INTERNAL_TOOLS = {
     "add_fact",
     "create_page",
     "update_page",
+    "upload_file",
     "set_page_icon",
     "move_page",
     "duplicate_page",

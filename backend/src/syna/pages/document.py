@@ -648,6 +648,14 @@ def block_containers(
             yield from block_containers(child, into_living=into_living)
 
 
+def position_after(doc: Doc, block_id: str) -> tuple[XmlElement | XmlFragment, int]:
+    """Find the insertion position immediately after an editable block."""
+    for parent, index, block in block_containers(_fragment(doc)):
+        if block.attributes.get("id") == block_id:
+            return parent, index + 1
+    raise AnchorError("The block was not found in the editable page")
+
+
 def is_living_container(container: XmlElement) -> bool:
     """Whether a ``blockContainer`` is the container of a living block."""
     first = next((sub for sub in container.children if isinstance(sub, XmlElement)), None)

@@ -73,9 +73,7 @@ async def upload_attachment(
         found = await pages.lock_for_content(session, found)
         if found.page.project_id != access.project_id:
             raise ApiError(404, "page.not_found", "Page not found")
-        if found.page.audience_id is not None:
-            raise ApiError(409, "page.private_files", "Private pages cannot upload project files")
-        level_rank = max(level_rank or 0, found.page.level_rank)
+        level_rank = pages.project_attachment_level(found.page, level_rank)
     attachment = await service.create_attachment(
         session,
         access,

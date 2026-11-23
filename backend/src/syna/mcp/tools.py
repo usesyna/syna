@@ -49,7 +49,14 @@ from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.markdown import mark_inserted_answer, take_inserted_answer
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent
-from syna.pages.realtime import DocumentTooLarge, PageGone, RoomManager, VersionConflict, rooms
+from syna.pages.realtime import (
+    DocumentTooLarge,
+    DraftChange,
+    PageGone,
+    RoomManager,
+    VersionConflict,
+    rooms,
+)
 from syna.pages.template_catalog import Language
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
@@ -519,7 +526,7 @@ async def _room_write(
     call: Call,
     manager: RoomManager,
     target_id: uuid.UUID,
-    change: Callable[[Doc], bool],
+    change: Callable[[Doc], bool] | None,
     *,
     workspace_id: uuid.UUID,
     target_type: str,
@@ -529,6 +536,8 @@ async def _room_write(
     agent_revision: pages.AgentRevision | None = None,
     capture_result: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
     has_inserted_answer: bool = False,
+    draft_change: DraftChange | None = None,
+    committed_result: Callable[[], Outcome] | None = None,
 ) -> tuple[int, bool]:
     """Change a page or a board through its room; returns the version and whether it changed.
 
@@ -540,7 +549,8 @@ async def _room_write(
     whatever comes after: by id and version only, when what follows fails, since the
     target may be out of reach by then (``syna.mcp.server``). ``metadata`` gives what the
     entry records, once the change is made. ``capture_result`` reads response data in
-    the same transaction as the write.
+    the same transaction as the write. ``committed_result`` can supply a fallback
+    containing only identifiers when a write creates more than one object.
     """
     recorded: list[bool] = []
 
@@ -566,7 +576,9 @@ async def _room_write(
             # failing there does not undo the change either.
             label = target_type.replace("_", " ")
             call.committed.append(
-                Outcome(
+                committed_result()
+                if committed_result is not None
+                else Outcome(
                     {target_type: {"id": str(target_id), "version": version}},
                     f"Changed the {label} {target_id} (now version {version}); "
                     "nothing else of this call was applied.",
@@ -583,6 +595,7 @@ async def _room_write(
         authorize=lambda: still_authorized(call, writes=True),
         record=record,
         agent_revision=agent_revision,
+        draft_change=draft_change,
     )
     return version, bool(recorded)
 

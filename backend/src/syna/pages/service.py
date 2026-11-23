@@ -530,6 +530,13 @@ async def lock_for_content(session: AsyncSession, found: PageAccess) -> PageAcce
     return fresh
 
 
+def project_attachment_level(page: Page, level_rank: int | None) -> int:
+    """Project files may be attached at the page's level or higher."""
+    if page.audience_id is not None:
+        raise ApiError(409, "page.private_files", "Private pages cannot upload project files")
+    return max(level_rank or 0, page.level_rank)
+
+
 async def _full_clearance(session: AsyncSession, found: PageAccess) -> bool:
     highest = await session.scalar(
         select(func.max(ConfidentialityLevel.rank)).where(
@@ -947,8 +954,7 @@ async def set_cover_image(
     page = found.page
     if page.kind is not PageKind.DOC:
         raise _conflict("Only a doc page has a cover")
-    if page.audience_id is not None:
-        raise ApiError(409, "page.private_files", "Private pages cannot upload project files")
+    level_rank = project_attachment_level(page, None)
     kind = storage.safe_content_type(content_type)
     if kind not in INLINE_TYPES:
         raise ApiError(
@@ -962,7 +968,7 @@ async def set_cover_image(
         upload,
         file_name=file_name,
         content_type=kind,
-        level_rank=page.level_rank,
+        level_rank=level_rank,
     )
     before = _cover_kind(page)
     await _drop_cover_image(session, page)

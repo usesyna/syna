@@ -24,6 +24,7 @@ from syna.memory.models import MemoryItem
 from syna.permissions import Principal, Role
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
+from syna.storage.download import INLINE_TYPES
 from syna.storage.models import Attachment
 
 MAX_FILES_PER_UPLOAD = 20
@@ -56,6 +57,7 @@ async def upload_files(
     *,
     level_rank: int | None = None,
     client_name: str | None = None,
+    use_mime_hint: bool = False,
 ) -> list[StoredFile]:
     """Store each upload as a memory item with its attachment and queue its extraction.
 
@@ -85,6 +87,10 @@ async def upload_files(
         head = await upload.read(_HEAD_SIZE)
         await upload.seek(0)
         file_type, content_type = detect(head, name)
+        if use_mime_hint and content_type == storage.DEFAULT_CONTENT_TYPE:
+            hint = storage.safe_content_type(upload.content_type)
+            if hint not in INLINE_TYPES:
+                content_type = hint
         item = await memory.create_file_item(
             session,
             principal,
