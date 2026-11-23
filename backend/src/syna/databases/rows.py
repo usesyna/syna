@@ -514,21 +514,36 @@ async def _position(
     """A position before a row, after a row, or last."""
     all_rows = DatabaseRow.id.in_(_rows_of(database_id))
     others = all_rows if moving is None else all_rows & (DatabaseRow.id != moving)
-    physical_anchor = None
+    if saved_anchors is not None or before_id is not None or after_id is not None:
+        await _fill_positions(session, database_id)
     if saved_anchors is not None:
-        saved_before, _ = saved_anchors
-        physical_anchor = await session.scalar(
-            select(DatabaseRow.id)
-            .where(others, DatabaseRow.id.in_(saved_anchors))
-            .order_by((DatabaseRow.id == saved_before).desc())
-            .limit(1)
+        saved_before, saved_after = saved_anchors
+        positions = dict(
+            (
+                await session.execute(
+                    select(DatabaseRow.id, DatabaseRow.position).where(
+                        others, DatabaseRow.id.in_(saved_anchors)
+                    )
+                )
+            ).all()
         )
-        if physical_anchor is not None:
-            before_id, after_id = (
-                (physical_anchor, None)
-                if physical_anchor == saved_before
-                else (None, physical_anchor)
-            )
+        upper, lower = positions.get(saved_before), positions.get(saved_after)
+        if (
+            (saved_before != NO_ANCHOR and upper is None)
+            or (saved_after != NO_ANCHOR and lower is None)
+            or (upper is not None and lower is not None and lower >= upper)
+        ):
+            raise change_history.changed()
+        # Check the full gap, including hidden and trashed rows and ties at its bounds.
+        gap = select(DatabaseRow.id).where(others, DatabaseRow.id.not_in(saved_anchors))
+        if lower is not None:
+            gap = gap.where(DatabaseRow.position >= lower)
+        if upper is not None:
+            gap = gap.where(DatabaseRow.position <= upper)
+        if await session.scalar(select(gap.exists())):
+            raise change_history.changed()
+        before_id = saved_before if upper is not None else None
+        after_id = saved_after if lower is not None else None
     if before_id is None and after_id is None:
         highest = await session.scalar(
             select(func.max(DatabaseRow.position)).where(
@@ -538,13 +553,12 @@ async def _position(
         if position_hint is not None and (highest is None or position_hint > highest):
             return position_hint
         return (highest or 0) + 1
-    await _fill_positions(session, database_id)
     for attempt in range(2):
         anchor_query = select(DatabaseRow.position).where(
             others, DatabaseRow.id == (before_id or after_id)
         )
         # Only a verified receipt can supply an anchor outside the caller's scope.
-        if physical_anchor is None:
+        if saved_anchors is None:
             anchor_query = anchor_query.join(Page, Page.id == DatabaseRow.id).where(
                 reader.can_read(Page.project_id, Page.level_rank, Page.audience_id)
             )
@@ -1030,6 +1044,7 @@ async def move_row(
     if found.id in (before_id, after_id):
         raise invalid("A row cannot be placed next to itself")
     await _relock(session, found.page_access, "Row")
+    await load_database(session, found.database_id, for_update=True)
     row = await _lock_row(session, found.id)
     position = await _position(
         session,

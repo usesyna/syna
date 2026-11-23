@@ -1614,3 +1614,58 @@ async def test_board_placement_ignores_a_hidden_cards_trash_state(world: World) 
     restored = await world.owner.client.post(f"{hidden_url}/restore")
     assert restored.status_code == 200, restored.text
     assert await titles(world.owner, database) == ["Left", "Card", "Hidden", "Right"]
+
+
+async def test_board_undo_refuses_a_moved_hidden_neighbour(world: World) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    prop = (await add_property(actor, database, "Column", "text"))["id"]
+    left = await create_row(actor, database, "Left")
+    card = await create_row(actor, database, "Card", values={prop: "old"})
+    hidden = await create_row(world.owner, database, "Hidden", level_rank=20)
+    right = await create_row(actor, database, "Right")
+    end = await create_row(actor, database, "End")
+    assert await titles(world.owner, database) == ["Left", "Card", "Hidden", "Right", "End"]
+
+    async def place(row, value, *, token=None, **placement):
+        return await actor.client.post(
+            f"/databases/{database['id']}/rows/spreadsheet",
+            json={
+                "remember": True,
+                "undo_tokens": {row["id"]: token} if token else None,
+                "cells": [
+                    {
+                        "row_id": row["id"],
+                        "property_id": prop,
+                        "expected_version": row["version"],
+                        "expected_value": row["values"][prop],
+                        "value": value,
+                    }
+                ],
+                "placement": {"row_id": row["id"], **placement},
+            },
+        )
+
+    moved = await place(card, "new", after_id=end["id"])
+    assert moved.status_code == 200, moved.text
+    result = moved.json()
+    [updated] = result["updated"]
+    anchors = updated["previous_placement"]
+    assert anchors == {"after_id": left["id"], "before_id": right["id"]}
+
+    moved_hidden = await world.owner.client.post(
+        f"/database-rows/{hidden['id']}/move", json={"before_id": end["id"]}
+    )
+    assert moved_hidden.status_code == 200, moved_hidden.text
+
+    refused = await place(
+        updated["row"],
+        "old",
+        token=result["undo_tokens"][card["id"]],
+        position_hint=updated["previous"]["position"],
+        **anchors,
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == change_history.MESSAGE
+    assert await titles(world.owner, database) == ["Left", "Right", "Hidden", "End", "Card"]
+    assert (await get_row(actor, card))["values"][prop] == "new"
