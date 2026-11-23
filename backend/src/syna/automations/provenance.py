@@ -51,6 +51,7 @@ SCOPE_EVENTS = (
     "page.trash",
     "page.purge",
     "project.change_visibility",
+    "project.merged_into",
     "project.purge",
 )
 
@@ -216,6 +217,8 @@ async def recheck_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> N
 
 
 async def on_scope_change(session: AsyncSession, event: events.Event) -> None:
+    if event.action == "page.move" and session.info.get("project_merge"):
+        return
     if event.workspace_id is not None:
         await recheck_workspace(session, event.workspace_id)
 

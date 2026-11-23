@@ -528,6 +528,30 @@ async def _retarget(
     await _emit(session, "retarget", connection, **metadata)
 
 
+async def move_project_connections(
+    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID
+) -> None:
+    """Move feeds with their existing items, and restart any sync using the old target."""
+    connections = await session.scalars(
+        select(Connection)
+        .where(Connection.project_id == source_id)
+        .order_by(Connection.id)
+        # A worker may already hold the connection and be waiting for the workspace.
+        .with_for_update(key_share=True, nowait=True)
+        .execution_options(populate_existing=True)
+    )
+    for connection in connections:
+        connection.project_id = target_id
+        was_running = engine.release_lease(connection)
+        if (
+            connection.state is ConnectionState.ACTIVE
+            and not await engine.pause_if_owner_lost(session, connection)
+            and was_running
+        ):
+            await _schedule_now(session, connection, RunTrigger.MANUAL)
+    await session.flush()
+
+
 # --- Audience preview -------------------------------------------------------
 
 

@@ -388,7 +388,13 @@ export function WorkspaceTrashLink() {
   )
 }
 
-export function ProjectTrashSection({ project }: { project: Project }) {
+export function ProjectTrashSection({
+  project,
+  children,
+}: {
+  project: Project
+  children: ReactNode
+}) {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const [open, setOpen] = useState(false)
@@ -402,10 +408,13 @@ export function ProjectTrashSection({ project }: { project: Project }) {
       </h2>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-fg-muted">{t('trash.projectExplanation')}</p>
-        <Button ref={trigger} onClick={() => setOpen(true)}>
-          <Trash2 aria-hidden />
-          {t('trash.deleteProject')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {children}
+          <Button ref={trigger} onClick={() => setOpen(true)}>
+            <Trash2 aria-hidden />
+            {t('trash.deleteProject')}
+          </Button>
+        </div>
       </div>
       {open ? (
         <ProjectTrashDialog

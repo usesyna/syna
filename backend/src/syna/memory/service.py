@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -110,7 +111,9 @@ _FACT_TEXT_FIELDS = frozenset({"title", "body"})
 _IMPORT_VERBS = frozenset({"create", "update", "trash", "restore", "purge"})
 
 
-async def _emit(session: AsyncSession, verb: str, item: MemoryItem, **metadata: Any) -> None:
+async def _emit(
+    session: AsyncSession, verb: str, item: MemoryItem, *, audit: bool = True, **metadata: Any
+) -> None:
     """Announce a change to an item. The metadata never carries content.
 
     What a connection imports, updates and removes outside a request (a sync, a
@@ -132,9 +135,12 @@ async def _emit(session: AsyncSession, verb: str, item: MemoryItem, **metadata: 
             "audience_id": item.audience_id,
             **metadata,
         },
-        audit=item.connection_id is None
-        or verb not in _IMPORT_VERBS
-        or events.request_context().user_id is not None,
+        audit=audit
+        and (
+            item.connection_id is None
+            or verb not in _IMPORT_VERBS
+            or events.request_context().user_id is not None
+        ),
     )
 
 
@@ -143,6 +149,15 @@ async def _project(session: AsyncSession, project_id: uuid.UUID) -> Project:
     if project is None:
         raise ItemNotFound("Project not found")
     return project
+
+
+async def _project_for_write(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> ProjectAccess:
+    access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    if not await permissions.lock_active_tenancy(session, access.workspace_id, project_id):
+        raise ItemNotFound("Project not found")
+    return access
 
 
 async def _user_name(session: AsyncSession, user_id: uuid.UUID | None) -> str | None:
@@ -827,7 +842,7 @@ async def ingest(
     writer: repeating it updates the item they ingested before, whose level is
     left as it is.
     """
-    access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    access = await _project_for_write(session, principal, project_id)
     project = await _project(session, project_id)
     match = (
         MemoryItem.kind == MemoryKind.SOURCE,
@@ -883,7 +898,7 @@ async def create_note(
 
     ``source_type`` says how it was written: ``manual`` by hand, ``mcp`` by an agent.
     """
-    access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    access = await _project_for_write(session, principal, project_id)
     project = await _project(session, project_id)
     note = MemoryItem(
         kind=MemoryKind.SOURCE,
@@ -1132,7 +1147,21 @@ async def create_fact(
     """
     if principal is None and origin is FactOrigin.MANUAL:
         raise ValueError("A manual fact needs the principal who wrote it")
-    evidence = await _load_evidence(session, principal, set(evidence_ids))
+    ids = set(evidence_ids)
+    if principal is not None:
+        # Lock the tenancy before the evidence so a fact cannot be added to the
+        # source while its memory and the evidence edges are moving.
+        locked_project = project_id
+        if locked_project is None and ids:
+            locked_project = await session.scalar(
+                readable_items(principal)
+                .with_only_columns(MemoryItem.project_id)
+                .where(MemoryItem.id.in_(ids))
+                .limit(1)
+            )
+        if locked_project is not None:
+            await _project_for_write(session, principal, locked_project)
+    evidence = await _load_evidence(session, principal, ids)
     projects = {item.project_id for item in evidence}
     if len(projects) > 1:
         raise RuleViolation("The evidence of a fact must belong to one project")
@@ -1604,6 +1633,35 @@ async def set_audience(
 
 
 # --- Page mirrors -----------------------------------------------------------
+
+
+async def move_project_items(
+    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """Move all mirrors, facts, sources, and their evidence edges in one SQL statement."""
+    evidence = (
+        update(FactEvidence)
+        .where(FactEvidence.project_id == source_id)
+        .values(project_id=target_id)
+        .cte("moved_evidence")
+    )
+    return list(
+        await session.scalars(
+            update(MemoryItem)
+            .where(MemoryItem.project_id == source_id)
+            .values(project_id=target_id, updated_at=MemoryItem.updated_at)
+            .add_cte(evidence)
+            .returning(MemoryItem.id)
+        )
+    )
+
+
+async def publish_project_move(
+    session: AsyncSession, item_ids: list[uuid.UUID], source_id: uuid.UUID
+) -> None:
+    for batch in batched(item_ids, 1000):
+        for item in await session.scalars(select(MemoryItem).where(MemoryItem.id.in_(batch))):
+            await _emit(session, "move", item, audit=False, from_project_id=source_id)
 
 
 async def _find_page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem | None:

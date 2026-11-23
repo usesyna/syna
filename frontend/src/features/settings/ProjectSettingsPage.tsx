@@ -47,6 +47,7 @@ import { ExportSection } from '@/features/exports/ExportSection'
 import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { settingsKeys, useAccess, useProjectMembers } from './api'
 import type { ProjectMember } from './api'
+import { ProjectMergeAction } from './ProjectMergeDialog'
 import { ProjectTrashSection } from './trash/DeleteTenancy'
 
 type Visibility = Schemas['ProjectVisibility']
@@ -101,7 +102,9 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
   return (
     <>
       <SettingsForm key={project.id} project={project} />
-      {isAdminRole(workspace.role) && <DefaultProjectSection key={project.id} project={project} />}
+      {isAdminRole(workspace.role) && (
+        <DefaultProjectSection key={`default-${project.id}`} project={project} />
+      )}
       <ProjectPageDisplay workspace={workspace} project={project} editable />
       {personal ? (
         <div className="mt-6 flex flex-wrap gap-2">
@@ -120,7 +123,9 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
         <ProjectMembers project={project} />
       )}
       <ExportSection workspaceId={project.workspace_id} project={project} />
-      <ProjectTrashSection key={`trash-${project.id}`} project={project} />
+      <ProjectTrashSection key={`trash-${project.id}`} project={project}>
+        <ProjectMergeAction project={project} />
+      </ProjectTrashSection>
     </>
   )
 }

@@ -399,21 +399,23 @@ async def create_whiteboard(
     """
     floor = None
     position = 0
+    await pages.lock_tree(session, access.project_id)
     if parent_page_id is not None:
         if principal is None:
             raise ValueError("A whiteboard is put under a page on behalf of someone")
-        await pages.lock_tree(session, access.project_id)
         parent = await _parent_page(session, principal, parent_page_id, access.project_id)
         floor = parent.level_rank
         position = await pages.next_position(session, access.project_id, parent.id)
-    if level_rank is None:
-        level_rank = (
-            floor
-            if floor is not None
-            else await session.scalar(
-                select(Project.default_level_rank).where(Project.id == access.project_id)
+    else:
+        default = await session.scalar(
+            select(Project.default_level_rank).where(
+                Project.id == access.project_id, permissions.active_project(Project.id)
             )
         )
+        if default is None:
+            raise ApiError(404, "project.not_found", "Project not found")
+    if level_rank is None:
+        level_rank = floor if floor is not None else default
     else:
         if floor is not None and level_rank < floor:
             raise _below_parent()
@@ -521,6 +523,7 @@ async def move_whiteboard(
     dry_run: bool = False,
     confirm_widening: bool = False,
     history: MoveHistory | None = None,
+    include_trashed: bool = False,
 ) -> tuple[bool, ContentMoveChange | None]:
     """Move a whiteboard under a page or to the top level, in its project or another one
     of the same workspace; returns whether who reads it changed, and who gains access.
@@ -546,7 +549,7 @@ async def move_whiteboard(
     await pages.lock_tree(session, source_project, target_project)
     if history is not None:
         await permissions.lock_membership(session, principal, found.whiteboard.workspace_id)
-    found = await _fresh(session, found)
+    found = await _fresh(session, found, in_trash=None if include_trashed else False)
     board = found.whiteboard
     if board.project_id != source_project:
         raise _conflict("The whiteboard was moved in the meantime: try again")
@@ -601,8 +604,11 @@ async def move_whiteboard(
         board.position = 0
     await session.flush()
     if parent is not None:
-        await pages.place(session, target_project, parent.id, board.id, before_id)
-        await session.refresh(board, ["position"])
+        if board.trashed_at is not None or (include_trashed and before_id is None):
+            board.position = await pages.next_position(session, target_project, parent.id)
+        else:
+            await pages.place(session, target_project, parent.id, board.id, before_id)
+            await session.refresh(board, ["position"])
     widened = target_project != origin["project_id"] or level != old_level
     if widened:
         await storage.align_attachments(
@@ -611,7 +617,8 @@ async def move_whiteboard(
             project_id=target_project,
             level_rank=level,
         )
-        await _mirror(session, board, await _text(session, board))
+        if board.trashed_at is None:
+            await _mirror(session, board, await _text(session, board))
     if origin != {"project_id": target_project, "parent_page_id": parent_page_id}:
         await events.emit(
             session,

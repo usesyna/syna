@@ -123,6 +123,7 @@
     "project_change_visibility": "Project visibility changed",
     "project_change_default_level": "Project default level changed",
     "project_make_default": "Workspace default project changed",
+    "project_merged_into": "Project moved into another project",
     "project_change_fact_review_mode": "Fact review changed",
     "project_member_add": "Added to a project",
     "project_member_change_role": "Project role changed",

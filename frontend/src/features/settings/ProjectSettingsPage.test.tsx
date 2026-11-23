@@ -43,25 +43,81 @@ function renderProject(
     workspaceRole = workspace.role,
     projectRole = project.role,
     defaultOptions = null,
+    merge = false,
+    projectName = project.name,
   }: {
     workspaceRole?: Workspace['role']
     projectRole?: Project['role']
     defaultOptions?: Schemas['TrashSummary']['default_project_options']
+    merge?: boolean
+    projectName?: string
   } = {},
 ) {
   const currentWorkspace = { ...workspace, role: workspaceRole }
-  let saved = { ...project, role: projectRole, is_default: defaultOptions !== null }
+  let saved = {
+    ...project,
+    name: projectName,
+    role: projectRole,
+    is_default: defaultOptions !== null,
+  }
   const requests: string[] = []
   const updates: Partial<Project>[] = []
   const trashRequests: Schemas['TrashConfirmation'][] = []
+  const mergeRequests: Schemas['ProjectMergeInput'][] = []
+  const previewTargets: (string | null)[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const request = input as Request
-      const { pathname } = new URL(request.url)
+      const { pathname, searchParams } = new URL(request.url)
       requests.push(pathname)
       let body: unknown = []
-      if (pathname.endsWith('/projects')) body = [saved]
+      if (pathname.endsWith('/projects')) {
+        body = [
+          saved,
+          ...(merge
+            ? [
+                { ...project, id: 'target', slug: 'archive', name: 'Archive' },
+                { ...project, id: 'blocked', name: 'Blocked' },
+                { ...project, id: 'viewer', name: 'Read only', role: 'viewer' },
+                { ...project, id: 'elsewhere', name: 'Elsewhere', workspace_id: 'w2' },
+              ]
+            : []),
+        ]
+      }
+      if (pathname.endsWith('/projects/p1/merge-into/preview')) {
+        const destination = searchParams.get('target_project_id')
+        previewTargets.push(destination)
+        if (destination === 'blocked') {
+          return Response.json(
+            {
+              detail: 'Private pages stay in their project',
+              code: 'page.private_move',
+              params: {},
+            },
+            { status: 409 },
+          )
+        }
+        body = {
+          source_name: saved.name,
+          counts: {
+            pages: 2,
+            databases: 0,
+            whiteboards: 1,
+            memory_items: 0,
+            connections: 0,
+            automations: 0,
+            forms: 0,
+            sites: 0,
+          },
+          gained_total: 1,
+          gained_access: [{ role: 'editor', clearance_rank: 10, count: 1 }],
+        } satisfies Schemas['ProjectMergePreview']
+      }
+      if (pathname.endsWith('/projects/p1/merge-into') && request.method === 'POST') {
+        mergeRequests.push((await request.json()) as Schemas['ProjectMergeInput'])
+        body = { container_page_id: 'container', target_project_id: 'target' }
+      }
       if (pathname.endsWith('/levels')) {
         body = [
           { id: 'l1', name: 'Internal', rank: 10 },
@@ -120,6 +176,7 @@ function renderProject(
       },
       { path: '/settings/trash', element: null },
       { path: '/w/:ws/p/:project', element: <ProjectLayout /> },
+      { path: '/w/:ws/p/:project/pages/:pageId', element: null },
     ],
     { initialEntries: [path] },
   )
@@ -138,7 +195,7 @@ function renderProject(
       </ShellPageContext.Provider>
     </QueryClientProvider>,
   )
-  return { requests, updates, trashRequests }
+  return { requests, updates, trashRequests, previewTargets, mergeRequests, router }
 }
 
 describe('personal project settings', () => {
@@ -148,6 +205,74 @@ describe('personal project settings', () => {
     await i18n.changeLanguage('en')
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it('previews eligible destinations and requires the exact project name before moving', async () => {
+    const user = userEvent.setup()
+    const { previewTargets, mergeRequests, router } = renderProject(
+      '/settings/w/personal/p/notes',
+      {
+        merge: true,
+      },
+    )
+    await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Move into another project' }))
+    const target = dialog.getByRole('combobox', { name: 'Destination project' })
+    const submit = dialog.getByRole('button', { name: 'Move project' })
+    expect(dialog.queryByRole('option', { name: 'Notes' })).not.toBeInTheDocument()
+    expect(dialog.queryByRole('option', { name: 'Read only' })).not.toBeInTheDocument()
+    expect(dialog.queryByRole('option', { name: 'Elsewhere' })).not.toBeInTheDocument()
+    expect(submit).toBeDisabled()
+
+    await user.selectOptions(target, 'target')
+    expect(await dialog.findByText('1 person gains access')).toBeInTheDocument()
+    expect(dialog.getByText('Editor')).toBeInTheDocument()
+    expect(dialog.getByText('2', { selector: 'li span' })).toBeInTheDocument()
+    expect(dialog.getByText(/If you restore it later, it will still be empty/)).toBeInTheDocument()
+    const name = dialog.getByRole('textbox', { name: 'Type “Notes” to confirm' })
+    await user.type(name, 'notes')
+    expect(submit).toBeDisabled()
+    await user.clear(name)
+    await user.type(name, 'Notes')
+    expect(submit).toBeEnabled()
+
+    await user.selectOptions(target, 'blocked')
+    await dialog.findByRole('alert')
+    expect(submit).toBeDisabled()
+    expect(dialog.queryByText('1 person gains access')).not.toBeInTheDocument()
+    await user.selectOptions(target, 'target')
+    const confirmation = await dialog.findByRole('textbox', { name: 'Type “Notes” to confirm' })
+    expect(confirmation).toHaveValue('')
+    await user.type(confirmation, 'Notes')
+    expect(previewTargets).toEqual(['target', 'blocked', 'target'])
+    await user.click(submit)
+    await vi.waitFor(() =>
+      expect(router.state.location.pathname).toBe('/w/personal/p/archive/pages/container'),
+    )
+    expect(mergeRequests).toEqual([{ target_project_id: 'target', confirm_name: 'Notes' }])
+  })
+
+  it('uses the stored name for confirmation when the default project name is translated', async () => {
+    await i18n.changeLanguage('it')
+    const user = userEvent.setup()
+    renderProject('/settings/w/personal/p/notes', {
+      merge: true,
+      defaultOptions: [],
+      projectName: 'General',
+    })
+    await user.click(await screen.findByRole('button', { name: 'Sposta in un altro progetto' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Sposta in un altro progetto' }))
+    await user.selectOptions(
+      dialog.getByRole('combobox', { name: 'Progetto di destinazione' }),
+      'target',
+    )
+    const name = await dialog.findByRole('textbox', { name: 'Digita «General» per confermare' })
+    const submit = dialog.getByRole('button', { name: 'Sposta progetto' })
+    await user.type(name, 'Generale')
+    expect(submit).toBeDisabled()
+    await user.clear(name)
+    await user.type(name, 'General')
+    expect(submit).toBeEnabled()
+  })
 
   it('opens the shared project trash dialog from General settings', async () => {
     const user = userEvent.setup()

@@ -9,8 +9,8 @@ import re
 import secrets
 import unicodedata
 import uuid
-from collections import Counter
-from collections.abc import Collection
+from collections import Counter, defaultdict
+from collections.abc import Collection, Mapping
 
 from fastapi import status
 from sqlalchemy import ColumnElement, Select, delete, func, or_, select, update
@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from syna import events, permissions
+from syna.audiences.models import AudienceMember
 from syna.auth.models import PersonalAccessToken, User
 from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
@@ -828,6 +829,8 @@ async def move_change(
     target_id: uuid.UUID,
     level_ranks: Collection[int],
     items: int,
+    *,
+    audience_levels: Mapping[uuid.UUID, Collection[int]] | None = None,
 ) -> ContentMoveChange:
     """Who would read content at ``level_ranks`` once moved from ``source_id`` to
     ``target_id`` and does not read it now, counted by role and clearance."""
@@ -843,12 +846,26 @@ async def move_change(
         )
     ).all()
     before = {row.user_id: row.clearance_rank for row in rows if row.project_id == source_id}
+    restricted_levels: dict[uuid.UUID, set[int]] = defaultdict(set)
+    if audience_levels:
+        memberships = await session.execute(
+            select(AudienceMember.user_id, AudienceMember.audience_id).where(
+                AudienceMember.workspace_id == workspace_id,
+                AudienceMember.audience_id.in_(audience_levels),
+            )
+        )
+        for user_id, audience_id in memberships:
+            restricted_levels[user_id].update(audience_levels[audience_id])
     gained: Counter[tuple[Role, int]] = Counter()
     for row in rows:
         if row.project_id != target_id or source_id == target_id:
             continue
         floor = before.get(row.user_id, -1)
-        if any(floor < rank <= row.clearance_rank for rank in level_ranks):
+        if any(
+            floor < rank <= row.clearance_rank
+            for ranks in (level_ranks, restricted_levels.get(row.user_id, ()))
+            for rank in ranks
+        ):
             gained[(row.role, row.clearance_rank)] += 1
     visibility = dict(
         (

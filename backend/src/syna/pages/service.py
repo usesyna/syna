@@ -641,6 +641,18 @@ async def _has_outside_children(
     )
 
 
+def _private_move() -> ApiError:
+    return ApiError(409, "page.private_move", "Private pages stay in their project")
+
+
+async def ensure_project_tree_movable(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """Reject a whole-project move if any private branch would stay behind."""
+    if await session.scalar(
+        select(exists().where(Page.project_id == project_id, Page.audience_id.is_not(None)))
+    ):
+        raise _private_move()
+
+
 def _with_boards(payload: dict[str, Any], whiteboard_ids: list[uuid.UUID]) -> dict[str, Any]:
     """An event payload, with the whiteboards the change carried along when there are any."""
     return {**payload, "whiteboard_ids": whiteboard_ids} if whiteboard_ids else payload
@@ -794,8 +806,12 @@ async def create_pages(
             raise _conflict("A row is created in its database")
         floor = None
         default = await session.scalar(
-            select(Project.default_level_rank).where(Project.id == access.project_id)
+            select(Project.default_level_rank).where(
+                Project.id == access.project_id, permissions.active_project(Project.id)
+            )
         )
+        if default is None:
+            raise ApiError(404, "project.not_found", "Project not found")
     else:
         parent = await _get_in_project(session, principal, parent_id, access.project_id, "Parent")
         if (kind is PageKind.ROW) != (parent.kind is PageKind.DATABASE):
@@ -1145,6 +1161,7 @@ async def move_page(
     dry_run: bool = False,
     confirm_widening: bool = False,
     history: MoveHistory | None = None,
+    whole_tree: bool = False,
 ) -> tuple[list[uuid.UUID], ContentMoveChange | None]:
     """Move a page with its subtree, or reorder it among its siblings.
 
@@ -1169,7 +1186,7 @@ async def move_page(
         session,
         found,
         Role.EDITOR,
-        in_trash=False,
+        in_trash=None if whole_tree else False,
         project_ids=(target_project,),
         lock_grants=history is not None,
     )
@@ -1214,7 +1231,7 @@ async def move_page(
     change = None
     if target_project != page.project_id:
         if page.audience_id is not None:
-            raise ApiError(409, "page.private_move", "Private pages stay in their project")
+            raise _private_move()
         # A whole-tree move requires authority at every possible level, even on an
         # empty page. Independently private branches always stay in the old project.
         if not await _full_clearance(session, found):
@@ -1222,8 +1239,10 @@ async def move_page(
                 403, "page.move_clearance", "Moving a project tree requires full clearance"
             )
         moving, moving_boards = await _editable_branch(session, found)
-        if receipt is not None and await _has_outside_children(session, moving, moving_boards):
-            raise move_history_changed()
+        if (whole_tree or receipt is not None) and await _has_outside_children(
+            session, moving, moving_boards
+        ):
+            raise _tree_forbidden() if whole_tree else move_history_changed()
         floor = parent.level_rank if parent is not None else 0
         levels = []
         for model, ids in [(Page, moving), (Whiteboard, moving_boards)]:
@@ -1253,7 +1272,8 @@ async def move_page(
     if target_project != page.project_id:
         # The whiteboards under the subtree follow through their foreign key.
         boards_moved = moving_boards
-        await _detach_outside(session, page, moving, moving_boards)
+        if not whole_tree:
+            await _detach_outside(session, page, moving, moving_boards)
         # Detached first: at every statement a child is in the project of its parent.
         page.parent_id = None
         await session.flush()
@@ -1277,7 +1297,10 @@ async def move_page(
         await _detach_outside(session, page, ids, boards, below=parent.level_rank)
     page.parent_id = parent_id
     await session.flush()
-    await _place(session, page, before_id)
+    if page.trashed_at is not None or (whole_tree and before_id is None):
+        page.position = await _next_position(session, target_project, parent_id)
+    else:
+        await _place(session, page, before_id)
 
     old_level = page.level_rank
     raised: list[uuid.UUID] = []

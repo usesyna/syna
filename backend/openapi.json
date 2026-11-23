@@ -24410,6 +24410,125 @@
         "title": "ProjectMemberUpdate",
         "type": "object"
       },
+      "ProjectMergeCounts": {
+        "properties": {
+          "automations": {
+            "title": "Automations",
+            "type": "integer"
+          },
+          "connections": {
+            "title": "Connections",
+            "type": "integer"
+          },
+          "databases": {
+            "title": "Databases",
+            "type": "integer"
+          },
+          "forms": {
+            "title": "Forms",
+            "type": "integer"
+          },
+          "memory_items": {
+            "title": "Memory Items",
+            "type": "integer"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "sites": {
+            "title": "Sites",
+            "type": "integer"
+          },
+          "whiteboards": {
+            "title": "Whiteboards",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pages",
+          "databases",
+          "whiteboards",
+          "memory_items",
+          "connections",
+          "automations",
+          "forms",
+          "sites"
+        ],
+        "title": "ProjectMergeCounts",
+        "type": "object"
+      },
+      "ProjectMergeInput": {
+        "properties": {
+          "confirm_name": {
+            "maxLength": 120,
+            "title": "Confirm Name",
+            "type": "string"
+          },
+          "target_project_id": {
+            "format": "uuid",
+            "title": "Target Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_project_id",
+          "confirm_name"
+        ],
+        "title": "ProjectMergeInput",
+        "type": "object"
+      },
+      "ProjectMergePreview": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ProjectMergeCounts"
+          },
+          "gained_access": {
+            "items": {
+              "$ref": "#/components/schemas/AudienceGain"
+            },
+            "title": "Gained Access",
+            "type": "array"
+          },
+          "gained_total": {
+            "title": "Gained Total",
+            "type": "integer"
+          },
+          "source_name": {
+            "description": "The exact project name required to confirm the move.",
+            "title": "Source Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_name",
+          "counts",
+          "gained_total",
+          "gained_access"
+        ],
+        "title": "ProjectMergePreview",
+        "type": "object"
+      },
+      "ProjectMerged": {
+        "properties": {
+          "container_page_id": {
+            "format": "uuid",
+            "title": "Container Page Id",
+            "type": "string"
+          },
+          "target_project_id": {
+            "format": "uuid",
+            "title": "Target Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "container_page_id",
+          "target_project_id"
+        ],
+        "title": "ProjectMerged",
+        "type": "object"
+      },
       "ProjectOut": {
         "properties": {
           "default_level_rank": {
@@ -70222,6 +70341,210 @@
           }
         ],
         "summary": "Update Project Member",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/merge-into": {
+      "post": {
+        "description": "Move the project into a new page and place the empty project in the trash.",
+        "operationId": "merge_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectMergeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMerged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Merge Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/merge-into/preview": {
+      "get": {
+        "description": "Preview the readable, active content and the access gained in the destination.",
+        "operationId": "preview_project_merge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Target Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMergePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Project Merge",
         "tags": [
           "projects"
         ]

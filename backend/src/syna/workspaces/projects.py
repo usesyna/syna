@@ -7,12 +7,13 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import OperationalError
 
 from syna import permissions, realtime
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.connections.models import Connection, ConnectionScope, ConnectionState
 from syna.db import SessionDep
-from syna.errors import responses
+from syna.errors import ApiError, responses
 from syna.memory.models import MemoryItem
 from syna.memory.router import _review_inbox
 from syna.permissions import (
@@ -21,7 +22,7 @@ from syna.permissions import (
     require_project_role,
     require_workspace_role,
 )
-from syna.workspaces import activity, service
+from syna.workspaces import activity, project_merge, service
 from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.schemas import (
     ProjectCreate,
@@ -192,6 +193,48 @@ async def create_project(
 async def get_project(access: AsProjectMember, session: SessionDep) -> ProjectOut:
     project = await session.get_one(Project, access.project_id)
     return service.project_out(project, access.role)
+
+
+@router.get("/projects/{project_id}/merge-into/preview", responses=responses(403, 404, 409))
+async def preview_project_merge(
+    project_id: uuid.UUID,
+    target_project_id: uuid.UUID,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    response: Response,
+) -> project_merge.ProjectMergePreview:
+    """Preview the readable, active content and the access gained in the destination."""
+    response.headers["Cache-Control"] = "no-store"
+    preview = await project_merge.merge_project(session, principal, project_id, target_project_id)
+    assert isinstance(preview, project_merge.ProjectMergePreview)
+    return preview
+
+
+@router.post("/projects/{project_id}/merge-into", responses=responses(403, 404, 409))
+async def merge_project(
+    project_id: uuid.UUID,
+    payload: project_merge.ProjectMergeInput,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> project_merge.ProjectMerged:
+    """Move the project into a new page and place the empty project in the trash."""
+    try:
+        merged = await project_merge.merge_project(
+            session,
+            principal,
+            project_id,
+            payload.target_project_id,
+            confirm_name=payload.confirm_name,
+        )
+        assert isinstance(merged, project_merge.ProjectMerged)
+        await session.commit()
+    except OperationalError as error:
+        if getattr(error.orig, "sqlstate", None) not in {"40P01", "55P03"}:
+            raise
+        raise ApiError(
+            409, "project.merge_busy", "Project content is being updated. Try again."
+        ) from error
+    return merged
 
 
 @router.get("/projects/{project_id}/activity", responses=responses(404))

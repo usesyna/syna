@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, weblinks
@@ -255,6 +255,27 @@ async def _withdraw(
         target_id=site.id,
         metadata={"reason": reason} if reason else None,
     )
+
+
+async def move_site(
+    session: AsyncSession,
+    site: PublicSite,
+    workspace_id: uuid.UUID,
+    target_id: uuid.UUID,
+    container_id: uuid.UUID,
+) -> None:
+    """Transfer the current address and require review of the new publication scope."""
+    if site.published_at is not None:
+        await _withdraw(session, site, workspace_id, reason="project_merged")
+    await session.execute(
+        update(site_slug_reservations)
+        .where(site_slug_reservations.c.slug == site.slug)
+        .values(project_id=target_id)
+    )
+    site.project_id = target_id
+    if site.root_id is None:
+        site.root_id = container_id
+    await session.flush()
 
 
 async def _on_policy_change(session: AsyncSession, event: events.Event) -> None:

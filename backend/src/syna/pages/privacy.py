@@ -5,7 +5,8 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Uuid, delete, func, inspect, null, select, update
+from sqlalchemy import Uuid, all_, delete, func, inspect, literal, null, select, update
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime, weblinks
@@ -261,6 +262,8 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
     Consume the dependency once. Mirrors, further saved answers, existing public
     links and archives receive the same privacy event as for a manual change.
     """
+    if event.action in ("page.move", "whiteboard.move") and session.info.get("project_merge"):
+        return
     if event.action == "page.move" and not event.metadata.get("page_ids"):
         return
     if event.action == "page.change_privacy" and event.metadata.get("private") is False:
@@ -279,6 +282,7 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
             *event.payload.get("page_ids", []),
             *event.metadata.get("page_ids", []),
             *event.payload.get("whiteboard_ids", []),
+            *event.payload.get("source_ids", []),
             event.target_id,
         )
         if i
@@ -299,6 +303,8 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
                 )
             )
         )
+    retained = event.payload.get("retained_ids", [])
+    unaffected = all_(literal(retained, ARRAY(Uuid)))
     records = (
         []
         if session.info.get("legacy_page_sources")
@@ -306,7 +312,10 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
             (
                 await session.execute(
                     delete(ContentDependency)
-                    .where(ContentDependency.source_ids.overlap(sorted(sources)))
+                    .where(
+                        ContentDependency.source_ids.overlap(sorted(sources)),
+                        ContentDependency.target_id != unaffected,
+                    )
                     .returning(ContentDependency)
                 )
             )
@@ -318,7 +327,10 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
     derived = list(
         await session.scalars(
             select(Page)
-            .where(Page.id.in_(page_ids) | Page.source_ids.overlap(sorted(sources)))
+            .where(
+                Page.id.in_(page_ids) | Page.source_ids.overlap(sorted(sources)),
+                Page.id != unaffected,
+            )
             .order_by(Page.id)
             .with_for_update()
         )
@@ -461,6 +473,7 @@ events.subscribe(
         "memory_item.change_audience",
         "memory_item.raise_level",
         "project.change_visibility",
+        "project.merged_into",
         "whiteboard.change_level",
         "whiteboard.move",
         "whiteboard.trash",

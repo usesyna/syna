@@ -667,6 +667,47 @@ async def rebind_moved_databases(
         await _emit(session, "move", rule, from_project_id=source_project)
 
 
+async def retarget_project_rules(
+    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID
+) -> list[AutomationRule]:
+    """Update explicit project filters on the rules that follow a project."""
+    rules = list(
+        await session.scalars(select(AutomationRule).where(AutomationRule.project_id == source_id))
+    )
+    source, target = str(source_id), str(target_id)
+    for rule in rules:
+        for field in ("conditions", "action"):
+            settings = getattr(rule, field)
+            projects = settings.get("project_ids") or []
+            if source in projects:
+                replacement = list(
+                    dict.fromkeys(target if id_ == source else id_ for id_ in projects)
+                )
+                setattr(rule, field, {**settings, "project_ids": replacement})
+    await session.flush()
+    return rules
+
+
+async def move_project_rules(
+    session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID, rules: list[AutomationRule]
+) -> None:
+    """Move the remaining rules after the page move has rebound database-specific rules."""
+    for rule in rules:
+        if rule.project_id != source_id:
+            continue
+        rule.project_id = target_id
+        owner, code, reason = await engine.owner_access(session, rule)
+        if owner is not None:
+            try:
+                await _require_could_create(session, owner, rule)
+            except ApiError:
+                code = engine.PAUSE_OWNER
+                reason = "Review the rule's configuration in the new project."
+        if code:
+            await engine.pause(session, rule, code, reason)
+        await _emit(session, "move", rule, from_project_id=source_id)
+
+
 async def _creatable(
     session: AsyncSession,
     principal: Principal,

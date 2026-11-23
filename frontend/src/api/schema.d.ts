@@ -6680,6 +6680,46 @@ export interface paths {
     patch: operations['update_project_member']
     trace?: never
   }
+  '/api/v1/projects/{project_id}/merge-into': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Merge Project
+     * @description Move the project into a new page and place the empty project in the trash.
+     */
+    post: operations['merge_project']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/merge-into/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Preview Project Merge
+     * @description Preview the readable, active content and the access gained in the destination.
+     */
+    get: operations['preview_project_merge']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/pages': {
     parameters: {
       query?: never
@@ -18804,6 +18844,61 @@ export interface components {
     ProjectMemberUpdate: {
       /** Role */
       role: ('admin' | 'editor' | 'viewer') | null
+    }
+    /** ProjectMergeCounts */
+    ProjectMergeCounts: {
+      /** Automations */
+      automations: number
+      /** Connections */
+      connections: number
+      /** Databases */
+      databases: number
+      /** Forms */
+      forms: number
+      /** Memory Items */
+      memory_items: number
+      /** Pages */
+      pages: number
+      /** Sites */
+      sites: number
+      /** Whiteboards */
+      whiteboards: number
+    }
+    /** ProjectMergeInput */
+    ProjectMergeInput: {
+      /** Confirm Name */
+      confirm_name: string
+      /**
+       * Target Project Id
+       * Format: uuid
+       */
+      target_project_id: string
+    }
+    /** ProjectMergePreview */
+    ProjectMergePreview: {
+      counts: components['schemas']['ProjectMergeCounts']
+      /** Gained Access */
+      gained_access: components['schemas']['AudienceGain'][]
+      /** Gained Total */
+      gained_total: number
+      /**
+       * Source Name
+       * @description The exact project name required to confirm the move.
+       */
+      source_name: string
+    }
+    /** ProjectMerged */
+    ProjectMerged: {
+      /**
+       * Container Page Id
+       * Format: uuid
+       */
+      container_page_id: string
+      /**
+       * Target Project Id
+       * Format: uuid
+       */
+      target_project_id: string
     }
     /** ProjectOut */
     ProjectOut: {
@@ -45833,6 +45928,146 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  merge_project: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProjectMergeInput']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ProjectMerged']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_project_merge: {
+    parameters: {
+      query: {
+        target_project_id: string
+      }
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ProjectMergePreview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
