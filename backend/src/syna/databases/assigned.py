@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 
 from pydantic import BaseModel
-from sqlalchemy import CTE, Date, DateTime, and_, case, cast, func, or_, select, tuple_
+from sqlalchemy import CTE, Date, DateTime, and_, case, cast, func, or_, select, true, tuple_
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, load_only
@@ -37,10 +37,25 @@ class HomeAssignedRow(HomePageItem):
     schema_version: int
 
 
+class TaskStatusOption(BaseModel):
+    id: str
+    name: str
+    color: str
+    completes_task: bool
+
+
+class TaskStatus(BaseModel):
+    property_id: str
+    value: str | None
+    options: list[TaskStatusOption]
+    editable: bool
+
+
 class AssignedTask(HomeAssignedRow):
     database_id: uuid.UUID
     project_id: uuid.UUID
     status_name: str | None
+    status: TaskStatus | None
 
 
 class TaskFeed(BaseModel):
@@ -85,35 +100,128 @@ def _due_day(zone: str):
     )
 
 
-def _status_name():
-    # A configured status supersedes the first live status; a checkbox does not.
+_COMPLETION_NAMES = (
+    "fatto",
+    "fatta",
+    "done",
+    "completed",
+    "completato",
+    "completata",
+    "complete",
+    "chiuso",
+    "chiusa",
+    "closed",
+    "risolto",
+    "resolved",
+)
+
+
+def _option_array(prop, path, variables=None):
+    args = [prop["config"]["options"], cast(path, JSONPATH)]
+    if variables is not None:
+        args.append(variables)
+    return func.jsonb_path_query_array(*args, type_=JSONB)
+
+
+def _select_completion(prop, suffix=""):
+    names = "|".join(_COMPLETION_NAMES)
+    return _option_array(prop, f'$[*] ? (@.name like_regex "^({names})$" flag "i"){suffix}')
+
+
+def _resolve_completion_property():
+    configured = Database.task_settings["done_property"].astext
     props = (
         func.jsonb_array_elements(Database.properties)
         .table_valued("value", with_ordinality="position")
         .render_derived()
     )
     prop = props.c.value.cast(JSONB)
-    status = (
-        select(prop)
+    kind = prop["type"].astext
+    return (
+        select(prop.label("definition"))
         .select_from(props)
-        .where(prop["type"].astext == "status", prop["deleted_at"].astext.is_(None))
-        .order_by(
-            (prop["id"].astext == Database.task_settings["done_property"].astext)
-            .desc()
-            .nulls_last(),
-            props.c.position,
+        .where(
+            prop["deleted_at"].astext.is_(None),
+            or_(
+                and_(
+                    prop["id"].astext == configured,
+                    kind.in_((PropertyType.STATUS, PropertyType.SELECT, PropertyType.CHECKBOX)),
+                ),
+                and_(
+                    configured.is_(None),
+                    or_(
+                        kind == PropertyType.STATUS,
+                        and_(
+                            kind == PropertyType.SELECT,
+                            func.jsonb_array_length(_select_completion(prop)) == 1,
+                        ),
+                    ),
+                ),
+            ),
         )
+        .order_by((kind == PropertyType.STATUS).desc(), props.c.position)
         .limit(1)
         .correlate(Database)
-        .scalar_subquery()
+        .lateral("task_completion_property")
     )
-    options = func.jsonb_array_elements(status["config"]["options"]).table_valued("value")
+
+
+_completion_property = _resolve_completion_property()
+_done_definition = _completion_property.c.definition
+_done_id = _done_definition["id"].astext
+
+
+def _completion_values():
+    kind = _done_definition["type"].astext
+    configured = Database.task_settings["done_property"].astext
+    option = Database.task_settings["done_option"].astext
+    return case(
+        (
+            and_(kind == PropertyType.CHECKBOX, option.is_(None)),
+            func.jsonb_build_array(True, type_=JSONB),
+        ),
+        (kind == PropertyType.CHECKBOX, None),
+        (
+            configured.is_not(None),
+            _option_array(
+                _done_definition,
+                "$[*] ? (@.id == $id).id",
+                func.jsonb_build_object("id", option),
+            ),
+        ),
+        (
+            kind == PropertyType.STATUS,
+            _option_array(
+                _done_definition,
+                '$[*] ? (@.group == "complete").id',
+            ),
+        ),
+        (kind == PropertyType.SELECT, _select_completion(_done_definition, ".id")),
+    )
+
+
+def _status_definition():
+    # A checkbox controls completion independently of the displayed status.
+    return case(
+        (
+            _done_definition["type"].astext.in_((PropertyType.STATUS, PropertyType.SELECT)),
+            _done_definition,
+        ),
+        else_=_first_property(PropertyType.STATUS),
+    )
+
+
+def _status_name():
+    status = _status_definition()
+    options = func.jsonb_array_elements(
+        func.jsonb_extract_path(status, "config", "options")
+    ).table_valued("value")
     option = options.c.value.cast(JSONB)
     return (
         select(option["name"].astext)
         .select_from(options)
         .where(option["id"].astext == DatabaseRow.values[status["id"].astext].astext)
-        .correlate(DatabaseRow, Database)
+        .correlate(DatabaseRow, Database, _completion_property)
         .scalar_subquery()
     )
 
@@ -141,46 +249,7 @@ def assigned_query(
         .correlate(Database, DatabaseRow)
         .exists()
     )
-    configured = Database.task_settings["done_property"].astext
-    done_id = func.coalesce(configured, _first_property(PropertyType.STATUS)["id"].astext)
-    option = (
-        func.jsonb_array_elements(definition["config"]["options"])
-        .table_valued("value")
-        .alias("choice")
-    )
-    choice = option.c.value.cast(JSONB)
-    selected = DatabaseRow.values[definition["id"].astext]
-    status_complete = (
-        select(1)
-        .select_from(option)
-        .where(
-            choice["id"].astext == selected.astext,
-            or_(
-                and_(configured.is_(None), choice["group"].astext == "complete"),
-                choice["id"].astext == Database.task_settings["done_option"].astext,
-            ),
-        )
-        .correlate(prop, Database, DatabaseRow)
-        .exists()
-    )
-    completed = (
-        select(1)
-        .select_from(prop)
-        .where(
-            definition["id"].astext == done_id,
-            definition["deleted_at"].astext.is_(None),
-            or_(
-                and_(
-                    definition["type"].astext == "checkbox",
-                    Database.task_settings["done_option"].astext.is_(None),
-                    selected == func.to_jsonb(True),
-                ),
-                and_(definition["type"].astext == "status", status_complete),
-            ),
-        )
-        .correlate(Database, DatabaseRow)
-        .exists()
-    )
+    completed = _completion_values().contains(func.jsonb_build_array(DatabaseRow.values[_done_id]))
     stmt = (
         select(Page, Project, parent, Database, DatabaseRow, scope.c.role)
         .join_from(
@@ -192,12 +261,13 @@ def assigned_query(
         .join(parent, parent.id == Page.parent_id)
         .join(Database, Database.id == parent.id)
         .join(DatabaseRow, DatabaseRow.id == Page.id)
+        .outerjoin(_completion_property, true())
         .where(
             permissions.content_visible(principal, scope, parent.project_id, parent.level_rank),
             parent.trashed_at.is_(None),
             Page.trashed_at.is_(None),
             assigned,
-            ~completed,
+            ~func.coalesce(completed, False),
         )
         .options(
             load_only(
@@ -352,30 +422,29 @@ async def assigned_rows(
     stmt = _filter_tasks(stmt, database_id, status_name)
     if order_by_due:
         stmt = stmt.order_by(None).order_by(_due_day(zone).asc().nulls_last(), Page.title, Page.id)
+    stmt = stmt.add_columns(_done_id, _completion_values(), _status_definition()["id"].astext)
     schemas = {}
     items = []
-    for page, project, parent_page, database, row, role in await session.execute(stmt):
+    for (
+        page,
+        project,
+        parent_page,
+        database,
+        row,
+        role,
+        done_id,
+        complete,
+        status_id,
+    ) in await session.execute(stmt):
         if database.id not in schemas:
             schemas[database.id] = Schema(database.properties)
         schema = schemas[database.id]
         active = schema.active
         date = next((p for p in active if p.type == PropertyType.DATE), None)
         due = (row.values.get(date.id) or {}).get("start") if date else None
-        status = next((p for p in active if p.type == PropertyType.STATUS), None)
-        settings = database.task_settings
-        done = schema.get(settings["done_property"]) if "done_property" in settings else status
-        complete: list[str | bool] = []
-        if done and done.type is PropertyType.STATUS:
-            status = done
-            if "done_property" in settings:
-                option = done.option(settings.get("done_option"))
-                complete = [option["id"]] if option else []
-            else:
-                complete = [o["id"] for o in done.options if o.get("group") == "complete"]
-        elif done and done.type is PropertyType.CHECKBOX and not settings.get("done_option"):
-            complete = [True]
-        previous = row.values.get(done.id) if done and complete else None
+        status = schema.get(status_id) if status_id else None
         option = status.option(row.values.get(status.id)) if status else None
+        editable = role.at_least(Role.EDITOR) and not principal.read_only
         items.append(
             AssignedTask(
                 id=page.id,
@@ -388,14 +457,28 @@ async def assigned_rows(
                 database_id=parent_page.id,
                 database_title=parent_page.title,
                 status_name=option["name"] if option else None,
+                status=TaskStatus(
+                    property_id=status.id,
+                    value=option["id"] if option else None,
+                    options=[
+                        TaskStatusOption(
+                            id=o["id"],
+                            name=o["name"],
+                            color=o.get("color", "default"),
+                            completes_task=status.id == done_id and o["id"] in (complete or []),
+                        )
+                        for o in status.options
+                    ],
+                    editable=editable,
+                )
+                if status
+                else None,
                 due=due,
                 version=row.version,
                 schema_version=database.schema_version,
-                status_property=done.id if done and complete else None,
-                previous_status=previous,
-                complete_status=complete[0]
-                if complete and role.at_least(Role.EDITOR) and not principal.read_only
-                else None,
+                status_property=done_id if complete else None,
+                previous_status=row.values.get(done_id) if complete else None,
+                complete_status=complete[0] if complete and editable else None,
             )
         )
     return items

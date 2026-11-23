@@ -2166,6 +2166,16 @@
             "title": "Schema Version",
             "type": "integer"
           },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status_name": {
             "anyOf": [
               {
@@ -2223,7 +2233,8 @@
           "schema_version",
           "database_id",
           "project_id",
-          "status_name"
+          "status_name",
+          "status"
         ],
         "title": "AssignedTask",
         "type": "object"
@@ -32829,6 +32840,72 @@
           }
         },
         "title": "TaskSettings",
+        "type": "object"
+      },
+      "TaskStatus": {
+        "properties": {
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/TaskStatusOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "property_id",
+          "value",
+          "options",
+          "editable"
+        ],
+        "title": "TaskStatus",
+        "type": "object"
+      },
+      "TaskStatusOption": {
+        "properties": {
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "completes_task": {
+            "title": "Completes Task",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "completes_task"
+        ],
+        "title": "TaskStatusOption",
         "type": "object"
       },
       "TerminalApproval": {

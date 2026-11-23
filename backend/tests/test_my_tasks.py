@@ -94,6 +94,110 @@ async def test_assignment_completion_and_schema_conflict(world: World) -> None:
     assert not await tasks(world.editor)
 
 
+async def test_configured_select_completion_and_settings_validation(world: World) -> None:
+    db = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, db, "Owner", "person")
+    default_status = await add_property(world.owner, db, "Workflow", "status")
+    state = await add_property(
+        world.owner,
+        db,
+        "State",
+        "select",
+        options=[{"name": "Review", "color": "blue"}, {"name": "Shipped", "color": "green"}],
+    )
+    review, shipped = state["config"]["options"]
+    url = f"/databases/{db['id']}"
+    settings = {"done_property": state["id"]}
+    for bad_option in (None, default_status["config"]["options"][-1]["id"]):
+        response = await world.owner.client.patch(
+            url, json={"task_settings": {**settings, "done_option": bad_option}}
+        )
+        assert response.status_code == 422, response.text
+    response = await world.owner.client.patch(
+        url, json={"task_settings": {**settings, "done_option": shipped["id"]}}
+    )
+    assert response.status_code == 200, response.text
+
+    mine = {person["id"]: [str(world.editor.id)]}
+    row = await create_row(world.owner, db, "Open", values={**mine, state["id"]: review["id"]})
+    await create_row(world.owner, db, "Complete", values={**mine, state["id"]: shipped["id"]})
+    [task] = await tasks(world.editor, status_name="Review")
+    assert task["id"] == row["id"]
+    assert task["status_property"] == state["id"]
+    assert task["previous_status"] == review["id"]
+    assert task["complete_status"] == shipped["id"]
+    assert task["status"] == {
+        "property_id": state["id"],
+        "value": review["id"],
+        "options": [
+            {**review, "completes_task": False},
+            {**shipped, "completes_task": True},
+        ],
+        "editable": True,
+    }
+    assert not await tasks(world.editor, status_name="Shipped")
+    await update_row(world.editor, row, {state["id"]: shipped["id"]})
+    assert not await tasks(world.editor)
+
+
+async def test_detected_select_completion_drives_feed_filters_and_counts(world: World) -> None:
+    db = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, db, "Owner", "person")
+    state = await add_property(
+        world.owner,
+        db,
+        "Stato",
+        "select",
+        options=[{"name": name} for name in ("Da fare", "In attesa", "Da verificare", "FATTO")],
+    )
+    todo, waiting, _, done = state["config"]["options"]
+    mine = {person["id"]: [str(world.editor.id)]}
+    for option in (todo, waiting, done):
+        await create_row(
+            world.owner, db, option["name"], values={**mine, state["id"]: option["id"]}
+        )
+    response = await world.editor.client.get("/me/tasks/feed", params={"status_name": "In attesa"})
+    assert response.status_code == 200, response.text
+    [task] = response.json()["tasks"]
+    assert task["title"] == "In attesa"
+    assert task["status_name"] == "In attesa"
+    assert task["status_property"] == state["id"]
+    assert task["previous_status"] == waiting["id"]
+    assert task["complete_status"] == done["id"]
+    response = await world.editor.client.get("/me/tasks/counts")
+    assert response.status_code == 200, response.text
+    assert {(r["status_name"], r["count"]) for r in response.json()} == {
+        ("Da fare", 1),
+        ("In attesa", 1),
+    }
+
+    default_status = await add_property(world.owner, db, "Workflow", "status")
+    rows = await tasks(world.editor)
+    assert len(rows) == 3
+    assert {row["status_property"] for row in rows} == {default_status["id"]}
+
+
+async def test_ambiguous_select_is_not_auto_detected(world: World) -> None:
+    db = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, db, "Owner", "person")
+    state = await add_property(
+        world.owner,
+        db,
+        "State",
+        "select",
+        options=[{"name": name} for name in ("Waiting", "Done", "Chiuso")],
+    )
+    done = state["config"]["options"][1]
+    values = {person["id"]: [str(world.editor.id)], state["id"]: done["id"]}
+    await create_row(world.owner, db, "Still assigned", values=values)
+    [task] = await tasks(world.editor)
+    assert task["title"] == "Still assigned"
+    assert task["complete_status"] is None
+    assert task["status_property"] is None
+    assert task["status_name"] is None
+    assert task["status"] is None
+
+
 async def test_open_rows_are_paged_before_schema_parsing(api, world, monkeypatch):
     from syna.databases import assigned
 

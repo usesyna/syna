@@ -162,17 +162,16 @@ async def update_database(
             person = schema.get(settings["assigned_property"])
             if person is None or person.type is not T.PERSON:
                 raise invalid("Choose a person property for assignment")
-        if "done_property" in settings:
-            done = schema.get(settings["done_property"])
-            if done is None or done.type not in (T.STATUS, T.CHECKBOX):
-                raise invalid("Choose a status or checkbox property for completion")
-            if done.type is T.STATUS and not done.option(settings.get("done_option")):
-                raise invalid("Choose an existing completion status")
-        if "done_option" in settings and (
-            "done_property" not in settings
-            or schema.require(settings["done_property"]).type is not T.STATUS
+        done = schema.get(settings["done_property"]) if "done_property" in settings else None
+        if "done_property" in settings and (
+            done is None or done.type not in (T.STATUS, T.SELECT, T.CHECKBOX)
         ):
-            raise invalid("Only a status property takes a completion option")
+            raise invalid("Choose a status, select or checkbox property for completion")
+        if done and done.type in (T.STATUS, T.SELECT):
+            if not done.option(settings.get("done_option")):
+                raise invalid("Choose an existing completion option")
+        elif "done_option" in settings:
+            raise invalid("Only a status or select property takes a completion option")
         if settings != database.task_settings:
             database.task_settings = settings
             database.schema_version += 1

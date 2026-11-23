@@ -2,11 +2,27 @@ import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import { databaseKeys } from '@/features/databases/api'
 import type { Assigned } from '@/features/home/feed'
+import type { Task } from './group'
 
-/** Both completion and undo require the same mapping and the last row version read. */
 export async function completeTask(client: QueryClient, row: Assigned) {
   const property = row.status_property
   if (!property || row.complete_status == null) return
+  return writeTaskValue(client, row, property, row.complete_status, row.previous_status)
+}
+
+export async function setTaskStatus(client: QueryClient, row: Task, value: string) {
+  if (!row.status?.editable) return
+  return writeTaskValue(client, row, row.status.property_id, value, row.status.value)
+}
+
+/** Undo writes the prior value against the version returned by the original write. */
+async function writeTaskValue(
+  client: QueryClient,
+  row: Assigned,
+  property: string,
+  value: Assigned['previous_status'],
+  previous: Assigned['previous_status'],
+) {
   const write = async (version: number, value: Assigned['previous_status']) => {
     const result = await unwrap(
       api.PATCH('/api/v1/database-rows/{row_id}', {
@@ -25,8 +41,8 @@ export async function completeTask(client: QueryClient, row: Assigned) {
     )
     return result.version
   }
-  const next = await write(row.version, row.complete_status)
+  const next = await write(row.version, value)
   return async () => {
-    await write(next, row.previous_status)
+    await write(next, previous)
   }
 }

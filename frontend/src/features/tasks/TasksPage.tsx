@@ -1,20 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, Database } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Database } from 'lucide-react'
 import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { usePagedFeed } from '@/api/usePagedFeed'
 import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
+import type { Schemas } from '@/api/client'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
-import { Badge, Count } from '@/components/ui/Badge'
+import { Count } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
 import { Select } from '@/components/ui/Input'
 import { Kbd } from '@/components/ui/Kbd'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { OptionPill } from '@/features/databases/components/look'
+import type { OptionColor } from '@/features/databases/model/types'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { dueDay, localDay } from '@/features/home/feed'
 import { useShortcuts } from '@/features/memories/keys'
@@ -27,7 +37,10 @@ import { useToast } from '@/lib/toast'
 import { taskCountsQuery, taskFeed } from './api'
 import { groupTasks } from './group'
 import type { Bucket, Task } from './group'
-import { completeTask } from './write'
+import { completeTask, setTaskStatus } from './write'
+
+type StatusOption = Schemas['TaskStatusOption']
+type TaskChange = { task: Task; option?: StatusOption }
 
 export function TasksPage() {
   const shell = useContext(ShellPageContext)!
@@ -64,6 +77,64 @@ function Filter({
           </option>
         ))}
     </Select>
+  )
+}
+
+function TaskStatusMenu({
+  row,
+  title,
+  pending,
+  onChange,
+}: {
+  row: Task
+  title: string
+  pending: boolean
+  onChange: (option: StatusOption) => void
+}) {
+  const { t } = useTranslation('tasks')
+  const status = row.status
+  if (!status?.options.length) return null
+  const current = status.options.find((option) => option.id === status.value)
+  const label = current?.name ?? t('noStatus')
+  const pill = (
+    <OptionPill
+      className="max-w-24"
+      option={{ name: label, color: (current?.color ?? 'default') as OptionColor }}
+    />
+  )
+  if (!status.editable) return pill
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="xs"
+          variant="ghost"
+          className="min-w-0 shrink px-1"
+          aria-label={t('changeStatus', { title, status: label })}
+        >
+          {pill}
+          <ChevronDown aria-hidden className="size-3 shrink-0" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
+      >
+        <DropdownMenuRadioGroup value={status.value ?? ''}>
+          {status.options.map((option) => (
+            <DropdownMenuRadioItem
+              key={option.id}
+              value={option.id}
+              textValue={option.name}
+              disabled={pending}
+              onSelect={() => onChange(option)}
+            >
+              <OptionPill option={{ ...option, color: option.color as OptionColor }} />
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -107,38 +178,62 @@ function TaskList({ scope }: { scope?: string }) {
       by === 'workspace' ? row.workspace_id : by === 'database' ? row.database_id : row.bucket
     totals.set(group, (totals.get(group) ?? 0) + row.count)
   }
+  const mutate = useMutation({
+    mutationFn: ({ task, option }: TaskChange) =>
+      option ? setTaskStatus(client, task, option.id) : completeTask(client, task),
+    onSuccess: (undo, { option }) => {
+      if (undo)
+        notify({
+          title: t(!option || option.completes_task ? 'completed' : 'statusChanged'),
+          action: {
+            label: t('inbox:undo'),
+            onClick: () => {
+              void undo().catch((error: unknown) => reportError(error, 'statusFailed'))
+            },
+          },
+        })
+    },
+    onError: (error, { option }) => reportError(error, option ? 'statusFailed' : 'failed'),
+  })
+  const pending = mutate.isPending ? mutate.variables : undefined
   const groups = groupTasks(
-    query.pages.flatMap((page) => page.tasks.filter((row) => byId.has(row.workspace_id))),
+    query.pages.flatMap((page) =>
+      page.tasks.flatMap((row) => {
+        if (!byId.has(row.workspace_id)) return []
+        if (
+          row.id !== pending?.task.id ||
+          row.version !== pending.task.version ||
+          row.schema_version !== pending.task.schema_version
+        )
+          return [row]
+        const option = pending.option
+        if (!option || option.completes_task || (status && option.name !== status)) return []
+        return [
+          {
+            ...row,
+            status_name: option.name,
+            status: row.status && { ...row.status, value: option.id },
+          },
+        ]
+      }),
+    ),
     by,
     today,
   )
   const ordered = groups.flatMap(([, rows]) => rows)
   const selected = ordered.find((row) => row.id === selection) ?? ordered[0]
-  const mutate = useMutation({
-    mutationFn: (task: Task) => completeTask(client, task),
-    onSuccess: (undo) => {
-      if (undo)
-        notify({
-          title: t('completed'),
-          action: {
-            label: t('inbox:undo'),
-            onClick: () => {
-              void undo().catch(reportError)
-            },
-          },
-        })
-    },
-    onError: reportError,
-  })
-  function reportError(error: unknown) {
-    notify({ tone: 'error', title: t('failed'), description: errorMessage(error) })
+  function reportError(error: unknown, message: 'failed' | 'statusFailed') {
+    notify({ tone: 'error', title: t(message), description: errorMessage(error) })
     void client.invalidateQueries({ queryKey: ['tasks'] })
   }
-  function complete(row?: Task) {
-    if (!row || row.complete_status == null || mutate.isPending) return
-    const index = ordered.indexOf(row)
-    setSelection((ordered[index + 1] ?? ordered[index - 1])?.id ?? '')
-    mutate.mutate(row)
+  function change(task: Task, option?: StatusOption) {
+    if (mutate.isPending) return
+    if (option ? option.id === task.status?.value : task.complete_status == null) return
+    if (!option || option.completes_task || (status && option.name !== status)) {
+      const index = ordered.indexOf(task)
+      setSelection((ordered[index + 1] ?? ordered[index - 1])?.id ?? '')
+    }
+    mutate.mutate({ task, option })
   }
   function move(by: number) {
     if (!selected) return
@@ -149,7 +244,7 @@ function TaskList({ scope }: { scope?: string }) {
     j: () => move(1),
     k: () => move(-1),
     x: (e) => {
-      if (!e.repeat) complete(selected)
+      if (!e.repeat && selected) change(selected)
     },
   })
   function chooseSpace(id: string) {
@@ -324,7 +419,7 @@ function TaskList({ scope }: { scope?: string }) {
                         aria-label={t('complete', { title })}
                         checked={false}
                         disabled={row.complete_status == null || mutate.isPending}
-                        onCheckedChange={() => complete(row)}
+                        onCheckedChange={() => change(row)}
                       />
                       <Link
                         data-task={row.id}
@@ -342,9 +437,12 @@ function TaskList({ scope }: { scope?: string }) {
                           {row.database_title || t('untitled')}
                         </span>
                       </Link>
-                      {row.status_name && (
-                        <Badge className="max-w-24 truncate">{row.status_name}</Badge>
-                      )}
+                      <TaskStatusMenu
+                        row={row}
+                        title={title}
+                        pending={mutate.isPending}
+                        onChange={(option) => change(row, option)}
+                      />
                       <span
                         className={cn(
                           'text-right text-xs tabular-nums text-fg-subtle',

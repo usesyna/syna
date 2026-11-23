@@ -17,7 +17,7 @@ export function TaskSettings() {
   }>((p) => {
     if (p.type === 'checkbox')
       return [{ property: p.id, option: null, label: t('checked', { name: p.name }) }]
-    if (p.type !== 'status') return []
+    if (p.type !== 'status' && p.type !== 'select') return []
     return optionsOf(p).map((o) => ({
       property: p.id,
       option: o.id,

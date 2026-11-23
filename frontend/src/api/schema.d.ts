@@ -9805,6 +9805,7 @@ export interface components {
       project_slug: string
       /** Schema Version */
       schema_version: number
+      status: components['schemas']['TaskStatus'] | null
       /** Status Name */
       status_name: string | null
       /** Status Property */
@@ -22199,6 +22200,28 @@ export interface components {
       done_option?: string | null
       /** Done Property */
       done_property?: string | null
+    }
+    /** TaskStatus */
+    TaskStatus: {
+      /** Editable */
+      editable: boolean
+      /** Options */
+      options: components['schemas']['TaskStatusOption'][]
+      /** Property Id */
+      property_id: string
+      /** Value */
+      value: string | null
+    }
+    /** TaskStatusOption */
+    TaskStatusOption: {
+      /** Color */
+      color: string
+      /** Completes Task */
+      completes_task: boolean
+      /** Id */
+      id: string
+      /** Name */
+      name: string
     }
     /** TerminalApproval */
     TerminalApproval: {
