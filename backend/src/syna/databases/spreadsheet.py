@@ -300,13 +300,17 @@ async def apply(
         )
 
     previous_placement = None
-    physical_anchors = None
+    visible_anchors = None
     if placement and placement.row_id in transitions:
         row_id = placement.row_id
         found = snapshots[row_id].access
-        previous_placement, physical_anchors = await rows.row_neighbours(
-            session, found, remember=replay is not None
-        )
+        history = None
+        if replay is not None and row_id in (request.undo_tokens or {}):
+            receipt = actions[row_id].receipt
+            if receipt is None:
+                raise change_history.changed()
+            history = replay, receipt
+        previous_placement = await rows.row_neighbours(session, found)
         await rows.move_row(
             session,
             database.principal,
@@ -314,8 +318,10 @@ async def apply(
             before_id=placement.before_id,
             after_id=placement.after_id,
             position_hint=placement.position_hint,
-            saved_anchors=actions[row_id].anchors if row_id in verified else None,
+            history=history,
         )
+        if replay is not None:
+            visible_anchors = await rows.placement_anchors(session, found, previous_placement)
 
     created_ids = []
     for index, values in sorted(appended.items()):
@@ -358,7 +364,7 @@ async def apply(
                 "spreadsheet.replay",
                 _history_target(row_id, previous_values.keys(), placed),
                 key=str(row_id),
-                anchors=physical_anchors if placed else None,
+                visible_anchors=visible_anchors if placed else None,
             )
         updated.append(
             SpreadsheetUpdatedRow(

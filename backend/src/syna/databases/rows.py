@@ -40,10 +40,11 @@ Writing values
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from math import inf, isfinite, nextafter
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, func, select, text, update
+from sqlalchemy import Select, func, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -102,7 +103,6 @@ MAX_BULK = 500
 REFERENCE_CHUNK = 5_000
 _UNSET: Any = object()
 # Keep absent anchors the same size as physical row IDs in encrypted receipts.
-NO_ANCHOR = uuid.UUID(int=0)
 
 
 # --- Values -----------------------------------------------------------------
@@ -479,25 +479,44 @@ async def _fill_positions(session: AsyncSession, database_id: uuid.UUID) -> None
     )
 
 
-async def _renumber(session: AsyncSession, database_id: uuid.UUID) -> None:
-    await session.execute(
-        text(
-            """
-            UPDATE database_rows AS r SET position = s.n
-            FROM (
-                SELECT d.id, row_number() OVER (ORDER BY d.position, p.created_at, p.id) AS n
-                FROM database_rows d JOIN pages p ON p.id = d.id
-                WHERE p.parent_id = :database_id
-            ) AS s
-            WHERE r.id = s.id
-            """
-        ),
-        {"database_id": database_id},
-    )
+ROW_ORDER = (func.coalesce(DatabaseRow.position, inf), Page.created_at, Page.id)
 
 
 def _rows_of(database_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
     return select(Page.id).where(Page.parent_id == database_id, Page.kind == PageKind.ROW)
+
+
+def _readable_row_ids(database_id: uuid.UUID, reader: Reader) -> Select[tuple[uuid.UUID]]:
+    return _rows_of(database_id).where(
+        reader.can_read(Page.project_id, Page.level_rank, Page.audience_id)
+    )
+
+
+async def _renumber(session: AsyncSession, row_ids: Select[tuple[uuid.UUID]]) -> None:
+    await session.execute(insert(DatabaseRow).from_select(["id"], row_ids).on_conflict_do_nothing())
+    ordered = (
+        select(Page.id, func.row_number().over(order_by=ROW_ORDER).label("position"))
+        .join(DatabaseRow, DatabaseRow.id == Page.id)
+        .where(Page.id.in_(row_ids))
+        .subquery()
+    )
+    await session.execute(
+        update(DatabaseRow)
+        .where(
+            DatabaseRow.id == ordered.c.id,
+            DatabaseRow.position.is_distinct_from(ordered.c.position),
+        )
+        .values(position=ordered.c.position)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _adjacent_row(candidates: Select, key, *, before: bool) -> Select:
+    if key is not None:
+        condition = tuple_(*ROW_ORDER) < key if before else tuple_(*ROW_ORDER) > key
+        candidates = candidates.where(condition)
+    order = [column.desc() for column in ROW_ORDER] if before else ROW_ORDER
+    return candidates.order_by(*order).limit(1)
 
 
 async def _position(
@@ -509,41 +528,12 @@ async def _position(
     after_id: uuid.UUID | None = None,
     moving: uuid.UUID | None = None,
     position_hint: float | None = None,
-    saved_anchors: change_history.Anchors | None = None,
 ) -> float:
     """A position before a row, after a row, or last."""
     all_rows = DatabaseRow.id.in_(_rows_of(database_id))
     others = all_rows if moving is None else all_rows & (DatabaseRow.id != moving)
-    if saved_anchors is not None or before_id is not None or after_id is not None:
+    if moving is not None or before_id is not None or after_id is not None:
         await _fill_positions(session, database_id)
-    if saved_anchors is not None:
-        saved_before, saved_after = saved_anchors
-        positions = dict(
-            (
-                await session.execute(
-                    select(DatabaseRow.id, DatabaseRow.position).where(
-                        others, DatabaseRow.id.in_(saved_anchors)
-                    )
-                )
-            ).all()
-        )
-        upper, lower = positions.get(saved_before), positions.get(saved_after)
-        if (
-            (saved_before != NO_ANCHOR and upper is None)
-            or (saved_after != NO_ANCHOR and lower is None)
-            or (upper is not None and lower is not None and lower >= upper)
-        ):
-            raise change_history.changed()
-        # Check the full gap, including hidden and trashed rows and ties at its bounds.
-        gap = select(DatabaseRow.id).where(others, DatabaseRow.id.not_in(saved_anchors))
-        if lower is not None:
-            gap = gap.where(DatabaseRow.position >= lower)
-        if upper is not None:
-            gap = gap.where(DatabaseRow.position <= upper)
-        if await session.scalar(select(gap.exists())):
-            raise change_history.changed()
-        before_id = saved_before if upper is not None else None
-        after_id = saved_after if lower is not None else None
     if before_id is None and after_id is None:
         highest = await session.scalar(
             select(func.max(DatabaseRow.position)).where(
@@ -554,28 +544,26 @@ async def _position(
             return position_hint
         return (highest or 0) + 1
     for attempt in range(2):
-        anchor_query = select(DatabaseRow.position).where(
-            others, DatabaseRow.id == (before_id or after_id)
+        anchor_query = (
+            select(*ROW_ORDER)
+            .join(Page, Page.id == DatabaseRow.id)
+            .where(
+                others,
+                DatabaseRow.id == (before_id or after_id),
+                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+            )
         )
-        # Only a verified receipt can supply an anchor outside the caller's scope.
-        if saved_anchors is None:
-            anchor_query = anchor_query.join(Page, Page.id == DatabaseRow.id).where(
-                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id)
-            )
-        anchor = await session.scalar(anchor_query)
-        if anchor is None:
+        key = (await session.execute(anchor_query)).one_or_none()
+        if key is None:
             raise not_found("Row to place this one next to")
+        anchor = key[0]
+        candidates = select(DatabaseRow.position).join(Page, Page.id == DatabaseRow.id)
+        neighbour = await session.scalar(
+            _adjacent_row(candidates.where(others), tuple_(*key), before=before_id is not None)
+        )
         if before_id is not None:
-            neighbour = await session.scalar(
-                select(func.max(DatabaseRow.position)).where(others, DatabaseRow.position < anchor)
-            )
-            position = anchor - 1 if neighbour is None else (neighbour + anchor) / 2
             lower, upper = neighbour, anchor
         else:
-            neighbour = await session.scalar(
-                select(func.min(DatabaseRow.position)).where(others, DatabaseRow.position > anchor)
-            )
-            position = anchor + 1 if neighbour is None else (neighbour + anchor) / 2
             lower, upper = anchor, neighbour
         # Keep the saved position if it still fits, including its order relative
         # to cards that may later come back from the trash.
@@ -583,10 +571,20 @@ async def _position(
             (lower is None or lower < position_hint) and (upper is None or position_hint < upper)
         ):
             return position_hint
+        position = _midpoint(lower, upper)
         if position not in (anchor, neighbour) or attempt:
             return position
-        await _renumber(session, database_id)
+        row_ids = _rows_of(database_id)
+        await _renumber(session, row_ids if moving is None else row_ids.where(Page.id != moving))
     raise AssertionError("unreachable")
+
+
+def _midpoint(lower: float | None, upper: float | None) -> float:
+    if lower is None:
+        return 1 if upper is None else upper - 1
+    if upper is None:
+        return lower + 1
+    return lower / 2 + upper / 2
 
 
 ROW_RECIPIENTS = "database_rows"
@@ -996,37 +994,122 @@ async def update_row(
     return previous
 
 
-async def row_neighbours(
-    session: AsyncSession, found: RowAccess, *, remember: bool
-) -> tuple[DatabaseRowMove, change_history.Anchors | None]:
-    """Return readable neighbours and the physical anchors for a receipt."""
-    await _fill_positions(session, found.database_id)
-    position = select(DatabaseRow.position).where(DatabaseRow.id == found.id).scalar_subquery()
+async def row_neighbours(session: AsyncSession, found: RowAccess) -> DatabaseRowMove:
+    """Read the neighbours in the same order as the database view."""
+    visible = _readable_row_ids(found.database_id, Reader(found.principal)).where(
+        Page.trashed_at.is_(None)
+    )
+    candidates = visible.outerjoin(DatabaseRow, Page.id == DatabaseRow.id)
+    key = tuple_(
+        *(
+            await session.execute(
+                candidates.with_only_columns(*ROW_ORDER).where(Page.id == found.id)
+            )
+        ).one()
+    )
+    return DatabaseRowMove(
+        before_id=await session.scalar(_adjacent_row(candidates, key, before=False)),
+        after_id=await session.scalar(_adjacent_row(candidates, key, before=True)),
+    )
+
+
+async def placement_anchors(
+    session: AsyncSession, found: RowAccess, placement: DatabaseRowMove
+) -> change_history.PlacementAnchors:
+    ids = [id_ for id_ in (placement.after_id, placement.before_id) if id_ is not None]
+    if not ids:
+        return None, None
     candidates = (
-        select(DatabaseRow.id)
-        .join(Page, Page.id == DatabaseRow.id)
-        .where(Page.parent_id == found.database_id, Page.kind == PageKind.ROW)
-        .limit(1)
+        _readable_row_ids(found.database_id, Reader(found.principal))
+        .outerjoin(DatabaseRow, Page.id == DatabaseRow.id)
+        .where(Page.trashed_at.is_(None), Page.id.in_(ids))
     )
-    following = candidates.where(DatabaseRow.position > position).order_by(
-        DatabaseRow.position, DatabaseRow.id
-    )
-    preceding = candidates.where(DatabaseRow.position < position).order_by(
-        DatabaseRow.position.desc(), DatabaseRow.id
-    )
-    reader = Reader(found.principal)
-    readable = reader.can_read(Page.project_id, Page.level_rank, Page.audience_id)
-    visible = DatabaseRowMove(
-        before_id=await session.scalar(following.where(readable)),
-        after_id=await session.scalar(preceding.where(readable)),
-    )
-    anchors = None
-    if remember:
-        anchors = (
-            await session.scalar(following) or NO_ANCHOR,
-            await session.scalar(preceding) or NO_ANCHOR,
+    anchors = {
+        id_: change_history.PlacementAnchor(id=id_, position=position, sequence=sequence)
+        for id_, position, sequence in await session.execute(
+            candidates.add_columns(DatabaseRow.position, DatabaseRow.change_seq)
         )
-    return visible, anchors
+    }
+    return anchors.get(placement.after_id), anchors.get(placement.before_id)
+
+
+async def _replay_position(
+    session: AsyncSession,
+    found: RowAccess,
+    replay: change_history.Replay,
+    receipt: change_history.Receipt,
+) -> float:
+    anchors = receipt.visible_anchors
+    if anchors is None:
+        raise change_history.changed()
+    previous, following = anchors
+    readable = _readable_row_ids(found.database_id, Reader(found.principal)).where(
+        Page.id != found.id
+    )
+    visible = readable.where(Page.trashed_at.is_(None))
+    candidates = visible.outerjoin(DatabaseRow, Page.id == DatabaseRow.id)
+    positions = {}
+    changed = {}
+    expected = {}
+    key = None
+    for anchor in filter(None, anchors):
+        row = (
+            await session.execute(
+                candidates.with_only_columns(
+                    *ROW_ORDER, DatabaseRow.position, DatabaseRow.change_seq
+                ).where(Page.id == anchor.id)
+            )
+        ).one_or_none()
+        if row is None:
+            raise change_history.changed()
+        positions[anchor.id] = row[-2]
+        if anchor == previous:
+            key = tuple_(*row[:3])
+        if row[-2] != anchor.position:
+            revision = f"database_rows:{anchor.id}"
+            changed[revision] = row[-1]
+            expected[revision] = anchor.sequence
+    next_id = await session.scalar(_adjacent_row(candidates, key, before=False))
+    if next_id != (following.id if following else None):
+        raise change_history.changed()
+    if changed:
+        # Another undo or redo in this history can restore the same gap at new positions.
+        await replay.check(
+            changed,
+            change_history.digest(expected),
+            receipt.checkpoint,
+            recorded_at=receipt.expires - change_history.LIFETIME,
+        )
+
+    lower = positions.get(previous.id) if previous else None
+    upper = positions.get(following.id) if following else None
+    position = _midpoint(lower, upper)
+    if (
+        (previous is not None and lower is None)
+        or (following is not None and upper is None)
+        or position in (lower, upper)
+        or not isfinite(position)
+    ):
+        await _renumber(session, visible)
+        placement = DatabaseRowMove(
+            after_id=previous.id if previous else None,
+            before_id=following.id if following else None,
+        )
+        left, right = await placement_anchors(session, found, placement)
+        lower = left.position if left else None
+        upper = right.position if right else None
+        position = _midpoint(lower, upper)
+
+    # A readable row in the trash can return to this slot. Hidden ties use the
+    # board's existing creation-time and ID ordering, regardless of who is in the gap.
+    occupied = readable.join(DatabaseRow, Page.id == DatabaseRow.id).where(
+        Page.trashed_at.is_not(None), DatabaseRow.position == position
+    )
+    if await session.scalar(select(occupied.exists())):
+        shifted = nextafter(position, -inf)
+        if isfinite(shifted) and (lower is None or shifted > lower):
+            return shifted
+    return position
 
 
 async def move_row(
@@ -1037,25 +1120,27 @@ async def move_row(
     before_id: uuid.UUID | None = None,
     after_id: uuid.UUID | None = None,
     position_hint: float | None = None,
-    saved_anchors: change_history.Anchors | None = None,
+    history: tuple[change_history.Replay, change_history.Receipt] | None = None,
 ) -> float:
     """Place a row before or after another one in the manual order, or last."""
     permissions.ensure_role(found.access, Role.EDITOR)
-    if found.id in (before_id, after_id):
+    if history is None and found.id in (before_id, after_id):
         raise invalid("A row cannot be placed next to itself")
     await _relock(session, found.page_access, "Row")
     await load_database(session, found.database_id, for_update=True)
     row = await _lock_row(session, found.id)
-    position = await _position(
-        session,
-        found.database_id,
-        Reader(principal),
-        before_id=before_id,
-        after_id=after_id,
-        moving=found.id,
-        position_hint=position_hint,
-        saved_anchors=saved_anchors,
-    )
+    if history is not None:
+        position = await _replay_position(session, found, *history)
+    else:
+        position = await _position(
+            session,
+            found.database_id,
+            Reader(principal),
+            before_id=before_id,
+            after_id=after_id,
+            moving=found.id,
+            position_hint=position_hint,
+        )
     await set_row_position(session, found, row, position)
     return position
 

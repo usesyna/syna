@@ -1490,10 +1490,12 @@ async def test_board_undo_restores_order_with_a_trashed_neighbour(
     trashed = await actor.client.delete(trash_url, params={"remember": True})
     assert trashed.status_code == 204, trashed.text
 
-    async def place(current, **neighbours):
+    async def place(current, *, token=None, **neighbours):
         response = await actor.client.post(
             f"/databases/{database['id']}/rows/spreadsheet",
             json={
+                "remember": True,
+                "undo_tokens": {row_id: token} if token else None,
                 "cells": [
                     {
                         "row_id": row_id,
@@ -1507,13 +1509,13 @@ async def test_board_undo_restores_order_with_a_trashed_neighbour(
             },
         )
         assert response.status_code == 200, response.text
-        [updated] = response.json()["updated"]
-        return updated
+        return response.json()
 
-    moved = await place(card, after_id=last["id"])
+    result = await place(card, after_id=last["id"])
+    [moved] = result["updated"]
     assert await titles(actor, database) == ["A", "C", "Card"]
-    saved_position = {"position_hint": moved["previous"]["position"]} if insert_card else {}
-    await place(moved["row"], **moved["previous_placement"], **saved_position)
+    await place(moved["row"], token=result["undo_tokens"][row_id], **moved["previous_placement"])
+    assert await titles(actor, database) == ["A", "Card", "C"]
     restored = await actor.client.post(
         f"{trash_url}/restore", params={"undo_token": trashed.headers["X-Undo-Token"]}
     )
@@ -1605,18 +1607,23 @@ async def test_board_placement_ignores_a_hidden_cards_trash_state(world: World) 
     [updated] = moved["updated"]
     anchors = updated["previous_placement"]
     assert anchors == {"after_id": left["id"], "before_id": right["id"]}
-    await place(
+    undone = await place(
         updated["row"],
         token=moved["undo_tokens"][card["id"]],
         position_hint=updated["previous"]["position"],
         **anchors,
     )
+    assert undone["updated"][0]["row"]["position"] == (left["position"] + right["position"]) / 2
     restored = await world.owner.client.post(f"{hidden_url}/restore")
     assert restored.status_code == 200, restored.text
-    assert await titles(world.owner, database) == ["Left", "Card", "Hidden", "Right"]
+    assert await titles(actor, database) == ["Left", "Card", "Right"]
 
 
-async def test_board_undo_refuses_a_moved_hidden_neighbour(world: World) -> None:
+@pytest.mark.parametrize(
+    "intervening",
+    ["none", "hidden_out", "hidden_tie", "visible_moved", "visible_inserted", "visible_trashed"],
+)
+async def test_board_undo_uses_the_actors_visible_gap(world: World, intervening: str) -> None:
     actor = world.editor
     database = await create_database(actor, world.general)
     prop = (await add_property(actor, database, "Column", "text"))["id"]
@@ -1653,19 +1660,43 @@ async def test_board_undo_refuses_a_moved_hidden_neighbour(world: World) -> None
     anchors = updated["previous_placement"]
     assert anchors == {"after_id": left["id"], "before_id": right["id"]}
 
-    moved_hidden = await world.owner.client.post(
-        f"/database-rows/{hidden['id']}/move", json={"before_id": end["id"]}
-    )
-    assert moved_hidden.status_code == 200, moved_hidden.text
+    if intervening == "visible_trashed":
+        trashed = await world.owner.client.delete(f"/database-rows/{right['id']}")
+        assert trashed.status_code == 204, trashed.text
+    elif intervening != "none":
+        row, placement = {
+            "hidden_out": (hidden, {"before_id": end["id"]}),
+            "hidden_tie": (hidden, {"after_id": left["id"]}),
+            "visible_moved": (right, {"after_id": left["id"]}),
+            "visible_inserted": (end, {"after_id": left["id"]}),
+        }[intervening]
+        changed = await world.owner.client.post(f"/database-rows/{row['id']}/move", json=placement)
+        assert changed.status_code == 200, changed.text
 
-    refused = await place(
+    undone = await place(
         updated["row"],
         "old",
         token=result["undo_tokens"][card["id"]],
         position_hint=updated["previous"]["position"],
         **anchors,
     )
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"] == change_history.MESSAGE
-    assert await titles(world.owner, database) == ["Left", "Right", "Hidden", "End", "Card"]
-    assert (await get_row(actor, card))["values"][prop] == "new"
+    if intervening.startswith("visible"):
+        assert undone.status_code == 409, undone.text
+        assert undone.json()["detail"] == change_history.MESSAGE
+        assert (await get_row(actor, card))["values"][prop] == "new"
+        return
+
+    assert undone.status_code == 200, undone.text
+    [saved] = undone.json()["updated"]
+    midpoint = (left["position"] + right["position"]) / 2
+    assert saved["row"]["position"] == midpoint
+    assert saved["row"]["values"][prop] == "old"
+    assert await titles(actor, database) == ["Left", "Card", "Right", "End"]
+    if intervening == "hidden_tie":
+        assert (await get_row(world.owner, hidden))["position"] == midpoint
+        # The owner can drop a row between two cards whose positions were tied.
+        dropped = await world.owner.client.post(
+            f"/database-rows/{end['id']}/move", json={"before_id": hidden["id"]}
+        )
+        assert dropped.status_code == 200, dropped.text
+        assert await titles(world.owner, database) == ["Left", "Card", "End", "Hidden", "Right"]

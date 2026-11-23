@@ -9,7 +9,17 @@ from typing import Annotated
 
 from fastapi import Header, Response
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import Select, delete, func, literal, literal_column, select, union_all
+from sqlalchemy import (
+    BigInteger,
+    Select,
+    String,
+    delete,
+    func,
+    literal,
+    literal_column,
+    select,
+    union_all,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
@@ -23,7 +33,15 @@ REPLAY_HEADER = "X-Undo-Replay"
 ReplayIds = Annotated[str | None, Header(alias=REPLAY_HEADER, max_length=1849)]
 type Sequences = dict[str, int | None]
 type Transitions = dict[str, tuple[int | None, int | None]]
-type Anchors = tuple[uuid.UUID, uuid.UUID]
+
+
+class PlacementAnchor(BaseModel):
+    id: uuid.UUID
+    position: float | None
+    sequence: int | None
+
+
+type PlacementAnchors = tuple[PlacementAnchor | None, PlacementAnchor | None]
 
 
 def changed(code: str = "database.conflict") -> ApiError:
@@ -35,12 +53,18 @@ def tree_sequence(model: type):
 
 
 def revisions(model: type, *conditions) -> Select:
-    sequence = tree_sequence(model) if hasattr(model, "tree_change_seq") else model.change_seq
+    if hasattr(model, "tree_change_seq"):
+        sequence = tree_sequence(model)
+        written = literal_column(f"{model.__tablename__}.xmin = pg_current_xact_id()::xid")
+    else:
+        sequence = model.change_seq
+        # The trigger stamps the transaction that changed the revision, even in a savepoint.
+        written = model.change_xid == func.pg_current_xact_id().cast(String).cast(BigInteger)
     return select(
         literal(model.__tablename__).label("object_type"),
         model.id,
         sequence.label("sequence"),
-        literal_column(f"{model.__tablename__}.xmin = pg_current_xact_id()::xid").label("written"),
+        written.label("written"),
     ).where(*conditions)
 
 
@@ -93,7 +117,7 @@ class Receipt(BaseModel):
     state: str
     expires: datetime
     checkpoint: uuid.UUID | None = None
-    anchors: Anchors | None = None
+    visible_anchors: PlacementAnchors | None = None
 
     @classmethod
     def read(
@@ -117,7 +141,12 @@ class Receipt(BaseModel):
 
     @classmethod
     def issue(
-        cls, replay: "Replay", action: str, target: str, state: Sequences, anchors: Anchors | None
+        cls,
+        replay: "Replay",
+        action: str,
+        target: str,
+        state: Sequences,
+        visible_anchors: PlacementAnchors | None,
     ) -> str:
         return encrypt(
             cls(
@@ -127,7 +156,7 @@ class Receipt(BaseModel):
                 state=digest(state),
                 expires=replay.expires,
                 checkpoint=replay.id,
-                anchors=anchors,
+                visible_anchors=visible_anchors,
             ).model_dump_json(exclude_none=True)
         )
 
@@ -136,7 +165,7 @@ class Receipt(BaseModel):
 class Action:
     before: Snapshot
     carried: Sequences = field(default_factory=dict)
-    anchors: Anchors | None = None
+    receipt: Receipt | None = None
 
 
 @dataclass
@@ -245,7 +274,7 @@ class Replay:
             recorded_at=receipt.expires - LIFETIME if keep_revision else None,
         )
         prepared = await self.prepare(state, original)
-        prepared.anchors = receipt.anchors
+        prepared.receipt = receipt
         return prepared
 
     def record(self, action: Action, after: Snapshot) -> None:
@@ -265,10 +294,12 @@ class Replay:
         target: str,
         *,
         key: str | None = None,
-        anchors: Anchors | None = None,
+        visible_anchors: PlacementAnchors | None = None,
     ) -> None:
         self.record(action, state)
-        self.tokens[key or target] = Receipt.issue(self, inverse, target, state.sequences, anchors)
+        self.tokens[key or target] = Receipt.issue(
+            self, inverse, target, state.sequences, visible_anchors
+        )
 
     async def save(self) -> None:
         # The checkpoint is committed atomically with the mutation.
