@@ -141,7 +141,7 @@ it('filters readable rows by source and status, opens their editor, and complete
   )
 })
 
-it('changes a select status by keyboard, rolls back a failed change, and undoes checkbox completion', async () => {
+it('changes a select status by keyboard, rolls back a failed change, and undoes completion', async () => {
   await i18n.changeLanguage('en')
   const user = userEvent.setup()
   const options = [
@@ -209,7 +209,10 @@ it('changes a select status by keyboard, rolls back a failed change, and undoes 
     screen.getByRole('button', { name: 'Change status for Book venue (In attesa)' }),
   ).toBeVisible()
 
-  await user.click(screen.getByRole('checkbox', { name: 'Mark Book venue done' }))
+  // A task with states has no checkbox: X completes it from the keyboard.
+  expect(screen.queryByRole('checkbox', { name: 'Mark Book venue done' })).toBeNull()
+  screen.getByRole('link', { name: /Book venue/ }).focus()
+  await user.keyboard('x')
   expect(screen.queryByRole('link', { name: /Book venue/ })).toBeNull()
   const completed = await screen.findByText('Task completed')
   await user.click(within(completed.closest('li')!).getByRole('button', { name: 'Undo' }))

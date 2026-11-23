@@ -117,7 +117,7 @@ function TaskStatusMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align="end"
+        align="start"
         className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
       >
         <DropdownMenuRadioGroup value={status.value ?? ''}>
@@ -428,12 +428,24 @@ function TaskList({ scope }: { scope?: string }) {
                         selected === row && 'bg-subtle',
                       )}
                     >
-                      <Checkbox
-                        aria-label={t('complete', { title })}
-                        checked={false}
-                        disabled={row.complete_status == null || mutate.isPending}
-                        onCheckedChange={() => change(row)}
-                      />
+                      {row.status?.options.length ? (
+                        // A task with states shows its state where the checkbox would be.
+                        <span className="flex w-28 shrink-0">
+                          <TaskStatusMenu
+                            row={row}
+                            title={title}
+                            pending={mutate.isPending}
+                            onChange={(option) => change(row, option)}
+                          />
+                        </span>
+                      ) : (
+                        <Checkbox
+                          aria-label={t('complete', { title })}
+                          checked={false}
+                          disabled={row.complete_status == null || mutate.isPending}
+                          onCheckedChange={() => change(row)}
+                        />
+                      )}
                       <Link
                         data-task={row.id}
                         data-navigation-intent
@@ -450,12 +462,6 @@ function TaskList({ scope }: { scope?: string }) {
                           {row.database_title || t('untitled')}
                         </span>
                       </Link>
-                      <TaskStatusMenu
-                        row={row}
-                        title={title}
-                        pending={mutate.isPending}
-                        onChange={(option) => change(row, option)}
-                      />
                       <span
                         className={cn(
                           'text-right text-xs tabular-nums text-fg-subtle',
