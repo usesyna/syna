@@ -63,7 +63,7 @@
   "whiteboard": "Read-only whiteboard",
   "openFullScreen": "Open full screen",
   "closeFullScreen": "Close full screen",
-  "whiteboardGestures": "Drag to pan. Scroll or pinch to zoom.",
+  "whiteboardGestures": "Drag or scroll to pan. Pinch or hold Ctrl or Command while scrolling to zoom.",
   "whiteboardZoom": "Whiteboard zoom",
   "zoomIn": "Zoom in",
   "zoomOut": "Zoom out",

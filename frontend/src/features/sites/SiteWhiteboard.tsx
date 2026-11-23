@@ -136,7 +136,7 @@ function BoardCanvas({
     if (!interactive || !region.current) return
     const element = region.current
     function wheel(event: WheelEvent) {
-      if (!api.current || !event.deltaY || event.shiftKey) return
+      if (!api.current || !event.deltaY || !(event.ctrlKey || event.metaKey)) return
       event.preventDefault()
       event.stopPropagation()
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1

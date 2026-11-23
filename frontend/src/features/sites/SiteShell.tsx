@@ -114,6 +114,7 @@ function SiteContent({
   const label = (id: string) => (nodes.has(id) ? byId(id)?.title || t('untitled') : null)
   const entry = current ? byId(current) : null
   const wide = publicPageIsWide(data.item?.full_width)
+  const maxWidth = wide ? undefined : entry?.kind === 'database' ? 'max-w-6xl' : 'max-w-(--measure)'
   const crumbs = []
   for (let node = entry; node; node = node.parent_id ? byId(node.parent_id) : undefined) {
     if (node.id !== data.root_id) crumbs.unshift(node)
@@ -164,9 +165,9 @@ function SiteContent({
         </aside>
         <main className="@container min-w-0 px-4 pt-6 wrap-anywhere sm:px-8 md:px-10 lg:px-14">
           {pending ? (
-            <ListLoading className={cn('mx-auto w-full', !wide && 'max-w-(--measure)')} />
+            <ListLoading className={cn('mx-auto w-full', maxWidth)} />
           ) : (
-            <article className={cn('mx-auto w-full min-w-0', !wide && 'max-w-(--measure)')}>
+            <article className={cn('mx-auto w-full min-w-0', maxWidth)}>
               {crumbs.length > 0 && (
                 <nav aria-label={t('breadcrumb')} className="mb-5 text-sm text-fg-muted">
                   <ol className="flex flex-wrap items-center gap-1.5">

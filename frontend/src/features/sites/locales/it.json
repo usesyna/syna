@@ -63,7 +63,7 @@
   "whiteboard": "Lavagna in sola lettura",
   "openFullScreen": "Apri a schermo intero",
   "closeFullScreen": "Chiudi schermo intero",
-  "whiteboardGestures": "Trascina per spostarti. Scorri o usa due dita per ingrandire o ridurre.",
+  "whiteboardGestures": "Trascina o scorri per spostarti. Pizzica con due dita o tieni premuto Ctrl o Comando mentre scorri per ingrandire o ridurre.",
   "whiteboardZoom": "Zoom della lavagna",
   "zoomIn": "Ingrandisci",
   "zoomOut": "Riduci",

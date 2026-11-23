@@ -104,6 +104,10 @@ function CellValue({
 }) {
   const { t, i18n } = useTranslation('sites')
   const type = column.type
+  if (type === 'checkbox' && !cells[0]?.placeholder) {
+    return <CheckboxGlyph checked={cells[0]?.text === '✓'} className="my-0.5" />
+  }
+
   const name = (cell: SiteCell) =>
     cell.placeholder ? t('privateContent') : cell.text || (cell.target ? t('untitled') : '')
   const values = cells.filter((cell) => name(cell))
@@ -115,10 +119,6 @@ function CellValue({
     )
 
   const cell = values[0]!
-  if (type === 'checkbox' && !cell.placeholder) {
-    return <CheckboxGlyph checked={cell.text === '✓'} className="my-0.5" />
-  }
-
   const option = type === 'select' || type === 'multi_select' || type === 'status'
   const Icon = type && type in CHIP_ICONS ? CHIP_ICONS[type as keyof typeof CHIP_ICONS] : null
   if (option || Icon) {
@@ -305,7 +305,8 @@ function HorizontalScroll({
         style={{ scrollPaddingInlineStart: stickyWidth }}
         className={cn(
           'overflow-x-auto overscroll-x-contain rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-          table && 'syna-site-table-scroll overflow-y-auto border border-border',
+          table &&
+            'overflow-y-hidden border border-border lg:max-h-[65dvh] lg:overflow-y-auto lg:scroll-pt-10',
         )}
       >
         <div ref={content} className="w-max">
@@ -366,8 +367,8 @@ function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: s
                 scope="col"
                 key={column.id}
                 className={cn(
-                  'sticky top-0 z-2 border-e border-b border-border bg-subtle px-2.5 py-2 text-start font-medium',
-                  index === 0 && 'start-0 z-3',
+                  'border-e border-b border-border bg-subtle px-2.5 py-2 text-start font-medium lg:sticky lg:top-0',
+                  index === 0 ? 'sticky start-0 z-3' : 'lg:z-2',
                 )}
               >
                 <span className="flex min-w-0 items-center gap-1.5" title={column.name}>

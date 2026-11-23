@@ -133,13 +133,34 @@ it('shows separate chips, counts only additional public values and keeps placeho
   }
 })
 
-it('keeps sticky headers inside the scroll region and renders status, checkbox and date values', () => {
+it('limits vertical table scrolling and sticky headers to desktop', () => {
+  table([column('title', 'Name', 'title'), column('notes', 'Notes', 'text')], {})
+  const scroll = screen.getByRole('region', { name: 'Speakers table scroll area' })
+  expect(scroll).toHaveClass(
+    'overflow-x-auto',
+    'overflow-y-hidden',
+    'lg:max-h-[65dvh]',
+    'lg:overflow-y-auto',
+  )
+  const header = within(scroll).getByRole('columnheader', { name: 'Notes' })
+  expect(header).toHaveClass('lg:sticky', 'lg:top-0')
+  expect(header).not.toHaveClass('sticky', 'top-0')
+  Object.defineProperties(scroll, {
+    clientWidth: { value: 288 },
+    scrollWidth: { value: 920 },
+  })
+  fireEvent.scroll(scroll)
+  expect(scroll).toHaveAttribute('tabindex', '0')
+})
+
+it('renders status, date, and true, false and unset checkboxes', () => {
   table(
     [
       column('title', 'Name', 'title'),
       column('status', 'Status', 'status'),
       column('confirmed', 'Confirmed', 'checkbox'),
       column('paid', 'Paid', 'checkbox'),
+      column('recorded', 'Recorded', 'checkbox'),
       column('date', 'Date', 'date', { date_format: 'full' }),
       column('notes', 'Notes', 'text'),
     ],
@@ -148,28 +169,20 @@ it('keeps sticky headers inside the scroll region and renders status, checkbox a
       status: [cell('Ready', { color: 'green', status_group: 'complete' })],
       confirmed: [cell('✓')],
       paid: [cell('—')],
+      recorded: [cell('')],
       date: [cell('2026-11-17 - 2026-11-20')],
     },
   )
   const scroll = screen.getByRole('region', { name: 'Speakers table scroll area' })
-  expect(scroll).toHaveClass('overflow-x-auto', 'overflow-y-auto', 'syna-site-table-scroll')
   expect(within(scroll).getByRole('table', { name: 'Speakers' })).toBeVisible()
-  expect(within(scroll).getByRole('columnheader', { name: 'Status' })).toHaveClass(
-    'sticky',
-    'top-0',
-  )
   expect(
     within(scroll).getByRole('columnheader', { name: 'Date' }).querySelector('svg'),
   ).toBeTruthy()
-  Object.defineProperties(scroll, {
-    clientWidth: { value: 288 },
-    scrollWidth: { value: 920 },
-  })
-  fireEvent.scroll(scroll)
-  expect(scroll).toHaveAttribute('tabindex', '0')
   expect(screen.getByText('Ready').parentElement).toHaveClass('rounded-full', 'bg-success-soft')
   expect(screen.getByRole('img', { name: 'Checked' })).toHaveClass('bg-secondary')
-  expect(screen.getByRole('img', { name: 'Not checked' })).toHaveClass('border-border-control')
+  const unchecked = screen.getAllByRole('img', { name: 'Not checked' })
+  expect(unchecked).toHaveLength(2)
+  for (const glyph of unchecked) expect(glyph).toHaveClass('border-border-control')
   expect(screen.getByText('Nov 17, 2026 → Nov 20, 2026')).toBeVisible()
   expect(screen.getByText('—')).toHaveClass('text-fg-subtle')
 })

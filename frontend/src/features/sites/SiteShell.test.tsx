@@ -105,6 +105,47 @@ it('navigates the published tree, renders placeholders and only searches the pub
   expect(fetch.mock.calls.every(([request]) => request.credentials === 'omit')).toBe(true)
 })
 
+it('uses the database width for a non-wide entry while loading and after navigation', async () => {
+  const site = {
+    title: 'Field guide',
+    theme: 'light',
+    root_id: 'guide',
+    nodes: [
+      { id: 'guide', parent_id: null, title: 'Guide', kind: 'doc' },
+      { id: 'packing', parent_id: 'guide', title: 'Packing', kind: 'database' },
+    ],
+  }
+  const database = deferredResponse()
+  vi.stubGlobal('scrollTo', vi.fn())
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname.endsWith('/visits')) return new Response(null, { status: 204 })
+    if (url.searchParams.get('item') === 'packing') return database.promise
+    return Response.json({ ...site, item: { id: 'guide', full_width: false } })
+  })
+  const { SiteShell } = await import('./SiteShell')
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/s/field-guide']}>
+        <Routes>
+          <Route path="/s/:slug/:item?" element={<SiteShell />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  await screen.findByRole('heading', { name: 'Guide' })
+  const main = within(screen.getByRole('main'))
+  await user.click(main.getByRole('link', { name: 'Packing' }))
+  expect((await main.findByText(i18n.t('ui.loading'))).parentElement).toHaveClass('max-w-6xl')
+
+  database.resolve(Response.json({ ...site, item: { id: 'packing', full_width: false } }))
+  const article = (await main.findByRole('heading', { name: 'Packing' })).closest('article')
+  expect(article).toHaveClass('max-w-6xl')
+  expect(article).not.toHaveClass('max-w-(--measure)')
+})
+
 it('revalidates an open reader and its search on focus', async () => {
   let searchRestricted = false
   let siteWithdrawn = false

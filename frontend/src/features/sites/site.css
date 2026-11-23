@@ -13,11 +13,6 @@
   scrollbar-gutter: stable;
 }
 
-.syna-site-table-scroll {
-  max-block-size: 65dvh;
-  scroll-padding-block-start: calc(var(--space-1) * 10);
-}
-
 .syna-site-board-canvas :is(.App-menu_bottom, .App-bottom-bar) {
   display: none;
 }
