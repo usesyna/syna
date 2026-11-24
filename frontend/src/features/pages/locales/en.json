@@ -113,7 +113,12 @@
   "project": {
     "pages": "Pages",
     "newPage": "New page",
-    "trash": "Trash"
+    "trash": "Trash",
+    "view": "Pages view",
+    "tree": "Structure",
+    "recent": "Recent",
+    "recentEmpty": "No pages updated in the last 7 days.",
+    "recentMore": "Show more"
   },
   "tree": {
     "expand": "Expand {{name}}",

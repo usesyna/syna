@@ -113,7 +113,12 @@
   "project": {
     "pages": "Pagine",
     "newPage": "Nuova pagina",
-    "trash": "Cestino"
+    "trash": "Cestino",
+    "view": "Vista delle pagine",
+    "tree": "Struttura",
+    "recent": "Recenti",
+    "recentEmpty": "Nessuna pagina aggiornata negli ultimi 7 giorni.",
+    "recentMore": "Mostra altre"
   },
   "tree": {
     "expand": "Espandi {{name}}",

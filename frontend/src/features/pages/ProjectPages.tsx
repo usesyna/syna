@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery, useQueries } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueries } from '@tanstack/react-query'
 import { CodeXml, Files, LockKeyhole, Plus, Table2, Trash2 } from 'lucide-react'
 import { api, unwrap } from '@/api/client'
 import type { ReactNode } from 'react'
@@ -10,13 +10,14 @@ import type { Project, Workspace } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { fetchChildren, isPageNode, pageKeys, usePageChildren } from './api'
 import { PageIcon } from './PageIcon'
 import { pagePaths } from './paths'
 import { canEditIn } from './roles'
-import { timeAgo } from './time'
+import { fullDate, timeAgo } from './time'
 import { usePageActions } from './usePageActions'
 import { useOpenTemplateGallery } from './templates/galleryContext'
 
@@ -32,6 +33,7 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
   const { t, i18n } = useTranslation('pages')
   const pages = usePageChildren(project.id, null)
   const [mine, setMine] = useState(false)
+  const [view, setView] = useState<'tree' | 'recent'>('tree')
   const privatePages = useQuery({
     queryKey: ['pages', 'mine', project.id],
     queryFn: () =>
@@ -55,11 +57,21 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2
           id="project-pages"
-          className="mr-auto font-display text-xl leading-snug font-semibold tracking-heading"
+          className="font-display text-xl leading-snug font-semibold tracking-heading"
         >
           {t('project.pages')}
         </h2>
-        {privatePages.data?.length ? (
+        <SegmentedControl
+          className="mr-auto"
+          label={t('project.view')}
+          value={view}
+          onValueChange={setView}
+          options={[
+            { value: 'tree', label: t('project.tree') },
+            { value: 'recent', label: t('project.recent') },
+          ]}
+        />
+        {view === 'tree' && privatePages.data?.length ? (
           <Button
             variant="ghost"
             size="sm"
@@ -115,7 +127,9 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
           </>
         ) : null}
       </div>
-      {pages.isPending ? (
+      {view === 'recent' ? (
+        <RecentPages workspace={workspace} project={project} />
+      ) : pages.isPending ? (
         <div aria-busy className="grid gap-4 py-3">
           <span className="sr-only">{t('tree.loading')}</span>
           <Skeleton className="w-2/3" />
@@ -168,6 +182,88 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
         </ul>
       )}
     </section>
+  )
+}
+
+/** The project's pages updated in the last seven days, most recent first. */
+function RecentPages({ workspace, project }: Omit<ProjectPagesProps, 'empty'>) {
+  const { t, i18n } = useTranslation('pages')
+  const recent = useInfiniteQuery({
+    queryKey: ['project-activity', project.id, 'recent'],
+    queryFn: ({ pageParam, signal }) =>
+      unwrap(
+        api.GET('/api/v1/projects/{project_id}/activity/{kind}', {
+          params: {
+            path: { project_id: project.id, kind: 'pages' },
+            query: { cursor: pageParam, limit: 20 },
+          },
+          signal,
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  })
+  const items = recent.data?.pages.flatMap((page) => page.items) ?? []
+
+  if (recent.isPending) {
+    return (
+      <div aria-busy className="grid gap-4 py-3">
+        <span className="sr-only">{t('tree.loading')}</span>
+        <Skeleton className="w-2/3" />
+        <Skeleton className="w-1/2" />
+      </div>
+    )
+  }
+  if (recent.isError) {
+    return <LoadError error={recent.error} onRetry={recent.refetch} className="p-0" />
+  }
+  if (items.length === 0) {
+    return (
+      <p role="status" className="border-t border-border pt-6 text-fg-muted">
+        {t('project.recentEmpty')}
+      </p>
+    )
+  }
+  return (
+    <>
+      <ul className="border-y border-border">
+        {items.map((item) => (
+          <li key={item.id} className="border-b border-border last:border-b-0">
+            <Link
+              data-navigation-intent
+              to={pagePaths.page(workspace.slug, project.slug, item.id)}
+              className="flex items-center gap-3 rounded-sm px-2 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle"
+            >
+              <span
+                className={
+                  item.title ? 'min-w-0 flex-1 truncate font-medium' : 'flex-1 text-fg-subtle'
+                }
+              >
+                {item.title || t('untitled')}
+              </span>
+              <time
+                className="text-xs whitespace-nowrap text-fg-subtle"
+                dateTime={item.activity_at}
+                title={fullDate(item.activity_at, i18n.language)}
+              >
+                {timeAgo(item.activity_at, i18n.language)}
+              </time>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {recent.hasNextPage ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2"
+          loading={recent.isFetchingNextPage}
+          onClick={() => void recent.fetchNextPage()}
+        >
+          {t('project.recentMore')}
+        </Button>
+      ) : null}
+    </>
   )
 }
 
