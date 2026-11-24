@@ -500,11 +500,6 @@ function PageList({
   const siblingIds = pages.map((page) => page.id)
   return (
     <div className="relative">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-y-0.5 border-l border-border-canvas"
-        style={{ left: guide }}
-      />
       {pages
         .slice(0, shown)
         .map((page, index) =>
