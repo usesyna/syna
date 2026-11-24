@@ -70,6 +70,8 @@ WRITE_TOOLS = {
     "update_view",
     "delete_view",
     "import_csv",
+    "create_html_page",
+    "update_html_page",
     "create_whiteboard",
     "rename_whiteboard",
     "set_whiteboard_icon",
@@ -109,6 +111,7 @@ READ_TOOLS = {
     "calculate_database",
     "list_whiteboards",
     "get_whiteboard",
+    "get_html_page",
     "list_review_items",
     "list_sources",
     "get_source",
@@ -450,6 +453,11 @@ async def test_no_tool_reaches_a_privilege_path(
         f"/projects/{world.general}/whiteboards", json={"title": "Pumps"}
     )
     board_id = board.json()["id"]
+    html = await world.owner.client.post(
+        f"/projects/{world.general}/pages", json={"title": "Pump demo", "kind": "html"}
+    )
+    assert html.status_code == 201, html.text
+    html_id = html.json()["id"]
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     async with connect(await token(api, world.owner)) as client:
         listed = {tool.name for tool in (await client.list_tools()).tools}
@@ -530,6 +538,13 @@ async def test_no_tool_reaches_a_privilege_path(
             "import_csv": {"database_id": database_id, "csv": "Name\nPump C\n", "dry_run": False},
             "list_whiteboards": {"project_id": world.general},
             "get_whiteboard": {"whiteboard_id": board_id},
+            "get_html_page": {"id": html_id},
+            "create_html_page": {
+                "project_id": world.general,
+                "title": "Demo",
+                "html": "<p>Demo</p>",
+            },
+            "update_html_page": {"id": html_id, "html": "<p>Updated</p>", "base_revision": 0},
             "create_whiteboard": {"project_id": world.general, "title": "Seals"},
             "rename_whiteboard": {"whiteboard_id": board_id, "title": "Seals"},
             "set_whiteboard_icon": {"whiteboard_id": board_id, "icon": "🚀"},

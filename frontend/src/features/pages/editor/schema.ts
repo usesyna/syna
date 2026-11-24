@@ -3,6 +3,7 @@ import { withMultiColumn } from '@blocknote/xl-multi-column'
 import { commentAnchors } from '@/features/comments/anchorExtension'
 import { livingBlockSpec } from '@/features/automations/living/LivingBlock'
 import { databaseViewBlockSpec } from '@/features/embeds/DatabaseViewBlock'
+import { htmlPageBlockSpec } from '@/features/embeds/HtmlPageBlock'
 import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
 import { calloutBlock } from './CalloutBlock'
 import { childPagesBlockSpec } from './ChildPagesBlock'
@@ -60,6 +61,7 @@ export const pageSchema = withMultiColumn(
       livingBlock: livingBlockSpec(),
       // A whiteboard or a database shown in the page, by id (see features/embeds).
       whiteboard: whiteboardBlockSpec(),
+      htmlPage: htmlPageBlockSpec(),
       databaseView: databaseViewBlockSpec(),
     },
     inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention, userMention },

@@ -665,7 +665,11 @@ export function useRestoreRevision(pageId: string) {
           params: { path: { page_id: pageId, revision_id: revisionId } },
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: pageKeys.revisions(pageId) }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: pageKeys.revisions(pageId) }),
+        queryClient.invalidateQueries({ queryKey: pageKeys.page(pageId) }),
+      ]),
   })
 }
 

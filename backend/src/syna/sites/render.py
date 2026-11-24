@@ -133,6 +133,7 @@ def _sanitize(
     slug: str,
     pages: frozenset,
     boards: frozenset,
+    html_pages: frozenset,
     databases: tuple,
     files: frozenset,
 ) -> dict | None:
@@ -147,6 +148,7 @@ def _sanitize(
             target=lambda value: url_target(value, slug, allowed),
             attachment_path=lambda item: attachment_path(slug, item),
             boards=set(boards),
+            html_pages=html_pages,
             databases=dict(databases),
         ),
     )
@@ -172,7 +174,18 @@ def page_document(
     for node in document.nodes(snapshot):
         attrs = node.get("attrs") or {}
         refs.update(
-            filter(None, (_id(attrs.get(key)) for key in ("pageId", "whiteboardId", "databaseId")))
+            filter(
+                None,
+                (
+                    _id(attrs.get(key))
+                    for key in (
+                        "pageId",
+                        "whiteboardId",
+                        "databaseId",
+                        document.HTML_PAGE_ATTRIBUTE,
+                    )
+                ),
+            )
         )
         if target := url_target(attrs.get("href"), slug, nodes.keys()):
             refs.add(target)
@@ -190,7 +203,8 @@ def page_document(
         for key in sorted(public)
         if nodes[key].kind == "database"
     )
-    scope = (frozenset(public) - boards, boards, databases, frozenset(files))
+    html_pages = frozenset(key for key in public if nodes[key].kind == "html")
+    scope = (frozenset(public) - boards, boards, html_pages, databases, frozenset(files))
     serialized = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
     if len(serialized) <= 65_536:
         return _cached_document(serialized, slug, scope)

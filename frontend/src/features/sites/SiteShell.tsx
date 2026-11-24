@@ -7,6 +7,7 @@ import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import { HtmlFrame, htmlDocumentUrl } from '@/features/htmlPages/HtmlFrame'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { PublicDocument, listsSubpages, publicPageIsWide } from '@/features/sharing/public/Document'
 import type { DocNode } from '@/features/sharing/public/Document'
@@ -293,6 +294,7 @@ function Item({
   children,
   embedded = false,
   viewId,
+  height,
 }: {
   item: SiteItem
   slug: string
@@ -303,7 +305,20 @@ function Item({
   children: SiteNode[]
   embedded?: boolean
   viewId?: string
+  height?: number
 }) {
+  const { t } = useTranslation('sites')
+  if (item.html_revision != null) {
+    return (
+      <HtmlFrame
+        src={htmlDocumentUrl(item.id, item.html_revision, slug)}
+        title={label(item.id) || t('untitled')}
+        height={height}
+        autoHeight={embedded && !height}
+        className={embedded ? 'rounded-sm' : 'h-[70dvh] rounded-md border border-border'}
+      />
+    )
+  }
   if (item.views)
     return <SiteDatabase key={item.id} views={item.views} slug={slug} initialView={viewId} />
   if (item.board)
@@ -321,7 +336,7 @@ function Item({
         pageHref={href}
         pageTitle={label}
         subpages={children.map((child) => child.id)}
-        embed={(id, view) =>
+        embed={(id, view, height) =>
           href(id) ? (
             <div
               className={cn(
@@ -339,6 +354,7 @@ function Item({
                 slug={slug}
                 id={id}
                 viewId={view}
+                height={height}
                 theme={theme}
                 href={href}
                 label={label}
@@ -357,6 +373,7 @@ function EmbeddedItem({
   slug,
   id,
   viewId,
+  height,
   theme,
   href,
   label,
@@ -364,6 +381,7 @@ function EmbeddedItem({
   slug: string
   id: string
   viewId: string
+  height?: number
   theme: 'light' | 'dark'
   href: (id: string) => string | null
   label: (id: string) => string | null
@@ -380,6 +398,7 @@ function EmbeddedItem({
       label={label}
       children={[]}
       viewId={viewId}
+      height={height}
       embedded
     />
   )

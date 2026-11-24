@@ -356,6 +356,7 @@ class PageRevisionOut(BaseModel):
 class PageRevisionDetail(PageRevisionOut):
     text: str
     content: dict[str, Any] | None
+    html: str | None = None
 
 
 class PageRevisionCreate(BaseModel):

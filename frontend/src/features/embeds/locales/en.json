@@ -1,6 +1,16 @@
 {
+  "html": {
+    "label": "HTML page",
+    "createFailed": "Could not create the HTML page",
+    "open": "Open {{title}} as a page",
+    "resize": "Height of the HTML embed"
+  },
   "slash": {
-    "group": "Whiteboards and databases",
+    "group": "Embeds",
+    "newHtml": "New HTML page",
+    "newHtmlHelp": "Create an HTML page under this page and embed it here",
+    "existingHtml": "Existing HTML page…",
+    "existingHtmlHelp": "Embed an HTML page you can open",
     "newWhiteboard": "Whiteboard",
     "newWhiteboardHelp": "A new whiteboard here, nested under this page",
     "existingWhiteboard": "Existing whiteboard…",
@@ -52,6 +62,9 @@
     "dismissNote": "Dismiss"
   },
   "picker": {
+    "htmlTitle": "Embed an HTML page",
+    "htmlLead": "Choose an HTML page to show here.",
+    "noHtml": "There are no HTML pages you can open yet.",
     "search": "Search by title",
     "noMatch": "Nothing matches that title.",
     "whiteboardTitle": "Show a whiteboard",

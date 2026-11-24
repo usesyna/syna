@@ -143,7 +143,9 @@ async def tree(
         add(row, "whiteboard", row.icon)
 
     root = candidates.get(settings.root_id)
-    if settings.root_id is not None and (root is None or root.node.kind not in ("doc", "database")):
+    if settings.root_id is not None and (
+        root is None or root.node.kind not in ("doc", "database", "html")
+    ):
         return Tree({}, set())
     picks = set(settings.excluded_ids)
     entries = {}

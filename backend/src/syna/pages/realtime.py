@@ -1321,7 +1321,7 @@ async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, 
         if principal is None:
             raise _Denied(CLOSE_UNAUTHENTICATED)
         found = await service.find_page(session, principal, page_id)
-        if found is None or found.page.trashed_at is not None:
+        if found is None or found.page.trashed_at is not None or found.page.kind is PageKind.HTML:
             raise _Denied(CLOSE_FORBIDDEN)
         if await session.scalar(derived.hidden_rules(page_id).limit(1)):
             raise _Denied(CLOSE_SNAPSHOT_ONLY)

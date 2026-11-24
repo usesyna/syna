@@ -20,7 +20,7 @@ from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
 from syna.notifications import registry
 from syna.pages import dependencies, service
-from syna.pages.models import ContentDependency, Page, PageKind
+from syna.pages.models import PRIVATE_PAGE_KINDS, ContentDependency, Page, PageKind
 from syna.pages.schemas import (
     PageAudienceMember,
     PagePrivacy,
@@ -143,7 +143,7 @@ async def change(
         )
     ).all()
     if any(
-        row.audience_id != page.audience_id or row.kind != PageKind.DOC for row in rows
+        row.audience_id != page.audience_id or row.kind not in PRIVATE_PAGE_KINDS for row in rows
     ) or await session.scalar(
         select(Whiteboard.id).where(Whiteboard.parent_page_id.in_(tree)).limit(1)
     ):

@@ -19,7 +19,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { databaseKeys, useDatabase, useWorkspaceDatabases } from '@/features/databases/api'
 import { initialConfig, LAYOUT_ICONS } from '@/features/databases/view/layouts'
-import { invalidatePages, usePage } from '@/features/pages/api'
+import { invalidatePages, useCreatePage, usePage } from '@/features/pages/api'
 import type { PageEditor } from '@/features/pages/editor/schema'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { useCreateWhiteboard, whiteboardKeys } from '@/features/whiteboards/api'
@@ -68,16 +68,38 @@ export function EmbedHost() {
   const request = asked && asked.hostId === host.references?.pageId ? asked : null
   const page = usePage(host.references?.pageId)
   const createBoard = useCreateWhiteboard()
+  const createPage = useCreatePage(page.data?.project_id ?? '')
   const handled = useRef<typeof request>(null)
 
   useEffect(() => {
     if (!request || handled.current === request) return
-    if (request.kind !== 'newWhiteboard' && request.kind !== 'newDatabase') return
+    if (
+      request.kind !== 'newWhiteboard' &&
+      request.kind !== 'newDatabase' &&
+      request.kind !== 'newHtml'
+    )
+      return
     handled.current = request
     requestEmbed(null)
     const pageData = page.data
     if (!pageData) return
     const { anchorId } = request
+    if (request.kind === 'newHtml') {
+      createPage.mutate(
+        { title: '', kind: 'html', parent_id: pageData.id },
+        {
+          onSuccess: (page) =>
+            place(editor, anchorId, { type: 'htmlPage', props: { htmlPageId: page.id } }),
+          onError: (error) =>
+            notify({
+              tone: 'error',
+              title: t('html.createFailed'),
+              description: errorMessage(error),
+            }),
+        },
+      )
+      return
+    }
     if (request.kind === 'newWhiteboard') {
       createBoard.mutate(
         { projectId: pageData.project_id, parentPageId: pageData.id },
@@ -120,12 +142,27 @@ export function EmbedHost() {
           description: errorMessage(error),
         }),
     )
-  }, [request, page.data, editor, createBoard, queryClient, notify, t])
+  }, [request, page.data, editor, createBoard, createPage, queryClient, notify, t])
 
   const picking =
-    request?.kind === 'pickWhiteboard' || request?.kind === 'pickDatabase' ? request : null
+    request?.kind === 'pickWhiteboard' ||
+    request?.kind === 'pickDatabase' ||
+    request?.kind === 'pickHtml'
+      ? request
+      : null
   if (!picking) return null
   const close = () => requestEmbed(null)
+  if (picking.kind === 'pickHtml') {
+    return (
+      <HtmlPagePicker
+        onClose={close}
+        onPick={(htmlPageId) => {
+          close()
+          place(editor, picking.anchorId, { type: 'htmlPage', props: { htmlPageId } })
+        }}
+      />
+    )
+  }
   return picking.kind === 'pickWhiteboard' ? (
     <WhiteboardPicker
       onClose={close}
@@ -213,6 +250,64 @@ export function Choice({
 
 export const matches = (title: string, query: string) =>
   title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+
+function HtmlPagePicker({
+  onClose,
+  onPick,
+}: {
+  onClose: () => void
+  onPick: (id: string) => void
+}) {
+  const { t } = useTranslation('embeds')
+  const { t: tPages } = useTranslation('pages')
+  const host = useHost()
+  const projects = useProjects(host.workspace?.id)
+  const [query, setQuery] = useState('')
+  const lists = useQueries({
+    queries: (projects.data ?? []).map((project) => ({
+      queryKey: ['pages', 'html-list', project.id] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        unwrap(
+          api.GET('/api/v1/projects/{project_id}/html-pages', {
+            params: { path: { project_id: project.id } },
+            signal,
+          }),
+        ),
+    })),
+  })
+  const choices = (projects.data ?? []).flatMap((project, index) =>
+    (lists[index]?.isError ? [] : (lists[index]?.data ?? []))
+      .filter((page) => matches(page.title || tPages('untitled'), query))
+      .map((page) => ({ ...page, project: project.name })),
+  )
+  return (
+    <PickerDialog
+      title={t('picker.htmlTitle')}
+      lead={t('picker.htmlLead')}
+      query={query}
+      onQuery={setQuery}
+      onClose={onClose}
+    >
+      {projects.isPending || lists.some((list) => list.isPending) ? (
+        <Skeleton className="h-24" />
+      ) : choices.length ? (
+        choices.map((page) => (
+          <Choice
+            key={page.id}
+            icon={<PageIcon kind="html" icon={page.icon} />}
+            label={page.title || tPages('untitled')}
+            hint={page.project}
+            onSelect={() => onPick(page.id)}
+          />
+        ))
+      ) : (
+        <p className="px-2 py-6 text-center text-sm text-fg-subtle">
+          {query ? t('picker.noMatch') : t('picker.noHtml')}
+        </p>
+      )}
+    </PickerDialog>
+  )
+}
 
 /** The whiteboards this person can open, in every project of the workspace. */
 function WhiteboardPicker({

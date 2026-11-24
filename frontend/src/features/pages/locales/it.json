@@ -1,4 +1,21 @@
 {
+  "html": {
+    "new": "Nuova pagina HTML",
+    "source": "Codice HTML",
+    "preview": "Anteprima",
+    "editSource": "Modifica codice",
+    "fullPreview": "Anteprima a larghezza intera",
+    "saving": "Salvataggio…",
+    "saved": "Salvata",
+    "unsaved": "Modifiche non salvate",
+    "conflict": "La pagina HTML è cambiata durante la modifica. Copia le modifiche prima di caricare il codice più recente.",
+    "tooLarge": "Il codice HTML è troppo grande. Riducilo e riprova.",
+    "reload": "Carica il codice più recente",
+    "retry": "Riprova a salvare",
+    "leaveTitle": "Uscire con modifiche non salvate?",
+    "leaveHelp": "Uscendo perderai le modifiche HTML non salvate.",
+    "leave": "Esci dalla pagina"
+  },
   "verification": {
     "state": {
       "verified": "Verificata",

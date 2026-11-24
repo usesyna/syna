@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronRight,
+  CodeXml,
   Ellipsis,
   FilePlus,
   Files,
@@ -326,6 +327,16 @@ export function ProjectPageTree({
                     }}
                   >
                     {t('project.newPage')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<CodeXml aria-hidden />}
+                    disabled={actions.creating}
+                    onSelect={() => {
+                      setExpanded(true)
+                      actions.createHtmlPage(null)
+                    }}
+                  >
+                    {t('html.new')}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     icon={<Files aria-hidden />}
@@ -950,6 +961,16 @@ function NewInsideItems({ context, page }: { context: TreeContext; page: PageNod
         }}
       >
         {t('tree.addSubpage')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        icon={<CodeXml aria-hidden />}
+        disabled={context.actions.creating}
+        onSelect={() => {
+          open()
+          context.actions.createHtmlPage(pageId)
+        }}
+      >
+        {t('html.new')}
       </DropdownMenuItem>
       <DropdownMenuItem
         icon={<Files aria-hidden />}

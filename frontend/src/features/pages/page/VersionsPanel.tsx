@@ -356,6 +356,10 @@ function VersionPreview({
               <PreviewSkeleton />
             ) : detail.isError ? (
               <LoadError error={detail.error} onRetry={detail.refetch} className="p-0" />
+            ) : detail.data.html != null ? (
+              <pre className="overflow-x-auto text-sm">
+                <code>{detail.data.html}</code>
+              </pre>
             ) : (
               <Suspense fallback={<PreviewSkeleton />}>
                 <RevisionDocument content={detail.data.content ?? null} text={detail.data.text} />

@@ -1,5 +1,5 @@
 import type { DefaultReactSuggestionItem } from '@blocknote/react'
-import { Kanban, Link2, Table2 } from 'lucide-react'
+import { CodeXml, Kanban, Link2, Table2 } from 'lucide-react'
 import i18n from '@/i18n'
 import type { PageEditor } from '@/features/pages/editor/schema'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
@@ -13,6 +13,22 @@ export function embedSlashItems(editor: PageEditor, hostId: string): DefaultReac
   const ask = (kind: EmbedRequest['kind']) => () =>
     requestEmbed({ kind, hostId, anchorId: editor.getTextCursorPosition().block.id })
   return [
+    {
+      title: t('slash.newHtml'),
+      subtext: t('slash.newHtmlHelp'),
+      aliases: ['html', 'css', 'javascript', 'code', 'codice'],
+      group,
+      icon: <CodeXml size={18} aria-hidden />,
+      onItemClick: ask('newHtml'),
+    },
+    {
+      title: t('slash.existingHtml'),
+      subtext: t('slash.existingHtmlHelp'),
+      aliases: ['html', 'embed', 'esistente'],
+      group,
+      icon: <Link2 size={18} aria-hidden />,
+      onItemClick: ask('pickHtml'),
+    },
     {
       title: t('slash.newWhiteboard'),
       subtext: t('slash.newWhiteboardHelp'),

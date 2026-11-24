@@ -15137,6 +15137,74 @@
         "title": "HookInput",
         "type": "object"
       },
+      "HtmlPageChoice": {
+        "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "icon"
+        ],
+        "title": "HtmlPageChoice",
+        "type": "object"
+      },
+      "HtmlSource": {
+        "properties": {
+          "html": {
+            "title": "Html",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "html",
+          "revision"
+        ],
+        "title": "HtmlSource",
+        "type": "object"
+      },
+      "HtmlSourceUpdate": {
+        "properties": {
+          "base_revision": {
+            "minimum": 0.0,
+            "title": "Base Revision",
+            "type": "integer"
+          },
+          "html": {
+            "title": "Html",
+            "type": "string"
+          }
+        },
+        "required": [
+          "html",
+          "base_revision"
+        ],
+        "title": "HtmlSourceUpdate",
+        "type": "object"
+      },
       "IdentityProviderCreate": {
         "properties": {
           "allowed_domains": {
@@ -20588,7 +20656,8 @@
           "doc",
           "database",
           "row",
-          "whiteboard"
+          "whiteboard",
+          "html"
         ],
         "type": "string"
       },
@@ -22102,6 +22171,7 @@
           "doc",
           "database",
           "whiteboard",
+          "html",
           "row"
         ],
         "title": "PageKind",
@@ -23308,6 +23378,17 @@
             ],
             "title": "Created By Name"
           },
+          "html": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Html"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -23360,7 +23441,8 @@
           "created_by_name",
           "restored_from_id",
           "text",
-          "content"
+          "content",
+          "html"
         ],
         "title": "PageRevisionDetail",
         "type": "object"
@@ -31399,6 +31481,17 @@
             ],
             "title": "Full Width"
           },
+          "html_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Html Revision"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -31435,6 +31528,7 @@
           "content",
           "views",
           "board",
+          "html_revision",
           "row"
         ],
         "title": "SiteItem",
@@ -56496,6 +56590,267 @@
         ]
       }
     },
+    "/api/v1/html-pages/{page_id}/document": {
+      "get": {
+        "operationId": "get_html_page_document",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Html Page Document",
+        "tags": [
+          "html-pages"
+        ]
+      }
+    },
+    "/api/v1/html-pages/{page_id}/source": {
+      "get": {
+        "operationId": "get_html_page_source",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HtmlSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Html Page Source",
+        "tags": [
+          "html-pages"
+        ]
+      },
+      "put": {
+        "operationId": "update_html_page_source",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HtmlSourceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HtmlSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Html Page Source",
+        "tags": [
+          "html-pages"
+        ]
+      }
+    },
     "/api/v1/imports/{import_id}": {
       "get": {
         "description": "The analysis, the progress while it runs, and the report once done.",
@@ -66096,7 +66451,7 @@
     },
     "/api/v1/pages/{page_id}/duplicate": {
       "post": {
-        "description": "Copy a doc page or a database next to the original, titled \"Copy of ...\".\n\nThe copy is in the same parent, project and level, right after the original, and has its\ncontent, icon, width and cover; its history starts empty. Citations, mentions, embedded\nwhiteboards and files keep their ids, so each reader sees in the copy what they see in the\noriginal. Needs the editor role.\n\n`include_subpages` copies the doc pages and databases under it as well, and the rows of a\ndatabase; refused with 403 when it holds a page the caller cannot open, and with 409\n`page.duplicate_too_large` beyond 200 pages. A database is copied (schema, views and\ntemplates) only when none of its properties leads to another database; otherwise it is\nlisted in `skipped`, and duplicating it directly is refused with 409\n`page.not_duplicable`. Whiteboards under a page are not copied and are listed too.",
+        "description": "Copy a document, database, or HTML page next to the original, titled \"Copy of ...\".\n\nThe copy is in the same parent, project and level, right after the original, and has its\ncontent, icon, width and cover; its history starts empty. Citations, mentions, embedded\nwhiteboards and files keep their ids, so each reader sees in the copy what they see in the\noriginal. Needs the editor role.\n\n`include_subpages` also copies document pages, HTML pages, databases, and their rows under\nit. Refused with 403 when it holds a page the caller cannot open, and with 409\n`page.duplicate_too_large` beyond 200 pages. A database is copied (schema, views and\ntemplates) only when none of its properties leads to another database; otherwise it is\nlisted in `skipped`, and duplicating it directly is refused with 409\n`page.not_duplicable`. Whiteboards under a page are not copied and are listed too.",
         "operationId": "duplicate_page",
         "parameters": [
           {
@@ -70036,6 +70391,91 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/html-pages": {
+      "get": {
+        "operationId": "list_html_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HtmlPageChoice"
+                  },
+                  "title": "Response List Html Pages",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Html Pages",
+        "tags": [
+          "html-pages"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/imports": {
       "get": {
         "description": "The caller's imports into the project, newest first.",
@@ -72454,6 +72894,78 @@
           }
         },
         "summary": "Get Public Site Attachment",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
+    "/api/v1/public/sites/{slug}/html-pages/{item_id}/document": {
+      "get": {
+        "operationId": "get_public_html_page_document",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "summary": "Get Public Html Page Document",
         "tags": [
           "sites"
         ]

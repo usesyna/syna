@@ -59,7 +59,14 @@ from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import dependencies, display, document, verification
-from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent, PageRevisionKind
+from syna.pages.models import (
+    PRIVATE_PAGE_KINDS,
+    Page,
+    PageKind,
+    PageRevision,
+    PageRevisionAgent,
+    PageRevisionKind,
+)
 from syna.pages.move_history import Location, MoveHistory, siblings
 from syna.pages.move_history import changed as move_history_changed
 from syna.pages.schemas import (
@@ -830,8 +837,10 @@ async def create_pages(
         await ensure_level_exists(session, access.workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
     if private or audience_id is not None:
-        if kind != PageKind.DOC:
-            raise ApiError(409, "page.private_doc_only", "Only document pages can be private")
+        if kind not in PRIVATE_PAGE_KINDS:
+            raise ApiError(
+                409, "page.private_doc_only", "Only document and HTML pages can be private"
+            )
         if (
             private
             and audience_id is not None
@@ -1790,13 +1799,15 @@ async def store_content(
     agent_revision: AgentRevision | None = None,
     editor_ids: Collection[uuid.UUID] | None = None,
     has_inserted_answer: bool = False,
+    keep_first: bool = False,
 ) -> int | None:
     """Store the document of a page with what was derived from it; returns the new version.
 
     The state being replaced is kept as an automatic revision when the last
     revision is older than `AUTO_REVISION_INTERVAL`, and always before a
     restore, so that no restore loses work. A restore or an agent write also
-    keeps the new version in this transaction. Returns None when the page is gone.
+    keeps the new version in this transaction. With ``keep_first``, the first save
+    also keeps a checkpoint. Returns None when the page is gone.
     """
     page = (
         await session.execute(
@@ -1881,12 +1892,18 @@ async def store_content(
         editor_ids = (editor_id,) if editor_id is not None else ()
     if (editor_ids or restore_via_cli) and state != page.state:
         await verification.reset_after_edit(session, page_id, editor_ids)
-    if restored_from_id is not None or agent_revision is not None:
+    first_save = keep_first and page.version == 0
+    if restored_from_id is not None or agent_revision is not None or first_save:
+        kind = PageRevisionKind.AUTO
+        if restored_from_id is not None:
+            kind = PageRevisionKind.RESTORE
+        elif agent_revision is not None:
+            kind = PageRevisionKind.MANUAL
         await _add_revision(
             session,
             workspace_id=page.workspace_id,
             page_id=page_id,
-            kind=PageRevisionKind.RESTORE if restored_from_id else PageRevisionKind.MANUAL,
+            kind=kind,
             title=title,
             state=state,
             page_version=version,
@@ -1939,7 +1956,9 @@ async def copy_content(
         await dependencies.inherit(session, found[0], target_id)
     source = (
         await session.execute(
-            select(Page.state, Page.has_inserted_answer).where(Page.id == source_id)
+            select(Page.state, Page.has_inserted_answer, Page.kind, Page.content_text).where(
+                Page.id == source_id
+            )
         )
     ).one_or_none()
     if source is None:
@@ -1950,12 +1969,15 @@ async def copy_content(
                 update(Page).where(Page.id == target_id).values(has_inserted_answer=True)
             )
         return
-    doc = document.for_copy(source.state, databases=databases, views=views)
-    text, snapshot = document.derive(doc)
+    state, text, snapshot = source.state, source.content_text, None
+    if source.kind is not PageKind.HTML:
+        doc = document.for_copy(source.state, databases=databases, views=views)
+        text, snapshot = document.derive(doc)
+        state = doc.get_update()
     await store_content(
         session,
         target_id,
-        state=doc.get_update(),
+        state=state,
         text=text,
         snapshot=snapshot,
         editor_id=editor_id,

@@ -121,7 +121,9 @@ function SiteForm({
   const depths = new Map<string, number>()
   const level = levels.find((entry) => entry.rank === settings.level_rank)
   const eligibleRoots =
-    projectTree.data?.nodes.filter((node) => node.kind === 'doc' || node.kind === 'database') ?? []
+    projectTree.data?.nodes.filter(
+      (node) => node.kind === 'doc' || node.kind === 'database' || node.kind === 'html',
+    ) ?? []
 
   return (
     <div className="w-full max-w-225 px-4 pb-8 sm:px-8">

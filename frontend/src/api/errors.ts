@@ -23,6 +23,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private_ineligible': 'pagePrivateIneligible',
   'page.private_tree': 'pagePrivateTree',
   'page.private_doc_only': 'pagePrivateDocOnly',
+  'html_page.invalid_source': 'htmlPageInvalidSource',
   'page.private_move': 'pagePrivateMove',
   'automation_rule.block_changed': 'blockChanged',
   'content.source_audience': 'contentSourceAudience',
@@ -120,6 +121,7 @@ type ErrorKey =
   | 'pagePrivateCopy'
   | 'pagePrivateMove'
   | 'pagePrivateDocOnly'
+  | 'htmlPageInvalidSource'
   | 'pagePrivateTree'
   | 'pagePrivateIneligible'
   | 'pagePrivateParent'

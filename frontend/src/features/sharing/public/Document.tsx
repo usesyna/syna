@@ -23,7 +23,7 @@ interface RenderContext {
   pageTitle: (pageId: string) => string | null
   /** The sub-pages of this page that the link serves, for the block that lists them. */
   subpages: string[]
-  embed?: (pageId: string, viewId: string) => ReactNode
+  embed?: (pageId: string, viewId: string, height?: number) => ReactNode
 }
 
 const LIST_TYPES = new Set(['bulletListItem', 'numberedListItem', 'checkListItem'])
@@ -299,9 +299,11 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
       break
     }
     case 'siteEmbed':
-      element = context.embed?.(str(attrs?.pageId), str(attrs?.viewId)) ?? (
-        <Placeholder icon={<Lock aria-hidden />}>{t('public.privatePage')}</Placeholder>
-      )
+      element = context.embed?.(
+        str(attrs?.pageId),
+        str(attrs?.viewId),
+        typeof attrs?.height === 'number' ? attrs.height : undefined,
+      ) ?? <Placeholder icon={<Lock aria-hidden />}>{t('public.privatePage')}</Placeholder>
       break
     case 'publicDatabaseChart':
       element = attrs?.chart ? (

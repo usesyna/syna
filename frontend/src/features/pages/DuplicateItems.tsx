@@ -15,7 +15,7 @@ export function DuplicateItems({
   onDuplicate: (includeSubpages: boolean) => void
 }) {
   const { t } = useTranslation('pages')
-  if (page.kind !== 'doc' && page.kind !== 'database') return null
+  if (page.kind !== 'doc' && page.kind !== 'database' && page.kind !== 'html') return null
   return (
     <>
       <DropdownMenuItem icon={<Copy aria-hidden />} onSelect={() => onDuplicate(false)}>

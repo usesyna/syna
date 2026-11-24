@@ -292,7 +292,25 @@ def _docx(data: bytes, max_chars: int) -> tuple[str, bool]:
 
 
 class _HtmlText(HTMLParser):
-    _SKIP = frozenset({"script", "style", "head", "template", "noscript", "svg"})
+    _SKIP = frozenset({"script", "style", "head", "title", "template", "noscript", "svg"})
+    _VOID = frozenset(
+        {
+            "area",
+            "base",
+            "br",
+            "col",
+            "embed",
+            "hr",
+            "img",
+            "input",
+            "link",
+            "meta",
+            "param",
+            "source",
+            "track",
+            "wbr",
+        }
+    )
     _BLOCKS = frozenset(
         {
             "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "table",
@@ -304,21 +322,27 @@ class _HtmlText(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
-        self.skipping = 0
+        self.skipping: list[str] = []
         # Visible text collected so far, about.
         self.size = 0
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
-        if tag in self._SKIP:
-            self.skipping += 1
+        if self.skipping:
+            if tag == self.skipping[-1]:
+                self.skipping.append(tag)
+            return
+        if tag in self._SKIP or any(name == "hidden" for name, _ in attrs):
+            if tag not in self._VOID:
+                self.skipping.append(tag)
         elif tag in self._BLOCKS:
             self.parts.append("\n")
         elif tag in ("td", "th"):
             self.parts.append(" ")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in self._SKIP:
-            self.skipping = max(0, self.skipping - 1)
+        if self.skipping:
+            if tag == self.skipping[-1]:
+                self.skipping.pop()
         elif tag in self._BLOCKS:
             self.parts.append("\n")
 

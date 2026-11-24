@@ -71,7 +71,7 @@ export function useOpenBoard(): OpenBoard | null {
 // --- What the slash menu asked for ---------------------------------------------
 
 export interface EmbedRequest {
-  kind: 'newWhiteboard' | 'newDatabase' | 'pickWhiteboard' | 'pickDatabase'
+  kind: 'newWhiteboard' | 'newDatabase' | 'pickWhiteboard' | 'pickDatabase' | 'newHtml' | 'pickHtml'
   /** The page whose editor asked: each editor on screen answers only its own. */
   hostId: string
   /** The block where the slash menu was opened. */

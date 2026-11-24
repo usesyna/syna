@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
+from syna.html_pages import document as html_document
 from syna.pages import document
 from syna.pages.display import inherited_value
 from syna.pages.models import Page
@@ -103,6 +104,9 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
         .join(Workspace, Workspace.id == Project.workspace_id)
         .where(Page.id == key, Project.id == opened.site.project_id)
     )
+    if entry.node.kind == "html":
+        revision = await session.scalar(select(Page.version).where(Page.id == key))
+        return SiteItem(id=key, full_width=True, html_revision=revision)
     if entry.node.kind == "database":
         return SiteItem(
             id=key,
@@ -151,6 +155,28 @@ async def get_public_site_item(slug: str, item_id: uuid.UUID, session: SessionDe
     return await public_snapshot(session, read)
 
 
+@router.get(
+    "/public/sites/{slug}/html-pages/{item_id}/document",
+    response_class=HTMLResponse,
+    dependencies=[Public],
+    responses=responses(404, 429),
+)
+async def get_public_html_page_document(
+    slug: str, item_id: uuid.UUID, session: SessionDep
+) -> HTMLResponse:
+    async def read() -> str:
+        opened = await scope.open_site(session, slug)
+        entry = opened.entries.get(item_id)
+        if entry is None or entry.node.kind != "html":
+            raise scope.not_found()
+        state = await session.scalar(
+            select(Page.state).where(Page.id == item_id, Page.project_id == opened.site.project_id)
+        )
+        return html_document.decode(state)
+
+    return html_document.response(await public_snapshot(session, read))
+
+
 class SearchBoards:
     def __init__(self, session: AsyncSession, opened: scope.OpenSite, needle: str) -> None:
         self.session = session
@@ -189,6 +215,15 @@ async def _search_lines(
 ) -> AsyncIterator[str]:
     node = cells.opened.nodes[key]
     yield node.title
+    if node.kind == "html":
+        text = await cells.session.scalar(
+            select(Page.content_text).where(
+                Page.id == key, Page.project_id == cells.opened.site.project_id
+            )
+        )
+        if text:
+            yield text
+        return
     doc = await _page_content(cells.session, cells.opened, key, boards.attachments)
     for item in document.nodes(doc):
         if item.get("type") in ("text", "siteFileLink") and isinstance(item.get("text"), str):

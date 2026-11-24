@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
-import { FilePlus, Files, MoveHorizontal, Table2 } from 'lucide-react'
+import { CodeXml, FilePlus, Files, MoveHorizontal, Table2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { api, unwrap } from '@/api/client'
@@ -40,11 +40,11 @@ export function usePageCommands(
     })),
   })
   const create = useMutation({
-    mutationFn: (projectId: string) =>
+    mutationFn: ({ projectId, kind }: { projectId: string; kind: 'doc' | 'html' }) =>
       unwrap(
         api.POST('/api/v1/projects/{project_id}/pages', {
           params: { path: { project_id: projectId } },
-          body: { title: '', kind: 'doc' },
+          body: { title: '', kind },
         }),
       ),
   })
@@ -62,23 +62,28 @@ export function usePageCommands(
   const commands: PaletteCommand[] = []
   if (!workspace) return commands
   if (here && canEditIn(here)) {
-    commands.push({
-      id: 'page-new',
-      label: t('palette.newPage', { project: here.name }),
-      group: t('palette.group'),
-      icon: <FilePlus aria-hidden />,
-      keywords: ['new', 'create', 'nuova', 'crea'],
-      onSelect: () =>
-        create.mutate(here.id, {
-          onSuccess: (page) => {
-            queryClient.setQueryData(pageKeys.page(page.id), page)
-            void invalidatePages(queryClient)
-            void navigate(pagePaths.page(workspace.slug, here.slug, page.id), {
-              state: { created: true },
-            })
-          },
-        }),
-    })
+    for (const kind of ['doc', 'html'] as const) {
+      commands.push({
+        id: kind === 'doc' ? 'page-new' : 'html-page-new',
+        label: kind === 'doc' ? t('palette.newPage', { project: here.name }) : t('html.new'),
+        group: t('palette.group'),
+        icon: kind === 'doc' ? <FilePlus aria-hidden /> : <CodeXml aria-hidden />,
+        keywords: ['new', 'create', 'nuova', 'crea', ...(kind === 'html' ? ['html'] : [])],
+        onSelect: () =>
+          create.mutate(
+            { projectId: here.id, kind },
+            {
+              onSuccess: (page) => {
+                queryClient.setQueryData(pageKeys.page(page.id), page)
+                void invalidatePages(queryClient)
+                void navigate(pagePaths.page(workspace.slug, here.slug, page.id), {
+                  state: { created: true },
+                })
+              },
+            },
+          ),
+      })
+    }
     commands.push({
       id: 'page-from-template',
       label: t('templates.newPage'),
@@ -103,7 +108,7 @@ export function usePageCommands(
       onSelect: () => openGallery('database', here),
     })
   }
-  if (viewed && !phone && canEdit(viewed.role) && !viewed.trashed_at) {
+  if (viewed && viewed.kind !== 'html' && !phone && canEdit(viewed.role) && !viewed.trashed_at) {
     const next = !(viewed.full_width ?? true)
     commands.push({
       id: 'page-full-width',

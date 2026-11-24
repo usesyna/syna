@@ -13,6 +13,8 @@ from syna.audiences.models import Audience
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError
+from syna.html_pages import document as html_document
+from syna.html_pages import service as html_pages
 from syna.memory.access import get_readable
 from syna.pages import (
     document,
@@ -26,7 +28,7 @@ from syna.pages import (
     verification,
     writing,
 )
-from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision
 from syna.pages.move_history import MoveHistory
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
@@ -353,15 +355,15 @@ async def duplicate_page(
     session: SessionDep,
     payload: PageDuplicate = PageDuplicate(),  # noqa: B008
 ) -> PageDuplicated:
-    """Copy a doc page or a database next to the original, titled "Copy of ...".
+    """Copy a document, database, or HTML page next to the original, titled "Copy of ...".
 
     The copy is in the same parent, project and level, right after the original, and has its
     content, icon, width and cover; its history starts empty. Citations, mentions, embedded
     whiteboards and files keep their ids, so each reader sees in the copy what they see in the
     original. Needs the editor role.
 
-    `include_subpages` copies the doc pages and databases under it as well, and the rows of a
-    database; refused with 403 when it holds a page the caller cannot open, and with 409
+    `include_subpages` also copies document pages, HTML pages, databases, and their rows under
+    it. Refused with 403 when it holds a page the caller cannot open, and with 409
     `page.duplicate_too_large` beyond 200 pages. A database is copied (schema, views and
     templates) only when none of its properties leads to another database; otherwise it is
     listed in `skipped`, and duplicating it directly is refused with 409
@@ -559,6 +561,7 @@ async def get_page_revision(
         **service.revision_out(revision, created_by_name, restored_from_shown).model_dump(),
         text=text,
         content=content,
+        html=html_document.decode(revision.state) if found.page.kind is PageKind.HTML else None,
     )
 
 
@@ -669,6 +672,28 @@ async def restore_page_revision(
     to that level first (an ordinary, audited raise): restoring never shows
     old content to more people than could read it.
     """
+    if found.page.kind is PageKind.HTML:
+        revision, _, _ = await service.get_revision(
+            session, found.principal, found.page.id, revision_id
+        )
+        changed = []
+        if revision.level_rank > found.page.level_rank:
+            _, changed = await service.change_level(
+                session,
+                found.principal,
+                found,
+                revision.level_rank,
+                confirm_lowering=False,
+                dry_run=False,
+            )
+        version = await html_pages.write(session, found, "", restore_id=revision_id)
+        restored = await service.get_restore_revision(
+            session, found.principal, found.page.id, version
+        )
+        await session.commit()
+        rooms.recheck(changed)
+        return service.revision_out(*restored)
+
     _require_doc(found)
     revision, _, _ = await service.get_revision(
         session, found.principal, found.page.id, revision_id

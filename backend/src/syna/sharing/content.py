@@ -224,6 +224,7 @@ class SiteReferences:
     target: Callable[[Any], uuid.UUID | None]
     attachment_path: Callable[[uuid.UUID], str]
     boards: set[uuid.UUID]
+    html_pages: frozenset[uuid.UUID]
     databases: dict[uuid.UUID, frozenset[uuid.UUID]]
 
 
@@ -397,6 +398,15 @@ def _site_reference(node: Json, attrs: Json, context: _Context) -> Json | None:
                 "attrs": {"pageId": str(target), "viewId": str(view) if view else None},
             }
         return {"type": "siteEmbed"}
+    if kind == document.HTML_PAGE_BLOCK:
+        target = _uuid(attrs.get(document.HTML_PAGE_ATTRIBUTE))
+        if target not in site.html_pages:
+            return None
+        height = attrs.get(document.HTML_HEIGHT_ATTRIBUTE)
+        return {
+            "type": "siteEmbed",
+            "attrs": {"pageId": str(target), "height": height if type(height) is int else None},
+        }
     if kind in ("embed", "externalEmbed", "iframe", "bookmark"):
         return {"type": "siteEmbed"}
     if kind == "whiteboardMention":
@@ -527,7 +537,12 @@ def _layout(node: Json) -> Json | None:
 
 # Blocks left out of a public link with the block that holds them.
 _LEFT_OUT_BLOCKS = frozenset(
-    {LIVING_BLOCK, document.WHITEBOARD_BLOCK, document.DATABASE_VIEW_BLOCK}
+    {
+        LIVING_BLOCK,
+        document.WHITEBOARD_BLOCK,
+        document.DATABASE_VIEW_BLOCK,
+        document.HTML_PAGE_BLOCK,
+    }
 )
 
 
@@ -763,6 +778,7 @@ async def publication(
         select(Page.id, Page.parent_id)
         .where(
             publishable(Page),
+            Page.kind != PageKind.HTML,
             Page.audience_id.is_(None),
             *grant,
             Page.id == page_id,
@@ -776,6 +792,7 @@ async def publication(
         child = aliased(Page)
         qualifies = [
             publishable(child),
+            child.kind != PageKind.HTML,
             child.project_id == project_id,
             child.audience_id.is_(None),
             child.trashed_at.is_(None),

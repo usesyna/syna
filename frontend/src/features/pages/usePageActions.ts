@@ -36,9 +36,9 @@ export function usePageActions(workspace: Workspace, project: Project) {
   const open = (pageId: string, state?: { created: boolean }) =>
     navigate(pagePaths.page(workspace.slug, project.slug, pageId), { state })
 
-  function createPage(parentId: string | null, privatePage = false) {
+  function createPage(parentId: string | null, privatePage = false, kind: 'doc' | 'html' = 'doc') {
     create.mutate(
-      { parent_id: parentId, title: '', kind: 'doc', private: privatePage },
+      { parent_id: parentId, title: '', kind, private: privatePage },
       {
         onSuccess: (page) => void open(page.id, { created: true }),
         onError: (error) =>
@@ -136,6 +136,7 @@ export function usePageActions(workspace: Workspace, project: Project) {
 
   return {
     createPage,
+    createHtmlPage: (parentId: string | null) => createPage(parentId, false, 'html'),
     creating: create.isPending,
     trashPage,
     duplicatePage,

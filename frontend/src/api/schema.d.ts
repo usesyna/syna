@@ -3907,6 +3907,41 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/html-pages/{page_id}/document': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Html Page Document */
+    get: operations['get_html_page_document']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/html-pages/{page_id}/source': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Html Page Source */
+    get: operations['get_html_page_source']
+    /** Update Html Page Source */
+    put: operations['update_html_page_source']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/imports/{import_id}': {
     parameters: {
       query?: never
@@ -5848,15 +5883,15 @@ export interface paths {
     put?: never
     /**
      * Duplicate Page
-     * @description Copy a doc page or a database next to the original, titled "Copy of ...".
+     * @description Copy a document, database, or HTML page next to the original, titled "Copy of ...".
      *
      *     The copy is in the same parent, project and level, right after the original, and has its
      *     content, icon, width and cover; its history starts empty. Citations, mentions, embedded
      *     whiteboards and files keep their ids, so each reader sees in the copy what they see in the
      *     original. Needs the editor role.
      *
-     *     `include_subpages` copies the doc pages and databases under it as well, and the rows of a
-     *     database; refused with 403 when it holds a page the caller cannot open, and with 409
+     *     `include_subpages` also copies document pages, HTML pages, databases, and their rows under
+     *     it. Refused with 403 when it holds a page the caller cannot open, and with 409
      *     `page.duplicate_too_large` beyond 200 pages. A database is copied (schema, views and
      *     templates) only when none of its properties leads to another database; otherwise it is
      *     listed in `skipped`, and duplicating it directly is refused with 409
@@ -6588,6 +6623,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/html-pages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Html Pages */
+    get: operations['list_html_pages']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/imports': {
     parameters: {
       query?: never
@@ -7004,6 +7056,23 @@ export interface paths {
     }
     /** Get Public Site Attachment */
     get: operations['get_public_site_attachment']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/public/sites/{slug}/html-pages/{item_id}/document': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Public Html Page Document */
+    get: operations['get_public_html_page_document']
     put?: never
     post?: never
     delete?: never
@@ -14998,6 +15067,32 @@ export interface components {
       /** Tasks */
       tasks?: string[]
     }
+    /** HtmlPageChoice */
+    HtmlPageChoice: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
+    }
+    /** HtmlSource */
+    HtmlSource: {
+      /** Html */
+      html: string
+      /** Revision */
+      revision: number
+    }
+    /** HtmlSourceUpdate */
+    HtmlSourceUpdate: {
+      /** Base Revision */
+      base_revision: number
+      /** Html */
+      html: string
+    }
     /** IdentityProviderCreate */
     IdentityProviderCreate: {
       /** Allowed Domains */
@@ -17251,7 +17346,7 @@ export interface components {
       status: components['schemas']['StatusOut'] | null
     }
     /** @enum {string} */
-    NodeKind: 'doc' | 'database' | 'row' | 'whiteboard'
+    NodeKind: 'doc' | 'database' | 'row' | 'whiteboard' | 'html'
     /**
      * NodeType
      * @enum {string}
@@ -17914,7 +18009,7 @@ export interface components {
      * PageKind
      * @enum {string}
      */
-    PageKind: 'doc' | 'database' | 'whiteboard' | 'row'
+    PageKind: 'doc' | 'database' | 'whiteboard' | 'html' | 'row'
     /**
      * PageLevelChange
      * @description Outcome, or preview, of a level change.
@@ -18420,6 +18515,8 @@ export interface components {
       created_by_id: string | null
       /** Created By Name */
       created_by_name: string | null
+      /** Html */
+      html: string | null
       /**
        * Id
        * Format: uuid
@@ -21727,6 +21824,8 @@ export interface components {
       } | null
       /** Full Width */
       full_width: boolean | null
+      /** Html Revision */
+      html_revision: number | null
       /**
        * Id
        * Format: uuid
@@ -37032,6 +37131,193 @@ export interface operations {
       }
     }
   }
+  get_html_page_document: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'text/html': string
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'text/html': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_html_page_source: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HtmlSource']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_html_page_source: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['HtmlSourceUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HtmlSource']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_import: {
     parameters: {
       query?: never
@@ -45609,6 +45895,64 @@ export interface operations {
       }
     }
   }
+  list_html_pages: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HtmlPageChoice'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_imports: {
     parameters: {
       query?: never
@@ -47283,6 +47627,56 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_public_html_page_document: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slug: string
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'text/html': string
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'text/html': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'text/html': components['schemas']['ErrorResponse']
         }
       }
     }

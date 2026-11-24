@@ -91,6 +91,8 @@ Use list_members to find user ids for person properties.
 Pages are Markdown; toggle lists, callouts and columns are :::toggle, :::callout and \
 ::::columns blocks with :::column blocks inside, each closed by a line of colons: keep them \
 when you write a page back.
+HTML pages: use get_html_page for the source and its revision, create_html_page to add one, \
+and update_html_page with the revision you read to replace its source.
 Whiteboards: list_whiteboards for the boards of a project, get_whiteboard for the elements \
 and the text of one; with a read-write token you also create and organise boards and draw \
 on them (add_whiteboard_elements, add_whiteboard_diagram).

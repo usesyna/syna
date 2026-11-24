@@ -79,6 +79,7 @@ import { VersionsPanel } from './VersionsPanel'
 
 // A redacted snapshot loads only when a page is shown without its live document.
 const RevisionDocument = lazyWithRecovery(() => import('../editor/RevisionDocument'))
+const HtmlPageBody = lazyWithRecovery(() => import('@/features/htmlPages/HtmlPageBody'))
 // A database page shows its views; a row shows its properties above its content.
 const DatabaseScreen = lazyWithRecovery(() => import('@/features/databases/DatabaseScreen'))
 const RowPageProperties = lazyWithRecovery(() =>
@@ -252,7 +253,9 @@ function PageView({
       : null
 
   const isRow = page.kind === 'row'
-  const wide = page.full_width ?? true
+  const isHtml = page.kind === 'html'
+  const htmlBody = useRef<HTMLDivElement>(null)
+  const wide = isHtml || (page.full_width ?? true)
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
   const mayEdit = roleCanEdit(page.role)
@@ -347,12 +350,16 @@ function PageView({
       {hasContent && page.kind === 'doc' && !trashed ? (
         <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
       ) : null}
-      <DotSeparator className="mx-1.5 align-middle" />
-      <SyncIndicator
-        status={shownStatus}
-        readOnly={!canEdit || !writable}
-        uploadProgress={uploadProgress}
-      />
+      {isHtml ? null : (
+        <>
+          <DotSeparator className="mx-1.5 align-middle" />
+          <SyncIndicator
+            status={shownStatus}
+            readOnly={!canEdit || !writable}
+            uploadProgress={uploadProgress}
+          />
+        </>
+      )}
     </span>
   )
 
@@ -361,7 +368,7 @@ function PageView({
       workspace={workspace}
       page={page}
       canAnchor={canEdit && writable && !closed}
-      textReady={status.kind !== 'loading'}
+      textReady={isHtml || status.kind !== 'loading'}
       initialThreadId={new URLSearchParams(location.search).get('thread')}
     >
       {isRow ? (
@@ -405,8 +412,8 @@ function PageView({
           </Button>
         ) : (
           <>
-            <ShareControl workspace={workspace} page={page} />
-            {canEdit && !closed && page.kind === 'doc' && (
+            {isHtml ? null : <ShareControl workspace={workspace} page={page} />}
+            {canEdit && !closed && (page.kind === 'doc' || isHtml) && (
               <PagePublishButton project={project} workspace={workspace.slug} pageId={page.id} />
             )}
           </>
@@ -446,7 +453,7 @@ function PageView({
                   name={page.title || t('untitled')}
                 />
               ) : null}
-              {page.kind === 'doc' &&
+              {(page.kind === 'doc' || isHtml) &&
               canEdit &&
               !page.private &&
               (page.created_by_id === me.user.id ||
@@ -471,7 +478,11 @@ function PageView({
               {canEdit ? (
                 <>
                   <DropdownMenuSeparator />
-                  <PageDisplayMenu page={page} projectName={project.name} showWidth={!phone} />
+                  <PageDisplayMenu
+                    page={page}
+                    projectName={project.name}
+                    showWidth={!phone && !isHtml}
+                  />
                   <DropdownMenuSeparator />
                   {closed ? null : (
                     <DropdownMenuItem
@@ -611,7 +622,11 @@ function PageView({
             page={page}
             editable={canEdit && !closed}
             autoFocus={created}
-            onEnter={focusText}
+            onEnter={
+              isHtml
+                ? () => htmlBody.current?.querySelector<HTMLElement>('.cm-content')?.focus()
+                : focusText
+            }
             onPendingChange={setTitlePending}
             className={
               isRow
@@ -673,40 +688,48 @@ function PageView({
           <RefusedNotice status={status} onReconnect={() => controlsRef.current?.reconnect()} />
         ) : null}
 
-        <PageBody
-          workspace={workspace}
-          className="mt-6"
-          fallback={<EditorSkeleton />}
-          replacement={
-            status.kind === 'snapshot' ? (
-              <RedactedDocument
-                pageId={page.id}
-                onRestored={resumeEditing}
-                onContentChange={setSnapshotHasContent}
-              />
-            ) : undefined
-          }
-          offlineUpdates={offlineUpdates}
-          pageId={page.id}
-          openTemplates={() => openGallery('page', project, page)}
-          writing={{
-            workspaceId: workspace.id,
-            workspaceSlug: workspace.slug,
-            levelRank: page.level_rank,
-            active: !trashed && !closed,
-          }}
-          user={{ id: me.user.id, name: me.user.name }}
-          canEdit={canEdit}
-          editable={canEdit && !closed}
-          onStatus={onStatus}
-          onWriteCapability={setWritable}
-          onPeople={onPeople}
-          onContentChange={isRow ? undefined : setLiveHasContent}
-          controlsRef={controlsRef}
-          onReady={onReady}
-          uploadFile={uploadFile}
-        />
-        <EmbeddedList workspace={workspace} pageId={page.id} />
+        {isHtml ? (
+          <div ref={htmlBody}>
+            <Suspense fallback={<EditorSkeleton />}>
+              <HtmlPageBody page={page} canEdit={canEdit} />
+            </Suspense>
+          </div>
+        ) : (
+          <PageBody
+            workspace={workspace}
+            className="mt-6"
+            fallback={<EditorSkeleton />}
+            replacement={
+              status.kind === 'snapshot' ? (
+                <RedactedDocument
+                  pageId={page.id}
+                  onRestored={resumeEditing}
+                  onContentChange={setSnapshotHasContent}
+                />
+              ) : undefined
+            }
+            offlineUpdates={offlineUpdates}
+            pageId={page.id}
+            openTemplates={() => openGallery('page', project, page)}
+            writing={{
+              workspaceId: workspace.id,
+              workspaceSlug: workspace.slug,
+              levelRank: page.level_rank,
+              active: !trashed && !closed,
+            }}
+            user={{ id: me.user.id, name: me.user.name }}
+            canEdit={canEdit}
+            editable={canEdit && !closed}
+            onStatus={onStatus}
+            onWriteCapability={setWritable}
+            onPeople={onPeople}
+            onContentChange={isRow ? undefined : setLiveHasContent}
+            controlsRef={controlsRef}
+            onReady={onReady}
+            uploadFile={uploadFile}
+          />
+        )}
+        {!isHtml && <EmbeddedList workspace={workspace} pageId={page.id} />}
         <PageSections workspace={workspace} page={page} />
         <CommentRail />
       </CommentsColumn>

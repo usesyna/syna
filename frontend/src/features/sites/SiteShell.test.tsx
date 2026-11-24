@@ -387,3 +387,64 @@ it('refreshes the page and its embed while visible and honours Retry-After', asy
   expect(screen.getByText('third instructions')).toBeVisible()
   expect(screen.getByText('third jacket')).toBeVisible()
 })
+
+it('uses the public document endpoint for a published HTML page and its embed', async () => {
+  const { SiteShell } = await import('./SiteShell')
+  const nodes = [
+    { id: 'guide', parent_id: null, title: 'Guide', kind: 'doc' },
+    { id: 'charts', parent_id: 'guide', title: 'Charts', kind: 'html' },
+  ]
+  const chart = { id: 'charts', html_revision: 4 }
+  const content = {
+    type: 'doc',
+    content: [
+      {
+        type: 'blockGroup',
+        content: [
+          {
+            type: 'blockContainer',
+            content: [{ type: 'siteEmbed', attrs: { pageId: 'charts', height: 440 } }],
+          },
+        ],
+      },
+    ],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith('/visits')) return new Response(null, { status: 204 })
+      if (url.pathname.endsWith('/items/charts')) return Response.json(chart)
+      return Response.json({
+        title: 'Field guide',
+        theme: 'light',
+        root_id: 'guide',
+        nodes,
+        item: url.searchParams.get('item') === 'charts' ? chart : { id: 'guide', content },
+      })
+    }),
+  )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/s/field-guide']}>
+          <Routes>
+            <Route path="/s/:slug/:item?" element={<SiteShell />} />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+  const embedded = await screen.findByTitle('Charts')
+  const src = '/api/v1/public/sites/field-guide/html-pages/charts/document?v=4'
+  expect(embedded).toHaveAttribute('src', src)
+  expect(embedded).toHaveStyle({ height: '440px' })
+  expect(embedded.getAttribute('sandbox')).toContain('allow-scripts')
+  expect(embedded.getAttribute('sandbox')).not.toContain('allow-same-origin')
+  expect(embedded).not.toHaveAttribute('srcdoc')
+
+  const link = within(screen.getByRole('main')).getAllByRole('link', { name: 'Charts' })[0]!
+  await userEvent.click(link)
+  await waitFor(() => expect(screen.getByTitle('Charts')).not.toHaveStyle({ height: '440px' }))
+  expect(screen.getByTitle('Charts')).toHaveAttribute('src', src)
+})

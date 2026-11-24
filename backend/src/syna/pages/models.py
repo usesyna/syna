@@ -57,11 +57,13 @@ class PageKind(enum.StrEnum):
     DOC = "doc"
     DATABASE = "database"
     WHITEBOARD = "whiteboard"
+    HTML = "html"
     ROW = "row"
 
 
 # Kinds whose document is a BlockNote doc: the body of a database row is one too.
 DOCUMENT_KINDS = frozenset({PageKind.DOC, PageKind.ROW})
+PRIVATE_PAGE_KINDS = frozenset({PageKind.DOC, PageKind.HTML})
 
 
 class VerificationState(enum.StrEnum):

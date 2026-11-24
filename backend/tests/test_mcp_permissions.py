@@ -330,6 +330,10 @@ INTERNAL_TOOLS = {
     "update_view",
     "delete_view",
     "import_csv",
+    # HTML pages.
+    "get_html_page",
+    "create_html_page",
+    "update_html_page",
     # Syna's own whiteboards.
     "list_whiteboards",
     "get_whiteboard",

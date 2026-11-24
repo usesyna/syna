@@ -210,6 +210,10 @@ USER_ATTRIBUTE = "userId"
 WHITEBOARD_BLOCK = "whiteboard"
 WHITEBOARD_ATTRIBUTE = "whiteboardId"
 # The block that shows a database (see "Embedded databases").
+HTML_PAGE_BLOCK = "htmlPage"
+HTML_PAGE_ATTRIBUTE = "htmlPageId"
+HTML_HEIGHT_ATTRIBUTE = "height"
+
 DATABASE_VIEW_BLOCK = "databaseView"
 DATABASE_ATTRIBUTE = "databaseId"
 VIEW_ATTRIBUTE = "viewId"
@@ -498,6 +502,7 @@ def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
         MEMORY_CITATION: (CITATION_ATTRIBUTE, items),
         PAGE_MENTION: (MENTION_ATTRIBUTE, pages),
         DATABASE_VIEW_BLOCK: (DATABASE_ATTRIBUTE, pages),
+        HTML_PAGE_BLOCK: (HTML_PAGE_ATTRIBUTE, pages),
     }
     for node in nodes(snapshot):
         target = targets.get(node.get("type"))

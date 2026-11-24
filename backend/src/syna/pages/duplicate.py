@@ -201,15 +201,15 @@ async def duplicate_page(
     """Copy a page (see the module docstring); the caller commits.
 
     The caller needs the editor role in the project. Raises 409 ``page.not_duplicable`` for a
-    page that is not a doc or a database, or a database that leads to another database, and
-    409 ``page.duplicate_too_large`` when the visible copy would exceed the size limit.
+    page with an unsupported kind or a database that leads to another database, and 409
+    ``page.duplicate_too_large`` when the visible copy would exceed the size limit.
     """
     source = found.page
-    if source.kind not in (PageKind.DOC, PageKind.DATABASE):
+    if source.kind not in (PageKind.DOC, PageKind.DATABASE, PageKind.HTML):
         raise ApiError(
             status.HTTP_409_CONFLICT,
             "page.not_duplicable",
-            "Only a doc page or a database can be duplicated",
+            "Only a document, a database, or an HTML page can be duplicated",
         )
     # Pages the caller cannot see, and private pages, stay out of the copy.
     visible = (
@@ -299,7 +299,7 @@ async def duplicate_page(
         for item in by_parent.get(old_parent_id, []):
             if isinstance(item, Whiteboard):
                 result.skipped.append(Skipped(item.id, "whiteboard", "whiteboard"))
-            elif item.kind is PageKind.DOC:
+            elif item.kind in (PageKind.DOC, PageKind.HTML):
                 page = await _new_page(
                     session, principal, access, item, parent_id=new_parent_id, title=item.title
                 )

@@ -14,7 +14,8 @@ the API's own host; without ``Origin``, a ``Sec-Fetch-Site`` other than
 ``same-origin`` or ``none``. Not concerned: requests with neither header (not
 from a browser), requests with a bearer token (a browser never adds one on its
 own, and the token then takes precedence over the cookie), the public pages and
-the webhooks. WebSockets check their origin themselves.
+the webhooks. WebSockets check their origin themselves. Cookie requests from opaque origins
+and cross-site subresource reads also cannot use the session.
 """
 
 from collections.abc import Iterable
@@ -49,7 +50,7 @@ class CrossSiteMiddleware:
         self.exempt_prefixes = tuple(exempt_prefixes)
 
     def _refused(self, scope: Scope) -> bool:
-        if scope["method"] in SAFE_METHODS or scope["path"].startswith(self.exempt_prefixes):
+        if scope["path"].startswith(self.exempt_prefixes):
             return False
         request = HTTPConnection(scope)
         if SESSION_COOKIE not in request.cookies:
@@ -57,9 +58,19 @@ class CrossSiteMiddleware:
         if request.headers.get("authorization", "").lower().startswith("bearer "):
             return False
         origin = request.headers.get("origin")
+        fetch_site = request.headers.get("sec-fetch-site")
+        if origin == "null":
+            # Sandboxed documents have an opaque origin, even on Syna's host.
+            return True
+        if scope["method"] in SAFE_METHODS:
+            # Some resource requests from an opaque origin omit Origin.
+            return (
+                origin is None
+                and fetch_site == "cross-site"
+                and request.headers.get("sec-fetch-mode") != "navigate"
+            )
         if origin is not None:
             return not origin_allowed(origin, request.headers.get("host"))
-        fetch_site = request.headers.get("sec-fetch-site")
         return fetch_site is not None and fetch_site.lower() not in _SAME_ORIGIN
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

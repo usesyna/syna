@@ -1209,6 +1209,8 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
         or (
             "(empty page)"
             if page.kind in DOCUMENT_KINDS
+            else "(read the HTML source with get_html_page)"
+            if page.kind is PageKind.HTML
             else f"(a {page.kind} page: its content is not text)"
         ),
     ]

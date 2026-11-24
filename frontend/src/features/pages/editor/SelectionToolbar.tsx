@@ -29,7 +29,7 @@ import {
 import type { PageEditor } from './schema'
 import { WritingToolbarButton } from './WritingTools'
 
-const OWN_BLOCKS = new Set(['livingBlock', 'databaseView', 'whiteboard'])
+const OWN_BLOCKS = new Set(['livingBlock', 'databaseView', 'whiteboard', 'htmlPage'])
 const FILE_DETAILS = [FileCaptionButton, FileDownloadButton, FileRenameButton]
 
 function Toolbar() {

@@ -1,6 +1,16 @@
 {
+  "html": {
+    "label": "Pagina HTML",
+    "createFailed": "Impossibile creare la pagina HTML",
+    "open": "Apri {{title}} come pagina",
+    "resize": "Altezza della pagina HTML incorporata"
+  },
   "slash": {
-    "group": "Lavagne e database",
+    "group": "Contenuti incorporati",
+    "newHtml": "Nuova pagina HTML",
+    "newHtmlHelp": "Crea una sottopagina HTML e incorporala qui",
+    "existingHtml": "Pagina HTML esistente…",
+    "existingHtmlHelp": "Incorpora una pagina HTML a cui hai accesso",
     "newWhiteboard": "Lavagna",
     "newWhiteboardHelp": "Una nuova lavagna qui, dentro questa pagina",
     "existingWhiteboard": "Lavagna esistente…",
@@ -52,6 +62,9 @@
     "dismissNote": "Chiudi"
   },
   "picker": {
+    "htmlTitle": "Incorpora una pagina HTML",
+    "htmlLead": "Scegli una pagina HTML da mostrare qui.",
+    "noHtml": "Non ci sono ancora pagine HTML a cui hai accesso.",
     "search": "Cerca per titolo",
     "noMatch": "Nessun titolo corrisponde.",
     "whiteboardTitle": "Mostra una lavagna",

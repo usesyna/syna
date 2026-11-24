@@ -202,6 +202,7 @@ async def visible_snapshot(
         )
         visible[document.PAGE_MENTION] = (document.MENTION_ATTRIBUTE, ids)
         visible[document.DATABASE_VIEW_BLOCK] = (document.DATABASE_ATTRIBUTE, ids)
+        visible[document.HTML_PAGE_BLOCK] = (document.HTML_PAGE_ATTRIBUTE, ids)
     if items:
         ids = set(
             await session.scalars(

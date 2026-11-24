@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     realtime_max_awareness_bytes: int = Field(default=64 * 1024, gt=0)
     realtime_max_awareness_clients: int = Field(default=4, gt=0)
     # Largest request body accepted outside the upload routes.
+    html_page_max_bytes: int = Field(default=1024 * 1024, gt=0)
     request_max_mb: int = Field(default=8, gt=0)
     # Hosts and CIDR ranges a workspace may point a model endpoint at although they
     # are not public (a model server on this machine or the LAN), over http too.

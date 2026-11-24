@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueries } from '@tanstack/react-query'
-import { Files, LockKeyhole, Plus, Table2, Trash2 } from 'lucide-react'
+import { CodeXml, Files, LockKeyhole, Plus, Table2, Trash2 } from 'lucide-react'
 import { api, unwrap } from '@/api/client'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -80,6 +80,15 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
             <Button variant="ghost" size="sm" onClick={() => openGallery('database', project)}>
               <Table2 aria-hidden className={iconSm} />
               {tDb('database.new')}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => actions.createHtmlPage(null)}
+              disabled={actions.creating}
+            >
+              <CodeXml aria-hidden className={iconSm} />
+              {t('html.new')}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => openGallery('page', project)}>
               <Files aria-hidden className={iconSm} />

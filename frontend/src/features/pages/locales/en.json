@@ -1,4 +1,21 @@
 {
+  "html": {
+    "new": "New HTML page",
+    "source": "HTML source",
+    "preview": "Preview",
+    "editSource": "Edit source",
+    "fullPreview": "Full-width preview",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "unsaved": "Unsaved changes",
+    "conflict": "This HTML page changed while you were editing. Copy your changes before loading the latest source.",
+    "tooLarge": "The HTML source is too large. Trim it and try again.",
+    "reload": "Load latest source",
+    "retry": "Retry save",
+    "leaveTitle": "Leave with unsaved changes?",
+    "leaveHelp": "Leaving will discard your unsaved HTML changes.",
+    "leave": "Leave page"
+  },
   "verification": {
     "state": {
       "verified": "Verified",

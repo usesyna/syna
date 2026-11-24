@@ -8,7 +8,7 @@ from syna.databases.properties import PropertyType
 
 type SiteTheme = Literal["light", "dark"]
 type SiteLayout = Literal["table", "board", "list"]
-type NodeKind = Literal["doc", "database", "row", "whiteboard"]
+type NodeKind = Literal["doc", "database", "row", "whiteboard", "html"]
 
 
 class SiteSettings(BaseModel):
@@ -123,6 +123,7 @@ class SiteItem(BaseModel):
     content: dict[str, Any] | None = None
     views: list[SiteView] | None = None
     board: list[SiteBoardElement] | None = None
+    html_revision: int | None = None
     row: SiteRowDetail | None = None
 
 

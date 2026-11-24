@@ -4,7 +4,8 @@ Pages travel as Markdown. A citation of a memory item reads ``[title](syna://mem
 and a mention of a page ``[title](syna://page/<id>)``; a whiteboard embedded in the
 page is a paragraph of its own reading ``[title](syna://whiteboard/<id>)``, and a
 database shown in it ``[title](syna://database/<id>)`` or, with a saved view,
-``[title](syna://database/<id>/views/<view id>)``. Unreadable targets are omitted. Markdown written
+``[title](syna://database/<id>/views/<view id>)``. An HTML embed reads
+``[title](syna://html-page/<id>)``, optionally with ``/height/<pixels>``. Markdown written
 by an agent turns those links back into citations, mentions and embedded blocks (a
 paragraph holding nothing but the link), so reading a page and writing it back
 keeps them. Toggle lists, callouts and columns are written as ``:::`` directives (see
@@ -36,6 +37,7 @@ _REFERENCE_NODES = {
 }
 # Not resources of the server: these addresses only stand for the blocks of a page.
 _WHITEBOARD_ADDRESS = re.compile(r"syna://whiteboard/([0-9a-fA-F-]{36})")
+_HTML_ADDRESS = re.compile(r"syna://html-page/([0-9a-fA-F-]{36})(?:/height/([0-9]{1,4}))?")
 _DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0-9a-fA-F-]{36}))?")
 
 
@@ -74,13 +76,22 @@ def _whiteboard_target(value: str) -> uuid.UUID | None:
 
 
 def _block_of_address(value: str) -> Json | None:
-    """The embedded block a ``syna://whiteboard`` or ``syna://database`` address stands for."""
+    """The embedded block a whiteboard, database or HTML page address stands for."""
     board = _whiteboard_target(value)
     if board is not None:
         return {
             "type": document.WHITEBOARD_BLOCK,
             "attrs": {document.WHITEBOARD_ATTRIBUTE: str(board)},
         }
+    html = _HTML_ADDRESS.fullmatch(value.strip())
+    if html is not None:
+        try:
+            attrs: Json = {document.HTML_PAGE_ATTRIBUTE: str(uuid.UUID(html[1]))}
+        except ValueError:
+            return None
+        if html[2] is not None:
+            attrs[document.HTML_HEIGHT_ATTRIBUTE] = int(html[2])
+        return {"type": document.HTML_PAGE_BLOCK, "attrs": attrs}
     match = _DATABASE_ADDRESS.fullmatch(value.strip())
     if match is None:
         return None
@@ -164,6 +175,15 @@ def to_markdown(
             if target is None or (text := label(boards, target)) is None:
                 return None
             return line(text, whiteboard_uri(target))
+        if node.get("type") == document.HTML_PAGE_BLOCK:
+            target = _uuid_attr(node, document.HTML_PAGE_ATTRIBUTE)
+            if target is None or (text := label(mentioned, target)) is None:
+                return None
+            address = f"syna://html-page/{target}"
+            height = (node.get("attrs") or {}).get(document.HTML_HEIGHT_ATTRIBUTE)
+            if type(height) is int and 0 < height < 10_000:
+                address += f"/height/{height}"
+            return line(text, address)
         if node.get("type") == document.DATABASE_VIEW_BLOCK:
             # A database is a page: its title is the one of a mentioned page.
             target = _uuid_attr(node, document.DATABASE_ATTRIBUTE)
@@ -217,8 +237,7 @@ def _link_href(node: Json) -> str | None:
 
 
 def _embedded_block(node: Json) -> Json | None:
-    """The embedded block of a paragraph holding nothing but a link to a whiteboard or
-    a database."""
+    """The embedded block of a paragraph holding nothing but a link to its target."""
     children = node.get("content")
     if node.get("type") != "paragraph" or not isinstance(children, list) or not children:
         return None
