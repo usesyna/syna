@@ -413,7 +413,7 @@ function DatabaseView({
         `[data-database-row-id="${CSS.escape(revealRow)}"]`,
       )
       if (!row) return false
-      // The table restores its cell cursor and focus, including virtualized rows.
+      // The table restores its own cell cursor and focus.
       if (openRowId || !row.closest('[data-database-grid]')) {
         row.scrollIntoView({ block: openRowId ? 'nearest' : 'center', inline: 'nearest' })
         if (!openRowId) {
@@ -668,7 +668,6 @@ function DatabaseView({
                         >
                           <LayoutBody
                             scroller={scroller}
-                            scrollWithPage
                             layout={view.layout}
                             chartSettings={{ open: chartSettingsOpen, onClose: closeChartSettings }}
                           />

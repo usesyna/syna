@@ -375,6 +375,8 @@ async def test_views_of_each_layout(world: World, catalog: dict, layout: str) ->
     assert view["layout"] == layout
     assert view["config"]["filter"]["operator"] == "is_not_empty"
     assert view["config"]["hide_empty_groups"] is False
+    assert view["config"]["show_empty_no_value"] is False
+    assert view["config"]["row_limit"] == 25
 
     result = await run_query(world.editor, database, view_id=view["id"])
     assert [row["title"] for row in result["rows"]] == ["Alien", "Dune", "Contact"]
@@ -420,6 +422,13 @@ async def test_board_columns_follow_the_view(world: World, catalog: dict) -> Non
         world.editor, database, view_id=view["id"], filter=leaf(catalog, "Kind", "equals", "Film")
     )
     assert [g["key"] for g in narrowed["groups"]] == [film]
+    await world.editor.client.patch(
+        f"/database-views/{view['id']}", json={"config": {"show_empty_no_value": True}}
+    )
+    narrowed = await run_query(
+        world.editor, database, view_id=view["id"], filter=leaf(catalog, "Kind", "equals", "Film")
+    )
+    assert [(g["key"], g["count"]) for g in narrowed["groups"]] == [(film, 2), (None, 0)]
 
 
 async def test_groups_by_people_and_multi_select_count_each_value(
@@ -861,6 +870,36 @@ async def test_row_open_mode_is_validated_and_saved_per_view(world: World) -> No
     first, second = (await world.viewer.client.get(url)).json()
     assert first["config"]["row_open"] == "center"
     assert second["config"]["row_open"] == "full"
+
+
+async def test_row_display_options_are_validated_and_saved_per_view(world: World) -> None:
+    client = world.editor.client
+    database = await create_database(world.editor, world.general, "Rows")
+    default = database["views"][0]
+    assert default["config"]["row_limit"] == 25
+    assert default["config"]["show_empty_no_value"] is False
+    created = await client.post(
+        f"/databases/{database['id']}/views",
+        json={"name": "List", "layout": "list", "config": {"show_empty_no_value": True}},
+    )
+    assert created.status_code == 201, created.text
+    url = f"/database-views/{created.json()['id']}"
+    for limit in (10, 50, 100, 25, None):
+        response = await client.patch(url, json={"config": {"row_limit": limit}})
+        assert response.status_code == 200, response.text
+        assert response.json()["config"]["row_limit"] == limit
+        assert response.json()["config"]["show_empty_no_value"] is True
+    for value in (False, 0, 24, "all", "25", 25.0):
+        response = await client.patch(url, json={"config": {"row_limit": value}})
+        assert response.status_code == 422, response.text
+    for value in (None, 1, "true"):
+        response = await client.patch(url, json={"config": {"show_empty_no_value": value}})
+        assert response.status_code == 422, response.text
+    saved = (await client.get(f"/databases/{database['id']}/views")).json()
+    assert saved[0]["config"]["row_limit"] == 25
+    assert saved[0]["config"]["show_empty_no_value"] is False
+    assert saved[1]["config"]["row_limit"] is None
+    assert saved[1]["config"]["show_empty_no_value"] is True
 
 
 async def test_view_wrap_limits_are_saved_per_view(world: World) -> None:

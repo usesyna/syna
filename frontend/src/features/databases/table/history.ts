@@ -132,7 +132,8 @@ interface DatabaseHistory {
   scope: string
   undo: HistoryStep[]
   redo: HistoryStep[]
-  busy: boolean
+  readonly busy: boolean
+  setBusy: (busy: boolean) => void
   replaying?: Promise<void>
   rowWrites: Map<string, Promise<void>>
   confirmedRows: Map<string, { from: number; row: Row }>
@@ -155,11 +156,17 @@ export function databaseHistory(
   }
   let history = databases.get(scope)
   if (!history) {
+    let busy = false
     history = {
       scope,
       undo: [],
       redo: [],
-      busy: false,
+      get busy() {
+        return busy
+      },
+      setBusy(value) {
+        busy = value
+      },
       rowWrites: new Map(),
       confirmedRows: new Map(),
       pending: Promise.resolve(),

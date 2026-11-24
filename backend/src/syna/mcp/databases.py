@@ -1649,6 +1649,8 @@ VIEW_CONFIG_HELP = (
     'all; filter: as in query_database; sorts: [{"property", "direction"}]; group_by: a '
     "select, multi-select, status, person or relation property (boards are grouped by it); "
     "group_order and hidden_groups: group keys; hide_empty_groups: true or false; "
+    "show_empty_no_value: true or false (default false); "
+    "row_limit: 10, 25 (default), 50, 100 or null for all rows in tables and lists; "
     "date_property: the date of calendars and timelines; cover: what a gallery card shows "
     '("body" or a files property); card_size: small, medium or large; wrap_cells: true or '
     "false; property_widths: {property: pixels}; calculations: {property: function} as in "

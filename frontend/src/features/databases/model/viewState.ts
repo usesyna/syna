@@ -253,7 +253,11 @@ export function orderGroups(groups: QueryGroup[], config: ViewConfig): QueryGrou
     .map((group, index) => ({ group, index }))
     .sort((a, b) => position(a.group.key) - position(b.group.key) || a.index - b.index)
     .map(({ group }) => ({ ...group, hidden: hidden.has(group.key) }))
-    .filter((group) => !(config.hide_empty_groups && group.count === 0))
+    .filter(
+      (group) =>
+        group.count > 0 ||
+        (group.key === null ? config.show_empty_no_value : !config.hide_empty_groups),
+    )
 }
 
 /** The properties a view shows, in its order; the title always comes first. */

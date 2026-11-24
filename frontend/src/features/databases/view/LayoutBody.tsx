@@ -30,32 +30,20 @@ const TimelineView = lazyWithRecovery(() =>
 export function LayoutBody({
   layout,
   scroller,
-  scrollWithPage,
   chartSettings,
 }: {
   layout: Layout
   scroller: HTMLElement | null
-  scrollWithPage?: boolean
   chartSettings?: { open: boolean; onClose: () => void; embedded?: boolean }
 }) {
   return (
     <Suspense fallback={<ListLoading className="px-6" />}>
-      <View
-        layout={layout}
-        scroller={scroller}
-        scrollWithPage={scrollWithPage}
-        chartSettings={chartSettings}
-      />
+      <View layout={layout} scroller={scroller} chartSettings={chartSettings} />
     </Suspense>
   )
 }
 
-function View({
-  layout,
-  scroller,
-  scrollWithPage,
-  chartSettings,
-}: Parameters<typeof LayoutBody>[0]) {
+function View({ layout, scroller, chartSettings }: Parameters<typeof LayoutBody>[0]) {
   const [tableScroller, setTableScroller] = useState<HTMLDivElement | null>(null)
   switch (layout) {
     case 'form':
@@ -73,7 +61,7 @@ function View({
     case 'timeline':
       return <TimelineView />
     default:
-      return scrollWithPage ? (
+      return (
         <div
           ref={setTableScroller}
           className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
@@ -81,8 +69,6 @@ function View({
         >
           <TableView scroller={scroller} horizontalScroller={tableScroller} />
         </div>
-      ) : (
-        <TableView scroller={scroller} />
       )
   }
 }

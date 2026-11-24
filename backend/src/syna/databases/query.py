@@ -946,7 +946,11 @@ async def groups_of(
         if group["key"] in labels:
             group["relation"] = labels[group["key"]]
     if config.get("hide_empty_groups"):
-        groups = [group for group in groups if group["count"]]
+        groups = [
+            group
+            for group in groups
+            if group["count"] or (group["key"] is None and config.get("show_empty_no_value"))
+        ]
     return groups
 
 

@@ -256,7 +256,15 @@ export function EmbeddedView({
   useHistoryShortcut(databaseUndoScope(database.id), baseActions.historyAction, {
     enabled: canEdit,
   })
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const [scroller, setScroller] = useState<HTMLElement | null>(null)
+  const locateScroller = useCallback((block: HTMLDivElement | null) => {
+    let parent = block?.parentElement
+    while (parent && !['auto', 'scroll'].includes(getComputedStyle(parent).overflowY)) {
+      parent = parent.parentElement
+    }
+    const pageScroller = document.scrollingElement
+    setScroller(parent ?? (pageScroller instanceof HTMLElement ? pageScroller : null))
+  }, [])
   const [filterOpen, setFilterOpen] = useState(false)
 
   // The first change to a view's settings from a page says it is the same view everywhere.
@@ -600,7 +608,7 @@ export function EmbeddedView({
               </p>
             ) : null}
             <div
-              ref={setScroller}
+              ref={locateScroller}
               className={cn(
                 'relative w-full min-w-0 overscroll-x-contain',
                 scrollClasses(view.layout),
@@ -674,12 +682,10 @@ function EmbedTitle({ database, onSave }: { database: Database; onSave: (title: 
   )
 }
 
-/** Long tables and lists scroll inside the block; wide boards and timelines scroll sideways. */
 function scrollClasses(layout: Layout): string {
   switch (layout) {
     case 'table':
     case 'list':
-      return 'max-h-[30rem] overflow-auto'
     case 'chart':
       return 'overflow-visible'
     case 'board':

@@ -222,7 +222,10 @@
       "large": "Large"
     },
     "wrap": "Wrap cell text in all columns",
-    "hideEmpty": "Hide empty groups"
+    "hideEmpty": "Hide empty groups",
+    "showEmptyNoValue": "Show empty 'No value' group",
+    "rowsShown": "Rows shown",
+    "allRows": "All"
   },
   "adhoc": {
     "unsaved": "Only you see these changes, until they are saved",
@@ -568,6 +571,10 @@
     "loading": "Loading rows",
     "loadMore_one": "Load {{count}} more",
     "loadMore_other": "Load {{count}} more",
+    "showMore": "Show more",
+    "showMoreRemaining_one": "Show more ({{count}} remaining)",
+    "showMoreRemaining_other": "Show more ({{count}} remaining)",
+    "retry": "Retry loading rows",
     "select": "Select {{title}}",
     "selectAll": "Select all rows",
     "selected_one": "{{count}} selected",

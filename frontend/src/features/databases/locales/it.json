@@ -222,7 +222,10 @@
       "large": "Grandi"
     },
     "wrap": "Testo a capo in tutte le colonne",
-    "hideEmpty": "Nascondi i gruppi vuoti"
+    "hideEmpty": "Nascondi i gruppi vuoti",
+    "showEmptyNoValue": "Mostra il gruppo «Senza valore» anche se vuoto",
+    "rowsShown": "Righe da mostrare",
+    "allRows": "Tutte"
   },
   "adhoc": {
     "unsaved": "Queste modifiche le vedi solo tu, finché non le salvi",
@@ -568,6 +571,10 @@
     "loading": "Caricamento delle righe",
     "loadMore_one": "Carica altra {{count}}",
     "loadMore_other": "Carica altre {{count}}",
+    "showMore": "Mostra altre righe",
+    "showMoreRemaining_one": "Mostra altre righe (ne resta {{count}})",
+    "showMoreRemaining_other": "Mostra altre righe (ne restano {{count}})",
+    "retry": "Riprova a caricare le righe",
     "select": "Seleziona {{title}}",
     "selectAll": "Seleziona tutte le righe",
     "selected_one": "{{count}} selezionata",

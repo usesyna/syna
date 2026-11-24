@@ -158,6 +158,9 @@ export const WRAPPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>(
 export const ROW_OPEN_MODES = ['side', 'center', 'full'] as const
 export type RowOpenMode = (typeof ROW_OPEN_MODES)[number]
 
+export const ROW_LIMITS = [10, 25, 50, 100] as const
+export type RowLimit = (typeof ROW_LIMITS)[number] | null
+
 export interface ViewConfig {
   visible_properties: string[] | null
   property_widths: Record<string, number>
@@ -168,10 +171,12 @@ export interface ViewConfig {
   group_order: GroupKey[]
   hidden_groups: GroupKey[]
   hide_empty_groups: boolean
+  show_empty_no_value: boolean
   date_property: string | null
   cover: string | null
   card_size: 'small' | 'medium' | 'large'
   wrap_cells: boolean
+  row_limit: RowLimit
   row_open: RowOpenMode
   /** `{property id: function}`: the calculations under the columns, in the table and the board. */
   calculations: Record<string, string>
@@ -188,10 +193,12 @@ export const DEFAULT_CONFIG: ViewConfig = {
   group_order: [],
   hidden_groups: [],
   hide_empty_groups: false,
+  show_empty_no_value: false,
   date_property: null,
   cover: null,
   card_size: 'medium',
   wrap_cells: false,
+  row_limit: 25,
   row_open: 'center',
   calculations: {},
 }

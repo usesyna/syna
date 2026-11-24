@@ -12,10 +12,12 @@ an update replaces only the keys it names:
   boards are grouped by it.
 * ``group_order``: group keys (option, user or related row ids, null for "no value") in
   display order, the board column order; ``hidden_groups``: keys not shown;
-  ``hide_empty_groups``: leave out groups without rows.
+  ``hide_empty_groups``: leave out named groups without rows;
+  ``show_empty_no_value``: include the empty group without a value.
 * ``date_property``: the date shown by calendars and timelines.
 * ``cover``: what a gallery card shows: ``"body"``, a files property, or null.
 * ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
+* ``row_limit``: rows shown at a time in tables and lists (10, 25, 50 or 100), or null for all.
 * ``chart``: the chart type, axis, split, aggregation and appearance.
 * ``property_wrap_limits``: ``{property id: 1, 2, 3 or "all"}``. An omitted
   property inherits ``wrap_cells``.
@@ -71,10 +73,12 @@ _DEFAULTS: dict[str, Any] = {
     "group_order": [],
     "hidden_groups": [],
     "hide_empty_groups": False,
+    "show_empty_no_value": False,
     "date_property": None,
     "cover": None,
     "card_size": "medium",
     "wrap_cells": False,
+    "row_limit": 25,
     "row_open": "center",
     "calculations": {},
     "chart": None,
@@ -435,6 +439,9 @@ def clean_config(
         elif key == "row_open":
             if value not in ("side", "center", "full"):
                 raise invalid("row_open is side, center or full")
+        elif key == "row_limit":
+            if value is not None and (type(value) is not int or value not in (10, 25, 50, 100)):
+                raise invalid("row_limit is 10, 25, 50, 100 or null")
         elif key == "card_size":
             if value not in ("small", "medium", "large"):
                 raise invalid("card_size is small, medium or large")

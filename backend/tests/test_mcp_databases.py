@@ -1080,7 +1080,12 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
             database_id=database_id,
             view_id=view_id,
             name="Large",
-            config={"card_size": "large", "filter": board.data["view"]["config"]["filter"]},
+            config={
+                "card_size": "large",
+                "filter": board.data["view"]["config"]["filter"],
+                "row_limit": None,
+                "show_empty_no_value": True,
+            },
             filter_revision=board.data["view"]["filter_revision"],
             schema_version=board.data["schema_version"],
             move_before_view_id=board.data["views"][0]["id"],
@@ -1131,6 +1136,8 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
     assert [(r["name"], r["value"]) for r in sums.data["results"]] == [("Points", 5)]
     assert [view["name"] for view in changed.data["views"]] == ["Large", "Table"]
     assert changed.data["view"]["config"]["card_size"] == "large"
+    assert changed.data["view"]["config"]["row_limit"] is None
+    assert changed.data["view"]["config"]["show_empty_no_value"] is True
     assert changed.data["view"]["config"]["group_by"] == tasks["status"]["id"]
     assert changed.data["view"]["filter_revision"] == board.data["view"]["filter_revision"] + 1
     assert stale.error["code"] == "database_view.filter_revision_conflict"

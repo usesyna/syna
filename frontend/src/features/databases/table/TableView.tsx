@@ -6,8 +6,6 @@ import {
   useReportRows,
 } from '../row/navigation'
 import { useQueryClient } from '@tanstack/react-query'
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import type { Range } from '@tanstack/react-virtual'
 import {
   ChevronDown,
   ChevronRight,
@@ -62,6 +60,13 @@ import { SubpagesCell } from '../components/SubpagesCell'
 import { CellEditor, isInlineType } from '../components/CellEditor'
 import type { Direction } from '../components/CellEditor'
 import { GroupLabel } from '../components/GroupLabel'
+import {
+  groupRowWindows,
+  RetryRows,
+  ShowMoreRows,
+  usePagedRows,
+  useRowWindow,
+} from '../components/RowPaging'
 import { TypeIcon } from '../components/look'
 import { useAnnounce } from '../components/Announcer'
 import { useDatabaseContext } from '../context'
@@ -157,7 +162,7 @@ export function TableView({
   const context = useDatabaseContext()
   const { database, canEdit, actions, cells, me } = context
   const controls = useViewControls()
-  const { config, visible, spec, saved } = controls
+  const { config, visible, spec } = controls
   const announce = useAnnounce()
   const { show } = useToastHandle()
   const phone = useMediaQuery(PHONE)
@@ -168,13 +173,24 @@ export function TableView({
 
   // --- Data ------------------------------------------------------------------
 
-  const flat = useRows(database.id, spec, { pageSize: PAGE_SIZE, enabled: !grouped })
+  const revealRow = useContext(RevealRowContext)
+  const [newRowId, setNewRowId] = useState<string | null>(null)
+  const revealId = newRowId ?? revealRow?.id
+  const { key, count, ensureVisible, showMore } = useRowWindow(database.id, spec, config.row_limit)
+  const pageSize = config.row_limit ?? PAGE_SIZE
+  const flat = useRows(database.id, spec, { pageSize, enabled: !grouped })
   const groupsQuery = useRows(database.id, spec, { pageSize: 1, enabled: grouped })
   const loading = grouped ? groupsQuery.isPending : flat.isPending
-  const flatRows = useMemo(() => flattenRows(flat.data), [flat.data])
-  const total = grouped
-    ? (groupsQuery.data?.pages[0]?.total ?? 0)
-    : (flat.data?.pages[0]?.total ?? 0)
+  const { rows: flatRows, loaded: loadedFlatRows } = usePagedRows(
+    flat,
+    grouped ? undefined : count,
+    !grouped && revealRow?.seek ? revealRow.id : undefined,
+  )
+  const flatRevealIndex =
+    !grouped && revealId ? loadedFlatRows.findIndex((row) => row.id === revealId) : -1
+  useEffect(() => {
+    if (flatRevealIndex >= 0 && !flat.isPlaceholderData) ensureVisible(flatRevealIndex + 1)
+  }, [flatRevealIndex, flat.isPlaceholderData, ensureVisible])
   useEffect(() => {
     const users = flat.data?.pages.flatMap((page) => page.users) ?? []
     if (users.length) context.learnUsers(users)
@@ -209,22 +225,27 @@ export function TableView({
     })
   }, [])
 
+  const { sections: windows, total: groupTotal } = useMemo(
+    () => groupRowWindows(groups, collapsed, count),
+    [groups, collapsed, count],
+  )
   const sections = useMemo(() => {
     let start = 0
-    return groups.map((group) => {
-      const rows = collapsed.has(group.key) ? [] : (sectionRows.get(group.key) ?? [])
-      const section = { group, start, rows }
+    const result = []
+    for (const section of windows) {
+      const rows = sectionRows.get(section.group.key)?.slice(0, section.count) ?? []
+      result.push({ ...section, start, rows })
       start += rows.length
-      return section
-    })
-  }, [groups, collapsed, sectionRows])
+    }
+    return result
+  }, [windows, sectionRows])
   const rows = useMemo(
     () => (grouped ? sections.flatMap((section) => section.rows) : flatRows),
     [grouped, sections, flatRows],
   )
   useReportRows(
     flatRows,
-    flat.isError ? null : { spec, pageSize: PAGE_SIZE },
+    flat.isError ? null : { spec, pageSize },
     0,
     !grouped && !flat.isPlaceholderData,
   )
@@ -234,10 +255,16 @@ export function TableView({
       !groupsQuery.isPlaceholderData &&
       (groupsQuery.isError || groups.every((group) => collapsed.has(group.key))),
   )
-  const revealRow = useContext(RevealRowContext)
+  const total = grouped
+    ? Math.max(groupTotal, rows.length)
+    : flat.hasNextPage
+      ? flat.data?.pages[0]?.total
+      : loadedFlatRows.length
   const revealIndex = revealRow ? rows.findIndex((row) => row.id === revealRow.id) : -1
   const rowsRef = useRef(rows)
-  rowsRef.current = rows
+  useLayoutEffect(() => {
+    rowsRef.current = rows
+  }, [rows])
 
   // --- Columns ---------------------------------------------------------------
 
@@ -265,22 +292,25 @@ export function TableView({
   const columns = useMemo(() => {
     const widths = { ...config.property_widths, ...liveWidths }
     let left = GUTTER
-    return visible.map((prop) => {
+    const columns: Column[] = []
+    for (const prop of visible) {
       const lineLimit = columnWrapLimit(config, prop)
       const wraps = lineLimit === undefined ? config.wrap_cells : lineLimit !== 1
       const width = Math.min(
         widthOf(prop, widths),
         prop.type === 'title' ? titleWidthLimit : Infinity,
       )
-      const column = { prop, width, left, wraps, lineLimit }
-      left += column.width
-      return column
-    })
+      columns.push({ prop, width, left, wraps, lineLimit })
+      left += width
+    }
+    return columns
   }, [visible, config, liveWidths, titleWidthLimit])
   const wrappedColumns = columns.filter((column) => column.wraps)
   const variableHeight = wrappedColumns.length > 0
   const columnsRef = useRef(columns)
-  columnsRef.current = columns
+  useLayoutEffect(() => {
+    columnsRef.current = columns
+  }, [columns])
   const contentWidth =
     GUTTER + columns.reduce((sum, column) => sum + column.width, 0) + (canEdit ? ADD_COLUMN : 0)
   const template = `${GUTTER}px ${columns.map((column) => `${column.width}px`).join(' ')}${canEdit ? ` ${ADD_COLUMN}px` : ''} minmax(0, 1fr)`
@@ -291,7 +321,6 @@ export function TableView({
   const drag = useCellDrag(store)
   const gridRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const lastSelected = useRef<number | null>(null)
   const queryClient = useQueryClient()
@@ -306,10 +335,12 @@ export function TableView({
   const [pendingPaste, setPendingPaste] = useState<PastePlan | null>(null)
   const [pasteReport, setPasteReport] = useState<Pick<PastePlan, 'anchor' | 'issues'> | null>(null)
   const viewSpec = useRef(spec)
-  viewSpec.current = spec
+  useLayoutEffect(() => {
+    viewSpec.current = spec
+  }, [spec])
   const pressedCell = useRef<CellPos | null>(null)
 
-  // --- Virtual rows (flat) ---------------------------------------------------
+  // --- Sticky header ---------------------------------------------------
 
   useLayoutEffect(() => {
     const header = headerRef.current
@@ -332,124 +363,6 @@ export function TableView({
     }
   }, [scroller, horizontalScroller])
 
-  const [scrollMargin, setScrollMargin] = useState(0)
-  useLayoutEffect(() => {
-    const body = bodyRef.current
-    if (!scroller || !body) return
-    const measure = () => {
-      const offset =
-        body.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
-      setScrollMargin((current) => (Math.abs(current - offset) > 0.5 ? offset : current))
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(scroller.firstElementChild ?? scroller)
-    return () => observer.disconnect()
-  }, [scroller, grouped, loading])
-
-  const rowCount = grouped ? 0 : Math.max(total, flatRows.length)
-  const getItemKey = useCallback((index: number) => flatRows[index]?.id ?? index, [flatRows])
-  const editedRowId = useGridState(store, ({ editing }) => editing?.snapshot.row.id)
-  const editedIndex = editedRowId ? flatRows.findIndex((row) => row.id === editedRowId) : -1
-  const rangeExtractor = useCallback(
-    (range: Range) => {
-      const indices = defaultRangeExtractor(range)
-      // Keep the draft mounted if a sort moves it outside the visible range.
-      if (editedIndex >= 0 && !indices.includes(editedIndex)) {
-        indices.push(editedIndex)
-        indices.sort((a, b) => a - b)
-      }
-      return indices
-    },
-    [editedIndex],
-  )
-  // eslint-disable-next-line react-hooks/incompatible-library -- rows re-render on scroll anyway
-  const virtualizer = useVirtualizer<HTMLElement, HTMLDivElement>({
-    count: rowCount,
-    getScrollElement: () => scroller,
-    getItemKey,
-    rangeExtractor,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 10,
-    scrollMargin,
-    enabled: !grouped,
-  })
-  // Mounted rows resize automatically. When a saved column layout changes, discard heights
-  // from offscreen rows and immediately remeasure the mounted ones in the new layout.
-  const rowLayout = wrappedColumns
-    .map(({ prop, lineLimit }) => {
-      const width = widthOf(prop, saved.property_widths)
-      return `${prop.id}:${prop.type === 'title' ? Math.min(width, titleWidthLimit) : width}:${lineLimit}`
-    })
-    .join(',')
-  const indexOfRow = useEffectEvent((id: string, index: number) =>
-    flatRows[index]?.id === id ? index : flatRows.findIndex((row) => row.id === id),
-  )
-  useLayoutEffect(() => {
-    const body = bodyRef.current
-    if (grouped || !body || !scroller) return
-    const headerHeight = headerRef.current?.offsetHeight ?? 0
-    const viewportTop = scroller.scrollTop + headerHeight
-    const first = virtualizer.getVirtualItemForOffset(viewportTop)
-    const anchorIndex =
-      first &&
-      typeof first.key === 'string' &&
-      first.start <= viewportTop &&
-      viewportTop < first.end
-        ? indexOfRow(first.key, first.index)
-        : -1
-
-    // Restore the anchor once, after all mounted rows have their new measurements.
-    const adjust = virtualizer.shouldAdjustScrollPositionOnItemSizeChange
-    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false
-    virtualizer.measure()
-    // Rebuild the estimates before replacing them with the current DOM heights.
-    virtualizer.getTotalSize()
-    body
-      .querySelectorAll<HTMLDivElement>('[data-index]')
-      .forEach((row) => virtualizer.resizeItem(Number(row.dataset.index), row.offsetHeight))
-    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjust
-
-    if (first && anchorIndex >= 0) {
-      // Update the scrollable extent before the browser clamps the restored offset.
-      body.style.height = `${virtualizer.getTotalSize()}px`
-      const anchor = virtualizer.measurementsCache[anchorIndex]
-      if (anchor) {
-        const inset = Math.min(viewportTop - first.start, anchor.size - 1)
-        virtualizer.scrollToOffset(anchor.start + inset - headerHeight)
-      }
-    }
-  }, [virtualizer, scroller, grouped, rowLayout, controls.view.id])
-
-  useLayoutEffect(() => {
-    if (!grouped && scroller && revealIndex >= 0) {
-      virtualizer.scrollToIndex(revealIndex, { align: 'auto' })
-    }
-  }, [grouped, scroller, revealIndex, virtualizer])
-
-  const items = virtualizer.getVirtualItems()
-  const lastIndex = (virtualizer.range?.endIndex ?? 0) + virtualizer.options.overscan
-  useEffect(() => {
-    if (grouped) return
-    if (lastIndex >= flatRows.length - 30 && flat.hasNextPage && !flat.isFetchingNextPage) {
-      void flat.fetchNextPage()
-    }
-  }, [grouped, lastIndex, flatRows.length, flat])
-
-  useEffect(() => {
-    if (
-      !grouped &&
-      revealRow?.seek &&
-      revealIndex < 0 &&
-      flat.hasNextPage &&
-      !flat.isFetching &&
-      !flat.isError &&
-      !flat.isPlaceholderData
-    ) {
-      void flat.fetchNextPage()
-    }
-  }, [grouped, revealRow, revealIndex, flat])
-
   // --- Helpers ---------------------------------------------------------------
 
   const focusGrid = useCallback(() => {
@@ -458,23 +371,20 @@ export function TableView({
 
   const scrollToCell = useCallback(
     (pos: CellPos) => {
-      if (!grouped) virtualizer.scrollToIndex(pos.row, { align: 'auto' })
-      else {
-        document
-          .getElementById(cellId(database.id, pos.row, pos.col))
-          ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      }
+      gridRef.current
+        ?.querySelector<HTMLElement>(`[data-cell][data-row="${pos.row}"][data-col="${pos.col}"]`)
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       const column = columnsRef.current[pos.col]
       if (!horizontalScroller || !column || pos.col === 0) return
       const pinned = GUTTER + (columnsRef.current[0]?.width ?? 0)
       const left = column.left
       const right = left + column.width
       if (left - horizontalScroller.scrollLeft < pinned)
-        horizontalScroller.scrollLeft = left - pinned
+        horizontalScroller.scrollTo?.({ left: left - pinned })
       else if (right - horizontalScroller.scrollLeft > horizontalScroller.clientWidth)
-        horizontalScroller.scrollLeft = right - horizontalScroller.clientWidth
+        horizontalScroller.scrollTo?.({ left: right - horizontalScroller.clientWidth })
     },
-    [grouped, virtualizer, horizontalScroller, database.id],
+    [horizontalScroller],
   )
 
   useLayoutEffect(() => {
@@ -534,24 +444,28 @@ export function TableView({
     [store, scrollToCell],
   )
 
-  const focusedReveal = useRef<string | null>(null)
+  const focusRow = (index: number) => {
+    moveTo({ row: index, col: 0 })
+    focusGrid()
+  }
+
+  const revealed = useRef<string | null>(null)
   useLayoutEffect(() => {
-    if (!revealRow?.restoreFocus) {
-      focusedReveal.current = null
+    if (!revealRow) {
+      revealed.current = null
       return
     }
-    if (
-      revealIndex < 0 ||
-      focusedReveal.current === revealRow.id ||
-      !gridRef.current ||
-      !columns.length
-    )
+    const revealKey = `${revealRow.id}:${revealRow.restoreFocus}`
+    if (revealIndex < 0 || revealed.current === revealKey || !columns.length) return
+    revealed.current = revealKey
+    if (!revealRow.restoreFocus) {
+      scrollToCell({ row: revealIndex, col: 0 })
       return
+    }
     const { cursor } = store.get()
     if (cursor && rows[cursor.row]?.id === revealRow.id) scrollToCell(cursor)
     else moveTo({ row: revealIndex, col: Math.min(cursor?.col ?? 0, columns.length - 1) })
     focusGrid()
-    focusedReveal.current = revealRow.id
   }, [columns.length, focusGrid, moveTo, revealIndex, revealRow, rows, scrollToCell, store])
 
   const step = useCallback(
@@ -690,14 +604,17 @@ export function TableView({
       const values = { ...valuesForFilter(config.filter, database.properties, me.id), ...extra }
       const row = await actions.createRow({ title: '', values })
       if (!row || !focus) return
+      setNewRowId(row.id)
       // The row shows once the lists re-render: wait for it, a frame at a time.
       let frames = 0
       const focusNew = () => {
         const index = rowsRef.current.findIndex((item) => item.id === row.id)
         if (index === -1) {
           if ((frames += 1) < 120) requestAnimationFrame(focusNew)
+          else setNewRowId((current) => (current === row.id ? null : current))
           return
         }
+        setNewRowId((current) => (current === row.id ? null : current))
         const pos = { row: index, col: 0 }
         scrollToCell(pos)
         startEdit(pos)
@@ -747,7 +664,7 @@ export function TableView({
   const applyFill = useCallback(
     async ({ changes, conflicts, skipped, inputs }: ReturnType<typeof planFill>) => {
       if (history.busy || (!changes.length && !skipped)) return
-      history.busy = true
+      history.setBusy(true)
       try {
         await history.pending
         const { entries, skipped: failed, revisions, undoTokens } = await write(changes, inputs)
@@ -787,7 +704,7 @@ export function TableView({
         })
         if (entry) entry.toast = toast
       } finally {
-        history.busy = false
+        history.setBusy(false)
       }
     },
     [history, write, focusGrid, replayHistory, show, t],
@@ -1034,7 +951,7 @@ export function TableView({
     if (history.busy) return
     setPendingPaste(null)
     focusGrid()
-    history.busy = true
+    history.setBusy(true)
     try {
       await history.pending
       const existing = plan.accepted.filter((cell) => plan.rows[cell.row])
@@ -1091,7 +1008,7 @@ export function TableView({
           : undefined
       entry.toast = show({ title, description: summary || undefined, action })
     } finally {
-      history.busy = false
+      history.setBusy(false)
     }
   }
 
@@ -1122,7 +1039,7 @@ export function TableView({
     const targets = pasteTargets(data, cursor, selection, { rows: Infinity, cols: props.length })
     if (!targets.length) return
     let end = targets.at(-1)!.row + 1
-    let destination = rowsRef.current
+    let destination = grouped ? rowsRef.current : loadedFlatRows
     const defaults = valuesForFilter(config.filter, database.properties, me.id)
     if (grouped && end > destination.length && groupProp) {
       const expanded = sections.filter((section) => !collapsed.has(section.group.key))
@@ -1137,7 +1054,7 @@ export function TableView({
       }
     }
     if (!grouped && end > destination.length && flat.hasNextPage) {
-      history.busy = true
+      history.setBusy(true)
       try {
         let more = true
         while (more && end > destination.length) {
@@ -1159,7 +1076,7 @@ export function TableView({
           more = result.hasNextPage
         }
       } finally {
-        history.busy = false
+        history.setBusy(false)
       }
     }
     const offsets: number[] = []
@@ -1379,7 +1296,7 @@ export function TableView({
             role="grid"
             tabIndex={0}
             aria-label={controls.view.name}
-            aria-rowcount={total + 1}
+            aria-rowcount={total === undefined ? -1 : total + 1}
             aria-colcount={columns.length}
             aria-multiselectable
             aria-busy={loading || undefined}
@@ -1633,7 +1550,7 @@ export function TableView({
             {loading ? (
               <TableSkeleton template={template} columns={columns.length} />
             ) : grouped && groupProp ? (
-              <div ref={bodyRef} role="presentation">
+              <div role="presentation">
                 {sections.map((section, order) => (
                   <GroupSection
                     key={String(section.group.key)}
@@ -1642,6 +1559,10 @@ export function TableView({
                     group={section.group}
                     order={order}
                     start={section.start}
+                    limit={section.count}
+                    offset={section.offset}
+                    revealId={revealId}
+                    ensureVisible={ensureVisible}
                     collapsed={collapsed.has(section.group.key)}
                     onToggle={() =>
                       setCollapsed((current) => {
@@ -1674,44 +1595,31 @@ export function TableView({
                 ))}
               </div>
             ) : (
-              <div
-                ref={bodyRef}
-                role="rowgroup"
-                className="relative [overflow-anchor:none]"
-                style={{ height: virtualizer.getTotalSize() }}
-              >
-                {items.map((item) => {
-                  const row = flatRows[item.index]
-                  const top = item.start - scrollMargin
-                  const style: CSSProperties = {
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    transform: `translateY(${top}px)`,
-                  }
-                  return row ? (
-                    <TableRow
-                      key={row.id}
-                      api={api}
-                      row={row}
-                      index={item.index}
-                      selected={selected.has(row.id)}
-                      top={top}
-                      width={contentWidth}
-                      measureRow={virtualizer.measureElement}
-                    />
-                  ) : (
-                    <PlaceholderRow
-                      key={`placeholder-${item.index}`}
-                      template={template}
-                      columns={columns.length}
-                      style={style}
-                      index={item.index}
-                    />
-                  )
-                })}
+              <div role="rowgroup">
+                {flatRows.map((row, index) => (
+                  <TableRow
+                    key={row.id}
+                    api={api}
+                    row={row}
+                    index={index}
+                    selected={selected.has(row.id)}
+                    width={contentWidth}
+                  />
+                ))}
               </div>
             )}
+
+            {!loading && config.row_limit !== null ? (
+              <ShowMoreRows
+                key={key}
+                shown={rows.length}
+                total={total ?? (flat.hasNextPage ? undefined : rows.length)}
+                loading={rows.length < Math.min(count, total ?? count)}
+                onShowMore={showMore}
+                focusRow={focusRow}
+              />
+            ) : null}
+            <RetryRows query={grouped ? groupsQuery : flat} />
 
             {pendingPaste ? (
               <PasteGhostRows
@@ -1746,18 +1654,16 @@ export function TableView({
                 gutter={GUTTER}
               />
             ) : null}
-            {!loading && !grouped && rows.length === 0 && !flat.isFetching ? (
+            {!loading &&
+            (grouped
+              ? groups.length === 0 && !groupsQuery.isError
+              : rows.length === 0 && !flat.isFetching && !flat.isError) ? (
               <p className="sticky left-0 px-3 py-6 text-sm text-fg-subtle">
                 {spec.filter || spec.search
                   ? t('empty.filtered')
                   : canEdit
                     ? t('empty.table')
                     : t('empty.tableReader')}
-              </p>
-            ) : null}
-            {!loading && grouped && groups.length === 0 ? (
-              <p className="sticky left-0 px-3 py-6 text-sm text-fg-subtle">
-                {t('empty.filtered')}
               </p>
             ) : null}
           </div>
@@ -1891,19 +1797,14 @@ const TableRow = memo(function TableRow({
   index,
   groupKey,
   selected,
-  top,
   width,
-  measureRow,
 }: {
   api: TableApi
   row: Row
   index: number
   groupKey?: GroupKey
   selected: boolean
-  /** Offset of a virtual row; rows of groups flow in place. */
-  top?: number
   width: number
-  measureRow?: (row: HTMLDivElement | null) => void
 }) {
   const { t } = useTranslation('databases')
   const { database, cells, openRow } = useDatabaseContext()
@@ -1918,7 +1819,6 @@ const TableRow = memo(function TableRow({
   const editingInline = Boolean(!phone && editor && isInlineType(editor.snapshot.prop))
   return (
     <div
-      ref={measureRow}
       role="row"
       aria-rowindex={index + 2}
       aria-selected={selected || undefined}
@@ -1926,16 +1826,12 @@ const TableRow = memo(function TableRow({
       data-database-row-id={row.id}
       data-row-open={open || undefined}
       data-automation-preview={simulated ? '' : undefined}
-      data-index={measureRow ? index : undefined}
       className={cn(
         'group/row grid border-b border-border bg-surface transition-colors duration-(--duration-fast)',
         api.variableHeight || editingInline ? 'min-h-9' : 'h-9',
         selected || open || simulated ? 'bg-secondary-soft' : 'hover:bg-subtle',
       )}
       style={{
-        ...(top === undefined
-          ? {}
-          : { position: 'absolute', top: 0, left: 0, transform: `translateY(${top}px)` }),
         gridTemplateColumns: template,
         width,
         minWidth: '100%',
@@ -2136,35 +2032,6 @@ function FillFeedback({ store }: { store: GridStore }) {
   )
 }
 
-function PlaceholderRow({
-  template,
-  columns,
-  style,
-  index,
-}: {
-  template: string
-  columns: number
-  style: CSSProperties
-  index: number
-}) {
-  return (
-    <div
-      role="row"
-      aria-rowindex={index + 2}
-      aria-busy
-      className="grid h-9 w-full border-b border-border"
-      style={{ ...style, gridTemplateColumns: template, minWidth: '100%' }}
-    >
-      <div role="presentation" />
-      {Array.from({ length: columns }, (_, col) => (
-        <div key={col} role="presentation" className="flex items-center px-2">
-          <Skeleton className={col === 0 ? 'w-3/4' : 'w-1/2'} />
-        </div>
-      ))}
-    </div>
-  )
-}
-
 function TableSkeleton({ template, columns }: { template: string; columns: number }) {
   const { t } = useTranslation('databases')
   return (
@@ -2196,6 +2063,10 @@ function GroupSection({
   group,
   order,
   start,
+  limit,
+  offset,
+  revealId,
+  ensureVisible,
   collapsed,
   onToggle,
   onRows,
@@ -2210,6 +2081,10 @@ function GroupSection({
   group: QueryGroup
   order: number
   start: number
+  limit: number
+  offset: number
+  revealId: string | undefined
+  ensureVisible: (end: number) => void
   collapsed: boolean
   onToggle: () => void
   onRows: (key: GroupKey, rows: Row[]) => void
@@ -2223,16 +2098,23 @@ function GroupSection({
   const { t } = useTranslation('databases')
   const { key: groupKey, count } = group
   const { database, learnUsers } = useDatabaseContext()
-  const { spec } = useViewControls()
+  const { spec, config } = useViewControls()
+  const pageSize = config.row_limit ?? GROUP_PAGE
   const query = useRows(database.id, spec, {
     group: groupKey,
-    pageSize: GROUP_PAGE,
-    enabled: !collapsed,
+    pageSize,
+    enabled: !collapsed && limit > 0,
   })
-  const rows = useMemo(() => flattenRows(query.data), [query.data])
+  const { rows, loaded } = usePagedRows(query, limit)
+  const revealIndex = revealId ? loaded.findIndex((row) => row.id === revealId) : -1
+  useEffect(() => {
+    if (!collapsed && revealIndex >= 0 && !query.isPlaceholderData) {
+      ensureVisible(offset + revealIndex + 1)
+    }
+  }, [collapsed, revealIndex, query.isPlaceholderData, offset, ensureVisible])
   useReportRows(
     rows,
-    query.isError ? null : { spec, group: groupKey, pageSize: GROUP_PAGE },
+    query.isError ? null : { spec, group: groupKey, pageSize },
     order,
     !collapsed && !query.isPlaceholderData,
   )
@@ -2272,7 +2154,7 @@ function GroupSection({
       </div>
       {!collapsed ? (
         <div className="border-t border-border">
-          {query.isPending ? (
+          {limit > 0 && query.isPending ? (
             <div className="flex h-9 items-center px-3" style={{ width: contentWidth }}>
               <Skeleton className="w-40" />
             </div>
@@ -2288,16 +2170,7 @@ function GroupSection({
               width={contentWidth}
             />
           ))}
-          {query.hasNextPage ? (
-            <button
-              type="button"
-              onClick={() => void query.fetchNextPage()}
-              disabled={query.isFetchingNextPage}
-              className="sticky left-0 flex h-9 cursor-pointer items-center gap-2 pl-3 text-sm text-fg-subtle hover:text-fg"
-            >
-              {t('rows.loadMore', { count: Math.min(GROUP_PAGE, count - rows.length) })}
-            </button>
-          ) : null}
+          {limit > 0 ? <RetryRows query={query} /> : null}
           {onAdd ? (
             <button
               type="button"

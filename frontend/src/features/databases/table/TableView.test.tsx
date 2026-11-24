@@ -102,7 +102,7 @@ function setup(initial: Row[], extraProperties: Property[] = []) {
   )
   const refresh = (rows: Row[]) => {
     serverRows = rows
-    client.setQueryData<InfiniteData<QueryResult>>(databaseKeys.query('db', spec, undefined, 100), {
+    client.setQueryData<InfiniteData<QueryResult>>(databaseKeys.query('db', spec, undefined, 25), {
       pages: [rowPage(rows)],
       pageParams: [null],
     })

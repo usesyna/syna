@@ -495,6 +495,8 @@ export function useDatabaseActions(database: Database) {
       if (
         before &&
         !savesFilter &&
+        body.config?.show_empty_no_value === undefined &&
+        body.config?.row_limit === undefined &&
         // Chart queries calculate from the saved view, so publish its new config after saving.
         !body.config?.chart &&
         !body.repair_missing_properties &&
@@ -513,7 +515,12 @@ export function useDatabaseActions(database: Database) {
       try {
         const view = await (savesFilter ? saveFilter({ viewId, body }) : patchView(viewId, body))
         setView(view)
-        if (savesFilter || body.repair_missing_properties) {
+        if (
+          savesFilter ||
+          body.repair_missing_properties ||
+          body.config?.show_empty_no_value !== undefined ||
+          body.config?.hide_empty_groups !== undefined
+        ) {
           void invalidateRows(queryClient, id)
         } else if (view.layout === 'chart') {
           void queryClient.invalidateQueries({ queryKey: databaseKeys.charts(id) })
@@ -1121,7 +1128,7 @@ export function useDatabaseActions(database: Database) {
     ) {
       if (history.busy || !ownsHistory()) return
       const isCurrent = guardHistoryResponse(queryClient)
-      history.busy = true
+      history.setBusy(true)
       const pending = history.pending
       let finish!: () => void
       history.replaying = new Promise<void>((resolve) => {
@@ -1219,7 +1226,7 @@ export function useDatabaseActions(database: Database) {
           else notify({ title: message })
         }
       } finally {
-        history.busy = false
+        history.setBusy(false)
         history.replaying = undefined
         finish()
       }

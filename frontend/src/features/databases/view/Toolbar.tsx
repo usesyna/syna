@@ -32,7 +32,13 @@ import { useSearchParams } from 'react-router'
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import { countLeaves } from '../model/filters'
-import { DATE_TYPES, GROUPABLE_TYPES, NOT_SORTABLE, ROW_OPEN_MODES } from '../model/types'
+import {
+  DATE_TYPES,
+  GROUPABLE_TYPES,
+  NOT_SORTABLE,
+  ROW_LIMITS,
+  ROW_OPEN_MODES,
+} from '../model/types'
 import type { Property, RowOpenMode, Sort } from '../model/types'
 import { needsFilterReview } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
@@ -634,6 +640,28 @@ function SettingsMenu() {
             </Select>
           </label>
         ) : null}
+        {view.layout === 'table' || view.layout === 'list' ? (
+          <label className="grid gap-1 text-sm">
+            <span className="text-xs font-semibold text-fg-subtle">{t('settings.rowsShown')}</span>
+            <Select
+              value={saved.row_limit ?? ''}
+              onChange={(event) =>
+                controls.saveConfig({
+                  row_limit:
+                    ROW_LIMITS.find((limit) => String(limit) === event.target.value) ?? null,
+                })
+              }
+              className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+            >
+              {ROW_LIMITS.map((limit) => (
+                <option key={limit} value={limit}>
+                  {limit}
+                </option>
+              ))}
+              <option value="">{t('settings.allRows')}</option>
+            </Select>
+          </label>
+        ) : null}
         {view.layout === 'table' ? (
           <Switch
             checked={saved.wrap_cells}
@@ -642,13 +670,23 @@ function SettingsMenu() {
             className="text-sm"
           />
         ) : null}
-        {view.layout === 'board' || saved.group_by ? (
-          <Switch
-            checked={saved.hide_empty_groups}
-            onCheckedChange={(hide_empty_groups) => controls.saveConfig({ hide_empty_groups })}
-            label={t('settings.hideEmpty')}
-            className="text-sm"
-          />
+        {view.layout === 'board' || controls.spec.group_by ? (
+          <>
+            <Switch
+              checked={saved.hide_empty_groups}
+              onCheckedChange={(hide_empty_groups) => controls.saveConfig({ hide_empty_groups })}
+              label={t('settings.hideEmpty')}
+              className="text-sm"
+            />
+            <Switch
+              checked={saved.show_empty_no_value}
+              onCheckedChange={(show_empty_no_value) =>
+                controls.saveConfig({ show_empty_no_value })
+              }
+              label={t('settings.showEmptyNoValue')}
+              className="text-sm"
+            />
+          </>
         ) : null}
       </PopoverContent>
     </Popover>

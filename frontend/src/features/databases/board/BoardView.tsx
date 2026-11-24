@@ -66,11 +66,7 @@ export function BoardView() {
     () => orderGroups(groupsQuery.data?.pages[0]?.groups ?? [], config),
     [groupsQuery.data, config],
   )
-  // Keep an empty relation column available for removing a link by dropping a card.
-  const shown = groups.filter(
-    (group) =>
-      !group.hidden && !(group.key === null && group.count === 0 && groupProp?.type !== 'relation'),
-  )
+  const shown = groups.filter((group) => !group.hidden)
   useReportEmptyView(
     !usable ||
       (!groupsQuery.isPending &&
@@ -431,6 +427,11 @@ export function BoardView() {
               onHide={() => setHidden(group.key, true)}
             />
           ))}
+      {!groupsQuery.isPending && !shown.length ? (
+        <p className="py-6 text-sm text-fg-subtle">
+          {spec.filter || spec.search ? t('empty.filtered') : t('empty.cards')}
+        </p>
+      ) : null}
       {hidden.length ? (
         <section
           aria-label={t('board.hiddenGroups')}

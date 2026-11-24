@@ -1,5 +1,5 @@
 import { FileText } from 'lucide-react'
-import { memo } from 'react'
+import { memo, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RowButton } from '../automation/RowButton'
@@ -29,11 +29,16 @@ function onListKey(event: KeyboardEvent<HTMLElement>) {
 
 /** The list layout: one dense line per row, its chosen properties on the right. */
 export function ListView() {
-  const { visible } = useViewControls()
+  const { visible, view } = useViewControls()
+  const root = useRef<HTMLDivElement>(null)
+  const focusRow = (index: number) => {
+    root.current?.querySelectorAll<HTMLElement>('[data-list-item]')[index]?.focus()
+  }
   const properties = visible.filter((prop) => prop.type !== 'title')
   return (
-    <div data-list-root="" className="pt-1">
+    <div ref={root} data-list-root="" className="pt-1">
       <Sections
+        focusRow={view.layout === 'list' ? focusRow : undefined}
         skeleton={<ListSkeleton />}
         render={(rows) => (
           <ul className="border-t border-border" onKeyDown={onListKey}>

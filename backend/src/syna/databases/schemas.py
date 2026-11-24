@@ -565,7 +565,9 @@ class DatabaseViewUpdate(BaseModel):
         default=None,
         description=(
             "Only the keys given are replaced. Set property_wrap_limits to a map of active "
-            'property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells.'
+            'property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells. '
+            "show_empty_no_value is a boolean (default false). row_limit controls how many "
+            "rows tables and lists show at a time: 10, 25 (default), 50, 100 or null for all."
         ),
     )
     filter_revision: int | None = Field(
