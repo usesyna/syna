@@ -232,7 +232,8 @@ export function AppShell({
         <div
           ref={setSheet}
           className={cn(
-            'group/sheet paper relative flex min-h-0 min-w-0 flex-col overflow-hidden',
+            // Its own stacking context: editor handles and table controls never draw over the sidebar.
+            'group/sheet paper relative isolate flex min-h-0 min-w-0 flex-col overflow-hidden',
             sidebarDocked ? 'rounded-lg' : 'shadow-none',
           )}
         >
