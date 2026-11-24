@@ -1,6 +1,7 @@
 import { Suspense, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { ListLoading } from '@/components/ListLoading'
+import { cn } from '@/lib/cn'
 import type { Layout } from '../model/types'
 import { TableView } from '../table/TableView'
 
@@ -31,27 +32,39 @@ export function LayoutBody({
   layout,
   scroller,
   chartSettings,
+  embeddedScroll = false,
 }: {
   layout: Layout
   scroller: HTMLElement | null
+  embeddedScroll?: boolean
   chartSettings?: { open: boolean; onClose: () => void; embedded?: boolean }
 }) {
   return (
     <Suspense fallback={<ListLoading className="px-6" />}>
-      <View layout={layout} scroller={scroller} chartSettings={chartSettings} />
+      <View
+        layout={layout}
+        scroller={scroller}
+        chartSettings={chartSettings}
+        embeddedScroll={embeddedScroll}
+      />
     </Suspense>
   )
 }
 
-function View({ layout, scroller, chartSettings }: Parameters<typeof LayoutBody>[0]) {
+function View({
+  layout,
+  scroller,
+  chartSettings,
+  embeddedScroll,
+}: Parameters<typeof LayoutBody>[0]) {
   const [tableScroller, setTableScroller] = useState<HTMLDivElement | null>(null)
   switch (layout) {
     case 'form':
       return <FormView />
     case 'board':
-      return <BoardView />
+      return <BoardView scroller={scroller} />
     case 'list':
-      return <ListView />
+      return <ListView scroller={scroller} />
     case 'gallery':
       return <GalleryView />
     case 'calendar':
@@ -64,10 +77,16 @@ function View({ layout, scroller, chartSettings }: Parameters<typeof LayoutBody>
       return (
         <div
           ref={setTableScroller}
-          className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          className={cn(
+            'w-full min-w-0',
+            !embeddedScroll && 'overflow-x-auto overscroll-x-contain',
+          )}
           data-database-table-scroller=""
         >
-          <TableView scroller={scroller} horizontalScroller={tableScroller} />
+          <TableView
+            scroller={scroller}
+            horizontalScroller={embeddedScroll ? scroller : tableScroller}
+          />
         </div>
       )
   }

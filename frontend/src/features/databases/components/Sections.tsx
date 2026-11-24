@@ -1,9 +1,8 @@
 import { RevealRowContext, useReportEmptyView, useReportRows } from '../row/navigation'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useRows } from '../api'
 import { useDatabaseContext } from '../context'
@@ -12,37 +11,37 @@ import { orderGroups } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { GroupLabel } from './GroupLabel'
-import { groupRowWindows, RetryRows, ShowMoreRows, usePagedRows, useRowWindow } from './RowPaging'
+import {
+  LoadMoreGroupRows,
+  RetryRows,
+  ShowMoreRows,
+  useGroupRows,
+  useLoadMoreRows,
+  usePagedRows,
+  useRowWindow,
+} from './RowPaging'
 
 const PAGE = 60
 
-/** Loads the next page when an element scrolls into view. */
-export function useLoadMore(onVisible: () => void, enabled: boolean) {
-  const ref = useRef<HTMLDivElement>(null)
-  const callback = useRef(onVisible)
-  useEffect(() => {
-    callback.current = onVisible
-  }, [onVisible])
-  useEffect(() => {
-    const element = ref.current
-    if (!element || !enabled) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) callback.current()
-      },
-      { rootMargin: '600px' },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [enabled])
-  return ref
-}
+type FocusRow = (index: number) => void
+type RegisterFocus = (focus: FocusRow) => () => void
 
 interface SectionContent {
-  render: (rows: Row[], key: string) => ReactNode
+  render: (rows: Row[], key: string, registerFocus: RegisterFocus, order: number) => ReactNode
   skeleton: ReactNode
-  /** The list uses view-wide paging and focuses a newly shown row. */
-  focusRow?: (index: number) => void
+  list?: boolean
+}
+
+function useRowFocus() {
+  const focus = useRef<FocusRow | null>(null)
+  const registerFocus = useCallback<RegisterFocus>((callback) => {
+    focus.current = callback
+    return () => {
+      focus.current = null
+    }
+  }, [])
+  const focusRow = useCallback<FocusRow>((index) => focus.current?.(index), [])
+  return { focusRow, registerFocus }
 }
 
 /** The rows of a list or gallery, in one stream or split into groups. */
@@ -56,20 +55,24 @@ export function Sections(props: SectionContent) {
   return <Grouped {...props} groupProp={groupProp} />
 }
 
-function Stream({ render, skeleton, focusRow }: SectionContent) {
+function Stream({ render, skeleton, list }: SectionContent) {
   const { database, learnUsers } = useDatabaseContext()
   const { spec, config } = useViewControls()
   const revealRow = useContext(RevealRowContext)
-  const { key, count, ensureVisible, showMore } = useRowWindow(database.id, spec, config.row_limit)
-  const pageSize = (focusRow && config.row_limit) || PAGE
-  const query = useRows(database.id, spec, { pageSize })
-  const { rows, loaded } = usePagedRows(
-    query,
-    focusRow ? count : undefined,
-    focusRow && revealRow?.seek ? revealRow.id : undefined,
+  const { focusRow, registerFocus } = useRowFocus()
+  const { key, count, ensureVisible, showMore } = useRowWindow(
+    database.id,
+    spec,
+    list ? config.row_limit : null,
   )
-  const revealIndex =
-    focusRow && revealRow ? loaded.findIndex((row) => row.id === revealRow.id) : -1
+  const pageSize = (list && config.row_limit) || PAGE
+  const query = useRows(database.id, spec, { pageSize })
+  const { rows, loaded, total } = usePagedRows(
+    query,
+    count,
+    list && revealRow?.seek ? revealRow.id : undefined,
+  )
+  const revealIndex = list && revealRow ? loaded.findIndex((row) => row.id === revealRow.id) : -1
   useEffect(() => {
     if (revealIndex >= 0 && !query.isPlaceholderData) ensureVisible(revealIndex + 1)
   }, [ensureVisible, revealIndex, query.isPlaceholderData])
@@ -78,36 +81,31 @@ function Stream({ render, skeleton, focusRow }: SectionContent) {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []
     if (users.length) learnUsers(users)
   }, [query.data, learnUsers])
-  const sentinel = useLoadMore(
-    () => {
-      if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage()
-    },
-    !focusRow && Boolean(query.hasNextPage),
-  )
+  const sentinel = useLoadMoreRows(query, count === undefined, list ? '0px' : '600px')
   if (query.isPending) return <>{skeleton}</>
   if (!rows.length) return query.isError ? <RetryRows query={query} /> : <EmptySections />
-  const total = query.hasNextPage ? query.data?.pages[0]?.total : loaded.length
   return (
     <>
-      {render(rows, 'all')}
-      {focusRow ? (
+      {render(rows, 'all', registerFocus, 0)}
+      {count === undefined ? (
         <>
-          {config.row_limit !== null ? (
-            <ShowMoreRows
-              key={key}
-              shown={rows.length}
-              total={total ?? (query.hasNextPage ? undefined : rows.length)}
-              loading={rows.length < Math.min(count, total ?? count) && query.hasNextPage}
-              onShowMore={showMore}
-              focusRow={focusRow}
-            />
-          ) : null}
+          <div ref={sentinel} aria-hidden className="h-px" />
           <RetryRows query={query} />
         </>
       ) : (
-        <div ref={sentinel} aria-hidden className="h-px" />
+        <ShowMoreRows
+          key={key}
+          query={query}
+          shown={rows.length}
+          total={total}
+          count={count}
+          onShowMore={showMore}
+          focusRow={focusRow}
+        />
       )}
-      {query.isFetchingNextPage ? <div className="px-4 py-3 sm:px-0">{skeleton}</div> : null}
+      {query.isFetchingNextPage && count === undefined ? (
+        <div className="px-4 py-3 sm:px-0">{skeleton}</div>
+      ) : null}
     </>
   )
 }
@@ -122,35 +120,22 @@ function EmptySections() {
   )
 }
 
-function Grouped({
-  groupProp,
-  render,
-  skeleton,
-  focusRow,
-}: SectionContent & { groupProp: Property }) {
+function Grouped({ groupProp, render, skeleton, list }: SectionContent & { groupProp: Property }) {
   const { database } = useDatabaseContext()
   const { spec, config } = useViewControls()
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(() => new Set())
-  const [loadedCounts, setLoadedCounts] = useState<Map<GroupKey, number>>(() => new Map())
-  const { key, count, ensureVisible, showMore } = useRowWindow(database.id, spec, config.row_limit)
   const groupsQuery = useRows(database.id, spec, { pageSize: 1 })
-  const groups = orderGroups(groupsQuery.data?.pages[0]?.groups ?? [], config).filter(
-    (group) => !group.hidden,
+  const groups = useMemo(
+    () =>
+      orderGroups(groupsQuery.data?.pages[0]?.groups ?? [], config).filter(
+        (group) => !group.hidden,
+      ),
+    [groupsQuery.data, config],
   )
-  const { sections, total } = groupRowWindows(groups, collapsed, count)
-  const shown = sections.reduce(
-    (sum, section) => sum + Math.min(section.count, loadedCounts.get(section.group.key) ?? 0),
-    0,
-  )
-  const reportCount = useCallback((key: GroupKey, rows: number) => {
-    setLoadedCounts((current) =>
-      current.get(key) === rows ? current : new Map(current).set(key, rows),
-    )
-  }, [])
   useReportEmptyView(
     !groupsQuery.isPending &&
       !groupsQuery.isPlaceholderData &&
-      (groupsQuery.isError || groups.every((group) => collapsed.has(group.key))),
+      (groupsQuery.isError || groups.every((group) => !group.count || collapsed.has(group.key))),
   )
   if (groupsQuery.isPending) return <>{skeleton}</>
   if (!groups.length)
@@ -158,7 +143,7 @@ function Grouped({
   return (
     <>
       <div className="grid gap-6">
-        {sections.map(({ group, count: limit, offset }, index) => (
+        {groups.map((group, index) => (
           <Section
             key={String(group.key)}
             groupProp={groupProp}
@@ -175,23 +160,11 @@ function Grouped({
             }
             render={render}
             skeleton={skeleton}
-            limit={focusRow ? limit : undefined}
-            offset={offset}
-            ensureVisible={ensureVisible}
-            reportCount={focusRow && config.row_limit !== null ? reportCount : undefined}
+            list={list}
           />
         ))}
       </div>
-      {focusRow && config.row_limit !== null ? (
-        <ShowMoreRows
-          key={key}
-          shown={shown}
-          total={total}
-          loading={shown < Math.min(count, total)}
-          onShowMore={showMore}
-          focusRow={focusRow}
-        />
-      ) : null}
+      <RetryRows query={groupsQuery} />
     </>
   )
 }
@@ -204,20 +177,13 @@ function Section({
   order,
   render,
   skeleton,
-  limit,
-  offset,
-  ensureVisible,
-  reportCount,
+  list,
 }: SectionContent & {
   groupProp: Property
   group: QueryGroup
   open: boolean
   toggle: () => void
   order: number
-  limit: number | undefined
-  offset: number
-  ensureVisible: (end: number) => void
-  reportCount?: (key: GroupKey, count: number) => void
 }) {
   const { t } = useTranslation('databases')
   const { key: groupKey, count } = group
@@ -225,28 +191,32 @@ function Section({
   const { spec, config } = useViewControls()
   const newRow = useNewRow()
   const reveal = useContext(RevealRowContext)
-  const pageSize = (limit !== undefined && config.row_limit) || 30
-  const query = useRows(database.id, spec, {
-    group: groupKey,
+  const { focusRow, registerFocus } = useRowFocus()
+  const {
+    key,
+    count: limit,
+    ensureVisible,
+    showMore,
+  } = useRowWindow(database.id, spec, list ? config.row_limit : null, groupKey)
+  const pageSize = (list && config.row_limit) || 30
+  const { groupRef, query } = useGroupRows<HTMLElement>(
+    database.id,
+    spec,
+    groupKey,
     pageSize,
-    enabled: open && limit !== 0,
-  })
-  const { rows, loaded } = usePagedRows(query, limit)
-  const revealIndex =
-    reveal && limit !== undefined ? loaded.findIndex((row) => row.id === reveal.id) : -1
+    open && count > 0,
+    list ?? false,
+  )
+  const { rows, loaded, total } = usePagedRows(query, limit)
+  const revealIndex = reveal && list ? loaded.findIndex((row) => row.id === reveal.id) : -1
   useEffect(() => {
-    if (open && revealIndex >= 0 && !query.isPlaceholderData)
-      ensureVisible(offset + revealIndex + 1)
-  }, [ensureVisible, offset, open, query.isPlaceholderData, revealIndex])
-  useEffect(() => {
-    reportCount?.(groupKey, rows.length)
-    return () => reportCount?.(groupKey, 0)
-  }, [reportCount, groupKey, rows.length])
+    if (open && revealIndex >= 0 && !query.isPlaceholderData) ensureVisible(revealIndex + 1)
+  }, [ensureVisible, open, query.isPlaceholderData, revealIndex])
   useReportRows(
     rows,
     query.isError ? null : { spec, group: groupKey, pageSize },
     order,
-    open && !query.isPlaceholderData,
+    open && count > 0 && !query.isPlaceholderData,
   )
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []
@@ -260,7 +230,7 @@ function Section({
         ? groupKey
         : [groupKey]
   return (
-    <section aria-label={String(count)}>
+    <section ref={groupRef} aria-label={String(count)}>
       <div className="mb-2 flex items-center gap-1 px-4 sm:px-0">
         <button
           type="button"
@@ -285,21 +255,27 @@ function Section({
           </button>
         ) : null}
       </div>
-      {open ? (
+      {open && count > 0 ? (
         <>
-          {limit !== 0 && (query.isPending ? skeleton : render(rows, String(groupKey)))}
-          {limit !== undefined && limit > 0 ? <RetryRows query={query} /> : null}
-          {limit === undefined && query.hasNextPage ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="mt-2 ml-4 sm:ml-0"
-              loading={query.isFetchingNextPage}
-              onClick={() => void query.fetchNextPage()}
-            >
-              {t('rows.loadMore', { count: Math.min(pageSize, count - rows.length) })}
-            </Button>
-          ) : null}
+          {query.isPending ? skeleton : render(rows, String(groupKey), registerFocus, order)}
+          {limit === undefined ? (
+            <LoadMoreGroupRows
+              query={query}
+              pageSize={pageSize}
+              shown={rows.length}
+              total={count}
+            />
+          ) : (
+            <ShowMoreRows
+              key={key}
+              query={query}
+              shown={rows.length}
+              total={total}
+              count={limit}
+              onShowMore={showMore}
+              focusRow={focusRow}
+            />
+          )}
         </>
       ) : null}
     </section>

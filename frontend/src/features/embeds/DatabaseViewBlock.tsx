@@ -258,7 +258,8 @@ export function EmbeddedView({
   })
   const [scroller, setScroller] = useState<HTMLElement | null>(null)
   const locateScroller = useCallback((block: HTMLDivElement | null) => {
-    let parent = block?.parentElement
+    if (!block) return
+    let parent = block.parentElement
     while (parent && !['auto', 'scroll'].includes(getComputedStyle(parent).overflowY)) {
       parent = parent.parentElement
     }
@@ -334,6 +335,8 @@ export function EmbeddedView({
     [saved, ui.adhoc, draftContext],
   )
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
+  const internalScroll =
+    config.row_limit === null && (view.layout === 'table' || view.layout === 'list')
   const search = ui.search
   const suspended = filterNeedsRepair(saved.filter)
   const spec = useMemo(
@@ -608,10 +611,10 @@ export function EmbeddedView({
               </p>
             ) : null}
             <div
-              ref={locateScroller}
+              ref={internalScroll ? setScroller : locateScroller}
               className={cn(
                 'relative w-full min-w-0 overscroll-x-contain',
-                scrollClasses(view.layout),
+                internalScroll ? 'max-h-[30rem] overflow-auto' : scrollClasses(view.layout),
               )}
               data-embed-scroller=""
             >
@@ -620,6 +623,7 @@ export function EmbeddedView({
                   <OpenRowContext.Provider value={activeRow}>
                     <LayoutBody
                       scroller={scroller}
+                      embeddedScroll={internalScroll}
                       layout={view.layout}
                       chartSettings={{
                         open: chartSettingsOpen,

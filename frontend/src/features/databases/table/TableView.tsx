@@ -61,12 +61,15 @@ import { CellEditor, isInlineType } from '../components/CellEditor'
 import type { Direction } from '../components/CellEditor'
 import { GroupLabel } from '../components/GroupLabel'
 import {
-  groupRowWindows,
+  LoadMoreGroupRows,
   RetryRows,
   ShowMoreRows,
+  useGroupRows,
+  useLoadMoreRows,
   usePagedRows,
   useRowWindow,
 } from '../components/RowPaging'
+import { useVirtualRows } from '../components/useVirtualRows'
 import { TypeIcon } from '../components/look'
 import { useAnnounce } from '../components/Announcer'
 import { useDatabaseContext } from '../context'
@@ -109,6 +112,7 @@ import { useFillDrag } from './useFillDrag'
 export const GUTTER = 36
 export const ROW_HEIGHT = 36
 const ADD_COLUMN = 44
+const HEADER_HEIGHT = 34
 const PAGE_SIZE = 100
 const GROUP_PAGE = 50
 const CONFIRM_NEW_ROWS = 3
@@ -125,7 +129,6 @@ interface Column {
 interface TableApi {
   store: GridStore
   columns: Column[]
-  template: string
   canEdit: boolean
   variableHeight: boolean
   onCellDown: (event: MouseEvent, row: number, col: number) => void
@@ -146,6 +149,12 @@ interface TableApi {
   toggleCheckbox: (row: number, col: number) => void
 }
 
+const gridTemplate = 'var(--live-cols, var(--cols))'
+
+function columnTemplate(widths: number[], canEdit: boolean) {
+  return `${GUTTER}px ${widths.map((width) => `${width}px`).join(' ')}${canEdit ? ` ${ADD_COLUMN}px` : ''} minmax(0, 1fr)`
+}
+
 function widthOf(prop: Property, widths: Record<string, number>): number {
   return widths[prop.id] ?? defaultColumnWidth(prop.type)
 }
@@ -160,9 +169,9 @@ export function TableView({
 }) {
   const { t } = useTranslation('databases')
   const context = useDatabaseContext()
-  const { database, canEdit, actions, cells, me } = context
+  const { database, canEdit, actions, cells, me, learnUsers } = context
   const controls = useViewControls()
-  const { config, visible, spec } = controls
+  const { config, visible, spec, saved } = controls
   const announce = useAnnounce()
   const { show } = useToastHandle()
   const phone = useMediaQuery(PHONE)
@@ -181,11 +190,16 @@ export function TableView({
   const flat = useRows(database.id, spec, { pageSize, enabled: !grouped })
   const groupsQuery = useRows(database.id, spec, { pageSize: 1, enabled: grouped })
   const loading = grouped ? groupsQuery.isPending : flat.isPending
-  const { rows: flatRows, loaded: loadedFlatRows } = usePagedRows(
+  const {
+    rows: flatRows,
+    loaded: loadedFlatRows,
+    total: flatTotal,
+  } = usePagedRows(
     flat,
     grouped ? undefined : count,
     !grouped && revealRow?.seek ? revealRow.id : undefined,
   )
+  const sentinel = useLoadMoreRows(flat, !grouped && count === undefined)
   const flatRevealIndex =
     !grouped && revealId ? loadedFlatRows.findIndex((row) => row.id === revealId) : -1
   useEffect(() => {
@@ -193,8 +207,8 @@ export function TableView({
   }, [flatRevealIndex, flat.isPlaceholderData, ensureVisible])
   useEffect(() => {
     const users = flat.data?.pages.flatMap((page) => page.users) ?? []
-    if (users.length) context.learnUsers(users)
-  }, [flat.data, context])
+    if (users.length) learnUsers(users)
+  }, [flat.data, learnUsers])
   // The numbers under the columns: one request for the table and all its groups.
   const calculations = useMemo(
     () => usableCalculations(config.calculations, visible),
@@ -225,20 +239,17 @@ export function TableView({
     })
   }, [])
 
-  const { sections: windows, total: groupTotal } = useMemo(
-    () => groupRowWindows(groups, collapsed, count),
-    [groups, collapsed, count],
-  )
   const sections = useMemo(() => {
     let start = 0
-    const result = []
-    for (const section of windows) {
-      const rows = sectionRows.get(section.group.key)?.slice(0, section.count) ?? []
-      result.push({ ...section, start, rows })
+    const sections = []
+    for (const group of groups) {
+      const rows =
+        collapsed.has(group.key) || !group.count ? [] : (sectionRows.get(group.key) ?? [])
+      sections.push({ group, start, rows })
       start += rows.length
     }
-    return result
-  }, [windows, sectionRows])
+    return sections
+  }, [groups, collapsed, sectionRows])
   const rows = useMemo(
     () => (grouped ? sections.flatMap((section) => section.rows) : flatRows),
     [grouped, sections, flatRows],
@@ -253,13 +264,14 @@ export function TableView({
     grouped &&
       !loading &&
       !groupsQuery.isPlaceholderData &&
-      (groupsQuery.isError || groups.every((group) => collapsed.has(group.key))),
+      (groupsQuery.isError || groups.every((group) => !group.count || collapsed.has(group.key))),
   )
   const total = grouped
-    ? Math.max(groupTotal, rows.length)
-    : flat.hasNextPage
-      ? flat.data?.pages[0]?.total
-      : loadedFlatRows.length
+    ? Math.max(
+        groups.reduce((sum, group) => sum + (collapsed.has(group.key) ? 0 : group.count), 0),
+        rows.length,
+      )
+    : flatTotal
   const revealIndex = revealRow ? rows.findIndex((row) => row.id === revealRow.id) : -1
   const rowsRef = useRef(rows)
   useLayoutEffect(() => {
@@ -288,32 +300,39 @@ export function TableView({
   // Leave room to see the scrolling cells beside the pinned title in narrow views.
   const titleWidthLimit =
     viewportWidth > 0 ? Math.max(1, Math.floor(((viewportWidth - GUTTER) * 2) / 3)) : Infinity
-  const [liveWidths, setLiveWidths] = useState<Record<string, number>>({})
   const columns = useMemo(() => {
-    const widths = { ...config.property_widths, ...liveWidths }
     let left = GUTTER
     const columns: Column[] = []
     for (const prop of visible) {
       const lineLimit = columnWrapLimit(config, prop)
       const wraps = lineLimit === undefined ? config.wrap_cells : lineLimit !== 1
       const width = Math.min(
-        widthOf(prop, widths),
+        widthOf(prop, config.property_widths),
         prop.type === 'title' ? titleWidthLimit : Infinity,
       )
       columns.push({ prop, width, left, wraps, lineLimit })
       left += width
     }
     return columns
-  }, [visible, config, liveWidths, titleWidthLimit])
+  }, [visible, config, titleWidthLimit])
   const wrappedColumns = columns.filter((column) => column.wraps)
   const variableHeight = wrappedColumns.length > 0
+  const rowLayout = wrappedColumns
+    .map(({ prop, lineLimit }) => {
+      const width = widthOf(prop, saved.property_widths)
+      return `${prop.id}:${prop.type === 'title' ? Math.min(width, titleWidthLimit) : width}:${lineLimit}`
+    })
+    .join(',')
   const columnsRef = useRef(columns)
   useLayoutEffect(() => {
     columnsRef.current = columns
   }, [columns])
   const contentWidth =
     GUTTER + columns.reduce((sum, column) => sum + column.width, 0) + (canEdit ? ADD_COLUMN : 0)
-  const template = `${GUTTER}px ${columns.map((column) => `${column.width}px`).join(' ')}${canEdit ? ` ${ADD_COLUMN}px` : ''} minmax(0, 1fr)`
+  const template = columnTemplate(
+    columns.map(({ width }) => width),
+    canEdit,
+  )
 
   // --- Grid state ------------------------------------------------------------
 
@@ -321,6 +340,11 @@ export function TableView({
   const drag = useCellDrag(store)
   const gridRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
+  const rowScrollers = useMemo(() => new Map<GroupKey | undefined, (index: number) => void>(), [])
+  const sectionsRef = useRef(sections)
+  useLayoutEffect(() => {
+    sectionsRef.current = sections
+  }, [sections])
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const lastSelected = useRef<number | null>(null)
   const queryClient = useQueryClient()
@@ -371,9 +395,12 @@ export function TableView({
 
   const scrollToCell = useCallback(
     (pos: CellPos) => {
-      gridRef.current
-        ?.querySelector<HTMLElement>(`[data-cell][data-row="${pos.row}"][data-col="${pos.col}"]`)
-        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const section = grouped
+        ? sectionsRef.current.find(
+            ({ start, rows }) => pos.row >= start && pos.row < start + rows.length,
+          )
+        : undefined
+      rowScrollers.get(section?.group.key)?.(pos.row - (section?.start ?? 0))
       const column = columnsRef.current[pos.col]
       if (!horizontalScroller || !column || pos.col === 0) return
       const pinned = GUTTER + (columnsRef.current[0]?.width ?? 0)
@@ -384,7 +411,7 @@ export function TableView({
       else if (right - horizontalScroller.scrollLeft > horizontalScroller.clientWidth)
         horizontalScroller.scrollTo?.({ left: right - horizontalScroller.clientWidth })
     },
-    [horizontalScroller],
+    [grouped, horizontalScroller, rowScrollers],
   )
 
   useLayoutEffect(() => {
@@ -444,10 +471,14 @@ export function TableView({
     [store, scrollToCell],
   )
 
-  const focusRow = (index: number) => {
-    moveTo({ row: index, col: 0 })
-    focusGrid()
-  }
+  const focusRow = useCallback(
+    (index: number, groupKey?: GroupKey, groupIndex = index) => {
+      store.set({ cursor: { row: index, col: 0 }, anchor: null, editing: null })
+      rowScrollers.get(groupKey)?.(groupIndex)
+      focusGrid()
+    },
+    [store, rowScrollers, focusGrid],
+  )
 
   const revealed = useRef<string | null>(null)
   useLayoutEffect(() => {
@@ -456,7 +487,7 @@ export function TableView({
       return
     }
     const revealKey = `${revealRow.id}:${revealRow.restoreFocus}`
-    if (revealIndex < 0 || revealed.current === revealKey || !columns.length) return
+    if (revealIndex < 0 || revealed.current === revealKey || !columns.length || !scroller) return
     revealed.current = revealKey
     if (!revealRow.restoreFocus) {
       scrollToCell({ row: revealIndex, col: 0 })
@@ -466,7 +497,17 @@ export function TableView({
     if (cursor && rows[cursor.row]?.id === revealRow.id) scrollToCell(cursor)
     else moveTo({ row: revealIndex, col: Math.min(cursor?.col ?? 0, columns.length - 1) })
     focusGrid()
-  }, [columns.length, focusGrid, moveTo, revealIndex, revealRow, rows, scrollToCell, store])
+  }, [
+    columns.length,
+    focusGrid,
+    moveTo,
+    revealIndex,
+    revealRow,
+    rows,
+    scroller,
+    scrollToCell,
+    store,
+  ])
 
   const step = useCallback(
     (move: Direction | undefined) => {
@@ -564,7 +605,7 @@ export function TableView({
       const row = rowsRef.current[pos.row]
       if (history.busy || !row || !column || !canEdit || !isEditable(column.prop)) return
       const snapshot = { row, prop: column.prop, value: actions.currentCellValue(row, column.prop) }
-      const groupKey = sections.find(
+      const groupKey = sectionsRef.current.find(
         ({ start, rows }) => pos.row >= start && pos.row < start + rows.length,
       )?.group.key
       store.set({
@@ -573,7 +614,7 @@ export function TableView({
         editing: { ...pos, initial, snapshot, groupKey },
       })
     },
-    [store, canEdit, sections, history, actions],
+    [store, canEdit, history, actions],
   )
 
   const open = context.openRow
@@ -730,7 +771,6 @@ export function TableView({
     () => ({
       store,
       columns,
-      template,
       canEdit,
       variableHeight,
       phone,
@@ -795,7 +835,6 @@ export function TableView({
       store,
       drag,
       columns,
-      template,
       canEdit,
       variableHeight,
       phone,
@@ -974,6 +1013,11 @@ export function TableView({
       )
       const issues = plan.issues.filter((cell) => append || cell.row < plan.rows.length)
       const targets = [...existing, ...appended]
+      if (!grouped) {
+        const failed = new Set(skipped)
+        const lastWritten = targets.findLast((_, index) => !failed.has(index))
+        if (lastWritten) ensureVisible(lastWritten.row + 1)
+      }
       for (const index of skipped) {
         const { row, col, prop } = targets[index]!
         issues.push({ row, col, prop, reason: 'writeFailed' })
@@ -1140,35 +1184,58 @@ export function TableView({
 
   // --- Column resize and reorder -------------------------------------------
 
+  const cancelResize = useRef<(() => void) | null>(null)
+  useEffect(() => () => cancelResize.current?.(), [])
+
   function startResize(event: PointerEvent, prop: Property) {
     event.preventDefault()
     event.stopPropagation()
+    const grid = gridRef.current
+    const index = columns.findIndex((column) => column.prop.id === prop.id)
+    const column = columns[index]
+    if (!grid || !column) return
+    cancelResize.current?.()
     const startX = event.clientX
-    const startWidth = columnsRef.current.find((column) => column.prop.id === prop.id)?.width ?? 180
+    const startWidth = column.width
+    const widths = columns.map(({ width }) => width)
     let width = startWidth
     const onMove = (move: globalThis.PointerEvent) => {
       width = Math.max(80, Math.min(1000, Math.round(startWidth + move.clientX - startX)))
-      setLiveWidths((current) => ({ ...current, [prop.id]: width }))
+      const displayed = prop.type === 'title' ? Math.min(width, titleWidthLimit) : width
+      // Update the shared tracks without rebuilding rows or cells during the drag.
+      widths[index] = displayed
+      grid.style.setProperty('--live-cols', columnTemplate(widths, canEdit))
+      grid.style.setProperty('--live-width', `${contentWidth - startWidth + displayed}px`)
     }
-    const onUp = async () => {
+    const stop = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', clear)
       document.body.style.cursor = ''
-      if (width !== startWidth && canEdit) {
-        await actions.updateView(controls.view.id, {
-          set_property_width: { property_id: prop.id, width },
-        })
-      }
-      setLiveWidths((current) => {
-        if (current[prop.id] !== width) return current
-        const next = { ...current }
-        delete next[prop.id]
-        return next
-      })
     }
+    const clear = () => {
+      stop()
+      grid.style.removeProperty('--live-cols')
+      grid.style.removeProperty('--live-width')
+      cancelResize.current = null
+    }
+    const onUp = async () => {
+      stop()
+      try {
+        if (width !== startWidth && canEdit) {
+          await actions.updateView(controls.view.id, {
+            set_property_width: { property_id: prop.id, width },
+          })
+        }
+      } finally {
+        if (cancelResize.current === clear) clear()
+      }
+    }
+    cancelResize.current = clear
     document.body.style.cursor = 'col-resize'
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', clear)
   }
 
   const [openColumnMenu, setOpenColumnMenu] = useState<string | null>(null)
@@ -1257,7 +1324,11 @@ export function TableView({
 
   const selectedRows = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected])
   const allSelected = rows.length > 0 && selectedRows.length === rows.length
-  const gridStyle = { '--cols': template, width: contentWidth + 'px' } as CSSProperties
+  const gridStyle = {
+    '--cols': template,
+    '--table-width': `${contentWidth}px`,
+    width: 'max(100%, var(--live-width, var(--table-width)))',
+  } as CSSProperties
   const dropLeft =
     dropBefore === null
       ? contentWidth - ADD_COLUMN
@@ -1321,7 +1392,7 @@ export function TableView({
               setMenuCell(pos)
             }}
             className="relative min-w-full text-sm outline-none [&:focus-visible_[aria-selected=true][data-cursor]]:ring-2"
-            style={{ minWidth: '100%', width: `max(100%, ${contentWidth}px)` }}
+            style={gridStyle}
           >
             {/* Column headers */}
             <div ref={headerRef} role="rowgroup" className="sticky top-0 z-30">
@@ -1329,11 +1400,7 @@ export function TableView({
                 role="row"
                 aria-rowindex={1}
                 className="grid h-[34px] border-y border-border bg-surface text-xs font-semibold text-fg-subtle"
-                style={{
-                  gridTemplateColumns: template,
-                  width: gridStyle.width as string,
-                  minWidth: '100%',
-                }}
+                style={{ gridTemplateColumns: gridTemplate }}
               >
                 <div
                   role="columnheader"
@@ -1548,7 +1615,7 @@ export function TableView({
 
             {/* Rows */}
             {loading ? (
-              <TableSkeleton template={template} columns={columns.length} />
+              <TableSkeleton template={gridTemplate} columns={columns.length} />
             ) : grouped && groupProp ? (
               <div role="presentation">
                 {sections.map((section, order) => (
@@ -1559,10 +1626,11 @@ export function TableView({
                     group={section.group}
                     order={order}
                     start={section.start}
-                    limit={section.count}
-                    offset={section.offset}
                     revealId={revealId}
-                    ensureVisible={ensureVisible}
+                    scroller={scroller}
+                    rowScrollers={rowScrollers}
+                    rowLayout={rowLayout}
+                    focusRow={focusRow}
                     collapsed={collapsed.has(section.group.key)}
                     onToggle={() =>
                       setCollapsed((current) => {
@@ -1574,7 +1642,6 @@ export function TableView({
                     }
                     onRows={reportSection}
                     selected={selected}
-                    contentWidth={contentWidth}
                     results={groupResults(calc.data, section.group.key)}
                     calculating={calc.isFetching}
                     onAdd={
@@ -1595,31 +1662,32 @@ export function TableView({
                 ))}
               </div>
             ) : (
-              <div role="rowgroup">
-                {flatRows.map((row, index) => (
-                  <TableRow
-                    key={row.id}
-                    api={api}
-                    row={row}
-                    index={index}
-                    selected={selected.has(row.id)}
-                    width={contentWidth}
-                  />
-                ))}
-              </div>
+              <TableRows
+                api={api}
+                scroller={scroller}
+                rows={flatRows}
+                selected={selected}
+                rowScrollers={rowScrollers}
+                rowLayout={rowLayout}
+              />
             )}
 
-            {!loading && config.row_limit !== null ? (
+            {!loading && !grouped && count !== undefined ? (
               <ShowMoreRows
                 key={key}
-                shown={rows.length}
-                total={total ?? (flat.hasNextPage ? undefined : rows.length)}
-                loading={rows.length < Math.min(count, total ?? count)}
+                query={flat}
+                shown={flatRows.length}
+                total={flatTotal}
+                count={count}
                 onShowMore={showMore}
                 focusRow={focusRow}
               />
-            ) : null}
-            <RetryRows query={grouped ? groupsQuery : flat} />
+            ) : (
+              <>
+                {!grouped && !loading ? <div ref={sentinel} aria-hidden className="h-px" /> : null}
+                <RetryRows query={grouped ? groupsQuery : flat} />
+              </>
+            )}
 
             {pendingPaste ? (
               <PasteGhostRows
@@ -1647,8 +1715,7 @@ export function TableView({
             {!loading && !grouped ? (
               <CalculationsRow
                 columns={columns}
-                template={template}
-                width={contentWidth}
+                template={gridTemplate}
                 results={calc.data?.results}
                 loading={calc.isFetching}
                 gutter={GUTTER}
@@ -1791,27 +1858,99 @@ export function cellId(databaseId: string, row: number, col: number): string {
 
 // --- Rows ----------------------------------------------------------------------
 
+type RowScrollers = Map<GroupKey | undefined, (index: number) => void>
+
+const TableRows = memo(function TableRows({
+  api,
+  rows,
+  start = 0,
+  groupKey,
+  selected,
+  scroller,
+  rowScrollers,
+  rowLayout,
+  order,
+}: {
+  api: TableApi
+  rows: Row[]
+  start?: number
+  groupKey?: GroupKey
+  selected: Set<string>
+  scroller: HTMLElement | null
+  rowScrollers: RowScrollers
+  rowLayout: string
+  order?: number
+}) {
+  const editedRowId = useGridState(api.store, ({ editing }) =>
+    editing?.groupKey === groupKey ? editing?.snapshot.row.id : undefined,
+  )
+  const keepIndex = editedRowId ? rows.findIndex((row) => row.id === editedRowId) : -1
+  const { bodyRef, virtualizer, items, height, scrollMargin } = useVirtualRows<HTMLDivElement>({
+    scroller,
+    rows,
+    rowHeight: ROW_HEIGHT,
+    keepIndex,
+    headerHeight: HEADER_HEIGHT,
+    layoutKey: rowLayout,
+    positionKey: order,
+  })
+
+  useLayoutEffect(() => {
+    if (!scroller) return
+    rowScrollers.set(groupKey, (index) => virtualizer.scrollToIndex(index, { align: 'auto' }))
+    return () => {
+      rowScrollers.delete(groupKey)
+    }
+  }, [groupKey, rowScrollers, scroller, virtualizer])
+
+  return (
+    <div
+      ref={bodyRef}
+      role={groupKey === undefined ? 'rowgroup' : 'presentation'}
+      className="relative [overflow-anchor:none]"
+      style={{ height }}
+    >
+      {items.map(({ index, start: top }) => (
+        <div
+          key={rows[index]!.id}
+          ref={virtualizer.measureElement}
+          data-index={index}
+          role="presentation"
+          className="absolute inset-x-0 top-0"
+          style={{ transform: `translateY(${top - scrollMargin}px)` }}
+        >
+          <TableRow
+            api={api}
+            row={rows[index]!}
+            index={start + index}
+            groupKey={groupKey}
+            selected={selected.has(rows[index]!.id)}
+          />
+        </div>
+      ))}
+    </div>
+  )
+})
+
 const TableRow = memo(function TableRow({
   api,
   row,
   index,
   groupKey,
   selected,
-  width,
 }: {
   api: TableApi
   row: Row
   index: number
   groupKey?: GroupKey
   selected: boolean
-  width: number
 }) {
   const { t } = useTranslation('databases')
   const { database, cells, openRow } = useDatabaseContext()
   const open = useContext(OpenRowContext) === row.id
   const simulated = useContext(AutomationPreviewContext).get(row.id)
   const slice = parseSlice(useRowSlice(api.store, index))
-  const { columns, template, canEdit, phone } = api
+  const { columns, canEdit, phone } = api
   const preview = useGridState(api.store, (state) => state.fill?.preview.get(index))
   const editor = useGridState(api.store, ({ editing }) =>
     editing?.snapshot.row.id === row.id && editing.groupKey === groupKey ? editing : null,
@@ -1831,11 +1970,7 @@ const TableRow = memo(function TableRow({
         api.variableHeight || editingInline ? 'min-h-9' : 'h-9',
         selected || open || simulated ? 'bg-secondary-soft' : 'hover:bg-subtle',
       )}
-      style={{
-        gridTemplateColumns: template,
-        width,
-        minWidth: '100%',
-      }}
+      style={{ gridTemplateColumns: gridTemplate }}
     >
       <div
         role="gridcell"
@@ -2063,15 +2198,15 @@ function GroupSection({
   group,
   order,
   start,
-  limit,
-  offset,
   revealId,
-  ensureVisible,
+  scroller,
+  rowScrollers,
+  rowLayout,
+  focusRow,
   collapsed,
   onToggle,
   onRows,
   selected,
-  contentWidth,
   results,
   calculating,
   onAdd,
@@ -2081,15 +2216,15 @@ function GroupSection({
   group: QueryGroup
   order: number
   start: number
-  limit: number
-  offset: number
   revealId: string | undefined
-  ensureVisible: (end: number) => void
+  scroller: HTMLElement | null
+  rowScrollers: RowScrollers
+  rowLayout: string
+  focusRow: (index: number, groupKey: GroupKey, groupIndex: number) => void
   collapsed: boolean
   onToggle: () => void
   onRows: (key: GroupKey, rows: Row[]) => void
   selected: Set<string>
-  contentWidth: number
   /** The calculations over the rows of this group. */
   results: CalculationResult[] | undefined
   calculating: boolean
@@ -2099,35 +2234,41 @@ function GroupSection({
   const { key: groupKey, count } = group
   const { database, learnUsers } = useDatabaseContext()
   const { spec, config } = useViewControls()
+  const {
+    key,
+    count: limit,
+    ensureVisible,
+    showMore,
+  } = useRowWindow(database.id, spec, config.row_limit, groupKey)
   const pageSize = config.row_limit ?? GROUP_PAGE
-  const query = useRows(database.id, spec, {
-    group: groupKey,
+  const { groupRef, query } = useGroupRows<HTMLDivElement>(
+    database.id,
+    spec,
+    groupKey,
     pageSize,
-    enabled: !collapsed && limit > 0,
-  })
-  const { rows, loaded } = usePagedRows(query, limit)
+    !collapsed && count > 0,
+  )
+  const { rows, loaded, total } = usePagedRows(query, limit)
   const revealIndex = revealId ? loaded.findIndex((row) => row.id === revealId) : -1
   useEffect(() => {
-    if (!collapsed && revealIndex >= 0 && !query.isPlaceholderData) {
-      ensureVisible(offset + revealIndex + 1)
-    }
-  }, [collapsed, revealIndex, query.isPlaceholderData, offset, ensureVisible])
+    if (!collapsed && revealIndex >= 0 && !query.isPlaceholderData) ensureVisible(revealIndex + 1)
+  }, [collapsed, revealIndex, query.isPlaceholderData, ensureVisible])
   useReportRows(
     rows,
     query.isError ? null : { spec, group: groupKey, pageSize },
     order,
-    !collapsed && !query.isPlaceholderData,
+    !collapsed && count > 0 && !query.isPlaceholderData,
   )
-  useEffect(() => {
-    if (!query.isPlaceholderData) onRows(groupKey, rows)
-  }, [groupKey, rows, query.isPlaceholderData, onRows])
+  useLayoutEffect(() => {
+    if (!collapsed && !query.isPlaceholderData) onRows(groupKey, rows)
+  }, [collapsed, groupKey, rows, query.isPlaceholderData, onRows])
   useEffect(() => {
     const users = query.data?.pages.flatMap((page) => page.users) ?? []
     if (users.length) learnUsers(users)
   }, [query.data, learnUsers])
   const Chevron = collapsed ? ChevronRight : ChevronDown
   return (
-    <div role="rowgroup">
+    <div ref={groupRef} role="rowgroup">
       <div role="row" className="sticky left-0 flex h-10 w-fit items-end pb-1">
         <div role="rowheader" className="flex items-center gap-1.5 pl-1">
           <button
@@ -2154,23 +2295,45 @@ function GroupSection({
       </div>
       {!collapsed ? (
         <div className="border-t border-border">
-          {limit > 0 && query.isPending ? (
-            <div className="flex h-9 items-center px-3" style={{ width: contentWidth }}>
-              <Skeleton className="w-40" />
-            </div>
+          {count > 0 ? (
+            <>
+              {query.isPending ? (
+                <div className="flex h-9 items-center px-3">
+                  <Skeleton className="w-40" />
+                </div>
+              ) : (
+                <TableRows
+                  api={api}
+                  rows={rows}
+                  groupKey={groupKey}
+                  start={start}
+                  order={order}
+                  selected={selected}
+                  scroller={scroller}
+                  rowScrollers={rowScrollers}
+                  rowLayout={rowLayout}
+                />
+              )}
+              {limit === undefined ? (
+                <LoadMoreGroupRows
+                  query={query}
+                  pageSize={pageSize}
+                  shown={rows.length}
+                  total={count}
+                />
+              ) : (
+                <ShowMoreRows
+                  key={key}
+                  query={query}
+                  shown={rows.length}
+                  total={total}
+                  count={limit}
+                  onShowMore={showMore}
+                  focusRow={(index) => focusRow(start + index, groupKey, index)}
+                />
+              )}
+            </>
           ) : null}
-          {rows.map((row, offset) => (
-            <TableRow
-              key={`${row.id}`}
-              api={api}
-              row={row}
-              index={start + offset}
-              groupKey={groupKey}
-              selected={selected.has(row.id)}
-              width={contentWidth}
-            />
-          ))}
-          {limit > 0 ? <RetryRows query={query} /> : null}
           {onAdd ? (
             <button
               type="button"
@@ -2183,8 +2346,7 @@ function GroupSection({
           ) : null}
           <CalculationsRow
             columns={api.columns}
-            template={api.template}
-            width={contentWidth}
+            template={gridTemplate}
             results={results}
             loading={calculating}
             gutter={GUTTER}

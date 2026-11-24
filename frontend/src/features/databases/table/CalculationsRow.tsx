@@ -10,7 +10,6 @@ import { useViewControls } from '../viewContext'
 
 interface ColumnBox {
   prop: Property
-  width: number
 }
 
 /**
@@ -21,14 +20,12 @@ interface ColumnBox {
 export function CalculationsRow({
   columns,
   template,
-  width,
   results,
   loading,
   gutter,
 }: {
   columns: ColumnBox[]
   template: string
-  width: number
   /** The results for these rows, one per column with a calculation. */
   results: CalculationResult[] | undefined
   loading: boolean
@@ -55,7 +52,7 @@ export function CalculationsRow({
       role="row"
       aria-label={t('calc.row')}
       className="group/calc grid h-8 border-b border-border text-xs"
-      style={{ gridTemplateColumns: template, width, minWidth: '100%' }}
+      style={{ gridTemplateColumns: template }}
     >
       <div role="presentation" className="sticky left-0 z-10 bg-surface" />
       {columns.map((column, index) => (

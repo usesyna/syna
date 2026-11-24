@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
@@ -29,7 +29,7 @@ vi.mock('@/features/pages/page/PageSections', () => ({ PageSections: () => null 
 const date = '2026-11-24T08:00:00Z'
 const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
 const project = { id: 'project', slug: 'project' } as Project
-const rows: Row[] = Array.from({ length: 53 }, (_, index) => ({
+const rows: Row[] = Array.from({ length: 76 }, (_, index) => ({
   id: String(index + 1),
   project_id: project.id,
   database_id: 'db',
@@ -46,10 +46,16 @@ const rows: Row[] = Array.from({ length: 53 }, (_, index) => ({
   updated_by_id: null,
   public_form_submission: false,
   automation_suggestions: {},
-  values: { stage: index < 18 ? 'planned' : 'done' },
+  values: { stage: index < 35 ? 'planned' : 'done' },
 }))
 
-function setup(embedded: boolean, layout: 'table' | 'list', all: boolean, grouped = false) {
+function setup(
+  embedded: boolean,
+  layout: 'table' | 'list',
+  all: boolean,
+  grouped = false,
+  failPage = false,
+) {
   const database = {
     id: 'db',
     project_id: project.id,
@@ -90,13 +96,20 @@ function setup(embedded: boolean, layout: 'table' | 'list', all: boolean, groupe
   const groups = grouped
     ? [
         { key: null, count: 0, hidden: false, relation: null },
-        { key: 'planned', count: 18, hidden: false, relation: null },
-        { key: 'done', count: 35, hidden: false, relation: null },
+        { key: 'planned', count: 35, hidden: false, relation: null },
+        { key: 'done', count: 41, hidden: false, relation: null },
       ]
     : null
+  let shouldFail = failPage
   post.mockImplementation(async (_path: string, { body }: { body: Schemas['DatabaseQuery'] }) => {
     const start = Number(body.cursor ?? 0)
-    const matching = body.group ? rows.filter((row) => row.values.stage === body.group?.key) : rows
+    if (start > 0 && shouldFail) {
+      shouldFail = false
+      throw new Error('Next page failed')
+    }
+    const matching = body.group
+      ? rows.filter((row) => row.values.stage === body.group?.key)
+      : rows.slice(0, grouped ? 76 : 53)
     // Use smaller server pages to exercise cursor paging even for the All option.
     const end = start + Math.min(body.limit ?? 50, 25)
     const data: QueryResult = {
@@ -114,44 +127,88 @@ function setup(embedded: boolean, layout: 'table' | 'list', all: boolean, groupe
   client.setQueryData(queryKeys.me, { user: { id: 'reader', name: 'Reader' } })
   client.setQueryData(databaseKeys.detail(database.id), database)
   return render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <Toaster>
-          <TooltipProvider>
-            {embedded ? (
-              <EmbeddedView
-                blockId="block"
-                databaseId={database.id}
-                viewId="view"
-                database={database}
-                workspace={workspace}
-                project={project}
-                canEditPage={false}
-                editable={false}
-                onViewChange={() => {}}
-                onRemove={() => {}}
-              />
-            ) : (
-              <DatabaseScreen
-                workspace={workspace}
-                project={project}
-                page={database as unknown as PageOut}
-              />
-            )}
-          </TooltipProvider>
-        </Toaster>
-      </QueryClientProvider>
-    </MemoryRouter>,
+    <div data-page-test-scroller="" style={{ overflowY: 'auto' }}>
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <Toaster>
+            <TooltipProvider>
+              {embedded ? (
+                <EmbeddedView
+                  blockId="block"
+                  databaseId={database.id}
+                  viewId="view"
+                  database={database}
+                  workspace={workspace}
+                  project={project}
+                  canEditPage={false}
+                  editable={false}
+                  onViewChange={() => {}}
+                  onRemove={() => {}}
+                />
+              ) : (
+                <DatabaseScreen
+                  workspace={workspace}
+                  project={project}
+                  page={database as unknown as PageOut}
+                />
+              )}
+            </TooltipProvider>
+          </Toaster>
+        </QueryClientProvider>
+      </MemoryRouter>
+    </div>,
   )
 }
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   post.mockReset()
+  const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!.get!
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+    if (
+      this.matches('[data-embed-scroller], [data-database-scroller], [data-page-test-scroller]')
+    ) {
+      return 3_400
+    }
+    return clientHeight.call(this)
+  })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 function renderedRows(container: HTMLElement) {
   return Array.from(container.querySelectorAll<HTMLElement>('[data-database-row-id]'))
+}
+
+function watchIntersections(rootMargin: string) {
+  const intersect = new Map<Element, () => void>()
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      private target?: Element
+      constructor(
+        private callback: IntersectionObserverCallback,
+        private options?: IntersectionObserverInit,
+      ) {}
+      observe(target: Element) {
+        if (this.options?.rootMargin !== rootMargin) return
+        this.target = target
+        intersect.set(target, () =>
+          this.callback(
+            [{ isIntersecting: true, target } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          ),
+        )
+      }
+      disconnect() {
+        if (this.target) intersect.delete(this.target)
+      }
+    },
+  )
+  return intersect
 }
 
 const surfaces = [
@@ -196,26 +253,93 @@ it.each(surfaces)('shows 25 rows at a time in the %s', async (_name, embedded, l
 })
 
 it.each(surfaces)(
-  'loads every page automatically in the %s with All',
+  'loads another page only when its sentinel is reached in the %s with All',
   async (_name, embedded, layout) => {
+    const intersect = watchIntersections('0px')
     const { container } = setup(embedded, layout, true)
-    await screen.findByText('Row 53')
-    expect(renderedRows(container)).toHaveLength(53)
-    expect(post).toHaveBeenCalledTimes(3)
+    await screen.findByText('Row 25')
+    await waitFor(() => expect(intersect.size).toBe(1))
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Row 26')).toBeNull()
+    if (embedded) {
+      expect(container.querySelector('[data-embed-scroller]')).toHaveClass(
+        'max-h-[30rem]',
+        'overflow-auto',
+      )
+    }
+
+    act(() => intersect.values().next().value?.())
+    await screen.findByText('Row 50')
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('Row 51')).toBeNull()
     expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull()
   },
 )
 
 it.each(surfaces)(
-  'shares the row limit across groups in the %s',
+  'applies and expands the limit independently in each group in the %s',
   async (_name, embedded, layout) => {
     const { container } = setup(embedded, layout, false, true)
     const user = userEvent.setup()
-    await screen.findByText('Row 25')
-    expect(renderedRows(container)).toHaveLength(25)
+    await screen.findByText('Row 60')
+    expect(renderedRows(container)).toHaveLength(25 + 25)
     expect(screen.queryByText('No Stage')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Show more (28 remaining)' }))
+    expect(screen.queryByText('Row 26')).toBeNull()
+    expect(screen.queryByText('Row 61')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Show more (10 remaining)' }))
+    await screen.findByText('Row 35')
+    expect(screen.getByRole('button', { name: 'Show more (16 remaining)' })).toBeEnabled()
+    expect(renderedRows(container)).toHaveLength(35 + 25)
+    expect(screen.queryByText('Row 61')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Show more (16 remaining)' }))
+    await screen.findByText('Row 76')
+    expect(renderedRows(container)).toHaveLength(76)
+    expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull()
+  },
+)
+
+it.each(['table', 'list'] as const)(
+  'loads only the groups reached in an embedded %s with All and pages within a group',
+  async (layout) => {
+    const intersect = watchIntersections('300px 0px')
+    setup(true, layout, true, true)
+    await screen.findByText('Planned')
+    await waitFor(() => expect(intersect.size).toBe(2))
+    expect(post).toHaveBeenCalledTimes(1)
+
+    const planned = Array.from(intersect.entries()).find(([element]) =>
+      element.textContent?.includes('Planned'),
+    )
+    act(() => planned?.[1]())
+    await screen.findByText('Row 25')
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('Row 36')).toBeNull()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Load 10 more' }))
+    await screen.findByText('Row 35')
+    expect(post).toHaveBeenCalledTimes(3)
+    expect(screen.queryByText('Row 36')).toBeNull()
+  },
+)
+
+it.each(['table', 'list'] as const)(
+  'retries a failed Show more in an embedded %s without leaving the button busy',
+  async (layout) => {
+    setup(true, layout, false, false, true)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Show more (28 remaining)' }))
+    const retry = await screen.findByRole('button', { name: 'Retry loading rows' })
+    expect(retry).not.toHaveAttribute('aria-busy')
+    expect(retry).toHaveFocus()
+    expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull()
+
+    await user.click(retry)
     await screen.findByText('Row 50')
-    expect(renderedRows(container)).toHaveLength(50)
+    expect(screen.getByRole('button', { name: 'Show more (3 remaining)' })).not.toHaveAttribute(
+      'aria-busy',
+    )
+    expect(screen.queryByRole('button', { name: 'Retry loading rows' })).toBeNull()
   },
 )

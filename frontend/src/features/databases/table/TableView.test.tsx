@@ -81,7 +81,12 @@ function rowPage(rows: Row[]): QueryResult {
   }
 }
 
-function setup(initial: Row[], extraProperties: Property[] = []) {
+function setup(
+  initial: Row[],
+  extraProperties: Property[] = [],
+  rowLimit: 25 | null = 25,
+  viewportHeight = 500,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const writeCells = vi
     .fn<(body: Schemas['SpreadsheetWrite']) => Promise<Schemas['SpreadsheetResult']>>()
@@ -102,10 +107,13 @@ function setup(initial: Row[], extraProperties: Property[] = []) {
   )
   const refresh = (rows: Row[]) => {
     serverRows = rows
-    client.setQueryData<InfiniteData<QueryResult>>(databaseKeys.query('db', spec, undefined, 25), {
-      pages: [rowPage(rows)],
-      pageParams: [null],
-    })
+    client.setQueryData<InfiniteData<QueryResult>>(
+      databaseKeys.query('db', spec, undefined, rowLimit ?? 100),
+      {
+        pages: [rowPage(rows)],
+        pageParams: [null],
+      },
+    )
   }
   refresh(initial)
   const view: View = {
@@ -116,7 +124,7 @@ function setup(initial: Row[], extraProperties: Property[] = []) {
     position: 1,
     filter_revision: 0,
     has_missing_properties: false,
-    config: {},
+    config: { row_limit: rowLimit },
     created_at: date,
     updated_at: date,
   }
@@ -135,8 +143,9 @@ function setup(initial: Row[], extraProperties: Property[] = []) {
   const controls = { view, spec, config, saved: config, visible } as ViewControls
   const scroller = document.createElement('div')
   Object.defineProperties(scroller, {
-    clientHeight: { value: 500 },
+    clientHeight: { value: viewportHeight },
     clientWidth: { value: 1000 },
+    scrollHeight: { value: initial.length * 36 + viewportHeight },
     scrollTo: { value: () => {} },
   })
   function Subject() {
@@ -166,7 +175,7 @@ function setup(initial: Row[], extraProperties: Property[] = []) {
       </Toaster>
     </QueryClientProvider>,
   )
-  return { client, refresh, writeCells, readRows }
+  return { client, refresh, writeCells, readRows, scroller }
 }
 
 function cell(index: number, col: number) {
@@ -192,6 +201,55 @@ beforeEach(async () => {
 })
 
 afterEach(clearOffer)
+
+it('mounts only the visible rows of a 2,000-row table with All', () => {
+  const rows = Array.from({ length: 2_000 }, (_, index) => row(`Row ${index + 1}`, index))
+  const { readRows, scroller } = setup(rows, [], null)
+  const grid = screen.getByRole('grid')
+  expect(grid).toHaveAttribute('aria-rowcount', '2001')
+  expect(grid.querySelectorAll('[data-database-row-id]').length).toBeLessThan(40)
+  expect(screen.getByText('Row 1')).toBeVisible()
+  expect(screen.queryByText('Row 2000')).toBeNull()
+
+  fireEvent.scroll(scroller, { target: { scrollTop: 36_000 } })
+  expect(screen.getByText('Row 1001')).toBeVisible()
+  expect(screen.queryByText('Row 1')).toBeNull()
+  expect(grid.querySelectorAll('[data-database-row-id]').length).toBeLessThan(40)
+  expect(readRows).not.toHaveBeenCalled()
+})
+
+it('keeps the mounted table rows bounded through repeated Show more actions', () => {
+  const rows = Array.from({ length: 250 }, (_, index) => row(`Row ${index + 1}`, index))
+  const { scroller, readRows } = setup(rows)
+  const grid = screen.getByRole('grid')
+  for (let shown = 25; shown < 150; shown += 25) {
+    fireEvent.click(screen.getByRole('button', { name: `Show more (${250 - shown} remaining)` }))
+    fireEvent.scroll(scroller, { target: { scrollTop: shown * 36 } })
+    expect(screen.getByText(`Row ${shown + 1}`)).toBeVisible()
+    expect(grid.querySelectorAll('[data-database-row-id]').length).toBeLessThan(40)
+  }
+  expect(readRows).not.toHaveBeenCalled()
+})
+
+it('extends the visible window when paste writes into cached rows beyond the limit', async () => {
+  const rows = Array.from({ length: 30 }, (_, index) => row(`Row ${index + 1}`, index))
+  const { writeCells } = setup(rows, [], 25, 1_200)
+  const lastVisible = cell(24, 1)
+  expect(cell(25, 1)).toBeNull()
+  fireEvent.mouseDown(lastVisible)
+  fireEvent.paste(screen.getByRole('grid'), {
+    clipboardData: { getData: (type: string) => (type === 'text/plain' ? '40\n41\n42' : '') },
+  })
+
+  await waitFor(() => expect(writeCells).toHaveBeenCalledOnce())
+  expect(writeCells.mock.calls[0]?.[0].cells.map(({ row_id }) => row_id)).toEqual([
+    'Row 25',
+    'Row 26',
+    'Row 27',
+  ])
+  expect(await screen.findByText('Row 27')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull()
+})
 
 it('reserves undo for the text field until focus returns to the grid', async () => {
   const { writeCells } = setup([row('First', 1)])

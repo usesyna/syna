@@ -50,7 +50,7 @@ interface Dragging {
 }
 
 /** The board layout: a column per group, with cards moved between them. */
-export function BoardView() {
+export function BoardView({ scroller = null }: { scroller?: HTMLElement | null }) {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions, cells, openRow } = useDatabaseContext()
   const controls = useViewControls()
@@ -389,7 +389,7 @@ export function BoardView() {
     return (
       <>
         <BoardSetup />
-        <ListView />
+        <ListView scroller={scroller} />
       </>
     )
 

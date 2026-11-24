@@ -1,66 +1,181 @@
 import { FileText } from 'lucide-react'
-import { memo, useRef } from 'react'
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RowButton } from '../automation/RowButton'
 import { CellDisplay } from '../components/CellDisplay'
 import { ListSkeleton, Sections } from '../components/Sections'
 import { SubpagesCell } from '../components/SubpagesCell'
+import { useVirtualRows } from '../components/useVirtualRows'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
 import { cellValue, isEmptyValue } from '../model/values'
+import { RevealRowContext } from '../row/navigation'
 import { useViewControls } from '../viewContext'
 
-/** Moves focus between the items of a list with the arrows. */
-function onListKey(event: KeyboardEvent<HTMLElement>) {
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-  const items = Array.from(
-    event.currentTarget
-      .closest('[data-list-root]')
-      ?.querySelectorAll<HTMLElement>('[data-list-item]') ?? [],
-  )
-  const index = items.indexOf(event.target as HTMLElement)
-  const next = items[index + (event.key === 'ArrowDown' ? 1 : -1)]
-  if (next) {
-    event.preventDefault()
-    next.focus()
-  }
-}
+const ROW_HEIGHT = 41
 
 /** The list layout: one dense line per row, its chosen properties on the right. */
-export function ListView() {
+export function ListView({ scroller }: { scroller: HTMLElement | null }) {
   const { visible, view } = useViewControls()
-  const root = useRef<HTMLDivElement>(null)
-  const focusRow = (index: number) => {
-    root.current?.querySelectorAll<HTMLElement>('[data-list-item]')[index]?.focus()
-  }
-  const properties = visible.filter((prop) => prop.type !== 'title')
+  const properties = useMemo(() => visible.filter((prop) => prop.type !== 'title'), [visible])
   return (
-    <div ref={root} data-list-root="" className="pt-1">
+    <div data-list-root="" className="pt-1">
       <Sections
-        focusRow={view.layout === 'list' ? focusRow : undefined}
+        list={view.layout === 'list'}
         skeleton={<ListSkeleton />}
-        render={(rows) => (
-          <ul className="border-t border-border" onKeyDown={onListKey}>
-            {rows.map((row) => (
-              <ListItem key={row.id} row={row} properties={properties} />
-            ))}
-          </ul>
+        render={(rows, key, registerFocus, order) => (
+          <ListRows
+            key={key}
+            rows={rows}
+            properties={properties}
+            scroller={scroller}
+            registerFocus={registerFocus}
+            order={order}
+          />
         )}
       />
     </div>
   )
 }
 
-const ListItem = memo(function ListItem({ row, properties }: { row: Row; properties: Property[] }) {
+const ListRows = memo(function ListRows({
+  rows,
+  properties,
+  scroller,
+  registerFocus,
+  order,
+}: {
+  rows: Row[]
+  properties: Property[]
+  scroller: HTMLElement | null
+  order: number
+  registerFocus: (focus: (index: number) => void) => () => void
+}) {
+  const reveal = useContext(RevealRowContext)
+  const [focused, setFocused] = useState<string>()
+  const pendingFocus = useRef<number | null>(null)
+  const keepIndex = focused ? rows.findIndex((row) => row.id === focused) : -1
+  const { bodyRef, virtualizer, items, height, scrollMargin } = useVirtualRows<
+    HTMLUListElement,
+    HTMLLIElement
+  >({
+    scroller,
+    rows,
+    rowHeight: ROW_HEIGHT,
+    positionKey: order,
+    keepIndex,
+  })
+  const itemAt = useCallback(
+    (index: number) => bodyRef.current?.querySelector<HTMLElement>(`[data-list-index="${index}"]`),
+    [bodyRef],
+  )
+  const focusRow = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= rows.length) return
+      const item = itemAt(index)
+      if (item) item.focus()
+      else {
+        pendingFocus.current = index
+        virtualizer.scrollToIndex(index, { align: 'auto' })
+      }
+    },
+    [itemAt, rows.length, virtualizer],
+  )
+  useLayoutEffect(() => registerFocus(focusRow), [registerFocus, focusRow])
+  useLayoutEffect(() => {
+    if (pendingFocus.current === null) return
+    const item = itemAt(pendingFocus.current)
+    if (item) {
+      pendingFocus.current = null
+      item.focus()
+    }
+  })
+  const revealIndex = reveal ? rows.findIndex((row) => row.id === reveal.id) : -1
+  useLayoutEffect(() => {
+    if (revealIndex < 0 || !scroller) return
+    if (reveal?.restoreFocus) focusRow(revealIndex)
+    else virtualizer.scrollToIndex(revealIndex, { align: 'auto' })
+  }, [reveal, revealIndex, scroller, focusRow, virtualizer])
+
+  function onListKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const item = event.target as HTMLElement
+    if (item.dataset.listIndex === undefined) return
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    const index = Number(item.dataset.listIndex) + step
+    if (index >= 0 && index < rows.length) {
+      event.preventDefault()
+      focusRow(index)
+      return
+    }
+    const items = Array.from(
+      item.closest('[data-list-root]')?.querySelectorAll<HTMLElement>('[data-list-item]') ?? [],
+    )
+    const next = items[items.indexOf(item) + step]
+    if (next) {
+      event.preventDefault()
+      next.focus()
+    }
+  }
+
+  return (
+    <ul
+      ref={bodyRef}
+      className="relative border-t border-border [overflow-anchor:none]"
+      style={{ height: height + 1 }}
+      onKeyDown={onListKey}
+      onFocus={(event) =>
+        setFocused(
+          (event.target as HTMLElement).closest<HTMLElement>('[data-list-item]')?.dataset
+            .databaseRowId,
+        )
+      }
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined)
+      }}
+    >
+      {items.map(({ index, start }) => (
+        <ListItem
+          key={rows[index]!.id}
+          row={rows[index]!}
+          properties={properties}
+          index={index}
+          top={start - scrollMargin}
+          measureRow={virtualizer.measureElement}
+        />
+      ))}
+    </ul>
+  )
+})
+
+const ListItem = memo(function ListItem({
+  row,
+  properties,
+  index,
+  top,
+  measureRow,
+}: {
+  row: Row
+  properties: Property[]
+  index: number
+  top: number
+  measureRow: (element: HTMLLIElement | null) => void
+}) {
   const { t } = useTranslation('databases')
   const { canEdit, cells, openRow } = useDatabaseContext()
   return (
-    <li className="border-b border-border [contain-intrinsic-size:auto_40px] [content-visibility:auto]">
+    <li
+      ref={measureRow}
+      data-index={index}
+      className="absolute inset-x-0 top-0 border-b border-border"
+      style={{ transform: `translateY(${top}px)` }}
+    >
       <div
         role="button"
         tabIndex={0}
         data-list-item=""
+        data-list-index={index}
         data-database-row-id={row.id}
         onClick={(event) => {
           if (!(event.target as HTMLElement).closest('a,button')) openRow(row)
