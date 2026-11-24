@@ -3,9 +3,26 @@
  * (backend automations/schedule.py): daily or weekly at a wall-clock time of
  * the workspace's time zone, or every few minutes.
  */
-import type { Trigger } from './api'
+import type { RuleCreate } from './api'
 
-type Schedule = Extract<Trigger, { type: 'schedule' }>
+export type Schedule = Extract<RuleCreate['trigger'], { type: 'schedule' }>
+
+const MINUTES_PER_DAY = 24 * 60
+
+export function intervalMinutes(schedule: Schedule): number {
+  return schedule.interval_minutes ?? 60
+}
+
+/** Maximum scheduled runs in a day or a week. */
+export function scheduleRate(schedule: Schedule): { perDay: number; perWeek: number } {
+  if (schedule.every === 'weekly') return { perDay: 1, perWeek: 1 }
+  if (schedule.every === 'daily') return { perDay: 1, perWeek: 7 }
+  const minutes = intervalMinutes(schedule)
+  return {
+    perDay: Math.ceil(MINUTES_PER_DAY / minutes),
+    perWeek: Math.ceil((7 * MINUTES_PER_DAY) / minutes),
+  }
+}
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
@@ -68,7 +85,7 @@ function instantOf(
 export function nextRuns(schedule: Schedule, timeZone: string, after: Date, count = 3): Date[] {
   const runs: Date[] = []
   if (schedule.every === 'interval') {
-    const step = (schedule.interval_minutes ?? 60) * 60_000
+    const step = intervalMinutes(schedule) * 60_000
     for (let index = 1; index <= count; index += 1) {
       runs.push(new Date(after.getTime() + step * index))
     }

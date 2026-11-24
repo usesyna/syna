@@ -54,6 +54,37 @@
     "everyDays_other": "Every {{count}} days",
     "manual": "When someone runs it"
   },
+  "frequency": {
+    "daily": "{{when}}, once a day.",
+    "weekly": "{{when}}, once a week.",
+    "intervalDay_one": "{{when}}, up to once a day.",
+    "intervalDay_other": "{{when}}, up to {{count}} times a day.",
+    "intervalWeek_one": "{{when}}, up to once a week.",
+    "intervalWeek_other": "{{when}}, up to {{count}} times a week.",
+    "item": "Each time {{trigger}}.",
+    "item_named": "Each time {{trigger}} in {{projects}}.",
+    "import": "For every item imported.",
+    "import_named": "For every item imported into {{projects}}.",
+    "message": "As conversation messages are indexed.",
+    "message_named": "As messages from #{{channel}} are indexed.",
+    "row_created": "Each time a row is added.",
+    "row_created_named": "Each time a row is added to {{database}}.",
+    "property_changed": "Each time a row’s selected property changes.",
+    "property_changed_named": "Each time the selected property of a row in {{database}} changes.",
+    "date_reached": "For each row that reaches its scheduled date.",
+    "date_reached_named": "For each row in {{database}} that reaches its scheduled date.",
+    "button_clicked": "Only when someone clicks the row button.",
+    "button_clicked_named": "Only when someone clicks the row button in {{database}}.",
+    "manual": "Only when someone runs it manually.",
+    "warning": {
+      "model": "Each run can call the model.",
+      "channel": "Each run can post to a channel.",
+      "channel_named": "Each run can post to #{{channel}}.",
+      "notification": "Each run can send a notification.",
+      "email": "Each run can send an email.",
+      "webhook": "Each run can send a webhook request."
+    }
+  },
   "weekdays": {
     "monday": "Monday",
     "tuesday": "Tuesday",

@@ -9,8 +9,10 @@
  * through the `female` context of i18next.
  */
 import type { TFunction } from 'i18next'
-import type { Action, Conditions, Trigger } from './api'
+import type { Action, Conditions, RuleCreate, Trigger } from './api'
 import { isItemAction } from './api'
+import { intervalMinutes } from './schedule'
+import type { Schedule } from './schedule'
 
 export type Part = 'trigger' | 'conditions' | 'action'
 export interface Segment {
@@ -79,7 +81,7 @@ export function onlyImported(conditions: Conditions): boolean {
 }
 
 /** Italian agreement: the rule talks about pages only. */
-function isFemale(rule: RuleShape): boolean {
+function isFemale(rule: { trigger: RuleCreate['trigger']; conditions: Conditions }): boolean {
   if (rule.trigger.type === 'page') return true
   return rule.conditions.kinds.length > 0 && rule.conditions.kinds.every((kind) => kind === 'page')
 }
@@ -117,7 +119,10 @@ function clock(time: string | null | undefined): { time: string; context?: strin
 }
 
 /** The trigger in words, without the conditions. */
-export function triggerText(rule: RuleShape, ctx: SentenceContext): string {
+export function triggerText(
+  rule: { trigger: RuleCreate['trigger']; conditions: Conditions },
+  ctx: SentenceContext,
+): string {
   const { t } = ctx
   const trigger = rule.trigger
   switch (trigger.type) {
@@ -153,13 +158,10 @@ export function triggerText(rule: RuleShape, ctx: SentenceContext): string {
   }
 }
 
-export function scheduleText(
-  trigger: Extract<Trigger, { type: 'schedule' }>,
-  ctx: Pick<SentenceContext, 't'>,
-): string {
+export function scheduleText(trigger: Schedule, ctx: Pick<SentenceContext, 't'>): string {
   const { t } = ctx
   if (trigger.every === 'interval') {
-    const minutes = trigger.interval_minutes ?? 60
+    const minutes = intervalMinutes(trigger)
     if (minutes % 1440 === 0) return t('trigger.everyDays', { count: minutes / 1440 })
     if (minutes % 60 === 0) return t('trigger.everyHours', { count: minutes / 60 })
     return t('trigger.everyMinutes', { count: minutes })

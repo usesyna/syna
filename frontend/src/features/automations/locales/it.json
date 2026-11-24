@@ -54,6 +54,37 @@
     "everyDays_other": "Ogni {{count}} giorni",
     "manual": "Quando qualcuno la avvia"
   },
+  "frequency": {
+    "daily": "{{when}}, una volta al giorno.",
+    "weekly": "{{when}}, una volta alla settimana.",
+    "intervalDay_one": "{{when}}, al massimo una volta al giorno.",
+    "intervalDay_other": "{{when}}, fino a {{count}} volte al giorno.",
+    "intervalWeek_one": "{{when}}, al massimo una volta alla settimana.",
+    "intervalWeek_other": "{{when}}, fino a {{count}} volte alla settimana.",
+    "item": "Ogni volta che {{trigger}}.",
+    "item_named": "Ogni volta che {{trigger}} in {{projects}}.",
+    "import": "Per ogni elemento importato.",
+    "import_named": "Per ogni elemento importato in {{projects}}.",
+    "message": "Quando vengono indicizzati i messaggi delle conversazioni.",
+    "message_named": "Quando vengono indicizzati i messaggi di #{{channel}}.",
+    "row_created": "Ogni volta che viene aggiunta una riga.",
+    "row_created_named": "Ogni volta che viene aggiunta una riga in {{database}}.",
+    "property_changed": "Ogni volta che cambia la proprietà selezionata di una riga.",
+    "property_changed_named": "Ogni volta che cambia la proprietà selezionata di una riga in {{database}}.",
+    "date_reached": "Per ogni riga che raggiunge la data prevista.",
+    "date_reached_named": "Per ogni riga di {{database}} che raggiunge la data prevista.",
+    "button_clicked": "Solo quando qualcuno preme il pulsante nella riga.",
+    "button_clicked_named": "Solo quando qualcuno preme il pulsante nella riga di {{database}}.",
+    "manual": "Solo quando qualcuno avvia la regola manualmente.",
+    "warning": {
+      "model": "Ogni esecuzione può usare il modello.",
+      "channel": "Ogni esecuzione può pubblicare un messaggio in un canale.",
+      "channel_named": "Ogni esecuzione può pubblicare un messaggio in #{{channel}}.",
+      "notification": "Ogni esecuzione può inviare una notifica.",
+      "email": "Ogni esecuzione può inviare un’email.",
+      "webhook": "Ogni esecuzione può inviare una richiesta via webhook."
+    }
+  },
   "weekdays": {
     "monday": "lunedì",
     "tuesday": "martedì",

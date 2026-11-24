@@ -9,31 +9,46 @@ import { useSourceName } from '@/features/memories/marks'
 import { pageKeys } from '@/features/pages/api'
 import { useMembers } from '@/features/people/api'
 import { useConnections } from '@/features/sources/api'
-import type { RuleShape, SentenceContext } from './sentence'
+import type { FrequencyDraft } from './frequency'
+import { messageTriggerChannelId } from './frequency'
+import type { SentenceContext } from './sentence'
 
 /** The pages a rule names by id. */
-function pageIds(rules: RuleShape[]): string[] {
+function pageIds(rules: FrequencyDraft[], frequency: boolean): string[] {
   const ids = new Set<string>()
   for (const rule of rules) {
     if (rule.trigger.type === 'page' && rule.trigger.page_id) ids.add(rule.trigger.page_id)
     if ('page_id' in rule.action && rule.action.page_id) ids.add(rule.action.page_id)
+    if (frequency && rule.action.type === 'database_action') ids.add(rule.action.database_id)
   }
   return [...ids]
 }
 
-/** The channels a rule posts in. */
-function channelIds(rules: RuleShape[]): string[] {
+/** The channels a rule reads from or posts in. */
+function channelIds(rules: FrequencyDraft[], frequency: boolean): string[] {
   const ids = new Set<string>()
   for (const rule of rules) {
     if ('conversation_id' in rule.action && rule.action.conversation_id) {
       ids.add(rule.action.conversation_id)
     }
+    if (!frequency) continue
+    if (rule.action.type === 'database_action') {
+      for (const step of rule.action.steps ?? []) {
+        if (step.type === 'notify' && step.conversation_id) ids.add(step.conversation_id)
+      }
+    }
+    const channel = messageTriggerChannelId(rule)
+    if (channel) ids.add(channel)
   }
   return [...ids]
 }
 
 /** Everything the sentences of these rules name, resolved for the reader. */
-export function useSentenceContext(workspace: Workspace, rules: RuleShape[]): SentenceContext {
+export function useSentenceContext(
+  workspace: Workspace,
+  rules: FrequencyDraft[],
+  { frequency = false }: { frequency?: boolean } = {},
+): SentenceContext {
   const { t, i18n } = useTranslation('automations')
   const { t: tCommon } = useTranslation()
   const { t: tPages } = useTranslation('pages')
@@ -44,7 +59,7 @@ export function useSentenceContext(workspace: Workspace, rules: RuleShape[]): Se
   const connections = useConnections(workspace.id).data ?? []
   const sourceName = useSourceName()
   const pages = useQueries({
-    queries: pageIds(rules).map((id) => ({
+    queries: pageIds(rules, frequency).map((id) => ({
       queryKey: pageKeys.page(id),
       queryFn: () =>
         unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: id } } })),
@@ -53,7 +68,7 @@ export function useSentenceContext(workspace: Workspace, rules: RuleShape[]): Se
     })),
   })
   const channels = useQueries({
-    queries: channelIds(rules).map((id) => ({
+    queries: channelIds(rules, frequency).map((id) => ({
       queryKey: conversationKeys.one(id),
       queryFn: () => fetchConversation(id),
       retry: false,
@@ -75,7 +90,9 @@ export function useSentenceContext(workspace: Workspace, rules: RuleShape[]): Se
       const page = pages.find((query) => query.data?.id === id)?.data
       return page ? page.title || tPages('untitled') : undefined
     },
-    channelName: (id) => channels.find((query) => query.data?.id === id)?.data?.name ?? undefined,
+    channelName: (id) =>
+      channels.find((query) => query.data?.id === id && query.data.kind === 'channel')?.data
+        ?.name ?? undefined,
     sourceName,
   }
 }

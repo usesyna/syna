@@ -1,5 +1,5 @@
 import { Plus, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -37,6 +37,7 @@ import {
   problemOf,
   toCreate,
 } from './draft'
+import { FrequencyPreview } from './FrequencyPreview'
 import { ActionEditor, ConditionsEditor, TriggerEditor } from './PartEditors'
 import { ruleScopes } from './parts'
 import { paths } from '@/lib/paths'
@@ -169,7 +170,8 @@ function Editor({
   const [serverProblem, setServerProblem] = useState<Problem | null>(null)
   const [showProblems, setShowProblems] = useState(false)
   const [open, setOpen] = useState<Part | null>(null)
-  const ctx = useSentenceContext(workspace, [draft])
+  const frequencyId = useId()
+  const ctx = useSentenceContext(workspace, [draft], { frequency: true })
   const create = useCreateRule(workspace.id)
   const update = useUpdateRule()
 
@@ -370,11 +372,15 @@ function Editor({
             <FormAlert>{errorMessage(create.error)}</FormAlert>
           ) : null}
 
-          <Switch
-            label={<span className="text-sm">{t('editor.enabled')}</span>}
-            checked={draft.enabled}
-            onCheckedChange={(enabled) => change({ ...draft, enabled })}
-          />
+          <div className="grid gap-3">
+            <FrequencyPreview id={frequencyId} draft={draft} ctx={ctx} />
+            <Switch
+              aria-describedby={frequencyId}
+              label={<span className="text-sm">{t('editor.enabled')}</span>}
+              checked={draft.enabled}
+              onCheckedChange={(enabled) => change({ ...draft, enabled })}
+            />
+          </div>
         </form>
       </SourcesFrame>
     </ToolPage>

@@ -11,7 +11,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -38,6 +38,7 @@ import {
   useUpdateRule,
 } from '@/features/automations/api'
 import type { DryRun, Rule } from '@/features/automations/api'
+import { FrequencyPreview } from '@/features/automations/FrequencyPreview'
 import { automationPaths } from '@/features/automations/paths'
 import { RunHistory } from '@/features/automations/RulePage'
 import { useSentenceContext } from '@/features/automations/useSentence'
@@ -434,6 +435,7 @@ function RuleEditor({
   const [mode, setMode] = useState<'sentence' | 'steps' | null>(null)
   const [part, setPart] = useState<string | null>(null)
   const [result, setResult] = useState<DryRun | null>(null)
+  const frequencyId = useId()
   const create = useCreateRule(workspace.id)
   const update = useUpdateRule()
   const test = useMutation({
@@ -467,6 +469,7 @@ function RuleEditor({
     action,
     ...(rule ? { conditions: rule.conditions } : {}),
   }
+  const ctx = useSentenceContext(workspace, [definition], { frequency: true })
   const clear = () => {
     onPreview([])
     setResult(null)
@@ -690,6 +693,11 @@ function RuleEditor({
       </fieldset>
       {issue && <FormAlert>{errorMessage(issue)}</FormAlert>}
       {result && <DryPreview result={result} database={database} />}
+      <FrequencyPreview
+        id={frequencyId}
+        draft={definition}
+        ctx={{ ...ctx, pageTitle: () => database.title || t('untitled') }}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
         <Button
           size="sm"
@@ -708,6 +716,7 @@ function RuleEditor({
           <Button
             size="sm"
             variant="primary"
+            aria-describedby={frequencyId}
             disabled={!name.trim() || !ready || busy}
             loading={create.isPending || update.isPending}
             onClick={save}
