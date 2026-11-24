@@ -47,6 +47,7 @@ it('renders a registered HTML block with resizing saved in its props', () => {
   const frame = screen.getByTitle('Demo')
   expect(frame).toHaveAttribute('src', '/api/v1/html-pages/demo/document?v=4')
   expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin')
+  expect(frame.getAttribute('sandbox')).not.toMatch(/allow-modals|allow-top-navigation/)
   expect(frame).not.toHaveAttribute('srcdoc')
   fireEvent.keyDown(screen.getByRole('separator'), { key: 'ArrowDown' })
   expect(onResize).toHaveBeenCalledWith(HTML_HEIGHT.initial + 40)

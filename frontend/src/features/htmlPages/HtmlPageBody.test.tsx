@@ -29,7 +29,7 @@ function checkFrame(frame: HTMLElement, revision: number) {
   expect(frame).toHaveAttribute('src', `/api/v1/html-pages/demo/document?v=${revision}`)
   expect(frame).toHaveAttribute(
     'sandbox',
-    'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads',
+    'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads',
   )
   expect(frame).not.toHaveAttribute('srcdoc')
   expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')

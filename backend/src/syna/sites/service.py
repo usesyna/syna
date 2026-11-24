@@ -6,12 +6,14 @@ import json
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, insert, literal, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, weblinks
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
+from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
+from syna.pages.service import visible_pages
 from syna.sharing.service import publish_role
 from syna.sites import databases, render, scope
 from syna.sites.models import PublicSite, site_slug_reservations
@@ -32,6 +34,10 @@ def _url(slug: str) -> str:
 
 def _address_taken() -> ApiError:
     return ApiError(409, "site.address_taken", "This site address is already in use")
+
+
+def _preview_stale() -> ApiError:
+    return ApiError(409, "site.preview_stale", "The site changed. Review the audience again")
 
 
 async def project_site(session: AsyncSession, project_id: uuid.UUID) -> PublicSite | None:
@@ -118,6 +124,11 @@ async def _preview(
     views = await databases.preview_views(session, opened)
     confirmed = {
         "nodes": proposed.revisions(),
+        "html": {
+            str(key): entry.html_version
+            for key, entry in entries.items()
+            if entry.html_version is not None
+        },
         "files": sorted(map(str, files)),
         "views": {
             str(database.id): {
@@ -143,7 +154,7 @@ async def _preview(
     ticket = hmac.new(
         get_settings().secret_key.get_secret_value().encode(), fingerprint.encode(), hashlib.sha256
     ).hexdigest()
-    former = current.confirmed.get("nodes", {}) if current and current.published_at else {}
+    former = current.confirmed if current and current.published_at else {}
     return SitePreview(
         url=_url(settings.slug),
         preview=ticket,
@@ -153,7 +164,14 @@ async def _preview(
             SitePreviewNode(
                 **entry.node.model_dump(),
                 included=key in entries,
-                confirmed=former.get(str(key)) == entry.revision,
+                confirmed=(
+                    former.get("nodes", {}).get(str(key)) == entry.revision
+                    and (
+                        entry.html_version is None
+                        or former.get("html", {}).get(str(key), {}).get("version")
+                        == entry.html_version
+                    )
+                ),
             )
             for key, entry in proposed.entries.items()
         ],
@@ -179,6 +197,75 @@ async def _lock_project(
     return await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
 
 
+async def _keep_html_revisions(
+    session: AsyncSession,
+    principal: permissions.Principal,
+    site: PublicSite | None,
+    project_id: uuid.UUID,
+    level_rank: int,
+    versions: dict[str, int],
+    nodes: dict[str, str],
+) -> dict[str, dict]:
+    former = site.confirmed if site and site.published_at else {}
+    saved = {
+        key: revision
+        for key, revision in former.get("html", {}).items()
+        if versions.get(key) == revision["version"] and nodes.get(key) == former["nodes"][key]
+    }
+    pending = [(uuid.UUID(key), versions[key]) for key in versions.keys() - saved.keys()]
+    if not pending:
+        return saved
+    # Keep each newly confirmed source in page history. Matching the reviewed
+    # version prevents a concurrent edit from replacing the source being confirmed.
+    source = (
+        visible_pages(principal, project_id=project_id)
+        .with_only_columns(
+            Page.id,
+            literal(PageRevisionKind.AUTO.value),
+            Page.title,
+            func.coalesce(Page.state, literal(b"")),
+            Page.version,
+            Page.level_rank,
+            literal(principal.user_id),
+            Page.content_author_id,
+            func.clock_timestamp(),
+        )
+        .where(
+            tuple_(Page.id, Page.version).in_(pending),
+            Page.kind == PageKind.HTML,
+            Page.level_rank <= level_rank,
+            Page.audience_id.is_(None),
+            Page.trashed_at.is_(None),
+        )
+    )
+    rows = (
+        await session.execute(
+            insert(PageRevision)
+            .from_select(
+                [
+                    "page_id",
+                    "kind",
+                    "title",
+                    "state",
+                    "page_version",
+                    "level_rank",
+                    "created_by_id",
+                    "content_author_id",
+                    "created_at",
+                ],
+                source,
+            )
+            .returning(PageRevision.page_id, PageRevision.id, PageRevision.page_version)
+        )
+    ).all()
+    if len(rows) != len(pending):
+        raise _preview_stale()
+    saved.update(
+        {str(row.page_id): {"id": str(row.id), "version": row.page_version} for row in rows}
+    )
+    return saved
+
+
 async def publish(
     session: AsyncSession,
     principal: permissions.Principal,
@@ -195,8 +282,17 @@ async def publish(
     if not confirmed["nodes"]:
         raise ApiError(422, "site.empty", "Choose at least one eligible page or whiteboard")
     if not hmac.compare_digest(shown.preview, payload.preview):
-        raise ApiError(409, "site.preview_stale", "The site changed. Review the audience again")
+        raise _preview_stale()
     site = await project_site(session, access.project_id)
+    confirmed["html"] = await _keep_html_revisions(
+        session,
+        principal,
+        site,
+        access.project_id,
+        payload.settings.level_rank,
+        confirmed["html"],
+        confirmed["nodes"],
+    )
     if site is None:
         site = PublicSite(project_id=access.project_id)
         session.add(site)

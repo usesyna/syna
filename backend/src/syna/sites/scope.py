@@ -29,6 +29,7 @@ class Entry:
     node: SiteNode
     revision: str
     position: int
+    html_version: int | None = None
 
 
 @dataclass(slots=True)
@@ -76,6 +77,7 @@ async def tree(
     *,
     principal: permissions.Principal | None = None,
     confirmed: dict[str, str] | None = None,
+    confirmed_html: dict[str, Any] | None = None,
 ) -> Tree:
     reader = Reader(principal, project_id=project_id, level_rank=settings.level_rank)
     revision = site_content_revisions.c.revision
@@ -88,6 +90,7 @@ async def tree(
             Page.kind,
             revision,
             Page.position,
+            Page.version,
         )
         .outerjoin(site_content_revisions, site_content_revisions.c.id == Page.id)
         .where(
@@ -129,11 +132,14 @@ async def tree(
     children: dict[uuid.UUID | None, list[Entry]] = defaultdict(list)
 
     def add(row: Any, kind: str, icon: str | None) -> None:
+        key = str(row.id)
         revision = str(row.revision) if row.revision is not None else ""
-        if confirmed is not None and confirmed.get(str(row.id)) != revision:
+        if confirmed is not None and confirmed.get(key) != revision:
+            return
+        if kind == "html" and confirmed_html is not None and key not in confirmed_html:
             return
         node = SiteNode(id=row.id, parent_id=row.parent_id, title=row.title, kind=kind, icon=icon)
-        entry = Entry(node, revision, row.position)
+        entry = Entry(node, revision, row.position, row.version if kind == "html" else None)
         candidates[row.id] = entry
         children[row.parent_id].append(entry)
 
@@ -166,6 +172,7 @@ async def tree(
                 entry.node.model_copy(update={"parent_id": None}),
                 entry.revision,
                 entry.position,
+                entry.html_version,
             )
         entries[key] = entry
         if is_excluded:
@@ -206,7 +213,11 @@ async def open_site(session: AsyncSession, slug: str) -> OpenSite:
     if not allowed:
         raise not_found()
     shown = await tree(
-        session, site.project_id, settings_of(site), confirmed=site.confirmed["nodes"]
+        session,
+        site.project_id,
+        settings_of(site),
+        confirmed=site.confirmed["nodes"],
+        confirmed_html=site.confirmed.get("html", {}),
     )
     if site.root_id is not None and site.root_id not in shown.included:
         raise not_found()

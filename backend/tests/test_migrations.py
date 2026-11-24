@@ -276,7 +276,10 @@ async def test_row_automation_rollback_leaves_previous_scheduler_runnable(world,
 
     config = Config(BACKEND_DIR / "alembic.ini")
     script = ScriptDirectory.from_config(config)
-    assert script.get_current_head() == BOARD_HISTORY
+    assert any(
+        revision.revision == BOARD_HISTORY
+        for revision in script.iterate_revisions("head", ROW_AUTOMATIONS)
+    )
     assert script.get_revision(BOARD_HISTORY).down_revision == UNDO_CHECKPOINTS
     assert script.get_revision(UNDO_CHECKPOINTS).down_revision == UNDO_CHANGE_SEQUENCES
     assert script.get_revision(UNDO_CHANGE_SEQUENCES).down_revision == ROW_AUTOMATIONS

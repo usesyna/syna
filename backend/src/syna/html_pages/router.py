@@ -69,10 +69,10 @@ async def update_html_page_source(
     return HtmlSource(html=payload.html, revision=revision)
 
 
-@router.get("/html-pages/{page_id}/document", response_class=HTMLResponse, responses=responses(404))
+@router.get(document.PRIVATE_PATH, response_class=HTMLResponse, responses=responses(404))
 async def get_html_page_document(
     page_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> HTMLResponse:
     found = await service.get_page(session, principal, page_id)
     source, _ = await service.read(session, found)
-    return document.response(source)
+    return HTMLResponse(source)

@@ -44,6 +44,24 @@ it('lists only included content and requires explicit audience confirmation', as
             included: true,
             confirmed: false,
           },
+          {
+            id: 'd',
+            parent_id: 'a',
+            title: 'Updated map',
+            icon: null,
+            kind: 'html',
+            included: true,
+            confirmed: false,
+          },
+          {
+            id: 'e',
+            parent_id: 'a',
+            title: 'Published map',
+            icon: null,
+            kind: 'html',
+            included: true,
+            confirmed: true,
+          },
         ],
       }}
       live={false}
@@ -56,6 +74,9 @@ it('lists only included content and requires explicit audience confirmation', as
   const dialog = within(screen.getByRole('dialog', { name: 'Who can read this site?' }))
   expect(dialog.getByText('Field guide')).toBeVisible()
   expect(dialog.getByText('Packing list')).toBeVisible()
+  const html = dialog.getByText('Updated map').closest('li')!
+  expect(within(html).getByText('Unpublished changes')).toBeVisible()
+  expect(dialog.getAllByText('Unpublished changes')).toHaveLength(1)
   expect(dialog.getByText('1 downloadable file')).toBeVisible()
   expect(dialog.queryByText('Private draft')).toBeNull()
   const publish = dialog.getByRole('button', { name: 'Publish site' })

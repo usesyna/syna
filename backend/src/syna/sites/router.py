@@ -10,10 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
+from syna.files.extract import html_to_text
 from syna.html_pages import document as html_document
 from syna.pages import document
 from syna.pages.display import inherited_value
-from syna.pages.models import Page
+from syna.pages.models import Page, PageRevision
 from syna.permissions import ProjectAccess, SessionPrincipalDep, require_project_role
 from syna.sharing.router import PUBLIC_HEADERS, Public, public_snapshot, stream_public_attachment
 from syna.sites import databases, render, scope, service
@@ -97,6 +98,12 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
             id=key,
             board=render.board_elements(boards.get(key), slug, opened.entries.keys(), allowed),
         )
+    if entry.node.kind == "html":
+        return SiteItem(
+            id=key,
+            full_width=True,
+            html_revision=opened.site.confirmed["html"][str(key)]["version"],
+        )
     full_width = await session.scalar(
         select(func.coalesce(Page.full_width, inherited_value("full_width")))
         .select_from(Page)
@@ -104,9 +111,6 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
         .join(Workspace, Workspace.id == Project.workspace_id)
         .where(Page.id == key, Project.id == opened.site.project_id)
     )
-    if entry.node.kind == "html":
-        revision = await session.scalar(select(Page.version).where(Page.id == key))
-        return SiteItem(id=key, full_width=True, html_revision=revision)
     if entry.node.kind == "database":
         return SiteItem(
             id=key,
@@ -155,8 +159,26 @@ async def get_public_site_item(slug: str, item_id: uuid.UUID, session: SessionDe
     return await public_snapshot(session, read)
 
 
+async def _confirmed_html(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -> str:
+    entry = opened.entries.get(key)
+    if entry is None or entry.node.kind != "html":
+        raise scope.not_found()
+    confirmed = opened.site.confirmed["html"][str(key)]
+    state = await session.scalar(
+        select(PageRevision.state).where(
+            PageRevision.id == uuid.UUID(confirmed["id"]),
+            PageRevision.page_id == key,
+            PageRevision.page_version == confirmed["version"],
+            PageRevision.level_rank <= opened.site.level_rank,
+        )
+    )
+    if state is None:
+        raise scope.not_found()
+    return html_document.decode(state)
+
+
 @router.get(
-    "/public/sites/{slug}/html-pages/{item_id}/document",
+    html_document.PUBLIC_PATH,
     response_class=HTMLResponse,
     dependencies=[Public],
     responses=responses(404, 429),
@@ -165,16 +187,9 @@ async def get_public_html_page_document(
     slug: str, item_id: uuid.UUID, session: SessionDep
 ) -> HTMLResponse:
     async def read() -> str:
-        opened = await scope.open_site(session, slug)
-        entry = opened.entries.get(item_id)
-        if entry is None or entry.node.kind != "html":
-            raise scope.not_found()
-        state = await session.scalar(
-            select(Page.state).where(Page.id == item_id, Page.project_id == opened.site.project_id)
-        )
-        return html_document.decode(state)
+        return await _confirmed_html(session, await scope.open_site(session, slug), item_id)
 
-    return html_document.response(await public_snapshot(session, read))
+    return HTMLResponse(await public_snapshot(session, read))
 
 
 class SearchBoards:
@@ -216,11 +231,7 @@ async def _search_lines(
     node = cells.opened.nodes[key]
     yield node.title
     if node.kind == "html":
-        text = await cells.session.scalar(
-            select(Page.content_text).where(
-                Page.id == key, Page.project_id == cells.opened.site.project_id
-            )
-        )
+        text = html_to_text(await _confirmed_html(cells.session, cells.opened, key))
         if text:
             yield text
         return

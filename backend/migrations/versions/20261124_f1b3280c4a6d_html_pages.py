@@ -25,6 +25,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # The source and revisions keep their Yjs encoding under a separate key.
-    op.execute("UPDATE pages SET kind = 'doc' WHERE kind = 'html'")
+    op.execute("LOCK TABLE pages IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM pages WHERE kind = 'html') THEN
+                RAISE EXCEPTION 'Cannot downgrade while HTML pages exist, including in trash';
+            END IF;
+        END $$
+    """)
     _kind_check("'doc', 'database', 'whiteboard', 'row'")

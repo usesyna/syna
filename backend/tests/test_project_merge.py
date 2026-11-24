@@ -244,7 +244,7 @@ async def test_project_merge_moves_content_and_restores_an_empty_project(
 
 async def test_preview_counts_people_by_effective_clearance(world: World, db: AsyncSession) -> None:
     await create_page(world.owner, world.secret, "For editors", level_rank=10)
-    await create_page(world.owner, world.secret, "For owners", level_rank=30)
+    await create_page(world.owner, world.secret, "For owners", kind="html", level_rank=30)
     response = await world.owner.client.get(
         f"{route(world.secret)}/preview",
         params={

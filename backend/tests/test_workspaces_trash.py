@@ -354,6 +354,23 @@ async def test_restore_keeps_the_replacement_named_in_a_pending_invite(
     assert (await world.owner.client.get(f"/projects/{replacement['id']}")).is_success
 
 
+@pytest.mark.parametrize("kind", ["project", "workspace"])
+async def test_trash_preview_counts_active_html_pages(world: World, kind: str) -> None:
+    owner = world.owner
+    target = world.general if kind == "project" else world.acme
+    summary = f"/trash/{kind}/{target}/summary"
+    initial = await owner.client.get(summary)
+    assert initial.is_success, initial.text
+    page = await create_page(owner, world.general, "Demo", kind="html")
+    with_html = await owner.client.get(summary)
+    assert with_html.is_success, with_html.text
+    assert with_html.json()["pages"] == initial.json()["pages"] + 1
+    assert (await owner.client.delete(f"/pages/{page['id']}")).is_success
+    after = await owner.client.get(summary)
+    assert after.is_success, after.text
+    assert after.json()["pages"] == initial.json()["pages"]
+
+
 async def test_trash_preview_counts_only_message_attachments_the_owner_can_read(
     world: World, monkeypatch, tmp_path
 ) -> None:

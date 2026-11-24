@@ -318,7 +318,7 @@ async def _preview_counts(session, principal, source, site) -> ProjectMergeCount
         )
     )
     return ProjectMergeCounts(
-        pages=page_kinds.count(PageKind.DOC),
+        pages=page_kinds.count(PageKind.DOC) + page_kinds.count(PageKind.HTML),
         databases=page_kinds.count(PageKind.DATABASE),
         whiteboards=await session.scalar(active_boards.with_only_columns(func.count())),
         memory_items=await session.scalar(active_items.with_only_columns(func.count())),

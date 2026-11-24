@@ -17,6 +17,7 @@ from syna.db import SessionLocal, engine
 from syna.events import RequestContextMiddleware
 from syna.extensions import load_extensions, registry
 from syna.files import service as files_service
+from syna.html_pages.document import FrameDocumentsMiddleware
 from syna.instance.setup import announce_setup_token
 from syna.limits import (
     AVATAR_MAX_BYTES,
@@ -115,8 +116,9 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CrossSiteMiddleware, exempt_prefixes=(f"{API_PREFIX}/public/", f"{API_PREFIX}/hooks/")
     )
-    # Added last, so it runs first: nothing reads a body it refuses.
+    # The body limit runs before middleware that may read the request body.
     app.add_middleware(BodySizeLimitMiddleware, route_limits=BODY_LIMITS)
+    app.add_middleware(FrameDocumentsMiddleware, prefix=API_PREFIX)
     app.include_router(api_router, prefix=API_PREFIX)
     # The MCP server, outside the versioned API: agents connect to <public URL>/mcp.
     app.add_route(

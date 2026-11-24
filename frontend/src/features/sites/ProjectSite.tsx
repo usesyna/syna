@@ -343,9 +343,12 @@ function SiteForm({
             disabled={
               !preview.data?.nodes.some((node) => node.included) || preview.isFetching || !valid
             }
-            onClick={() => {
+            onClick={async () => {
               publish.reset()
-              if (preview.data) setReview(preview.data)
+              const refreshed = await preview.refetch()
+              if (refreshed.isSuccess && refreshed.data.nodes.some((node) => node.included)) {
+                setReview(refreshed.data)
+              }
             }}
           >
             <Globe aria-hidden />

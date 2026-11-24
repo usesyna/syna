@@ -72,7 +72,12 @@ export function PublishSiteDialog({
               .map((node) => (
                 <li key={node.id} className="flex items-center gap-2 py-2">
                   <PageIcon kind={node.kind} icon={node.icon} className="size-4" />
-                  {node.title || t('untitled')}
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    {node.title || t('untitled')}
+                  </span>
+                  {node.kind === 'html' && !node.confirmed && (
+                    <span className="text-xs text-fg-subtle">{t('unpublishedChanges')}</span>
+                  )}
                 </li>
               ))}
           </ul>

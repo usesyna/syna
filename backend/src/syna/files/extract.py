@@ -14,6 +14,7 @@ import io
 import re
 import struct
 import zipfile
+from collections import defaultdict
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import IO
@@ -292,11 +293,32 @@ def _docx(data: bytes, max_chars: int) -> tuple[str, bool]:
 
 
 class _HtmlText(HTMLParser):
-    _SKIP = frozenset({"script", "style", "head", "title", "template", "noscript", "svg"})
+    CDATA_CONTENT_ELEMENTS = (
+        *HTMLParser.CDATA_CONTENT_ELEMENTS,
+        "title",
+        "noscript",
+        "iframe",
+        "noembed",
+        "noframes",
+    )
+    _SKIP = frozenset((*CDATA_CONTENT_ELEMENTS, "head", "template", "svg"))
+    _HEAD_CONTENT = frozenset(
+        {
+            "base", "basefont", "bgsound", "link", "meta", "noframes",
+            "noscript", "script", "style", "template", "title",
+        }
+    )  # fmt: skip
+    _HIDDEN_STYLE = re.compile(
+        r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!\s*important\s*)?(?=;|$)",
+        re.IGNORECASE,
+    )
+    _STYLE_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
     _VOID = frozenset(
         {
             "area",
             "base",
+            "basefont",
+            "bgsound",
             "br",
             "col",
             "embed",
@@ -318,36 +340,97 @@ class _HtmlText(HTMLParser):
             "hr", "dt", "dd", "main", "nav", "aside", "figure", "figcaption",
         }
     )  # fmt: skip
+    _CLOSES_P = (_BLOCKS - {"br"}) | {"address", "details", "dialog", "form", "hgroup", "menu"}
+    _P_SCOPE = ("button", "table", "td", "th", "marquee", "object", "applet")
+    _HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
+    _CELLS = ("td", "th")
+    _ROW_GROUPS = ("tbody", "thead", "tfoot")
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
-        self.skipping: list[str] = []
+        self.stack: list[tuple[str, bool]] = []
+        self.opened: dict[str, list[int]] = defaultdict(list)
+        self.hidden = 0
         # Visible text collected so far, about.
         self.size = 0
 
-    def handle_starttag(self, tag: str, attrs: list) -> None:
-        if self.skipping:
-            if tag == self.skipping[-1]:
-                self.skipping.append(tag)
+    def _last(self, tag: str) -> int:
+        positions = self.opened.get(tag)
+        return positions[-1] if positions else -1
+
+    def _close(self, position: int) -> None:
+        while len(self.stack) > position:
+            tag, hidden = self.stack.pop()
+            self.opened[tag].pop()
+            self.hidden -= hidden
+            if not hidden and not self.hidden and tag in self._BLOCKS:
+                self.parts.append("\n")
+
+    def _close_implied(self, tags: tuple[str, ...], boundaries: tuple[str, ...] = ()) -> None:
+        position = max(map(self._last, tags))
+        if position > max(map(self._last, ("template", *boundaries))):
+            self._close(position)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.stack and self.stack[-1][0] == "head" and tag not in self._HEAD_CONTENT:
+            self._close(len(self.stack) - 1)
+        if tag in self._CLOSES_P:
+            self._close_implied(("p",), self._P_SCOPE)
+        if tag == "li":
+            self._close_implied(("li",), ("ul", "ol", "menu"))
+        elif tag in ("dt", "dd"):
+            self._close_implied(("dt", "dd"), ("dl",))
+        elif tag in self._HEADINGS:
+            self._close_implied(self._HEADINGS)
+        elif tag in self._CELLS:
+            self._close_implied(self._CELLS, ("table", "tr"))
+        elif tag == "tr":
+            self._close_implied(("tr",), ("table", *self._ROW_GROUPS))
+        elif tag in self._ROW_GROUPS:
+            self._close_implied(self._ROW_GROUPS, ("table",))
+        elif tag in ("option", "optgroup"):
+            self._close_implied(("option",), ("select", "datalist"))
+            if tag == "optgroup":
+                self._close_implied(("optgroup",), ("select",))
+
+        attributes = dict(reversed(attrs))  # The first occurrence wins in HTML.
+        hidden = (
+            tag in self._SKIP
+            or "hidden" in attributes
+            or (attributes.get("aria-hidden") or "").strip().lower() == "true"
+            or self._HIDDEN_STYLE.search(self._STYLE_COMMENT.sub("", attributes.get("style") or ""))
+            is not None
+        )
+        if tag not in self._VOID:
+            self.opened[tag].append(len(self.stack))
+            self.stack.append((tag, hidden))
+            self.hidden += hidden
+        if self.hidden or hidden:
             return
-        if tag in self._SKIP or any(name == "hidden" for name, _ in attrs):
-            if tag not in self._VOID:
-                self.skipping.append(tag)
-        elif tag in self._BLOCKS:
+        if tag in self._BLOCKS:
             self.parts.append("\n")
         elif tag in ("td", "th"):
             self.parts.append(" ")
 
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        if self._last("svg") >= 0 or self._last("math") >= 0:
+            self.handle_endtag(tag)
+        elif tag in self.CDATA_CONTENT_ELEMENTS:
+            self.set_cdata_mode(tag)
+        elif tag in getattr(self, "RCDATA_CONTENT_ELEMENTS", ()):
+            self.set_cdata_mode(tag, escapable=True)
+
     def handle_endtag(self, tag: str) -> None:
-        if self.skipping:
-            if tag == self.skipping[-1]:
-                self.skipping.pop()
-        elif tag in self._BLOCKS:
-            self.parts.append("\n")
+        position = self._last(tag)
+        if position >= 0 and position >= self._last("template"):
+            self._close(position)
 
     def handle_data(self, data: str) -> None:
-        if not self.skipping:
+        if self.stack and self.stack[-1][0] == "head" and data.strip("\t\n\f\r "):
+            self._close(len(self.stack) - 1)
+        if not self.hidden:
             self.parts.append(data)
             self.size += len(data.strip())
 

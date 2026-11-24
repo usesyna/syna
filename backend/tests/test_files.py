@@ -259,6 +259,43 @@ def test_word_html_csv_and_text() -> None:
     assert utf16.text == "Grüße"
 
 
+@pytest.mark.parametrize(
+    ("html", "visible"),
+    [
+        (
+            "<head><title>Skip title</title><meta charset='utf-8'><h1>Visible heading</h1>",
+            "Visible heading",
+        ),
+        ("<head><style>skip</style>Visible text", "Visible text"),
+        ("<ul><li hidden>Skip this<li>Visible item</ul>", "Visible item"),
+        ("<ul><li hidden><ul><li>Skip this</ul><li>Visible item</ul>", "Visible item"),
+        ("<p aria-hidden='TRUE'>Skip this <span><div>Visible block</div>", "Visible block"),
+        ("<section><aside hidden>Skip this</section><p>Visible block</p>", "Visible block"),
+        ("<table><tr><td hidden>Skip this<td>Visible cell</table>", "Visible cell"),
+        ("<div hidden/>Skip this</div><p>Visible block</p>", "Visible block"),
+        (
+            "<p style='color: red; DISPLAY: /* hint */ none !important'>Skip</p><p>Visible</p>",
+            "Visible",
+        ),
+        (
+            "<p style='color:red; visibility: hidden'>Skip</p><p aria-hidden='false'>Visible</p>",
+            "Visible",
+        ),
+        ("<template><template>Skip</template><p>Skip</p></template><p>Visible</p>", "Visible"),
+        (
+            "<noscript><div>Skip</div></noscript><script>skip</script><style>skip</style><p>Visible</p>",
+            "Visible",
+        ),
+        (
+            "<p aria-hidden='true'><span aria-hidden='false'>Skip</span></p><p>Visible</p>",
+            "Visible",
+        ),
+    ],
+)
+def test_html_text_handles_implicit_closes_and_hidden_content(html: str, visible: str) -> None:
+    assert html_to_text(html) == visible
+
+
 def test_the_type_comes_from_the_content_not_the_name() -> None:
     disguised_text = _extract(b"Just words in a file named like a PDF.", "report.pdf")
     assert disguised_text.file_type is FileType.TEXT

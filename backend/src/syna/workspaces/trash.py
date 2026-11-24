@@ -264,7 +264,7 @@ async def summary(
             if project_id is None
             else None
         ),
-        pages=page_counts.get(PageKind.DOC, 0),
+        pages=page_counts.get(PageKind.DOC, 0) + page_counts.get(PageKind.HTML, 0),
         databases=page_counts.get(PageKind.DATABASE, 0),
         whiteboards=await session.scalar(select(func.count()).select_from(boards.subquery())),
         sources=sum(project_id is None or source.project_id == project_id for source in sources),

@@ -32,6 +32,7 @@ from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.exports.models import Export, ExportStatus
 from syna.files.models import MemoryFile
+from syna.html_pages import document as html_document
 from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
 from syna.pages import document, reading
@@ -828,6 +829,24 @@ async def _write_pages(
     for start in range(0, total, _BATCH):
         batch = content.pages[start : start + _BATCH]
         bodies = await reading.contents(session, [page.id for page in batch])
+        html_states = {}
+        html_ids = [page.id for page in batch if page.kind is PageKind.HTML]
+        if html_ids:
+            html_states = dict(
+                (
+                    await session.execute(
+                        visible_pages(content.principal, project_id=content.project_id)
+                        .with_only_columns(Page.id, Page.state)
+                        .where(
+                            Page.id.in_(html_ids),
+                            Page.workspace_id == content.workspace.id,
+                            Page.kind == PageKind.HTML,
+                            Page.trashed_at.is_(None),
+                            ~derived.hidden_rules(Page.id).exists(),
+                        )
+                    )
+                ).all()
+            )
         inserted = set(
             await session.scalars(
                 select(Page.id).where(
@@ -852,6 +871,10 @@ async def _write_pages(
             if page.kind is PageKind.DATABASE:
                 rows = await _write_rows(session, content, archive, page)
                 fields["rows_file"] = posixpath.basename(rows)
+            elif page.id in html_states:
+                path = content.paths[page.id].removesuffix(".md") + ".html"
+                archive.text(path, html_document.decode(html_states[page.id]))
+                fields["html_file"] = posixpath.basename(path)
             header = _front_matter(
                 {
                     "id": page.id,

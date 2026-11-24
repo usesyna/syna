@@ -3,7 +3,7 @@ import { clampHeight } from '@/features/embeds/embedState'
 import { cn } from '@/lib/cn'
 
 const SANDBOX =
-  'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads'
+  'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads'
 
 export const HTML_HEIGHT = { initial: 320, min: 160, max: 1200 }
 
@@ -12,7 +12,7 @@ export function htmlDocumentUrl(id: string, revision: number, site?: string) {
   return `${prefix}/html-pages/${encodeURIComponent(id)}/document?v=${revision}`
 }
 
-/** The document endpoint applies the sandbox even when opened directly. */
+/** The document endpoint also enforces the sandbox. */
 export function HtmlFrame({
   src,
   title,

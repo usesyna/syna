@@ -626,6 +626,28 @@ async def test_databases_and_whiteboards_are_exported_as_the_requester_reads_the
     assert "Who leaves" not in json.dumps([archive.read(name).decode() for name in names])
 
 
+async def test_export_includes_only_readable_html_sources_next_to_their_pages(world: World) -> None:
+    parent = await create(world.owner, world.general, "Handbook", level_rank=0)
+    source = "<!doctype html>\n<h1>Calendário</h1><script>document.title = 'Hello';</script>\n"
+    for title, level in (("Calendar", 0), ("Private schedule", 30)):
+        page = await create(
+            world.owner, world.general, title, kind="html", parent_id=parent["id"], level_rank=level
+        )
+        response = await world.owner.client.put(
+            f"/html-pages/{page['id']}/source", json={"html": source, "base_revision": 0}
+        )
+        assert response.is_success, response.text
+
+    export = await build(await request(world.admin, world.acme))
+    archive = await download(world.admin, export)
+    assert page_file(archive, "Handbook/Calendar.html") == source
+    markdown = page_file(archive, "Handbook/Calendar.md")
+    assert 'kind: "html"' in markdown
+    assert 'html_file: "Calendar.html"' in markdown
+    assert source not in markdown
+    assert not any("Private schedule" in name for name in archive.namelist())
+
+
 async def test_nested_whiteboards_stay_with_their_page_and_embeds_are_links(
     db: AsyncSession, world: World
 ) -> None:
