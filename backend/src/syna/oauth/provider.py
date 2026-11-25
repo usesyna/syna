@@ -6,6 +6,7 @@ the value of an ordinary personal access token (``syna.auth.service``), so every
 check made when a token is created is made here too.
 """
 
+import contextlib
 import secrets
 import unicodedata
 import uuid
@@ -246,22 +247,33 @@ class SynaProvider:
     async def exchange_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode
     ) -> OAuthToken:
-        """Use the code once and create the grant, with the choices made on the consent page."""
+        """Use the code once and create the grant, with the choices made on the consent page.
+
+        The handler has checked the client and the verifier: a second exchange of the same
+        code means it leaked, and what the first one got is revoked."""
         if authorization_code.resource != mcp_url():
             raise TokenError("invalid_target", "The code was issued for another resource")
         async with SessionLocal() as session:
             approved = await session.scalar(
-                delete(OAuthAuthorization)
+                select(OAuthAuthorization)
                 .where(
                     OAuthAuthorization.code_hash == hash_token(authorization_code.code),
                     OAuthAuthorization.client_id == _client_id(client),
                     OAuthAuthorization.expires_at > func.clock_timestamp(),
                     OAuthAuthorization.user_id.is_not(None),
                 )
-                .returning(OAuthAuthorization)
+                .with_for_update()
             )
             if approved is None or approved.user_id is None:
                 raise TokenError("invalid_grant", "authorization code does not exist")
+            if approved.token_id is not None:
+                events.set_actor(approved.user_id, None)
+                with contextlib.suppress(ApiError):
+                    await auth_service.delete_access_token(
+                        session, approved.user_id, approved.token_id
+                    )
+                await session.commit()
+                raise TokenError("invalid_grant", "authorization code was already used")
             registered = await session.get(OAuthClient, _client_id(client))
             assert registered is not None
             events.set_actor(approved.user_id, None)
@@ -295,6 +307,7 @@ class SynaProvider:
                 )
             )
             registered.last_used_at = now
+            approved.token_id = pat.id
             await session.commit()
         return _tokens(access, refresh)
 

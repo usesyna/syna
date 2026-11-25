@@ -1,5 +1,6 @@
 """OAuth for the MCP server: metadata, registration, consent, tokens, refresh and revocation."""
 
+import asyncio
 import base64
 import hashlib
 import secrets
@@ -385,10 +386,6 @@ async def test_a_client_connects_with_the_choices_of_the_consent_page(
         assert body["refresh_token"].startswith("syna_ort_")
         assert (body["token_type"], body["expires_in"], body["scope"]) == ("Bearer", 3600, "mcp")
         assert tokens.headers["cache-control"] == "no-store"
-
-        replayed = await exchange(http, client["client_id"], returned["code"], verifier)
-        assert replayed.status_code == 400
-        assert replayed.json()["error"] == "invalid_grant"
 
     await api.token(world.editor, name="Script")
     pat, listed = sorted(
@@ -912,3 +909,54 @@ async def test_another_client_replaying_a_spent_token_changes_nothing(
     assert (await refresh(foreign)).json()["error"] == "invalid_grant"
     assert (await post_mcp(second.access)).status_code == 200
     assert (await refreshed(second)).access
+
+
+async def test_a_code_exchanged_twice_revokes_what_it_gave(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        first = await exchange(http, client["client_id"], code, verifier)
+        assert first.status_code == 200
+        second = await exchange(http, client["client_id"], code, verifier)
+        assert (second.status_code, second.json()["error"]) == (400, "invalid_grant")
+        third = await exchange(http, client["client_id"], code, verifier)
+        assert third.json()["error"] == "invalid_grant"
+    assert (await post_mcp(first.json()["access_token"])).status_code == 401
+    assert (await world.editor.client.get("/auth/tokens")).json() == []
+
+
+async def test_a_code_exchanged_twice_at_once_leaves_no_grant(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        answers = await asyncio.gather(
+            exchange(http, client["client_id"], code, verifier),
+            exchange(http, client["client_id"], code, verifier),
+        )
+    assert sorted(answer.status_code for answer in answers) == [200, 400]
+    [issued] = [answer.json() for answer in answers if answer.status_code == 200]
+    assert (await post_mcp(issued["access_token"])).status_code == 401
+    assert (await world.editor.client.get("/auth/tokens")).json() == []
+
+
+async def test_a_code_replayed_by_another_client_changes_nothing(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        first = await exchange(http, client["client_id"], code, verifier)
+        other = await register(http)
+        assert (await exchange(http, other["client_id"], code, verifier)).json()[
+            "error"
+        ] == "invalid_grant"
+        wrong = await exchange(http, client["client_id"], code, pkce()[0])
+        assert wrong.json()["error"] == "invalid_grant"
+    assert (await post_mcp(first.json()["access_token"])).status_code == 200

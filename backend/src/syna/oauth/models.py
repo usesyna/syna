@@ -46,6 +46,11 @@ class OAuthAuthorization(Base):
     read_only: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     include_conversations: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # The token the code was exchanged for, kept until the code expires: a second exchange
+    # of the same code, with the right client and verifier, revokes it.
+    token_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("personal_access_tokens.id", ondelete="CASCADE")
+    )
 
 
 class OAuthGrant(Base):
