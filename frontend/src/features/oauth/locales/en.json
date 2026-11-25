@@ -13,5 +13,12 @@
     "body": "It has expired or was already answered. Start connecting again from the app.",
     "home": "Go to Syna",
     "framed": "For your safety, a connection can only be approved on its own page. Start connecting again from the app."
+  },
+  "error": {
+    "title": "This app can't connect",
+    "invalid_request": "The app sent a request Syna can't accept. Start connecting again from the app, or tell the people who make it.",
+    "invalid_target": "The app asked for access to something other than the MCP server of this Syna.",
+    "temporarily_unavailable": "Apps can't connect right now: the MCP server may be switched off, or too many requests are waiting. Try again later.",
+    "other": "Syna couldn't start this connection. Start connecting again from the app."
   }
 }

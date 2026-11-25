@@ -13,5 +13,12 @@
     "body": "È scaduta o ha già ricevuto una risposta. Riavvia il collegamento dall'app.",
     "home": "Vai a Syna",
     "framed": "Per sicurezza, un collegamento si può approvare solo nella sua pagina. Riavvia il collegamento dall'app."
+  },
+  "error": {
+    "title": "Questa app non può collegarsi",
+    "invalid_request": "L'app ha inviato una richiesta che Syna non può accettare. Riavvia il collegamento dall'app, o avvisa chi la sviluppa.",
+    "invalid_target": "L'app ha chiesto l'accesso a qualcosa di diverso dal server MCP di questo Syna.",
+    "temporarily_unavailable": "Al momento le app non possono collegarsi: il server MCP potrebbe essere spento, o ci sono troppe richieste in attesa. Riprova più tardi.",
+    "other": "Syna non è riuscito ad avviare il collegamento. Riavvialo dall'app."
   }
 }

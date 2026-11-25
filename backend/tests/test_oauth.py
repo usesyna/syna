@@ -514,34 +514,58 @@ async def test_the_token_and_registration_endpoints_answer_any_origin() -> None:
             assert allowed.headers["access-control-allow-origin"] == "*"
 
 
-async def test_bad_authorization_requests(api: Api, world: World) -> None:
+async def test_bad_authorization_requests_stay_on_syna(api: Api, world: World) -> None:
+    """Anyone can register a client: before the person answers, the browser is never sent to
+    its callback, and a refusal is told on a page of Syna."""
     async with http_client() as http:
         client = await register(http)
         client_id = client["client_id"]
         _, challenge = pkce()
 
-        unknown = await authorize(http, str(uuid.uuid4()), challenge)
-        assert (unknown.status_code, unknown.json()["error"]) == (400, "invalid_request")
-        elsewhere = await authorize(
-            http, client_id, challenge, redirect_uri="https://evil.example/"
-        )
-        assert (elsewhere.status_code, elsewhere.json()["error"]) == (400, "invalid_request")
-
         def refused(response: httpx2.Response) -> str:
             assert response.status_code == 302
             location = response.headers["location"]
-            assert location.startswith(f"{REDIRECT}?")
-            assert query(location)["state"] == "the-state"
+            assert location.startswith("http://localhost:5180/oauth/error?"), location
+            assert set(query(location)) == {"error"}
             return query(location)["error"]
 
+        assert refused(await authorize(http, str(uuid.uuid4()), challenge)) == "invalid_request"
+        elsewhere = await authorize(
+            http, client_id, challenge, redirect_uri="https://evil.example/"
+        )
+        assert refused(elsewhere) == "invalid_request"
         assert refused(await authorize(http, client_id, None)) == "invalid_request"
         plain = await authorize(http, client_id, challenge, code_challenge_method="plain")
         assert refused(plain) == "invalid_request"
         other = await authorize(http, client_id, challenge, resource="https://other.example/mcp")
         assert refused(other) == "invalid_target"
+        wrong_type = await authorize(http, client_id, challenge, response_type="token")
+        assert refused(wrong_type) == "unsupported_response_type"
 
         await world.owner.client.patch("/instance/settings", json={"mcp_enabled": False})
         assert refused(await authorize(http, client_id, challenge)) == "temporarily_unavailable"
+
+
+async def test_answering_needs_the_page_of_syna_itself(api: Api, world: World) -> None:
+    """Approve and deny are answers the person gives on the consent page: never from another
+    site with their cookie, never by following a link."""
+    async with http_client() as http:
+        client = await register(http)
+        request_id = request_of(await authorize(http, client["client_id"], pkce()[1]))
+    cross_site = {"Origin": "https://evil.example"}
+    body = {"workspace_id": None, "read_only": False, "include_conversations": False}
+    approved = await world.editor.client.post(
+        f"/oauth/requests/{request_id}/approve", json=body, headers=cross_site
+    )
+    denied = await world.editor.client.post(
+        f"/oauth/requests/{request_id}/deny", headers=cross_site
+    )
+    for refused in (approved, denied):
+        assert (refused.status_code, refused.json()["code"]) == (403, "auth.cross_site_request")
+    followed = await world.editor.client.get(f"/oauth/requests/{request_id}/deny")
+    assert followed.status_code == 405
+    # The request still waits for the person.
+    assert (await world.editor.client.get(f"/oauth/requests/{request_id}")).status_code == 200
 
 
 async def test_consent_needs_a_member_signed_in_in_the_browser(

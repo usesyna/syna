@@ -8,7 +8,9 @@ without credentials; the authorization endpoint is a page the browser is sent to
 
 import base64
 import binascii
-from urllib.parse import unquote, urlencode
+import contextlib
+import json
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 from mcp.server.auth.handlers.authorize import AuthorizationHandler
 from mcp.server.auth.handlers.metadata import MetadataHandler, ProtectedResourceMetadataHandler
@@ -21,7 +23,7 @@ from mcp.shared.auth import OAuthMetadata, ProtectedResourceMetadata
 from mcp.shared.inbound import MCP_PROTOCOL_VERSION_HEADER
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import request_response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -180,6 +182,30 @@ async def token(request: Request) -> Response:
     return await _tokens.handle(_with_form(request, items) if changed else request)
 
 
+_authorization = AuthorizationHandler(provider)
+
+
+async def authorize(request: Request) -> Response:
+    """The SDK's authorization endpoint; only the consent page is reached from it.
+
+    Anyone can register a client: before the person has chosen to answer it, Syna never
+    sends the browser to its callback. A refused request is told on a page of Syna.
+    """
+    response = await _authorization.handle(request)
+    location = response.headers.get("location", "")
+    if response.status_code == 302 and location.startswith(f"{issuer()}/oauth/consent?"):
+        return response
+    error = "invalid_request"
+    if response.status_code == 302:
+        error = parse_qs(urlsplit(location).query).get("error", [error])[0]
+    else:
+        with contextlib.suppress(ValueError, AttributeError):
+            error = json.loads(bytes(response.body))["error"]
+    return RedirectResponse(
+        f"{issuer()}/oauth/error?{urlencode({'error': error})}", status_code=302, headers=NO_STORE
+    )
+
+
 class _WhenAvailable:
     """An endpoint that exists only while the instance can offer OAuth safely."""
 
@@ -230,7 +256,7 @@ ROUTES: list[tuple[str, ASGIApp, list[str]]] = [
     # A page the browser is sent to: no CORS.
     (
         AUTHORIZE_PATH,
-        _WhenAvailable(request_response(AuthorizationHandler(provider).handle)),
+        _WhenAvailable(request_response(authorize)),
         ["GET", "POST"],
     ),
 ]
