@@ -151,6 +151,17 @@ async def token(request: Request) -> Response:
     if isinstance(resource, str) and canonical_url(resource) != mcp_url():
         return _token_error("invalid_target", "The resource must be the MCP server of Syna")
     changed = False
+    # OAuth 2.1 leaves the redirect URI out of the exchange: the handler, written for 2.0,
+    # compares it with the one of the request, so it gets that one.
+    code = form.get("code")
+    if (
+        form.get("grant_type") == "authorization_code"
+        and "redirect_uri" not in form
+        and isinstance(code, str)
+        and (redirect_uri := await provider.redirect_uri_of(code)) is not None
+    ):
+        items.append(("redirect_uri", redirect_uri))
+        changed = True
     # A confidential client may authenticate with the Authorization header alone; the
     # handler reads its id from the form.
     basic_client_id = _basic_client_id(request)

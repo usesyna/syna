@@ -1122,3 +1122,23 @@ async def test_a_client_authenticates_with_http_basic_alone(api: Api, world: Wor
         )
     assert preflight.status_code == 200
     assert "authorization" in preflight.headers["access-control-allow-headers"].lower()
+
+
+async def test_the_redirect_uri_may_be_left_out_of_the_exchange(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http, redirect_uris=[REDIRECT, "https://client.example/other"])
+        for sent, expected in ((None, 200), (REDIRECT, 200), ("https://client.example/other", 400)):
+            verifier, challenge = pkce()
+            code = await approved_code(
+                world.editor, request_of(await authorize(http, client["client_id"], challenge))
+            )
+            form = {
+                "grant_type": "authorization_code",
+                "client_id": client["client_id"],
+                "code": code,
+                "code_verifier": verifier,
+            }
+            if sent is not None:
+                form["redirect_uri"] = sent
+            response = await http.post("/api/v1/oauth/token", data=form)
+            assert response.status_code == expected, (sent, response.text)
