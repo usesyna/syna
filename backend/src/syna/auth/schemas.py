@@ -204,6 +204,13 @@ class TokenOut(BaseModel):
     last_mcp_client: str | None
     suffix: str | None = Field(description="The last four characters, when available.")
     created_at: datetime
+    oauth: bool = Field(
+        default=False,
+        description=(
+            "An app connected with OAuth: it works on the MCP server only, and `expires_at` "
+            "moves forward each time the app renews its access."
+        ),
+    )
 
 
 class TokenCreate(BaseModel):

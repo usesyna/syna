@@ -22789,6 +22789,12 @@ export interface components {
       /** Name */
       name: string
       /**
+       * Oauth
+       * @description An app connected with OAuth: it works on the MCP server only, and `expires_at` moves forward each time the app renews its access.
+       * @default false
+       */
+      oauth: boolean
+      /**
        * Project Ids
        * @description Null: every reachable project.
        */
@@ -22846,6 +22852,12 @@ export interface components {
       mcp_calls: number
       /** Name */
       name: string
+      /**
+       * Oauth
+       * @description An app connected with OAuth: it works on the MCP server only, and `expires_at` moves forward each time the app renews its access.
+       * @default false
+       */
+      oauth: boolean
       /**
        * Project Ids
        * @description Null: every reachable project.

@@ -31,7 +31,8 @@ interface TokenStepProps {
 /** Make a token for the agent, or name one the person already has. */
 export function TokenStep({ choice, onChange, tokens, workspaceId, defaultName }: TokenStepProps) {
   const { t } = useTranslation('agents')
-  const usable = tokens.filter((token) => !isExpired(token))
+  // An app connected with OAuth renews its own access: its token can't be given to another.
+  const usable = tokens.filter((token) => !isExpired(token) && !token.oauth)
   const existing = usable.find((token) => token.id === choice.existingId)
 
   if (choice.created) {

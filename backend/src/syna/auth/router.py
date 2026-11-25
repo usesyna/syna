@@ -49,6 +49,7 @@ from syna.config import get_settings
 from syna.db import SessionDep
 from syna.errors import ApiError, raise_on_unique, responses
 from syna.instance import setup as instance_setup
+from syna.oauth.models import OAuthGrant
 from syna.realtime.hub import current_cursor
 from syna.security import hash_token
 from syna.workspaces import invites
@@ -834,7 +835,17 @@ async def accept_invite(
 @router.get("/tokens")
 async def list_tokens(principal: SessionPrincipalDep, session: SessionDep) -> list[TokenOut]:
     tokens = await service.list_access_tokens(session, principal.user_id)
-    return [TokenOut.model_validate(token) for token in tokens]
+    oauth = set(
+        await session.scalars(
+            select(OAuthGrant.token_id).where(
+                OAuthGrant.token_id.in_([token.id for token in tokens])
+            )
+        )
+    )
+    return [
+        TokenOut.model_validate(token).model_copy(update={"oauth": token.id in oauth})
+        for token in tokens
+    ]
 
 
 @router.post("/tokens", status_code=status.HTTP_201_CREATED, responses=responses(404))

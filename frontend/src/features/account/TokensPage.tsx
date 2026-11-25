@@ -171,7 +171,10 @@ function TokenRow({
           <KeyRound aria-hidden className="size-4" />
         </span>
         <span className="grid min-w-0 gap-0.5">
-          <span className="font-semibold break-words">{token.name}</span>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="font-semibold break-words">{token.name}</span>
+            {token.oauth ? <Badge>{account('tokens.oauth')}</Badge> : null}
+          </span>
           <span className="text-xs break-words text-fg-subtle">
             {token.last_mcp_client || t('manage.noClient')}
           </span>
@@ -219,7 +222,9 @@ function TokenRow({
                 <span>{t('manage.created', { date: date(token.created_at) })}</span>
                 <span>
                   {token.expires_at
-                    ? account('tokens.expires', { date: date(token.expires_at) })
+                    ? account(token.oauth ? 'tokens.connectedUntil' : 'tokens.expires', {
+                        date: date(token.expires_at),
+                      })
                     : account('tokens.noExpiry')}
                 </span>
               </dd>

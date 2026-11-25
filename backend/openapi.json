@@ -33920,6 +33920,12 @@
             "title": "Name",
             "type": "string"
           },
+          "oauth": {
+            "default": false,
+            "description": "An app connected with OAuth: it works on the MCP server only, and `expires_at` moves forward each time the app renews its access.",
+            "title": "Oauth",
+            "type": "boolean"
+          },
           "project_ids": {
             "anyOf": [
               {
@@ -33985,6 +33991,7 @@
           "last_mcp_client",
           "suffix",
           "created_at",
+          "oauth",
           "token"
         ],
         "title": "TokenCreated",
@@ -34063,6 +34070,12 @@
             "title": "Name",
             "type": "string"
           },
+          "oauth": {
+            "default": false,
+            "description": "An app connected with OAuth: it works on the MCP server only, and `expires_at` moves forward each time the app renews its access.",
+            "title": "Oauth",
+            "type": "boolean"
+          },
           "project_ids": {
             "anyOf": [
               {
@@ -34122,7 +34135,8 @@
           "mcp_calls",
           "last_mcp_client",
           "suffix",
-          "created_at"
+          "created_at",
+          "oauth"
         ],
         "title": "TokenOut",
         "type": "object"

@@ -384,7 +384,12 @@ async def test_a_client_connects_with_the_choices_of_the_consent_page(
         assert replayed.status_code == 400
         assert replayed.json()["error"] == "invalid_grant"
 
-    [listed] = (await world.editor.client.get("/auth/tokens")).json()
+    await api.token(world.editor, name="Script")
+    pat, listed = sorted(
+        (await world.editor.client.get("/auth/tokens")).json(), key=lambda token: token["oauth"]
+    )
+    assert pat["oauth"] is False
+    assert listed["oauth"] is True
     assert listed["name"] == "Test client (client.example)"
     assert (listed["workspace_id"], listed["read_only"], listed["include_conversations"]) == (
         world.acme,

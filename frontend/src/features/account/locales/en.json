@@ -257,6 +257,8 @@
     "expires": "Expires {{date}}",
     "noExpiry": "Never expires",
     "expired": "Expired",
+    "oauth": "OAuth",
+    "connectedUntil": "Stays connected while in use, until {{date}}",
     "calls_one": "{{count}} agent call",
     "calls_other": "{{count}} agent calls",
     "revoke": "Revoke",
