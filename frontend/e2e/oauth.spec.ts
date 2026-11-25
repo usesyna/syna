@@ -169,6 +169,20 @@ test('denying sends the client back with a refusal', async () => {
   expect(params.get('state')).toBe('second')
 })
 
+test('a refused request is told on a page of Syna, never at the callback', async () => {
+  const { challenge } = pkce()
+  const wrong = authorizeUrl(challenge, 'third').replace(
+    encodeURIComponent(`${origin()}/mcp`),
+    encodeURIComponent('https://other.example/mcp'),
+  )
+  await page.goto(wrong)
+  await expect(page).toHaveURL(`${origin()}/oauth/error?error=invalid_target`)
+  await expect(page.getByRole('heading', { name: "This app can't connect" })).toBeVisible()
+  await expect(
+    page.getByText('The app asked for access to something other than the MCP server of this Syna.'),
+  ).toBeVisible()
+})
+
 test('sign-in and consent never show inside another site', async ({ browser, baseURL }) => {
   const elsewhere = await browser.newContext()
   const framing = await elsewhere.newPage()
