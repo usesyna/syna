@@ -248,6 +248,10 @@ class Authorization:
                 return refusal
         for guard in self.guards:
             await guard()
+        # Last, right before the answer leaves or the write commits: the checks above may
+        # have waited past the expiry of the access token the call was admitted with.
+        if not await oauth_access_holds(session, principal):
+            return "revoked"
         return None
 
     def _lost(self, now: _Scope, rolled_back: bool) -> bool:

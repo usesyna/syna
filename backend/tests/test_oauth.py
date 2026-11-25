@@ -1425,3 +1425,24 @@ async def test_a_registration_is_measured_as_sent(api: Api, world: World) -> Non
             json={"redirect_uris": [REDIRECT], "unknown_field": "x" * 17_000},
         )
     assert (padded.status_code, padded.json()["error"]) == (400, "invalid_client_metadata")
+
+
+async def test_a_call_ends_when_the_token_expires_during_its_final_checks(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The credential is read first in the final check, then the content: a token that
+    expires meanwhile is caught right before the answer leaves."""
+    from syna.mcp.authorization import Authorization
+
+    grant = await oauth_flow(world.editor)
+    changed = Authorization._content_changed
+
+    async def expiring_meanwhile(self, session, rolled_back):
+        await expire_access(uuid.UUID(grant.token_id))
+        return await changed(self, session, rolled_back)
+
+    monkeypatch.setattr(Authorization, "_content_changed", expiring_meanwhile)
+    async with connect(grant.access) as client:
+        await client.list_tools()
+        late = await call(client, "list_pages", project_id=world.general)
+    assert late.error["code"] == "auth.token_revoked"
