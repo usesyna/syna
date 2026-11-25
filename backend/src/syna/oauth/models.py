@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -67,9 +67,11 @@ class OAuthGrant(Base):
         ForeignKey("oauth_clients.id", ondelete="CASCADE"), index=True
     )
     refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    # Every refresh token of the grant starts with the same secret, kept for its whole life:
-    # one that is not the current one was spent (``syna.oauth.provider``).
-    family_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # Every refresh token of the grant carries the same secret and a generation, signed: a
+    # signed one of an earlier generation was spent (``syna.oauth.provider``). NULL for a
+    # grant made before families, until its next refresh.
+    family_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    generation: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # The access token on the token row authenticates on the MCP server until then.
     access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     resource: Mapped[str | None] = mapped_column(Text)

@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import httpx2
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
@@ -1464,3 +1464,54 @@ async def test_the_consent_page_closes_with_oauth(
         assert (answer.status_code, answer.json()["code"]) == (404, "oauth.unavailable")
     monkeypatch.setattr(get_settings(), "public_base_url", "http://localhost:5180")
     assert (await world.editor.client.get(f"/oauth/requests/{request_id}")).status_code == 200
+
+
+async def test_a_damaged_or_made_up_refresh_token_revokes_nothing(api: Api, world: World) -> None:
+    first = await oauth_flow(world.editor)
+    second = await refreshed(first)
+    await rotated_ago(first, 61)
+
+    def other_last(token: str) -> str:
+        return token[:-1] + ("A" if token[-1] != "A" else "B")
+
+    prefix = len("syna_ort_")
+    for value in (
+        other_last(second.refresh),
+        other_last(first.refresh),
+        second.refresh[: prefix + 22] + "0" * 8 + "x" * 44,
+        "syna_ort_" + "x" * 74,
+    ):
+        damaged = Grant(second.client_id, second.access, value, second.token_id)
+        assert (await refresh(damaged)).json()["error"] == "invalid_grant"
+    assert (await post_mcp(second.access)).status_code == 200
+    assert (await refreshed(second)).access
+
+
+LATER_REVISIONS = ["88bc2982d9a8", "ceeb285177b7", "9815529174d1"]
+
+
+async def test_migrating_oauth_down_and_up_keeps_connections(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    first = await oauth_flow(world.editor)
+    second = await refreshed(first)
+    try:
+        for revision in LATER_REVISIONS:
+            await run_migration(revision, downgrade=True)
+        kept = (
+            await db.execute(text("SELECT refresh_hash, previous_refresh_hash FROM oauth_grants"))
+        ).one()
+        await db.commit()
+        assert tuple(kept) == (hash_token(second.refresh), hash_token(first.refresh))
+    finally:
+        for revision in reversed(LATER_REVISIONS):
+            await run_migration(revision)
+    # Still connected, the token it replaced still recognised as a retry.
+    assert (await post_mcp(second.access)).status_code == 200
+    assert (await refresh(first)).json()["error"] == "invalid_grant"
+    # Its next refresh starts a family, which recognises spent tokens from then on.
+    third = await refreshed(second)
+    fourth = await refreshed(third)
+    await rotated_ago(third, 61)
+    assert (await refresh(third)).json()["error"] == "invalid_grant"
+    assert (await post_mcp(fourth.access)).status_code == 401

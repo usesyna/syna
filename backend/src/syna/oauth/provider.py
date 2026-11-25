@@ -8,10 +8,13 @@ check made when a token is created is made here too.
 
 import base64
 import contextlib
+import hashlib
+import hmac
 import re
 import secrets
 import unicodedata
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
@@ -33,6 +36,7 @@ from syna.auth import service as auth_service
 from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import principal_of_token, principal_of_user
 from syna.auth.token_locks import lock_tokens_for_change
+from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
@@ -162,20 +166,45 @@ def _information(client: OAuthClient) -> RegisteredClient:
     )
 
 
-# The secret every refresh token of a grant starts with (``secrets.token_urlsafe(16)``).
+# A refresh token is the family secret of its grant, its generation, a random part and a
+# signature with a key of the instance (``SYNA_SECRET_KEY``): only a token Syna issued reads
+# as one, so a damaged or made-up value never revokes anything.
 _FAMILY_LENGTH = 22
+_GENERATION_LENGTH = 8
+_SIGNATURE_LENGTH = 22
+_REFRESH_LENGTH = _FAMILY_LENGTH + _GENERATION_LENGTH + 22 + _SIGNATURE_LENGTH
 
 
-def _refresh_token(family: str) -> str:
-    return f"{OAUTH_REFRESH_PREFIX}{family}{secrets.token_urlsafe(32)}"
+def _signature(body: str) -> str:
+    secret = get_settings().secret_key.get_secret_value().encode()
+    key = hashlib.sha256(b"syna oauth refresh tokens v1:" + secret).digest()
+    mac = hmac.new(key, body.encode(), hashlib.sha256).digest()[:16]
+    return base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
 
 
-def _family_of(refresh_token: str) -> str | None:
-    """The family secret of a refresh token Syna issued, None for anything else."""
+def _refresh_token(family: str, generation: int) -> str:
+    body = f"{family}{generation:0{_GENERATION_LENGTH}x}{secrets.token_urlsafe(16)}"
+    return f"{OAUTH_REFRESH_PREFIX}{body}{_signature(body)}"
+
+
+@dataclass(frozen=True)
+class _Issued:
+    family: str
+    generation: int
+
+
+def _issued(refresh_token: str) -> _Issued | None:
+    """The family and generation of a refresh token Syna issued, None for anything else."""
     rest = refresh_token.removeprefix(OAUTH_REFRESH_PREFIX)
-    if rest == refresh_token or len(rest) != _FAMILY_LENGTH + 43:
+    if rest == refresh_token or len(rest) != _REFRESH_LENGTH:
         return None
-    return rest[:_FAMILY_LENGTH]
+    body, signature = rest[:-_SIGNATURE_LENGTH], rest[-_SIGNATURE_LENGTH:]
+    if not hmac.compare_digest(signature, _signature(body)):
+        return None
+    generation = body[_FAMILY_LENGTH : _FAMILY_LENGTH + _GENERATION_LENGTH]
+    if not all(char in "0123456789abcdef" for char in generation):
+        return None
+    return _Issued(body[:_FAMILY_LENGTH], int(generation, 16))
 
 
 def _tokens(access: str, refresh: str) -> OAuthToken:
@@ -384,13 +413,14 @@ class SynaProvider:
             except ApiError:
                 raise TokenError("invalid_grant", "the approval no longer holds") from None
             family = secrets.token_urlsafe(16)
-            refresh = _refresh_token(family)
+            refresh = _refresh_token(family, 1)
             session.add(
                 OAuthGrant(
                     token_id=pat.id,
                     client_id=registered.id,
                     refresh_hash=hash_token(refresh),
                     family_hash=hash_token(family),
+                    generation=1,
                     access_expires_at=now + ACCESS_TOKEN_LIFETIME,
                     resource=mcp_url(),
                     scopes=[SCOPE],
@@ -406,10 +436,11 @@ class SynaProvider:
     ) -> RefreshToken | None:
         """The current refresh token of a grant.
 
-        Any other refresh token of the grant's family was spent: it is refused, and unless it
-        was replaced less than :data:`REFRESH_REUSE_GRACE` ago (a retry after a lost
-        response), it was copied and the grant is revoked. Only the client the grant
-        belongs to is heard: another client presenting it changes nothing.
+        A refresh token Syna issued to the grant before, recognised by the hash kept at its
+        replacement or by its signature and generation, was spent: it is refused, and unless
+        it was replaced less than :data:`REFRESH_REUSE_GRACE` ago (a retry after a lost
+        response), it was copied and the grant is revoked. A value Syna never issued, or
+        another client presenting a spent token, changes nothing.
         """
         presented = hash_token(refresh_token)
         async with SessionLocal() as session:
@@ -432,31 +463,42 @@ class SynaProvider:
                     expires_at=int(expires_at.timestamp()) if expires_at else None,
                     resource=grant.resource,
                 )
-            family = _family_of(refresh_token)
-            if family is None:
-                return None
             spent = (
                 await session.execute(
-                    select(OAuthGrant.id, OAuthGrant.token_id, PersonalAccessToken.user_id)
+                    select(
+                        OAuthSpentRefreshToken.rotated_at,
+                        OAuthGrant.token_id,
+                        PersonalAccessToken.user_id,
+                    )
+                    .join(OAuthGrant, OAuthGrant.id == OAuthSpentRefreshToken.grant_id)
                     .join(PersonalAccessToken, PersonalAccessToken.id == OAuthGrant.token_id)
                     .where(
-                        OAuthGrant.family_hash == hash_token(family),
+                        OAuthSpentRefreshToken.token_hash == presented,
                         OAuthGrant.client_id == _client_id(client),
                     )
                 )
             ).one_or_none()
-            if spent is None:
-                return None
-            retried = await session.scalar(
-                select(OAuthSpentRefreshToken.id).where(
-                    OAuthSpentRefreshToken.grant_id == spent.id,
-                    OAuthSpentRefreshToken.token_hash == presented,
-                    OAuthSpentRefreshToken.rotated_at
-                    > func.clock_timestamp() - REFRESH_REUSE_GRACE,
-                )
-            )
-            if retried is not None:
-                return None
+            if spent is not None:
+                if datetime.now(UTC) - spent.rotated_at <= REFRESH_REUSE_GRACE:
+                    return None
+            else:
+                issued = _issued(refresh_token)
+                if issued is None:
+                    return None
+                spent = (
+                    await session.execute(
+                        select(OAuthGrant.token_id, PersonalAccessToken.user_id)
+                        .join(PersonalAccessToken, PersonalAccessToken.id == OAuthGrant.token_id)
+                        .where(
+                            OAuthGrant.family_hash == hash_token(issued.family),
+                            OAuthGrant.client_id == _client_id(client),
+                            # Replaced long enough ago that no row tells of its rotation.
+                            OAuthGrant.generation > issued.generation,
+                        )
+                    )
+                ).one_or_none()
+                if spent is None:
+                    return None
             events.set_actor(spent.user_id, None)
             try:
                 await auth_service.delete_access_token(session, spent.user_id, spent.token_id)
@@ -498,9 +540,17 @@ class SynaProvider:
             if pat is None or grant is None or await principal_of_token(session, pat.id) is None:
                 raise TokenError("invalid_grant", "refresh token does not exist")
             access = new_token(OAUTH_ACCESS_PREFIX)
-            family = _family_of(refresh_token.token)
-            assert family is not None
-            refresh = _refresh_token(family)
+            issued = _issued(refresh_token.token)
+            if grant.family_hash is None or issued is None:
+                # A grant from before families, or a token signed with an earlier secret
+                # key: its next refresh token starts a family.
+                family = secrets.token_urlsafe(16)
+                grant.family_hash = hash_token(family)
+                grant.generation = 0
+            else:
+                family = issued.family
+            grant.generation += 1
+            refresh = _refresh_token(family, grant.generation)
             now = datetime.now(UTC)
             pat.token_hash = hash_token(access)
             pat.expires_at = now + REFRESH_IDLE_LIFETIME
