@@ -37,7 +37,9 @@ class OAuthAuthorization(Base):
     state: Mapped[str | None] = mapped_column(Text)
     scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
     resource: Mapped[str | None] = mapped_column(Text)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # The address the request came from: how many may wait for an answer is limited.
+    source_ip: Mapped[str | None] = mapped_column(String(45), index=True)
     # Set when the person approves.
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     workspace_id: Mapped[uuid.UUID | None] = mapped_column(

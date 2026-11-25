@@ -26,6 +26,7 @@ from syna.db import SessionLocal
 from syna.main import create_app
 from syna.mcp.server import endpoint, rate_limit
 from syna.oauth import endpoints as oauth_endpoints
+from syna.oauth import provider as oauth_provider
 from syna.oauth.models import (
     OAuthAuthorization,
     OAuthClient,
@@ -960,3 +961,53 @@ async def test_a_code_replayed_by_another_client_changes_nothing(api: Api, world
         wrong = await exchange(http, client["client_id"], code, pkce()[0])
         assert wrong.json()["error"] == "invalid_grant"
     assert (await post_mcp(first.json()["access_token"])).status_code == 200
+
+
+# --- Bounds -------------------------------------------------------------------
+
+
+def authorize_error(response: httpx2.Response) -> str:
+    """The error an authorization request was refused with, wherever it is reported."""
+    if response.status_code == 302:
+        return query(response.headers["location"])["error"]
+    return response.json()["error"]
+
+
+async def test_pending_requests_are_limited_per_client_and_address(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(oauth_provider, "PENDING_PER_CLIENT", 2)
+    monkeypatch.setattr(oauth_provider, "PENDING_PER_ADDRESS", 3)
+    async with http_client() as http:
+        client = await register(http)
+        _, challenge = pkce()
+        first = request_of(await authorize(http, client["client_id"], challenge))
+        request_of(await authorize(http, client["client_id"], challenge))
+        full = await authorize(http, client["client_id"], challenge)
+        assert authorize_error(full) == "temporarily_unavailable"
+        # An answered request no longer waits.
+        await approve(world.editor, first)
+        request_of(await authorize(http, client["client_id"], challenge))
+
+        other = await register(http)
+        request_of(await authorize(http, other["client_id"], challenge))
+        crowded = await authorize(http, other["client_id"], challenge)
+        assert authorize_error(crowded) == "temporarily_unavailable"
+
+
+async def test_what_a_client_sends_is_bounded(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        _, challenge = pkce()
+        long_state = await authorize(http, client["client_id"], challenge, state="s" * 1025)
+        assert authorize_error(long_state) == "invalid_request"
+        for fields in (
+            {"redirect_uris": [f"https://client.example/{n}" for n in range(11)]},
+            {"redirect_uris": [f"https://client.example/{'x' * 2001}"]},
+            {"client_name": "x" * 20_000},
+        ):
+            response = await http.post(
+                "/api/v1/oauth/register", json={"redirect_uris": [REDIRECT], **fields}
+            )
+            assert response.status_code == 400, fields
+            assert response.json()["error"] == "invalid_client_metadata"

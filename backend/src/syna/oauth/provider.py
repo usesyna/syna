@@ -7,6 +7,7 @@ check made when a token is created is made here too.
 """
 
 import contextlib
+import json
 import secrets
 import unicodedata
 import uuid
@@ -37,10 +38,16 @@ from syna.instance import settings as instance_settings
 from syna.mcp.server import mcp_url
 from syna.oauth import (
     ACCESS_TOKEN_LIFETIME,
+    PENDING_PER_ADDRESS,
+    PENDING_PER_CLIENT,
     PENDING_REQUEST_LIFETIME,
+    REDIRECT_URI_MAX_LENGTH,
+    REDIRECT_URIS_MAX,
     REFRESH_IDLE_LIFETIME,
     REFRESH_REUSE_GRACE,
+    REGISTRATION_MAX_BYTES,
     SCOPE,
+    STATE_MAX_LENGTH,
     UNUSED_CLIENT_LIFETIME,
     canonical_url,
     issuer,
@@ -154,7 +161,17 @@ class SynaProvider:
         return None if client is None else _information(client)
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
-        for uri in client_info.redirect_uris or []:
+        registration = client_info.model_dump(
+            mode="json", exclude={"client_id", "client_secret"}, exclude_none=True
+        )
+        uris = client_info.redirect_uris or []
+        if (
+            len(json.dumps(registration)) > REGISTRATION_MAX_BYTES
+            or len(uris) > REDIRECT_URIS_MAX
+            or any(len(str(uri)) > REDIRECT_URI_MAX_LENGTH for uri in uris)
+        ):
+            raise RegistrationError("invalid_client_metadata", "The registration is too large")
+        for uri in uris:
             if not _redirect_allowed(uri):
                 raise RegistrationError(
                     "invalid_redirect_uri",
@@ -173,9 +190,7 @@ class SynaProvider:
             session.add(
                 OAuthClient(
                     id=_client_id(client_info),
-                    registration=client_info.model_dump(
-                        mode="json", exclude={"client_id", "client_secret"}, exclude_none=True
-                    ),
+                    registration=registration,
                     client_secret=(
                         crypto.encrypt(client_info.client_secret)
                         if client_info.client_secret
@@ -192,6 +207,9 @@ class SynaProvider:
         # RFC 8707: the grant is bound to the MCP server of Syna, named or implied.
         if params.resource is not None and canonical_url(params.resource) != mcp_url():
             raise AuthorizeError("invalid_target", "The resource must be the MCP server of Syna")
+        if params.state is not None and len(params.state) > STATE_MAX_LENGTH:
+            raise AuthorizeError("invalid_request", "The state is too long")
+        source_ip = events.request_context().ip
         async with SessionLocal() as session:
             if not (await instance_settings.get_settings(session)).mcp_enabled:
                 raise AuthorizeError(
@@ -201,6 +219,19 @@ class SynaProvider:
             await session.execute(
                 delete(OAuthAuthorization).where(OAuthAuthorization.expires_at < now)
             )
+            waiting = select(func.count()).where(OAuthAuthorization.user_id.is_(None))
+            for_client = await session.scalar(
+                waiting.where(OAuthAuthorization.client_id == _client_id(client))
+            )
+            for_address = (
+                await session.scalar(waiting.where(OAuthAuthorization.source_ip == source_ip))
+                if source_ip is not None
+                else 0
+            )
+            if for_client >= PENDING_PER_CLIENT or for_address >= PENDING_PER_ADDRESS:
+                raise AuthorizeError(
+                    "temporarily_unavailable", "Too many requests are waiting for an answer"
+                )
             request = OAuthAuthorization(
                 client_id=_client_id(client),
                 redirect_uri=str(params.redirect_uri),
@@ -210,6 +241,7 @@ class SynaProvider:
                 scopes=[SCOPE],
                 resource=mcp_url(),
                 expires_at=now + PENDING_REQUEST_LIFETIME,
+                source_ip=source_ip[:45] if source_ip else None,
             )
             session.add(request)
             await session.execute(

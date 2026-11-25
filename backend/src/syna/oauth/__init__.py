@@ -45,6 +45,14 @@ REFRESH_REUSE_GRACE = timedelta(seconds=60)
 # Registered clients that never got a grant are forgotten after this long unused.
 UNUSED_CLIENT_LIFETIME = timedelta(days=30)
 SCOPE = "mcp"
+# Requests waiting for an answer, per client and per address they came from.
+PENDING_PER_CLIENT = 20
+PENDING_PER_ADDRESS = 50
+# Bounds of what a client sends.
+STATE_MAX_LENGTH = 1024
+REDIRECT_URIS_MAX = 10
+REDIRECT_URI_MAX_LENGTH = 2000
+REGISTRATION_MAX_BYTES = 16 * 1024
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
