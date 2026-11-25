@@ -8,7 +8,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx2
 import pytest
@@ -1076,3 +1076,49 @@ async def test_a_call_ends_with_the_access_token_it_was_admitted_with(
     assert await db.scalar(select(func.count()).select_from(MemoryItem)) == 0
     # The grant itself lives on, for work it scheduled and for its next refresh.
     assert await principal_of_token(db, uuid.UUID(grant.token_id)) is not None
+
+
+# --- Client authentication --------------------------------------------------------
+
+
+def basic(client_id: str, secret: str) -> dict[str, str]:
+    pair = f"{quote(client_id, safe='')}:{quote(secret, safe='')}".encode()
+    return {"Authorization": f"Basic {base64.b64encode(pair).decode()}"}
+
+
+async def test_a_client_authenticates_with_http_basic_alone(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http, token_endpoint_auth_method="client_secret_basic")
+        credentials = basic(client["client_id"], client["client_secret"])
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        form = {
+            "grant_type": "authorization_code",
+            "code": code,
+            "code_verifier": verifier,
+            "redirect_uri": REDIRECT,
+        }
+        wrong = await http.post(
+            "/api/v1/oauth/token", data=form, headers=basic(client["client_id"], "nope")
+        )
+        assert (wrong.status_code, wrong.json()["error"]) == (401, "invalid_client")
+        issued = await http.post("/api/v1/oauth/token", data=form, headers=credentials)
+        assert issued.status_code == 200, issued.text
+        renewed = await http.post(
+            "/api/v1/oauth/token",
+            data={"grant_type": "refresh_token", "refresh_token": issued.json()["refresh_token"]},
+            headers=credentials,
+        )
+        assert renewed.status_code == 200, renewed.text
+        preflight = await http.options(
+            "/api/v1/oauth/token",
+            headers={
+                "Origin": "https://client.example",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization",
+            },
+        )
+    assert preflight.status_code == 200
+    assert "authorization" in preflight.headers["access-control-allow-headers"].lower()

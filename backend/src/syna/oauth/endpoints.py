@@ -6,6 +6,10 @@ from a browser (the metadata, registration and token endpoints) answers any orig
 without credentials; the authorization endpoint is a page the browser is sent to.
 """
 
+import base64
+import binascii
+from urllib.parse import unquote, urlencode
+
 from mcp.server.auth.handlers.authorize import AuthorizationHandler
 from mcp.server.auth.handlers.metadata import MetadataHandler, ProtectedResourceMetadataHandler
 from mcp.server.auth.handlers.register import RegistrationHandler
@@ -14,6 +18,8 @@ from mcp.server.auth.middleware.client_auth import ClientAuthenticator
 from mcp.server.auth.routes import cors_middleware
 from mcp.server.auth.settings import ClientRegistrationOptions
 from mcp.shared.auth import OAuthMetadata, ProtectedResourceMetadata
+from mcp.shared.inbound import MCP_PROTOCOL_VERSION_HEADER
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import request_response
@@ -104,14 +110,54 @@ def _token_error(error: str, description: str) -> Response:
 _tokens = TokenHandler(provider, ClientAuthenticator(provider))
 
 
+def _basic_client_id(request: Request) -> str | None:
+    """The client id of HTTP Basic client authentication (RFC 6749 2.3.1), if any."""
+    scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "basic":
+        return None
+    try:
+        decoded = base64.b64decode(credentials, validate=True).decode()
+    except (binascii.Error, UnicodeDecodeError):
+        return None
+    client_id, colon, _ = decoded.partition(":")
+    return unquote(client_id) if colon else None
+
+
+def _with_form(request: Request, items: list[tuple[str, str]]) -> Request:
+    """The same request, with this form as its body."""
+    body = urlencode(items).encode()
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    headers = [
+        (name, value)
+        for name, value in request.scope["headers"]
+        if name not in (b"content-type", b"content-length")
+    ]
+    headers += [
+        (b"content-type", b"application/x-www-form-urlencoded"),
+        (b"content-length", str(len(body)).encode()),
+    ]
+    return Request({**request.scope, "headers": headers}, receive)
+
+
 async def token(request: Request) -> Response:
     """The SDK's token endpoint, after the checks it leaves to the server."""
     form = await request.form()
+    items = [(key, value) for key, value in form.multi_items() if isinstance(value, str)]
     resource = form.get("resource")
     # RFC 8707: a token is only ever issued for the MCP server of Syna.
     if isinstance(resource, str) and canonical_url(resource) != mcp_url():
         return _token_error("invalid_target", "The resource must be the MCP server of Syna")
-    return await _tokens.handle(request)
+    changed = False
+    # A confidential client may authenticate with the Authorization header alone; the
+    # handler reads its id from the form.
+    basic_client_id = _basic_client_id(request)
+    if "client_id" not in form and basic_client_id is not None:
+        items.append(("client_id", basic_client_id))
+        changed = True
+    return await _tokens.handle(_with_form(request, items) if changed else request)
 
 
 class _WhenAvailable:
@@ -142,13 +188,25 @@ def _client_call(handler) -> ASGIApp:
     return _WhenAvailable(cors_middleware(handler, ["POST", "OPTIONS"]))
 
 
+def _token_call(handler) -> ASGIApp:
+    """Like a client call, with the Authorization header of HTTP Basic client authentication."""
+    return _WhenAvailable(
+        CORSMiddleware(
+            app=request_response(handler),
+            allow_origins=["*"],
+            allow_methods=["POST", "OPTIONS"],
+            allow_headers=["Authorization", MCP_PROTOCOL_VERSION_HEADER],
+        )
+    )
+
+
 # (path, ASGI application, methods), mounted by ``syna.main``.
 ROUTES: list[tuple[str, ASGIApp, list[str]]] = [
     (f"{PROTECTED_RESOURCE_PATH}{MCP_PATH}", _metadata(protected_resource), ["GET", "OPTIONS"]),
     (PROTECTED_RESOURCE_PATH, _metadata(protected_resource), ["GET", "OPTIONS"]),
     (AUTHORIZATION_SERVER_PATH, _metadata(authorization_server), ["GET", "OPTIONS"]),
     (REGISTER_PATH, _client_call(register), ["POST", "OPTIONS"]),
-    (TOKEN_PATH, _client_call(token), ["POST", "OPTIONS"]),
+    (TOKEN_PATH, _token_call(token), ["POST", "OPTIONS"]),
     # A page the browser is sent to: no CORS.
     (
         AUTHORIZE_PATH,
