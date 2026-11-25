@@ -1,0 +1,27 @@
+{
+  "readOnly": {
+    "can": ["read", "ask", "members", "feedback"],
+    "cannot": ["beyondYou", "share", "changeAnything", "conversations"]
+  },
+  "readOnlyConversations": {
+    "can": ["read", "ask", "members", "feedback", "readConversations"],
+    "cannot": ["beyondYou", "share", "changeAnything", "postConversations"]
+  },
+  "readWrite": {
+    "can": ["read", "ask", "members", "feedback", "write", "delete"],
+    "cannot": ["beyondYou", "share", "conversations"]
+  },
+  "readWriteConversations": {
+    "can": [
+      "read",
+      "ask",
+      "members",
+      "feedback",
+      "write",
+      "delete",
+      "readConversations",
+      "postConversations"
+    ],
+    "cannot": ["beyondYou", "share"]
+  }
+}

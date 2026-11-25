@@ -15,10 +15,10 @@ import { Select } from '@/components/ui/Input'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { isCancelled, TwoStepConfirmProvider, useConfirmed } from '@/features/account/confirmation'
 import { ReviewList } from '@/features/account/TokenForm'
-import { tokenReview } from '@/features/account/tokenSentence'
 import { AuthLayout, AuthLoading } from '@/features/auth/AuthLayout'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { lastWorkspace, paths } from '@/lib/paths'
+import { consentReview } from './review'
 import { ALL_WORKSPACES, approvalWorkspace } from './workspaceChoice'
 
 type OAuthRequest = Schemas['OAuthRequestOut']
@@ -108,16 +108,11 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
   const failure = approve.error ?? deny.error
   if (isApiError(failure, 404) && failure.code === 'oauth.request_not_found') return <Gone />
 
-  const lines = tokenReview(
-    {
-      readOnly: access === 'read',
-      workspace: workspace ? label(workspace) : null,
-      projects: null,
-      level: null,
-      conversations,
-    },
-    '',
-  )
+  const lines = consentReview({
+    readOnly: access === 'read',
+    conversations,
+    workspace: workspace ? label(workspace) : null,
+  })
   const client = request.client_name
   const pending = approve.isPending || deny.isPending || approve.isSuccess || deny.isSuccess
 
@@ -197,14 +192,14 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
 
         <div className="grid gap-3">
           <ReviewList
-            title={tAccount('review.can.title')}
+            title={t('review.can.title')}
             tone="can"
-            items={lines.can.map((line) => tAccount(`review.${line.key}`, line.params ?? {}))}
+            items={lines.can.map((line) => t(`review.can.${line.key}`, line.params ?? {}))}
           />
           <ReviewList
-            title={tAccount('review.cannot.title')}
+            title={t('review.cannot.title')}
             tone="cannot"
-            items={lines.cannot.map((line) => tAccount(`review.${line.key}`, line.params ?? {}))}
+            items={lines.cannot.map((key) => t(`review.cannot.${key}`))}
           />
         </div>
 

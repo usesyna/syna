@@ -23,5 +23,28 @@
     "invalid_target": "The app asked for access to something other than the MCP server of this Syna.",
     "temporarily_unavailable": "Apps can't connect right now: the MCP server may be switched off, or too many requests are waiting. Try again later.",
     "other": "Syna couldn't start this connection. Start connecting again from the app."
+  },
+  "review": {
+    "can": {
+      "title": "It will be able to",
+      "readEverywhere": "Search and read what you can read, in all your workspaces.",
+      "readIn": "Search and read what you can read in {{workspace}}.",
+      "ask": "Ask questions and get answers with their sources.",
+      "members": "See the names and roles of the people in the workspaces and projects it reaches.",
+      "feedback": "Send feedback about its tools to the administrator of this Syna.",
+      "write": "Create and change notes, facts, pages, databases, whiteboards and HTML pages where you can write, upload files, approve or reject facts waiting for review and, where you administer them, create and rename projects and set icons. What it adds is marked as written by an agent.",
+      "delete": "Move pages, database rows and whiteboards to the trash and restore them, and delete database properties, views and whiteboard elements.",
+      "readConversations": "Read and search the conversations you are part of, and see who is in them.",
+      "postConversations": "Post, edit and delete your own messages, react, pin, save and schedule messages, mark conversations read, open direct conversations, join and leave channels, and create and manage the channels you manage."
+    },
+    "cannot": {
+      "title": "It will never be able to",
+      "beyondYou": "Reach anything you can't reach yourself.",
+      "share": "Change who can read something: levels, sharing and members stay with you.",
+      "changeAnything": "Create, change or delete anything in your workspaces.",
+      "conversations": "Read any conversation, including what public channels contribute to memory.",
+      "postConversations": "Post, react or change anything in conversations.",
+      "otherWorkspaces": "Reach your other workspaces."
+    }
   }
 }

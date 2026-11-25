@@ -23,5 +23,28 @@
     "invalid_target": "L'app ha chiesto l'accesso a qualcosa di diverso dal server MCP di questo Syna.",
     "temporarily_unavailable": "Al momento le app non possono collegarsi: il server MCP potrebbe essere spento, o ci sono troppe richieste in attesa. Riprova più tardi.",
     "other": "Syna non è riuscito ad avviare il collegamento. Riavvialo dall'app."
+  },
+  "review": {
+    "can": {
+      "title": "Potrà",
+      "readEverywhere": "Cercare e leggere ciò che puoi leggere, in tutti i tuoi spazi di lavoro.",
+      "readIn": "Cercare e leggere ciò che puoi leggere in {{workspace}}.",
+      "ask": "Fare domande e ricevere risposte con le loro fonti.",
+      "members": "Vedere nomi e ruoli delle persone negli spazi di lavoro e nei progetti che raggiunge.",
+      "feedback": "Inviare all'amministratore di questo Syna un riscontro sui suoi strumenti.",
+      "write": "Creare e modificare note, fatti, pagine, database, lavagne e pagine HTML dove puoi scrivere, caricare file, approvare o rifiutare i fatti in attesa di revisione e, dove li amministri, creare e rinominare progetti e impostare icone. Ciò che aggiunge risulta scritto da un agente.",
+      "delete": "Spostare nel cestino pagine, righe di database e lavagne e ripristinarle, ed eliminare proprietà e viste dei database ed elementi delle lavagne.",
+      "readConversations": "Leggere e cercare nelle conversazioni di cui fai parte, e vedere chi ne fa parte.",
+      "postConversations": "Pubblicare, modificare ed eliminare i tuoi messaggi, reagire, fissare, salvare e programmare messaggi, segnare le conversazioni come lette, aprire conversazioni dirette, entrare e uscire dai canali, e creare e gestire i canali che gestisci."
+    },
+    "cannot": {
+      "title": "Non potrà mai",
+      "beyondYou": "Raggiungere ciò che non puoi raggiungere tu.",
+      "share": "Cambiare chi può leggere qualcosa: livelli, condivisione e membri restano a te.",
+      "changeAnything": "Creare, modificare o eliminare qualcosa nei tuoi spazi di lavoro.",
+      "conversations": "Leggere alcuna conversazione, compreso ciò che i canali pubblici contribuiscono alla memoria.",
+      "postConversations": "Pubblicare, reagire o modificare qualcosa nelle conversazioni.",
+      "otherWorkspaces": "Raggiungere i tuoi altri spazi di lavoro."
+    }
   }
 }

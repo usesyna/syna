@@ -4,10 +4,12 @@ import asyncio
 import base64
 import dataclasses
 import hashlib
+import json
 import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx2
@@ -20,7 +22,7 @@ from websockets.exceptions import ConnectionClosed
 from syna import oauth
 from syna.auth import service as auth_service
 from syna.auth.models import PersonalAccessToken, UserSession
-from syna.auth.principal import principal_of_token, principal_of_user
+from syna.auth.principal import Principal, principal_of_token, principal_of_user
 from syna.auth.token_usage import flush_token_usage
 from syna.config import get_settings
 from syna.db import SessionLocal
@@ -1225,3 +1227,54 @@ async def test_answers_carrying_secrets_are_never_stored(api: Api, world: World)
     for response in (registered, approved, denied):
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["pragma"] == "no-cache"
+
+
+# --- What the consent page says ---------------------------------------------------
+
+REVIEW = Path(__file__).resolve().parents[2] / "frontend/src/features/oauth/review.json"
+NOT_A_TOOL = {"beyondYou", "share"}
+
+
+def _review_keys(names: set[str], conversation_names: set[str]) -> set[str]:
+    """What the consent page must say a grant can do, from the tools it gets."""
+    keys = set()
+    for name in names:
+        spec = mcp_tools.TOOLS[name]
+        if name in conversation_names:
+            keys.add("postConversations" if spec.writes else "readConversations")
+        elif spec.writes:
+            keys.add("delete" if name.startswith(("trash_", "delete_")) else "write")
+        else:
+            keys.add(
+                {"ask": "ask", "list_members": "members", "give_feedback": "feedback"}.get(
+                    name, "read"
+                )
+            )
+    return keys
+
+
+@pytest.mark.parametrize("read_only", [True, False])
+@pytest.mark.parametrize("conversations", [True, False])
+def test_the_consent_review_says_exactly_what_the_tools_allow(
+    read_only: bool, conversations: bool
+) -> None:
+    def tools(**choices) -> set[str]:
+        principal = Principal(user_id=uuid.uuid4(), token_id=uuid.uuid4(), **choices)
+        return {spec.name for spec in mcp_tools.available(principal)}
+
+    conversation_names = tools(include_conversations=True) - tools()
+    granted = tools(read_only=read_only, include_conversations=conversations)
+    can = _review_keys(granted, conversation_names)
+    cannot = set(NOT_A_TOOL)
+    if not can & {"write", "delete"}:
+        cannot.add("changeAnything")
+    if "readConversations" not in can:
+        cannot.add("conversations")
+    elif "postConversations" not in can:
+        cannot.add("postConversations")
+
+    row = json.loads(REVIEW.read_text())[
+        f"{'readOnly' if read_only else 'readWrite'}{'Conversations' if conversations else ''}"
+    ]
+    assert set(row["can"]) == can
+    assert set(row["cannot"]) == cannot
