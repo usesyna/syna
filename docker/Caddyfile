@@ -48,6 +48,8 @@
 		root * /srv
 		encode zstd gzip
 		header Cache-Control "no-cache"
+		# Its pages, sign-in and the OAuth consent included, never show inside a frame.
+		header Content-Security-Policy "frame-ancestors 'none'"
 		try_files {path} /index.html
 		file_server
 	}

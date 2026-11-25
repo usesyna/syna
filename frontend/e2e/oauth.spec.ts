@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
-import { ada, createWorkspace, fillSignIn, signInAdmin, watchConsole } from './support'
+import { OIDC_URL, ada, createWorkspace, fillSignIn, signInAdmin, watchConsole } from './support'
 
 // An MCP client (ChatGPT, Claude.ai) connecting with OAuth: it registers, sends the person to
 // Syna, who signs in and chooses what to allow, then it exchanges the code for its tokens.
@@ -165,4 +165,38 @@ test('denying sends the client back with a refusal', async () => {
   const params = await returned()
   expect(params.get('error')).toBe('access_denied')
   expect(params.get('state')).toBe('second')
+})
+
+test('sign-in and consent never show inside another site', async ({ browser, baseURL }) => {
+  const elsewhere = await browser.newContext()
+  const framing = await elsewhere.newPage()
+  // Another site: the identity provider of the suite, a real local server.
+  await framing.goto(`${OIDC_URL}/.well-known/openid-configuration`)
+  /** Where a frame of this address, put in a page of another site, ends up. */
+  async function framed(path: string): Promise<string> {
+    await framing.evaluate(async (src) => {
+      document.querySelector('iframe')?.remove()
+      const frame = document.createElement('iframe')
+      const loaded = new Promise((resolve) => (frame.onload = resolve))
+      frame.src = src
+      document.body.append(frame)
+      await loaded
+    }, `${baseURL}${path}`)
+    return (
+      framing
+        .frames()
+        .find((frame) => frame !== framing.mainFrame())
+        ?.url() ?? ''
+    )
+  }
+
+  // What allows framing loads in the frame; the pages of the app never do.
+  expect(await framed('/api/v1/health')).toBe(`${baseURL}/api/v1/health`)
+  expect(await framed('/login')).not.toContain('/login')
+  expect(await framed('/oauth/consent?request=00000000-0000-0000-0000-000000000000')).not.toContain(
+    '/oauth/',
+  )
+  const page = await elsewhere.request.get('/login')
+  expect(page.headers()['content-security-policy']).toBe("frame-ancestors 'none'")
+  await elsewhere.close()
 })

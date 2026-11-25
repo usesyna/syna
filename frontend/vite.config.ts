@@ -108,6 +108,26 @@ function publicSitePaths(target: string): Plugin {
   }
 }
 
+// The pages of the app, sign-in and the OAuth consent included, never show inside a frame,
+// as docker/Caddyfile serves them; what is proxied to the API keeps its own headers.
+function noFraming(): Plugin {
+  const guard: import('vite').Connect.NextHandleFunction = (req, res, next) => {
+    if (!/^\/(api|mcp|s|\.well-known)(\/|$)/.test(req.url ?? '')) {
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
+    }
+    next()
+  }
+  return {
+    name: 'syna-no-framing',
+    configureServer: (server) => {
+      server.middlewares.use(guard)
+    },
+    configurePreviewServer: (server) => {
+      server.middlewares.use(guard)
+    },
+  }
+}
+
 // The HTML response is shared across routes. Select the initial route in the
 // browser so direct links can fetch its code while the entry is still downloading.
 const workspaceRoute = '/w/[^/]+'
@@ -189,6 +209,7 @@ export default defineConfig({
     pdfAssets(),
     startupPreloads(),
     publicSitePaths(backend),
+    noFraming(),
   ],
   build: {
     rolldownOptions: {
