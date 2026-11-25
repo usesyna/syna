@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 from mcp.server.auth.provider import construct_redirect_uri
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
@@ -14,6 +14,7 @@ from syna.auth.principal import SessionPrincipalDep, principal_of_user
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.oauth import AUTHORIZATION_CODE_LIFETIME, issuer
+from syna.oauth.endpoints import NO_STORE
 from syna.oauth.models import OAuthAuthorization, OAuthClient
 from syna.oauth.provider import client_name, redirect_host
 from syna.security import hash_token, new_token
@@ -90,6 +91,7 @@ async def approve_oauth_request(
     payload: OAuthApproval,
     principal: SessionPrincipalDep,
     session: SessionDep,
+    response: Response,
 ) -> OAuthRedirect:
     """Give the client a code for a token with these limits, like a personal access token.
 
@@ -113,12 +115,14 @@ async def approve_oauth_request(
         request.redirect_uri, code=code, state=request.state, iss=issuer()
     )
     await session.commit()
+    # It carries the code.
+    response.headers.update(NO_STORE)
     return OAuthRedirect(redirect_to=redirect)
 
 
 @router.post("/requests/{request_id}/deny", responses=responses(404))
 async def deny_oauth_request(
-    request_id: uuid.UUID, _: SessionPrincipalDep, session: SessionDep
+    request_id: uuid.UUID, _: SessionPrincipalDep, session: SessionDep, response: Response
 ) -> OAuthRedirect:
     request, _client = await _pending(session, request_id)
     await session.execute(delete(OAuthAuthorization).where(OAuthAuthorization.id == request.id))
@@ -126,4 +130,5 @@ async def deny_oauth_request(
         request.redirect_uri, error="access_denied", state=request.state, iss=issuer()
     )
     await session.commit()
+    response.headers.update(NO_STORE)
     return OAuthRedirect(redirect_to=redirect)

@@ -1158,3 +1158,20 @@ async def test_pkce_values_must_be_well_formed(api: Api, world: World) -> None:
         )
         undersized = await exchange(http, client["client_id"], code, short)
         assert (undersized.status_code, undersized.json()["error"]) == (400, "invalid_request")
+
+
+async def test_answers_carrying_secrets_are_never_stored(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http, token_endpoint_auth_method="client_secret_post")
+        registered = await http.post(
+            "/api/v1/oauth/register",
+            json={"redirect_uris": [REDIRECT], "token_endpoint_auth_method": "client_secret_post"},
+        )
+        _, challenge = pkce()
+        approved_id = request_of(await authorize(http, client["client_id"], challenge))
+        denied_id = request_of(await authorize(http, client["client_id"], challenge))
+    approved = await approve(world.editor, approved_id)
+    denied = await world.editor.client.post(f"/oauth/requests/{denied_id}/deny")
+    for response in (registered, approved, denied):
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["pragma"] == "no-cache"

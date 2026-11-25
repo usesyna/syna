@@ -96,14 +96,18 @@ async def register(request: Request) -> Response:
             status_code=429,
             headers={"Retry-After": str(wait)},
         )
-    return await _registration.handle(request)
+    response = await _registration.handle(request)
+    # It may carry the client's secret.
+    response.headers.update(NO_STORE)
+    return response
+
+
+NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
 
 def _token_error(error: str, description: str) -> Response:
     return JSONResponse(
-        {"error": error, "error_description": description},
-        status_code=400,
-        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        {"error": error, "error_description": description}, status_code=400, headers=NO_STORE
     )
 
 
