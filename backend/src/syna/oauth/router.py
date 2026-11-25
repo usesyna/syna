@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Depends, Response, status
 from mcp.server.auth.provider import construct_redirect_uri
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
@@ -13,13 +13,24 @@ from syna.auth import two_step
 from syna.auth.principal import SessionPrincipalDep, principal_of_user
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.oauth import AUTHORIZATION_CODE_LIFETIME, issuer
+from syna.oauth import AUTHORIZATION_CODE_LIFETIME, available, issuer
 from syna.oauth.endpoints import NO_STORE
 from syna.oauth.models import OAuthAuthorization, OAuthClient
 from syna.oauth.provider import client_name, local_app, redirect_origin
 from syna.security import hash_token, new_token
 
-router = APIRouter(prefix="/oauth", tags=["oauth"])
+
+def _available() -> None:
+    """The consent page answers only while the instance offers OAuth, like its endpoints."""
+    if not available():
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "oauth.unavailable",
+            "OAuth needs SYNA_PUBLIC_BASE_URL on https",
+        )
+
+
+router = APIRouter(prefix="/oauth", tags=["oauth"], dependencies=[Depends(_available)])
 
 
 class OAuthRequestOut(BaseModel):

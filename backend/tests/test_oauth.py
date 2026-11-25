@@ -1446,3 +1446,21 @@ async def test_a_call_ends_when_the_token_expires_during_its_final_checks(
         await client.list_tools()
         late = await call(client, "list_pages", project_id=world.general)
     assert late.error["code"] == "auth.token_revoked"
+
+
+async def test_the_consent_page_closes_with_oauth(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        request_id = request_of(await authorize(http, client["client_id"], pkce()[1]))
+    monkeypatch.setattr(get_settings(), "public_base_url", "http://syna.example")
+    body = {"workspace_id": None, "read_only": True, "include_conversations": False}
+    for answer in (
+        await world.editor.client.get(f"/oauth/requests/{request_id}"),
+        await world.editor.client.post(f"/oauth/requests/{request_id}/approve", json=body),
+        await world.editor.client.post(f"/oauth/requests/{request_id}/deny"),
+    ):
+        assert (answer.status_code, answer.json()["code"]) == (404, "oauth.unavailable")
+    monkeypatch.setattr(get_settings(), "public_base_url", "http://localhost:5180")
+    assert (await world.editor.client.get(f"/oauth/requests/{request_id}")).status_code == 200
