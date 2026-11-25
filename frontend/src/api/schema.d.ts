@@ -22075,6 +22075,13 @@ export interface components {
       layout: components['schemas']['SiteLayout']
       /** Name */
       name: string | null
+      /**
+       * Row Open
+       * @description How the saved view opens a row: `side` and `center` over the table, `full` as its own page.
+       * @default center
+       * @enum {string}
+       */
+      row_open: 'side' | 'center' | 'full'
     }
     /** SiteViewDefinition */
     SiteViewDefinition: {
@@ -22085,6 +22092,13 @@ export interface components {
       layout: components['schemas']['SiteLayout']
       /** Name */
       name: string | null
+      /**
+       * Row Open
+       * @description How the saved view opens a row: `side` and `center` over the table, `full` as its own page.
+       * @default center
+       * @enum {string}
+       */
+      row_open: 'side' | 'center' | 'full'
     }
     /**
      * SnippetPartOut

@@ -22,6 +22,7 @@ import {
   useSiteSearch,
 } from './api'
 import type { SiteItem, SiteNode, SiteRead } from './api'
+import { RowDialog, useRowParam } from './RowDialog'
 import { PrivateContent, SiteDatabase, SiteRowProperties } from './SiteDatabase'
 import '@/features/sharing/public/public.css'
 import './site.css'
@@ -121,6 +122,10 @@ function SiteContent({
     if (node.id !== data.root_id) crumbs.unshift(node)
   }
   const roots = data.root_id ? children.get(data.root_id) : children.get(null)
+  const isDatabase = (id: string) => byId(id)?.kind === 'database'
+  const isRow = (id: string, databaseId: string) =>
+    byId(id)?.kind === 'row' && byId(id)?.parent_id === databaseId
+  const { row, close } = useRowParam()
 
   return (
     <div data-theme={theme} className="syna-site min-h-dvh bg-surface text-fg">
@@ -207,29 +212,31 @@ function SiteContent({
                   theme={theme}
                   href={href}
                   label={label}
-                  isDatabase={(id) => byId(id)?.kind === 'database'}
+                  isDatabase={isDatabase}
+                  isRow={isRow}
                   children={children.get(data.item.id) ?? []}
                 />
               )}
               {!(data.item?.content && listsSubpages(data.item.content as unknown as DocNode)) && (
-                <ul className="mt-5 divide-y divide-border">
-                  {(children.get(current ?? null) ?? []).map((node) => (
-                    <li key={node.id}>
-                      <Link
-                        to={href(node.id)!}
-                        className="group flex min-h-11 items-center gap-2 py-2 text-sm font-medium hover:text-accent-text"
-                      >
-                        <PageIcon
-                          kind={node.kind}
-                          icon={node.icon}
-                          className="size-4 text-fg-muted"
-                        />
-                        <span>{label(node.id)}</span>
-                        <ChevronRight aria-hidden className="ml-auto size-4 text-fg-muted" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                <SubpageLinks
+                  nodes={children.get(current ?? null) ?? []}
+                  href={href}
+                  label={label}
+                />
+              )}
+              {row && byId(row)?.kind === 'row' && (
+                <SiteRowDialog
+                  key={row}
+                  slug={slug}
+                  id={row}
+                  theme={theme}
+                  href={href}
+                  label={label}
+                  isDatabase={isDatabase}
+                  isRow={isRow}
+                  nodes={children.get(row) ?? []}
+                  onClose={close}
+                />
               )}
               <footer className="mt-12 border-t border-border py-4 text-xs text-fg-muted">
                 {t('publishedWith')}
@@ -239,6 +246,34 @@ function SiteContent({
         </main>
       </div>
     </div>
+  )
+}
+
+/** The pages inside a page, listed under its text. */
+function SubpageLinks({
+  nodes,
+  href,
+  label,
+}: {
+  nodes: SiteNode[]
+  href: (id: string) => string | null
+  label: (id: string) => string | null
+}) {
+  return (
+    <ul className="mt-5 divide-y divide-border">
+      {nodes.map((node) => (
+        <li key={node.id}>
+          <Link
+            to={href(node.id)!}
+            className="group flex min-h-11 items-center gap-2 py-2 text-sm font-medium hover:text-accent-text"
+          >
+            <PageIcon kind={node.kind} icon={node.icon} className="size-4 text-fg-muted" />
+            <span>{label(node.id)}</span>
+            <ChevronRight aria-hidden className="ml-auto size-4 text-fg-muted" />
+          </Link>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -291,6 +326,7 @@ function Item({
   href,
   label,
   isDatabase,
+  isRow,
   children,
   embedded = false,
   viewId,
@@ -302,6 +338,8 @@ function Item({
   href: (id: string) => string | null
   label: (id: string) => string | null
   isDatabase?: (id: string) => boolean
+  /** Whether a page is a row of the database with this id, opened over the page. */
+  isRow?: (id: string, databaseId: string) => boolean
   children: SiteNode[]
   embedded?: boolean
   viewId?: string
@@ -326,6 +364,7 @@ function Item({
         views={item.views}
         itemHref={(id) => sitePath(slug, id)}
         initialView={viewId}
+        rows={isRow && { isRow: (id) => isRow(id, item.id) }}
       />
     )
   if (item.board)
@@ -365,6 +404,7 @@ function Item({
                 theme={theme}
                 href={href}
                 label={label}
+                isRow={isRow}
               />
             </div>
           ) : (
@@ -376,6 +416,53 @@ function Item({
   )
 }
 
+function SiteRowDialog({
+  slug,
+  id,
+  theme,
+  href,
+  label,
+  isDatabase,
+  isRow,
+  nodes,
+  onClose,
+}: {
+  slug: string
+  id: string
+  theme: 'light' | 'dark'
+  href: (id: string) => string | null
+  label: (id: string) => string | null
+  isDatabase: (id: string) => boolean
+  isRow: (id: string, databaseId: string) => boolean
+  nodes: SiteNode[]
+  onClose: () => void
+}) {
+  const query = usePublicSiteItem(slug, id)
+  // Only a row of the site opens here: any other page is left to its own address.
+  if (query.data && !query.data.row) return null
+  return (
+    <RowDialog title={label(id) ?? ''} query={query} onClose={onClose}>
+      {(item) => (
+        <>
+          <Item
+            item={item}
+            slug={slug}
+            theme={theme}
+            href={href}
+            label={label}
+            isDatabase={isDatabase}
+            isRow={isRow}
+            children={nodes}
+          />
+          {!(item.content && listsSubpages(item.content as unknown as DocNode)) && (
+            <SubpageLinks nodes={nodes} href={href} label={label} />
+          )}
+        </>
+      )}
+    </RowDialog>
+  )
+}
+
 function EmbeddedItem({
   slug,
   id,
@@ -384,6 +471,7 @@ function EmbeddedItem({
   theme,
   href,
   label,
+  isRow,
 }: {
   slug: string
   id: string
@@ -392,6 +480,7 @@ function EmbeddedItem({
   theme: 'light' | 'dark'
   href: (id: string) => string | null
   label: (id: string) => string | null
+  isRow?: (id: string, databaseId: string) => boolean
 }) {
   const query = usePublicSiteItem(slug, id)
   if (query.isError) return <PrivateContent />
@@ -403,6 +492,7 @@ function EmbeddedItem({
       theme={theme}
       href={href}
       label={label}
+      isRow={isRow}
       children={[]}
       viewId={viewId}
       height={height}

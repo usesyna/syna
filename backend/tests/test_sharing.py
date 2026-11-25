@@ -1735,8 +1735,8 @@ async def test_boards_and_lists_without_card_properties_still_list_their_rows(
     row = await create_row(owner, tickets, "Login bug", values={stage["id"]: first_option["id"]})
     created = {}
     for layout, config in (
-        ("board", {"group_by": stage["id"], "visible_properties": []}),
-        ("list", {"visible_properties": []}),
+        ("board", {"group_by": stage["id"], "visible_properties": [], "row_open": "full"}),
+        ("list", {"visible_properties": [], "row_open": "side"}),
     ):
         response = await owner.client.post(
             f"/databases/{tickets['id']}/views",
@@ -1750,6 +1750,9 @@ async def test_boards_and_lists_without_card_properties_still_list_their_rows(
 
     listed = (await read(anonymous, token, f"/pages/{tickets['id']}")).json()
     assert {view["id"] for view in listed["views"]} >= set(created.values())
+    opened = {view["id"]: view["row_open"] for view in listed["views"]}
+    assert (opened[created["board"]], opened[created["list"]]) == ("full", "side")
+    assert opened[listed["views"][0]["id"]] == "center"
     board = (
         await read(anonymous, token, f"/pages/{tickets['id']}/views/{created['board']}")
     ).json()

@@ -423,6 +423,7 @@ async def _definitions(
             config = view.active_config if view else {"visible_properties": ["title"]}
             layout = view.layout if view else "table"
             props = _columns(schema, config)
+            row_open = config.get("row_open")
             if allowed is not None:
                 props = [prop for prop in props if prop.id in allowed[view_key]]
             elif (
@@ -438,6 +439,7 @@ async def _definitions(
                 id=view.id if view else None,
                 name=view.name if view else None,
                 layout=layout,
+                row_open=row_open if row_open in ("side", "full") else "center",
                 columns=[
                     SiteColumn(
                         id=prop.id,

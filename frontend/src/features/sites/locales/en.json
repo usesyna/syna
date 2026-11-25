@@ -57,6 +57,7 @@
   "databaseView": "View {{number}}",
   "scrollDatabase": "Scroll {{name}} horizontally",
   "tableScroll": "{{name}} table scroll area",
+  "rowUnavailable": "This row is not available.",
   "openRow": "Open row",
   "moreValues_one": "{{count}} more value",
   "moreValues_other": "{{count}} more values",

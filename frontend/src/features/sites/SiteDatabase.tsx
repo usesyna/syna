@@ -1,9 +1,9 @@
 import { FileText, Lock, Paperclip, UserRound } from 'lucide-react'
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { Select } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
@@ -16,12 +16,22 @@ import type { WrapLimit } from '@/features/databases/model/types'
 import { formatDate } from '@/features/databases/model/values'
 import { cn } from '@/lib/cn'
 import type { SiteView } from './api'
+import { useRowParam } from './RowDialog'
 
 type SiteColumn = Schemas['SiteColumn']
 type SiteCell = Schemas['SiteCell']
 type SiteViewDefinition = Schemas['SiteViewDefinition']
 /** The address of a page or row the reader serves. */
 type ItemHref = (id: string) => string
+
+/** Opens a row over its table; none for a link that goes to its own page. */
+type RowOpener = (id: string) => ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined
+const RowOpenerContext = createContext<RowOpener>(() => undefined)
+
+/** The rows of a table that open over the page, in a dialog the page shows. */
+export interface SiteRows {
+  isRow: (id: string) => boolean
+}
 
 const CHIP_LIMIT = 2
 const CHIP_ICONS = {
@@ -79,9 +89,11 @@ function columnWidth(column: SiteColumn) {
 
 function RowLink({ itemHref, rowId }: { itemHref: ItemHref; rowId: string }) {
   const { t } = useTranslation('sites')
+  const opener = useContext(RowOpenerContext)
   return (
     <Link
       to={itemHref(rowId)}
+      onClick={opener(rowId)}
       className={cn(VALUE_FOCUS, 'inline-block font-medium underline-offset-2 hover:underline')}
     >
       {t('openRow')}
@@ -111,6 +123,7 @@ function CellValue({
   limit?: WrapLimit
 }) {
   const { t, i18n } = useTranslation('sites')
+  const opener = useContext(RowOpenerContext)
   const type = column.type
   if (type === 'checkbox' && !cells[0]?.placeholder) {
     return <CheckboxGlyph checked={cells[0]?.text === '✓'} className="my-0.5" />
@@ -164,6 +177,7 @@ function CellValue({
             <Link
               key={index}
               to={itemHref(cell.target)}
+              onClick={opener(cell.target)}
               title={label}
               className={cn(CHIP, VALUE_FOCUS, 'hover:bg-accent-soft hover:text-accent-text')}
             >
@@ -210,6 +224,7 @@ function CellValue({
                     {cell.target ? (
                       <Link
                         to={itemHref(cell.target)}
+                        onClick={opener(cell.target)}
                         className={cn(
                           VALUE_FOCUS,
                           'block px-1.5 py-1 wrap-anywhere hover:bg-accent-soft hover:text-accent-text',
@@ -246,6 +261,7 @@ function CellValue({
   ) : cell.target ? (
     <Link
       to={itemHref(cell.target)}
+      onClick={opener(cell.target)}
       title={value}
       className={cn(className, 'font-medium underline-offset-2 hover:underline')}
     >
@@ -606,6 +622,7 @@ export function SiteDatabase({
   itemHref,
   initialView,
   loadView,
+  rows,
 }: {
   /** The views, with their rows unless they are loaded on demand. */
   views: (SiteView | SiteViewDefinition)[]
@@ -613,38 +630,64 @@ export function SiteDatabase({
   initialView?: string
   /** Shows a view that came without its rows. */
   loadView?: (view: SiteViewDefinition, name: string) => ReactNode
+  /** Opens a row over the table, as its view asks, with the row in the `row` search parameter. */
+  rows?: SiteRows
 }) {
   const { t } = useTranslation('sites')
-  const [active, setActive] = useState(() =>
-    Math.max(
+  const [params] = useSearchParams()
+  const { open } = useRowParam()
+  const [active, setActive] = useState(() => {
+    // A view in the address (a row opened from it) wins over the one the table starts on.
+    const fromAddress = views.findIndex((view) => view.id === params.get('view'))
+    if (fromAddress >= 0) return fromAddress
+    return Math.max(
       0,
       views.findIndex((view) => view.id === initialView),
-    ),
-  )
+    )
+  })
   const view = views[active] ?? views[0]
   if (!view) return <p className="text-sm text-fg-muted">{t('noRows')}</p>
+  const overTable = !!rows && view.row_open !== 'full'
+  const opener: RowOpener = (id) =>
+    overTable && rows.isRow(id)
+      ? (event) => {
+          if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return
+          event.preventDefault()
+          open(id, event.currentTarget, active > 0 ? view.id : null)
+        }
+      : undefined
   const name = (index: number) => views[index]?.name ?? t('databaseView', { number: index + 1 })
   return (
-    <div className="min-w-0 space-y-3 text-sm">
-      {views.length > 1 && (
-        <Select
-          aria-label={t('databaseViews')}
-          value={active}
-          className="w-auto max-w-full"
-          onChange={(event) => setActive(Number(event.currentTarget.value))}
-        >
-          {views.map((_, index) => (
-            <option key={index} value={index}>
-              {name(index)}
-            </option>
-          ))}
-        </Select>
-      )}
-      {withRows(view) ? (
-        <SiteViewRows key={active} view={view} itemHref={itemHref} name={name(active)} />
-      ) : (
-        <Fragment key={active}>{loadView?.(view, name(active))}</Fragment>
-      )}
-    </div>
+    <RowOpenerContext value={opener}>
+      <div className="min-w-0 space-y-3 text-sm">
+        {views.length > 1 && (
+          <Select
+            aria-label={t('databaseViews')}
+            value={active}
+            className="w-auto max-w-full"
+            onChange={(event) => setActive(Number(event.currentTarget.value))}
+          >
+            {views.map((_, index) => (
+              <option key={index} value={index}>
+                {name(index)}
+              </option>
+            ))}
+          </Select>
+        )}
+        {withRows(view) ? (
+          <SiteViewRows key={active} view={view} itemHref={itemHref} name={name(active)} />
+        ) : (
+          <Fragment key={active}>{loadView?.(view, name(active))}</Fragment>
+        )}
+      </div>
+    </RowOpenerContext>
   )
 }

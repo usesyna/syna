@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, FileText, Link2Off } from 'lucide-react'
 import createClient from 'openapi-fetch'
-import { useEffect } from 'react'
+import { useEffect, useId } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
@@ -11,6 +11,7 @@ import type { paths } from '@/api/schema'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { coverBackground } from '@/features/pages/coverTokens'
+import { RowDialog, useRowParam } from '@/features/sites/RowDialog'
 import { SiteDatabase, SiteRowProperties, SiteViewRows } from '@/features/sites/SiteDatabase'
 import { cn } from '@/lib/cn'
 import { applyFontPair } from '@/lib/fontPair'
@@ -111,9 +112,24 @@ export function PublicPage() {
   )
 }
 
+/** The addresses of the pages a read serves, for the links of a page. */
+function pageLinks(token: string, data: PublicPageData) {
+  const known = new Map(data.pages.map((page) => [page.id, page]))
+  const rootId = data.pages[0]?.id
+  return {
+    known,
+    rootId,
+    href: (id: string) =>
+      known.has(id) ? sharePaths.page(token, id === rootId ? undefined : id) : null,
+    // Database cells only ever point at pages of the link.
+    itemHref: (id: string) => sharePaths.page(token, id === rootId ? undefined : id),
+  }
+}
+
 function SharedView({ token, data }: { token: string; data: PublicPageData }) {
   const { t } = useTranslation('sharing')
-  const known = new Map(data.pages.map((page) => [page.id, page]))
+  const { row } = useRowParam()
+  const { known, rootId, href, itemHref } = pageLinks(token, data)
   const title = data.title || t('untitled')
   const childrenOf = (id: string) => data.pages.filter((page) => page.parent_id === id)
   const trail: PublicNode[] = []
@@ -123,11 +139,6 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
     trail.unshift(parent)
     current = parent
   }
-  const rootId = data.pages[0]?.id
-  const href = (id: string) =>
-    known.has(id) ? sharePaths.page(token, id === rootId ? undefined : id) : null
-  // Database cells only ever point at pages of the link.
-  const itemHref = (id: string) => sharePaths.page(token, id === rootId ? undefined : id)
   const subpages = childrenOf(data.id)
   const tree = data.pages.length > 1
 
@@ -190,6 +201,10 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
               <SiteDatabase
                 views={data.views.map((view) => (view.id === data.view?.id && data.view) || view)}
                 itemHref={itemHref}
+                rows={{
+                  isRow: (id) =>
+                    known.get(id)?.kind === 'row' && known.get(id)?.parent_id === data.id,
+                }}
                 loadView={(view, name) => (
                   <SharedViewRows
                     token={token}
@@ -215,27 +230,84 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
         !data.views &&
         subpages.length &&
         !listsSubpages(data.content as unknown as DocNode) ? (
-          <section aria-labelledby="public-subpages" className="mt-14 border-t border-border pt-5">
-            <h2 id="public-subpages" className="mb-2 text-xs font-semibold text-fg-subtle">
-              {t('public.subpages')}
-            </h2>
-            <ul className="grid gap-0.5">
-              {subpages.map((page) => (
-                <li key={page.id}>
-                  <Link
-                    to={href(page.id)!}
-                    className="-mx-2 flex items-center gap-2 rounded-sm px-2 py-1.5 text-md font-medium hover:bg-subtle"
-                  >
-                    <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
-                    {page.title || t('untitled')}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <SubpageList pages={subpages} href={href} />
+        ) : null}
+        {row && data.views && known.get(row)?.kind === 'row' ? (
+          <SharedRowDialog key={row} token={token} id={row} title={known.get(row)?.title ?? ''} />
         ) : null}
       </article>
     </PublicFrame>
+  )
+}
+
+/** The pages inside a page, listed under its text. */
+function SubpageList({
+  pages,
+  href,
+}: {
+  pages: PublicNode[]
+  href: (id: string) => string | null
+}) {
+  const { t } = useTranslation('sharing')
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="mt-14 border-t border-border pt-5">
+      <h2 id={id} className="mb-2 text-xs font-semibold text-fg-subtle">
+        {t('public.subpages')}
+      </h2>
+      <ul className="grid gap-0.5">
+        {pages.map((page) => (
+          <li key={page.id}>
+            <Link
+              to={href(page.id)!}
+              className="-mx-2 flex items-center gap-2 rounded-sm px-2 py-1.5 text-md font-medium hover:bg-subtle"
+            >
+              <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+              {page.title || t('untitled')}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The row in the address, opened over the table it belongs to. */
+function SharedRowDialog({ token, id, title }: { token: string; id: string; title: string }) {
+  const { close } = useRowParam()
+  const row = useQuery({
+    queryKey: ['public-share', token, id],
+    queryFn: () => fetchShared(token, id),
+    retry: retryPublic,
+    staleTime: 60_000,
+  })
+  // Only a row of the link opens here: any other page is left to its own address.
+  if (row.data && row.data.kind !== 'row') return null
+  return (
+    <RowDialog title={row.data?.title ?? title} query={row} onClose={close}>
+      {(data) => {
+        const { known, href, itemHref } = pageLinks(token, data)
+        const subpages = data.pages.filter((page) => page.parent_id === data.id)
+        return (
+          <>
+            {data.row ? <SiteRowProperties detail={data.row} itemHref={itemHref} /> : null}
+            {data.content ? (
+              <PublicDocument
+                doc={data.content as unknown as DocNode}
+                pageHref={href}
+                pageTitle={(pageId) => known.get(pageId)?.title ?? null}
+                subpages={subpages.map((page) => page.id)}
+              />
+            ) : null}
+            {(data.show_subpages ?? true) &&
+            subpages.length &&
+            !listsSubpages(data.content as unknown as DocNode) ? (
+              <SubpageList pages={subpages} href={href} />
+            ) : null}
+          </>
+        )
+      }}
+    </RowDialog>
   )
 }
 

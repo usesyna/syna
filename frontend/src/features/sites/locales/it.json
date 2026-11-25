@@ -57,6 +57,7 @@
   "databaseView": "Vista {{number}}",
   "scrollDatabase": "Scorri {{name}} orizzontalmente",
   "tableScroll": "Area di scorrimento della tabella {{name}}",
+  "rowUnavailable": "Questa riga non è disponibile.",
   "openRow": "Apri riga",
   "moreValues_one": "{{count}} altro valore",
   "moreValues_other": "{{count}} altri valori",

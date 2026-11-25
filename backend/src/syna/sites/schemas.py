@@ -89,6 +89,11 @@ class SiteViewDefinition(BaseModel):
     name: str | None
     layout: SiteLayout
     columns: list[SiteColumn]
+    row_open: Literal["side", "center", "full"] = Field(
+        default="center",
+        description="How the saved view opens a row: `side` and `center` over the table, "
+        "`full` as its own page.",
+    )
 
 
 class SitePreviewDatabase(BaseModel):

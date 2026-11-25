@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 
@@ -61,6 +61,11 @@ function shared(over: Record<string, unknown> = {}) {
   }
 }
 
+function LocationProbe() {
+  const { pathname, search } = useLocation()
+  return <output data-testid="location">{pathname + search}</output>
+}
+
 async function open(data: Record<string, unknown>, path = '/share/tok') {
   served = data
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -71,11 +76,16 @@ async function open(data: Record<string, unknown>, path = '/share/tok') {
           <Routes>
             <Route path="/share/:token/:pageId?" element={<PublicPage />} />
           </Routes>
+          <LocationProbe />
         </MemoryRouter>
       </TooltipProvider>
     </QueryClientProvider>,
   )
-  await screen.findByRole('heading', { level: 1, name: (data.title as string) ?? 'Handbook' })
+  await screen.findByRole('heading', {
+    hidden: true,
+    level: 1,
+    name: (data.title as string) ?? 'Handbook',
+  })
 }
 
 function cell(text: string | null, over: Record<string, unknown> = {}) {
@@ -88,12 +98,16 @@ const columns = [
   { id: 'owner', name: 'Owner', type: 'person' },
 ]
 
-function definition(name: string) {
-  return { id: name, name, layout: 'table', group_by: null, columns }
+function definition(name: string, rowOpen = 'center') {
+  return { id: name, name, layout: 'table', group_by: null, columns, row_open: rowOpen }
 }
 
-function view(name: string, rows: { id: string; cells: Record<string, unknown[]> }[]) {
-  return { ...definition(name), card_size: 'medium', groups: [{ name: null, rows }] }
+function view(
+  name: string,
+  rows: { id: string; cells: Record<string, unknown[]> }[],
+  rowOpen = 'center',
+) {
+  return { ...definition(name, rowOpen), card_size: 'medium', groups: [{ name: null, rows }] }
 }
 
 const loginBug = {
@@ -215,5 +229,127 @@ describe('the public page', () => {
     expect(await screen.findByText(/This view could not be loaded/)).toBeInTheDocument()
     expect(screen.queryByText('My bug')).toBeNull()
     refused.delete(path)
+  })
+
+  describe('opening a row over its table', () => {
+    const rowPath = '/api/v1/public/shares/tok/pages/bug'
+    const bugPage = {
+      ...tickets,
+      id: 'bug',
+      title: 'Login bug',
+      kind: 'row',
+      description: null,
+      views: null,
+      view: null,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'blockGroup',
+            content: [
+              {
+                type: 'blockContainer',
+                content: [
+                  { type: 'paragraph', content: [{ type: 'text', text: 'Steps to reproduce' }] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      row: { columns: columns.slice(1), cells: loginBug.cells },
+    }
+
+    afterEach(() => {
+      servedViews.delete(rowPath)
+      refused.delete(rowPath)
+    })
+
+    it('opens the row in a dialog, keeps it in the address and closes it with Escape', async () => {
+      servedViews.set(rowPath, bugPage)
+      await open(tickets)
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('link', { name: 'Login bug' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+      expect(await within(dialog).findByText('Steps to reproduce')).toBeInTheDocument()
+      expect(within(dialog).getByText('Stage')).toBeInTheDocument()
+      expect(within(dialog).getByText('Open')).toBeInTheDocument()
+      expect(screen.getByTestId('location')).toHaveTextContent('/share/tok?row=bug')
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/share\/tok$/)
+    })
+
+    it('opens the row of the address when the table is opened', async () => {
+      servedViews.set(rowPath, bugPage)
+      await open(tickets, '/share/tok?row=bug')
+      const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+      expect(await within(dialog).findByText('Steps to reproduce')).toBeInTheDocument()
+    })
+
+    it.each(['kid', 'missing'])(
+      'shows nothing for %s, which is no row of the database',
+      async (id) => {
+        await open(tickets, `/share/tok?row=${id}`)
+        expect(screen.queryByRole('dialog')).toBeNull()
+      },
+    )
+
+    it('leaves a plain click to the browser for a modified click', async () => {
+      servedViews.set(rowPath, bugPage)
+      await open(tickets)
+      const user = userEvent.setup()
+      await user.keyboard('{Control>}')
+      await user.click(screen.getByRole('link', { name: 'Login bug' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('goes to the page of the row when the view opens rows as pages', async () => {
+      servedViews.set(rowPath, bugPage)
+      await open({
+        ...tickets,
+        views: [definition('All tickets', 'full')],
+        view: view('All tickets', [loginBug], 'full'),
+      })
+      await userEvent.click(screen.getByRole('link', { name: 'Login bug' }))
+      expect(await screen.findByText('Steps to reproduce')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByTestId('location')).toHaveTextContent('/share/tok/bug')
+    })
+
+    it('says a row is not available when the link no longer serves it', async () => {
+      refused.add(rowPath)
+      await open(tickets, '/share/tok?row=bug')
+      const dialog = await screen.findByRole('dialog', { name: 'This row is not available.' })
+      expect(within(dialog).queryByText('Login bug')).toBeNull()
+      expect(within(dialog).queryByText('Steps to reproduce')).toBeNull()
+    })
+
+    it('returns focus to the link of the row after Escape', async () => {
+      servedViews.set(rowPath, bugPage)
+      await open(tickets)
+      const user = userEvent.setup()
+      const link = screen.getByRole('link', { name: 'Login bug' })
+      await user.click(link)
+      await screen.findByRole('dialog', { name: 'Login bug' })
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(link).toHaveFocus())
+    })
+
+    it('lists the pages inside a row in its dialog, as its page does', async () => {
+      servedViews.set(rowPath, {
+        ...bugPage,
+        pages: [
+          ...bugPage.pages,
+          { id: 'steps', parent_id: 'bug', title: 'Reproduction', kind: 'doc' },
+        ],
+      })
+      await open(tickets, '/share/tok?row=bug')
+      const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+      expect(await within(dialog).findByRole('link', { name: 'Reproduction' })).toHaveAttribute(
+        'href',
+        '/share/tok/steps',
+      )
+    })
   })
 })

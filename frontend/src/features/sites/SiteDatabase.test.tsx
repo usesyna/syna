@@ -48,6 +48,7 @@ function table(columns: Column[], cells: Record<string, Cell[]>) {
     name: 'Speakers',
     layout: 'table',
     card_size: 'medium',
+    row_open: 'center',
     columns,
     groups: [{ name: null, rows: [{ id: 'speaker', cells }] }],
   }
@@ -196,6 +197,7 @@ it('shows published board columns and switches to the published list', async () 
     name: 'Schedule',
     layout: 'board',
     card_size: 'medium',
+    row_open: 'center',
     columns: [column('title', 'Name', 'title')],
     groups: [
       {
@@ -272,6 +274,7 @@ it('names no column after a database it does not serve', () => {
     name: 'Board',
     layout: 'board',
     card_size: 'medium',
+    row_open: 'center',
     columns: [
       column('title', 'Name', 'title'),
       stage,

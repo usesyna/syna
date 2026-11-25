@@ -83,6 +83,11 @@ async def test_public_site_resolves_page_width_and_keeps_database_display_settin
         json={"config": {"visible_properties": ["title", status["id"], date["id"]]}},
     )
     assert update_view.status_code == 200, update_view.text
+    other = await editor.client.post(
+        f"{db_url}/views",
+        json={"name": "Pages", "layout": "list", "config": {"row_open": "full"}},
+    )
+    assert other.status_code == 201, other.text
     await publish(world, root_id=home["id"])
     anon = api.client()
 
@@ -106,6 +111,7 @@ async def test_public_site_resolves_page_width_and_keeps_database_display_settin
     assert response.status_code == 200, response.text
     item = response.json()
     assert item["full_width"] is True
+    assert [view["row_open"] for view in item["views"]] == ["center", "full"]
     shown = item["views"][0]
     assert [(col["date_format"], col["time_format"]) for col in shown["columns"]] == [
         (None, None),

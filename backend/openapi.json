@@ -32201,6 +32201,17 @@
               }
             ],
             "title": "Name"
+          },
+          "row_open": {
+            "default": "center",
+            "description": "How the saved view opens a row: `side` and `center` over the table, `full` as its own page.",
+            "enum": [
+              "side",
+              "center",
+              "full"
+            ],
+            "title": "Row Open",
+            "type": "string"
           }
         },
         "required": [
@@ -32208,6 +32219,7 @@
           "name",
           "layout",
           "columns",
+          "row_open",
           "groups",
           "card_size"
         ],
@@ -32248,13 +32260,25 @@
               }
             ],
             "title": "Name"
+          },
+          "row_open": {
+            "default": "center",
+            "description": "How the saved view opens a row: `side` and `center` over the table, `full` as its own page.",
+            "enum": [
+              "side",
+              "center",
+              "full"
+            ],
+            "title": "Row Open",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "name",
           "layout",
-          "columns"
+          "columns",
+          "row_open"
         ],
         "title": "SiteViewDefinition",
         "type": "object"

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -447,4 +447,288 @@ it('uses the public document endpoint for a published HTML page and its embed', 
   await userEvent.click(link)
   await waitFor(() => expect(screen.getByTitle('Charts')).not.toHaveStyle({ height: '440px' }))
   expect(screen.getByTitle('Charts')).toHaveAttribute('src', src)
+})
+
+interface RowSiteOptions {
+  /** The table sits in a page, as an embed. */
+  embedded?: boolean
+  /** The table has a second view that opens rows over it, after one that opens pages. */
+  secondView?: boolean
+  /** The row has a page inside it. */
+  subpage?: boolean
+  /** The row lists its pages with a block of its own. */
+  childBlock?: boolean
+}
+
+function rowSite(rowOpen: string, rowStatus = 200, options: RowSiteOptions = {}) {
+  const column = { id: 'title', name: 'Name', type: 'title' }
+  const cell = { text: 'Login bug', target: 'bug', placeholder: false }
+  const definition = {
+    id: 'all',
+    name: 'All',
+    layout: 'table',
+    columns: [column],
+    row_open: rowOpen,
+  }
+  const shown = (view: typeof definition) => ({
+    ...view,
+    card_size: 'medium',
+    groups: [{ name: null, rows: [{ id: 'bug', cells: { title: [cell] } }] }],
+  })
+  const tickets = {
+    id: 'tickets',
+    full_width: false,
+    content: null,
+    board: null,
+    row: null,
+    views: options.secondView
+      ? [
+          shown({ ...definition, row_open: 'full' }),
+          shown({ ...definition, id: 'two', name: 'Second' }),
+        ]
+      : [shown(definition)],
+  }
+  const embed = {
+    type: 'doc',
+    content: [
+      {
+        type: 'blockGroup',
+        content: [
+          {
+            type: 'blockContainer',
+            content: [{ type: 'siteEmbed', attrs: { pageId: 'tickets', viewId: 'all' } }],
+          },
+        ],
+      },
+    ],
+  }
+  const site = {
+    title: 'Field guide',
+    theme: 'light',
+    root_id: options.embedded ? 'home' : 'tickets',
+    nodes: [
+      ...(options.embedded
+        ? [{ id: 'home', parent_id: null, title: 'Home', kind: 'doc', icon: null }]
+        : []),
+      {
+        id: 'tickets',
+        parent_id: options.embedded ? 'home' : null,
+        title: 'Tickets',
+        kind: 'database',
+        icon: null,
+      },
+      { id: 'bug', parent_id: 'tickets', title: 'Login bug', kind: 'row', icon: null },
+      { id: 'other', parent_id: null, title: 'Other', kind: 'doc', icon: null },
+      ...(options.subpage
+        ? [{ id: 'sub', parent_id: 'bug', title: 'Reproduction', kind: 'doc', icon: null }]
+        : []),
+    ],
+    item: options.embedded
+      ? { id: 'home', full_width: false, content: embed, board: null, row: null, views: null }
+      : tickets,
+  }
+  const row = {
+    id: 'bug',
+    views: null,
+    board: null,
+    row: {
+      columns: [{ id: 'stage', name: 'Stage', type: 'text' }],
+      cells: { stage: [{ text: 'Open', target: null, placeholder: false }] },
+    },
+    content: {
+      type: 'doc',
+      content: [
+        {
+          type: 'blockGroup',
+          content: [
+            {
+              type: 'blockContainer',
+              content: [
+                { type: 'paragraph', content: [{ type: 'text', text: 'Steps to reproduce' }] },
+              ],
+            },
+            ...(options.childBlock
+              ? [{ type: 'blockContainer', content: [{ type: 'childPages' }] }]
+              : []),
+          ],
+        },
+      ],
+    },
+  }
+  vi.stubGlobal('scrollTo', vi.fn())
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname.endsWith('/visits')) return new Response(null, { status: 204 })
+    if (url.pathname.endsWith('/items/tickets')) return Response.json(tickets)
+    if (url.pathname.endsWith('/items/bug')) {
+      return rowStatus === 200
+        ? Response.json(row)
+        : Response.json(
+            { detail: 'Gone', code: 'site.not_found', params: {} },
+            { status: rowStatus },
+          )
+    }
+    if (url.searchParams.get('item') === 'bug') {
+      return Response.json({ ...site, item: { ...row, id: 'bug' } })
+    }
+    return Response.json(site)
+  })
+}
+
+function LocationProbe() {
+  const { pathname, search } = useLocation()
+  return (
+    <output data-testid="location" data-type={useNavigationType()}>
+      {pathname + search}
+    </output>
+  )
+}
+
+async function renderRows(path: string) {
+  const { SiteShell } = await import('./SiteShell')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/s/:slug/:item?" element={<SiteShell />} />
+          </Routes>
+          <LocationProbe />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+}
+
+it('opens a row over its table, keeps it in the address and closes it', async () => {
+  rowSite('center')
+  await renderRows('/s/field-guide')
+  const user = userEvent.setup()
+  const link = await screen.findByRole('link', { name: 'Login bug' })
+  expect(link).toHaveAttribute('href', '/s/field-guide/bug')
+  await user.click(link)
+  const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+  expect(await within(dialog).findByText('Steps to reproduce')).toBeInTheDocument()
+  expect(within(dialog).getByText('Stage')).toBeInTheDocument()
+  expect(within(dialog).getByText('Open')).toBeInTheDocument()
+  expect(screen.getByTestId('location')).toHaveTextContent('/s/field-guide?row=bug')
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByTestId('location')).toHaveTextContent(/^\/s\/field-guide$/)
+  // The row was opened here: closing it goes back, so it adds no step to the history.
+  expect(screen.getByTestId('location')).toHaveAttribute('data-type', 'POP')
+  expect(link).toHaveFocus()
+})
+
+it('closes a row that came with the address by replacing it, and returns focus to its link', async () => {
+  rowSite('center')
+  await renderRows('/s/field-guide?row=bug')
+  const user = userEvent.setup()
+  await screen.findByRole('dialog', { name: 'Login bug' })
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByTestId('location')).toHaveAttribute('data-type', 'REPLACE')
+  expect(screen.getByTestId('location')).toHaveTextContent(/^\/s\/field-guide$/)
+})
+
+it('returns focus to the link of the row after Escape', async () => {
+  rowSite('center')
+  await renderRows('/s/field-guide')
+  const user = userEvent.setup()
+  const link = await screen.findByRole('link', { name: 'Login bug' })
+  await user.click(link)
+  await screen.findByRole('dialog', { name: 'Login bug' })
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(link).toHaveFocus())
+})
+
+it('opens the rows of a table embedded in a page, as its view asks', async () => {
+  rowSite('center', 200, { embedded: true })
+  await renderRows('/s/field-guide')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('link', { name: 'Login bug' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+  expect(await within(dialog).findByText('Steps to reproduce')).toBeInTheDocument()
+  expect(screen.getByTestId('location')).toHaveTextContent('/s/field-guide?row=bug')
+})
+
+it('leaves the rows of an embedded table to their pages when its view opens pages', async () => {
+  rowSite('full', 200, { embedded: true })
+  await renderRows('/s/field-guide')
+  await userEvent.click(await screen.findByRole('link', { name: 'Login bug' }))
+  expect(await screen.findByText('Steps to reproduce')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByTestId('location')).toHaveTextContent('/s/field-guide/bug')
+})
+
+it('keeps the view a row was opened from in the address and selects it on load', async () => {
+  rowSite('center', 200, { secondView: true })
+  await renderRows('/s/field-guide')
+  const user = userEvent.setup()
+  await user.selectOptions(
+    await screen.findByRole('combobox', { name: 'Database views' }),
+    'Second',
+  )
+  await user.click(screen.getByRole('link', { name: 'Login bug' }))
+  await screen.findByRole('dialog', { name: 'Login bug' })
+  expect(screen.getByTestId('location')).toHaveTextContent('/s/field-guide?row=bug&view=two')
+})
+
+it('selects the view of the address, which keeps the row open', async () => {
+  rowSite('center', 200, { secondView: true })
+  await renderRows('/s/field-guide?row=bug&view=two')
+  await screen.findByRole('dialog', { name: 'Login bug' })
+  expect(screen.getByRole('combobox', { name: 'Database views', hidden: true })).toHaveDisplayValue(
+    'Second',
+  )
+})
+
+it('lists the pages inside a row in its dialog, as its page does', async () => {
+  rowSite('center', 200, { subpage: true })
+  await renderRows('/s/field-guide?row=bug')
+  const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+  expect(await within(dialog).findByRole('link', { name: 'Reproduction' })).toHaveAttribute(
+    'href',
+    '/s/field-guide/sub',
+  )
+})
+
+it('fills the page list block of a row in its dialog', async () => {
+  rowSite('center', 200, { subpage: true, childBlock: true })
+  await renderRows('/s/field-guide?row=bug')
+  const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+  const links = await within(dialog).findAllByRole('link', { name: 'Reproduction' })
+  expect(links).toHaveLength(1)
+})
+
+it('opens the row named in the address, for a view that opens rows at the side', async () => {
+  rowSite('side')
+  await renderRows('/s/field-guide?row=bug')
+  const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+  expect(await within(dialog).findByText('Steps to reproduce')).toBeInTheDocument()
+})
+
+it('shows nothing for a row parameter that is no row of the table', async () => {
+  rowSite('center')
+  await renderRows('/s/field-guide?row=other')
+  await screen.findByRole('link', { name: 'Login bug' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('goes to the page of the row when the view opens rows as pages', async () => {
+  rowSite('full')
+  await renderRows('/s/field-guide')
+  await userEvent.click(await screen.findByRole('link', { name: 'Login bug' }))
+  expect(await screen.findByText('Steps to reproduce')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByTestId('location')).toHaveTextContent('/s/field-guide/bug')
+})
+
+it('says a row is not available when the site no longer serves it', async () => {
+  rowSite('center', 404)
+  await renderRows('/s/field-guide?row=bug')
+  const dialog = await screen.findByRole('dialog', { name: 'This row is not available.' })
+  // Nothing of the row stays on screen, not even its title from the page.
+  expect(within(dialog).queryByText('Login bug')).toBeNull()
+  expect(within(dialog).queryByText('Steps to reproduce')).toBeNull()
 })
