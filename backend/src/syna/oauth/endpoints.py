@@ -30,7 +30,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from syna.mcp.server import PATH as MCP_PATH
 from syna.mcp.server import mcp_url
-from syna.oauth import SCOPE, available, canonical_url, issuer
+from syna.oauth import REGISTRATION_MAX_BYTES, SCOPE, available, canonical_url, issuer
 from syna.oauth.provider import CODE_VERIFIER, provider
 from syna.ratelimit import RateLimiter
 
@@ -93,6 +93,15 @@ _registration = RegistrationHandler(
 
 async def register(request: Request) -> Response:
     wait = registrations.hit(request.client.host if request.client else "unknown")
+    # Measured as sent, before anything parses it or drops what it does not know.
+    if wait is None and len(await request.body()) > REGISTRATION_MAX_BYTES:
+        return JSONResponse(
+            {
+                "error": "invalid_client_metadata",
+                "error_description": "The registration is too large",
+            },
+            status_code=400,
+        )
     if wait is not None:
         return JSONResponse(
             {"error": "too_many_requests", "error_description": "Too many registrations"},

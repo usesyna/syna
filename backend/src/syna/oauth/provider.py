@@ -8,7 +8,6 @@ check made when a token is created is made here too.
 
 import base64
 import contextlib
-import json
 import re
 import secrets
 import unicodedata
@@ -47,7 +46,6 @@ from syna.oauth import (
     REDIRECT_URIS_MAX,
     REFRESH_IDLE_LIFETIME,
     REFRESH_REUSE_GRACE,
-    REGISTRATION_MAX_BYTES,
     SCOPE,
     STATE_MAX_LENGTH,
     UNUSED_CLIENT_LIFETIME,
@@ -205,10 +203,8 @@ class SynaProvider:
             mode="json", exclude={"client_id", "client_secret"}, exclude_none=True
         )
         uris = client_info.redirect_uris or []
-        if (
-            len(json.dumps(registration)) > REGISTRATION_MAX_BYTES
-            or len(uris) > REDIRECT_URIS_MAX
-            or any(len(str(uri)) > REDIRECT_URI_MAX_LENGTH for uri in uris)
+        if len(uris) > REDIRECT_URIS_MAX or any(
+            len(str(uri)) > REDIRECT_URI_MAX_LENGTH for uri in uris
         ):
             raise RegistrationError("invalid_client_metadata", "The registration is too large")
         for uri in uris:
@@ -261,6 +257,14 @@ class SynaProvider:
             await session.execute(
                 delete(OAuthAuthorization).where(OAuthAuthorization.expires_at < now)
             )
+            # One request at a time takes a place, per client then per address.
+            for key in (
+                f"oauth-pending-client:{client.client_id}",
+                f"oauth-pending-ip:{source_ip}",
+            ):
+                await session.execute(
+                    select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0)))
+                )
             waiting = select(func.count()).where(OAuthAuthorization.user_id.is_(None))
             for_client = await session.scalar(
                 waiting.where(OAuthAuthorization.client_id == _client_id(client))

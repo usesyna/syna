@@ -1401,3 +1401,27 @@ async def test_the_basic_scheme_is_read_in_any_case(api: Api, world: World, sche
             headers=credentials,
         )
         assert renewed.status_code == 200, renewed.text
+
+
+async def test_waiting_places_are_taken_one_at_a_time(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(oauth_provider, "PENDING_PER_CLIENT", 1)
+    async with http_client() as http:
+        client = await register(http)
+        _, challenge = pkce()
+        answers = await asyncio.gather(
+            *(authorize(http, client["client_id"], challenge) for _ in range(6))
+        )
+    consent = [a for a in answers if "/oauth/consent?" in a.headers["location"]]
+    assert len(consent) == 1
+    assert {authorize_error(a) for a in answers if a not in consent} == {"temporarily_unavailable"}
+
+
+async def test_a_registration_is_measured_as_sent(api: Api, world: World) -> None:
+    async with http_client() as http:
+        padded = await http.post(
+            "/api/v1/oauth/register",
+            json={"redirect_uris": [REDIRECT], "unknown_field": "x" * 17_000},
+        )
+    assert (padded.status_code, padded.json()["error"]) == (400, "invalid_client_metadata")
