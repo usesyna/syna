@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import httpx2
 import pytest
@@ -50,6 +50,7 @@ from .test_guests import invite_guest
 from .test_two_step import enrol
 
 ACCEPT = {"Accept": "application/json, text/event-stream"}
+FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 INITIALIZE = {
     "jsonrpc": "2.0",
     "id": 1,
@@ -1300,3 +1301,55 @@ async def test_an_international_host_gives_the_same_issuer_everywhere(
     denied = await world.editor.client.post(f"/oauth/requests/{denied_id}/deny")
     for answer in (approved, denied):
         assert query(answer.json()["redirect_to"])["iss"] == server["issuer"]
+
+
+@pytest.mark.parametrize(
+    "resources",
+    [
+        [MCP_URL, "https://other.example/mcp"],
+        ["https://other.example/mcp", MCP_URL],
+        ["http://localhost:5180/mcp?tenant=1"],
+        ["http://localhost:99999/mcp"],
+        ["http://user@localhost:5180/mcp"],
+        ["not a url"],
+    ],
+)
+async def test_every_resource_indicator_must_be_the_mcp_server(
+    api: Api, world: World, resources: list[str]
+) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        params = [
+            ("response_type", "code"),
+            ("client_id", client["client_id"]),
+            ("redirect_uri", REDIRECT),
+            ("code_challenge", challenge),
+            ("code_challenge_method", "S256"),
+            *(("resource", value) for value in resources),
+        ]
+        started = await http.get("/api/v1/oauth/authorize", params=params)
+        assert started.headers["location"].endswith("/oauth/error?error=invalid_target")
+
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        form = [
+            ("grant_type", "authorization_code"),
+            ("client_id", client["client_id"]),
+            ("code", code),
+            ("code_verifier", verifier),
+            ("redirect_uri", REDIRECT),
+            *(("resource", value) for value in resources),
+        ]
+        refused = await http.post("/api/v1/oauth/token", content=urlencode(form), headers=FORM)
+        assert (refused.status_code, refused.json()["error"]) == (400, "invalid_target")
+        issued = await exchange(http, client["client_id"], code, verifier)
+        renewal = [
+            ("grant_type", "refresh_token"),
+            ("client_id", client["client_id"]),
+            ("refresh_token", issued.json()["refresh_token"]),
+            *(("resource", value) for value in resources),
+        ]
+        refused = await http.post("/api/v1/oauth/token", content=urlencode(renewal), headers=FORM)
+        assert refused.json()["error"] == "invalid_target"

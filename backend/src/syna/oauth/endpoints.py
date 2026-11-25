@@ -21,6 +21,7 @@ from mcp.server.auth.routes import cors_middleware
 from mcp.server.auth.settings import ClientRegistrationOptions
 from mcp.shared.auth import OAuthMetadata, ProtectedResourceMetadata
 from mcp.shared.inbound import MCP_PROTOCOL_VERSION_HEADER
+from starlette.datastructures import FormData, QueryParams
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
@@ -116,6 +117,15 @@ def _token_error(error: str, description: str) -> Response:
 _tokens = TokenHandler(provider, ClientAuthenticator(provider))
 
 
+def _foreign_resource(params: FormData | QueryParams) -> bool:
+    """RFC 8707: a token is only ever issued for the MCP server of Syna. Every resource
+    indicator a request names must be that one; one Syna cannot read is refused too."""
+    return any(
+        not isinstance(value, str) or canonical_url(value) != mcp_url()
+        for value in params.getlist("resource")
+    )
+
+
 def _basic_client_id(request: Request) -> str | None:
     """The client id of HTTP Basic client authentication (RFC 6749 2.3.1), if any."""
     scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
@@ -152,9 +162,7 @@ async def token(request: Request) -> Response:
     """The SDK's token endpoint, after the checks it leaves to the server."""
     form = await request.form()
     items = [(key, value) for key, value in form.multi_items() if isinstance(value, str)]
-    resource = form.get("resource")
-    # RFC 8707: a token is only ever issued for the MCP server of Syna.
-    if isinstance(resource, str) and canonical_url(resource) != mcp_url():
+    if _foreign_resource(form):
         return _token_error("invalid_target", "The resource must be the MCP server of Syna")
     verifier = form.get("code_verifier")
     if form.get("grant_type") == "authorization_code" and not (
@@ -191,6 +199,9 @@ async def authorize(request: Request) -> Response:
     Anyone can register a client: before the person has chosen to answer it, Syna never
     sends the browser to its callback. A refused request is told on a page of Syna.
     """
+    params = request.query_params if request.method == "GET" else await request.form()
+    if _foreign_resource(params):
+        return _refused("invalid_target")
     response = await _authorization.handle(request)
     location = response.headers.get("location", "")
     if response.status_code == 302 and location.startswith(f"{issuer()}/oauth/consent?"):
@@ -201,6 +212,11 @@ async def authorize(request: Request) -> Response:
     else:
         with contextlib.suppress(ValueError, AttributeError):
             error = json.loads(bytes(response.body))["error"]
+    return _refused(error)
+
+
+def _refused(error: str) -> Response:
+    """A refused request, told on a page of Syna."""
     return RedirectResponse(
         f"{issuer()}/oauth/error?{urlencode({'error': error})}", status_code=302, headers=NO_STORE
     )
