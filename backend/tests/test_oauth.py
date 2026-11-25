@@ -1,27 +1,40 @@
 """OAuth for the MCP server: metadata, registration, consent, tokens, refresh and revocation."""
 
+import base64
+import hashlib
+import secrets
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
 from syna import oauth
 from syna.auth import service as auth_service
+from syna.auth.models import PersonalAccessToken, UserSession
 from syna.auth.principal import principal_of_token, principal_of_user
+from syna.auth.token_usage import flush_token_usage
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.main import create_app
 from syna.mcp.server import endpoint, rate_limit
-from syna.oauth.models import OAuthClient, OAuthGrant
+from syna.oauth import endpoints as oauth_endpoints
+from syna.oauth.models import OAuthAuthorization, OAuthClient, OAuthGrant
+from syna.oauth.provider import connection_name
 from syna.realtime.hub import CLOSE_UNAUTHENTICATED
 from syna.security import OAUTH_REFRESH_PREFIX, hash_token, new_token
 
 from .conftest import Actor, Api, Streams, World
 from .mcp_support import BASE_URL, MCP_URL, connect, http_client, ok
+from .messaging import create_channel
+from .test_guests import invite_guest
+from .test_two_step import enrol
 
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 INITIALIZE = {
@@ -39,6 +52,7 @@ INITIALIZE = {
 @pytest.fixture(autouse=True)
 def _fresh_rate_limit() -> None:
     rate_limit.clear()
+    oauth_endpoints.registrations.clear()
 
 
 async def post_mcp(token: str | None = None, **headers: str):
@@ -207,3 +221,401 @@ async def test_metadata_answers_any_origin(monkeypatch: pytest.MonkeyPatch) -> N
         # The API keeps the origins of the web application.
         refused = await http.options("/api/v1/auth/me", headers=preflight)
         assert refused.status_code == 400
+
+
+# --- The flow ---------------------------------------------------------------
+
+REDIRECT = "https://client.example/callback"
+
+
+def pkce() -> tuple[str, str]:
+    """A code verifier and its S256 challenge."""
+    verifier = secrets.token_urlsafe(48)
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return verifier, base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+async def register(http: httpx2.AsyncClient, **fields) -> dict:
+    response = await http.post(
+        "/api/v1/oauth/register",
+        json={
+            "client_name": "Test client",
+            "redirect_uris": [REDIRECT],
+            "token_endpoint_auth_method": "none",
+            **fields,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def authorize(
+    http: httpx2.AsyncClient,
+    client_id: str,
+    challenge: str | None,
+    *,
+    redirect_uri: str | None = REDIRECT,
+    resource: str | None = MCP_URL,
+    **extra: str,
+) -> httpx2.Response:
+    params = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "state": "the-state",
+        "resource": resource,
+        **extra,
+    }
+    return await http.get(
+        "/api/v1/oauth/authorize", params={k: v for k, v in params.items() if v is not None}
+    )
+
+
+def query(location: str) -> dict[str, str]:
+    return {key: values[0] for key, values in parse_qs(urlsplit(location).query).items()}
+
+
+def request_of(response: httpx2.Response) -> str:
+    assert response.status_code == 302, response.text
+    location = response.headers["location"]
+    assert location.startswith("http://localhost:5180/oauth/consent?")
+    return query(location)["request"]
+
+
+async def exchange(
+    http: httpx2.AsyncClient, client_id: str, code: str, verifier: str, **extra: str
+) -> httpx2.Response:
+    return await http.post(
+        "/api/v1/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "client_id": client_id,
+            "code": code,
+            "code_verifier": verifier,
+            "redirect_uri": REDIRECT,
+            "resource": MCP_URL,
+            **extra,
+        },
+    )
+
+
+async def approve(actor: Actor, request_id: str, **choices) -> httpx2.Response:
+    body = {"workspace_id": None, "read_only": False, "include_conversations": False, **choices}
+    return await actor.client.post(f"/oauth/requests/{request_id}/approve", json=body)
+
+
+async def approved_code(actor: Actor, request_id: str, **choices) -> str:
+    response = await approve(actor, request_id, **choices)
+    assert response.status_code == 200, response.text
+    redirect = response.json()["redirect_to"]
+    assert redirect.startswith(f"{REDIRECT}?")
+    return query(redirect)["code"]
+
+
+@dataclass
+class Grant:
+    client_id: str
+    access: str
+    refresh: str
+    token_id: str
+
+
+async def oauth_flow(actor: Actor, **choices) -> Grant:
+    """Register a client, ask, approve as ``actor`` and exchange the code."""
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        request_id = request_of(await authorize(http, client["client_id"], challenge))
+        code = await approved_code(actor, request_id, **choices)
+        response = await exchange(http, client["client_id"], code, verifier)
+    assert response.status_code == 200, response.text
+    tokens = response.json()
+    listed = (await actor.client.get("/auth/tokens")).json()
+    return Grant(
+        client["client_id"], tokens["access_token"], tokens["refresh_token"], listed[0]["id"]
+    )
+
+
+async def test_a_client_connects_with_the_choices_of_the_consent_page(
+    api: Api, world: World
+) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        assert "client_secret" not in client
+        verifier, challenge = pkce()
+        request_id = request_of(await authorize(http, client["client_id"], challenge))
+
+        shown = await world.editor.client.get(f"/oauth/requests/{request_id}")
+        assert shown.status_code == 200
+        assert shown.json() | {"expires_at": None} == {
+            "client_name": "Test client",
+            "client_uri": None,
+            "redirect_uri": REDIRECT,
+            "redirect_host": "client.example",
+            "expires_at": None,
+        }
+        response = await approve(
+            world.editor,
+            request_id,
+            workspace_id=world.acme,
+            read_only=True,
+            include_conversations=True,
+        )
+        assert response.status_code == 200, response.text
+        returned = query(response.json()["redirect_to"])
+        assert set(returned) == {"code", "state", "iss"}
+        assert (returned["state"], returned["iss"]) == ("the-state", "http://localhost:5180")
+        # Answered: the request is gone.
+        again = await approve(world.editor, request_id)
+        assert again.status_code == 404
+        assert again.json()["code"] == "oauth.request_not_found"
+
+        tokens = await exchange(http, client["client_id"], returned["code"], verifier)
+        assert tokens.status_code == 200, tokens.text
+        body = tokens.json()
+        assert body["access_token"].startswith("syna_oat_")
+        assert body["refresh_token"].startswith("syna_ort_")
+        assert (body["token_type"], body["expires_in"], body["scope"]) == ("Bearer", 3600, "mcp")
+        assert tokens.headers["cache-control"] == "no-store"
+
+        replayed = await exchange(http, client["client_id"], returned["code"], verifier)
+        assert replayed.status_code == 400
+        assert replayed.json()["error"] == "invalid_grant"
+
+    [listed] = (await world.editor.client.get("/auth/tokens")).json()
+    assert listed["name"] == "Test client (client.example)"
+    assert (listed["workspace_id"], listed["read_only"], listed["include_conversations"]) == (
+        world.acme,
+        True,
+        True,
+    )
+    assert (listed["project_ids"], listed["max_level_rank"], listed["suffix"]) == (None, None, None)
+    expires = datetime.fromisoformat(listed["expires_at"])
+    assert timedelta(days=29) < expires - datetime.now(UTC) <= timedelta(days=30)
+    created = await api.audit(world.owner, world.acme, action="token.create")
+    assert created[0]["metadata"]["oauth"] is True
+
+    async with connect(body["access_token"]) as mcp:
+        names = {tool.name for tool in (await mcp.list_tools()).tools}
+    assert "create_note" not in names
+    assert "list_conversations" in names
+
+
+async def test_what_a_grant_writes_is_audited_and_counted(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    grant = await oauth_flow(world.editor)
+    async with connect(grant.access) as mcp:
+        names = {tool.name for tool in (await mcp.list_tools()).tools}
+        assert "create_note" in names
+        assert "list_conversations" not in names
+        await ok(mcp, "create_note", project_id=world.general, text="From a client")
+    [event] = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert event["actor"]["token_id"] == grant.token_id
+    assert event["metadata"]["client_name"]
+    await flush_token_usage()
+    pat = await db.get(PersonalAccessToken, uuid.UUID(grant.token_id))
+    assert pat.mcp_calls == 1
+    assert pat.last_used_at is not None
+
+
+async def test_a_confidential_client_authenticates_at_the_token_endpoint(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    async with http_client() as http:
+        client = await register(http, token_endpoint_auth_method="client_secret_post")
+        secret = client["client_secret"]
+        stored = await db.get(OAuthClient, uuid.UUID(client["client_id"]))
+        assert stored.client_secret
+        assert secret not in stored.client_secret
+        assert "client_secret" not in stored.registration
+
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        without = await exchange(http, client["client_id"], code, verifier)
+        assert (without.status_code, without.json()["error"]) == (401, "invalid_client")
+        wrong = await exchange(http, client["client_id"], code, verifier, client_secret="nope")
+        assert wrong.status_code == 401
+        right = await exchange(http, client["client_id"], code, verifier, client_secret=secret)
+        assert right.status_code == 200, right.text
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "javascript:alert(1)",
+        "data:text/html,hi",
+        "file:///etc/passwd",
+        "http://client.example/callback",
+        "https://client.example/callback#fragment",
+    ],
+)
+async def test_unsafe_redirects_are_refused(uri: str) -> None:
+    async with http_client() as http:
+        response = await http.post(
+            "/api/v1/oauth/register", json={"client_name": "Bad", "redirect_uris": [uri]}
+        )
+    assert response.status_code == 400
+    assert response.json()["error"] in {"invalid_redirect_uri", "invalid_client_metadata"}
+
+
+async def test_loopback_and_app_redirects_are_accepted() -> None:
+    async with http_client() as http:
+        for uri in ("http://localhost:3334/cb", "http://127.0.0.1/cb", "cursor://syna/cb"):
+            await register(http, redirect_uris=[uri])
+
+
+async def test_registrations_are_limited_per_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(oauth_endpoints.registrations, "limit", 2)
+    async with http_client() as http:
+        await register(http)
+        await register(http)
+        refused = await http.post("/api/v1/oauth/register", json={"redirect_uris": [REDIRECT]})
+    assert refused.status_code == 429
+    assert int(refused.headers["retry-after"]) >= 1
+
+
+async def test_clients_never_used_are_forgotten(db: AsyncSession) -> None:
+    async with http_client() as http:
+        old = await register(http)
+        await db.execute(
+            update(OAuthClient).values(created_at=datetime.now(UTC) - timedelta(days=31))
+        )
+        await db.commit()
+        fresh = await register(http)
+    ids = {str(id) for id in await db.scalars(select(OAuthClient.id))}
+    assert ids == {fresh["client_id"]}
+    assert old["client_id"] not in ids
+
+
+async def test_the_token_and_registration_endpoints_answer_any_origin() -> None:
+    preflight = {"Origin": "https://client.example", "Access-Control-Request-Method": "POST"}
+    async with http_client() as http:
+        for path in ("/api/v1/oauth/token", "/api/v1/oauth/register"):
+            allowed = await http.options(path, headers=preflight)
+            assert allowed.status_code == 200
+            assert allowed.headers["access-control-allow-origin"] == "*"
+
+
+async def test_bad_authorization_requests(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        client_id = client["client_id"]
+        _, challenge = pkce()
+
+        unknown = await authorize(http, str(uuid.uuid4()), challenge)
+        assert (unknown.status_code, unknown.json()["error"]) == (400, "invalid_request")
+        elsewhere = await authorize(
+            http, client_id, challenge, redirect_uri="https://evil.example/"
+        )
+        assert (elsewhere.status_code, elsewhere.json()["error"]) == (400, "invalid_request")
+
+        def refused(response: httpx2.Response) -> str:
+            assert response.status_code == 302
+            location = response.headers["location"]
+            assert location.startswith(f"{REDIRECT}?")
+            assert query(location)["state"] == "the-state"
+            return query(location)["error"]
+
+        assert refused(await authorize(http, client_id, None)) == "invalid_request"
+        plain = await authorize(http, client_id, challenge, code_challenge_method="plain")
+        assert refused(plain) == "invalid_request"
+        other = await authorize(http, client_id, challenge, resource="https://other.example/mcp")
+        assert refused(other) == "invalid_target"
+
+        await world.owner.client.patch("/instance/settings", json={"mcp_enabled": False})
+        assert refused(await authorize(http, client_id, challenge)) == "temporarily_unavailable"
+
+
+async def test_consent_needs_a_member_signed_in_in_the_browser(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        _, challenge = pkce()
+        request_id = request_of(await authorize(http, client["client_id"], challenge))
+
+    token_client, _ = await api.token(world.editor)
+    with_token = await token_client.get(f"/oauth/requests/{request_id}")
+    assert (with_token.status_code, with_token.json()["code"]) == (403, "auth.session_required")
+    assert (await api.client().get(f"/oauth/requests/{request_id}")).status_code == 401
+
+    channel = await create_channel(world.editor, world.general, "partners")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    as_guest = await approve(guest, request_id)
+    assert (as_guest.status_code, as_guest.json()["code"]) == (403, "permission.guest_not_allowed")
+
+    unreachable = await approve(world.outsider, request_id, workspace_id=world.acme)
+    assert unreachable.status_code == 404
+
+    secret, _ = await enrol(world.editor)
+    await db.execute(
+        update(UserSession).values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    late = await approve(world.editor, request_id)
+    assert (late.status_code, late.json()["code"]) == (403, "auth.two_step_confirmation_required")
+    assert secret
+
+    missing = await world.editor.client.get(f"/oauth/requests/{uuid.uuid4()}")
+    assert (missing.status_code, missing.json()["code"]) == (404, "oauth.request_not_found")
+
+
+async def test_denying_sends_the_client_back_with_an_error(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        _, challenge = pkce()
+        request_id = request_of(await authorize(http, client["client_id"], challenge))
+    denied = await world.editor.client.post(f"/oauth/requests/{request_id}/deny")
+    assert denied.status_code == 200
+    assert query(denied.json()["redirect_to"]) == {
+        "error": "access_denied",
+        "state": "the-state",
+        "iss": "http://localhost:5180",
+    }
+    assert (await world.editor.client.get(f"/oauth/requests/{request_id}")).status_code == 404
+    assert (await world.editor.client.get("/auth/tokens")).json() == []
+
+
+async def test_codes_are_bound_to_their_verifier_redirect_and_time(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    async with http_client() as http:
+        client = await register(http, redirect_uris=[REDIRECT, "https://client.example/other"])
+        client_id = client["client_id"]
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client_id, challenge))
+        )
+
+        wrong_verifier = await exchange(http, client_id, code, pkce()[0])
+        assert wrong_verifier.json()["error"] == "invalid_grant"
+        wrong_redirect = await exchange(
+            http, client_id, code, verifier, redirect_uri="https://client.example/other"
+        )
+        assert wrong_redirect.status_code == 400
+        other = await register(http)
+        foreign = await exchange(http, other["client_id"], code, verifier)
+        assert foreign.json()["error"] == "invalid_grant"
+
+        await db.execute(
+            update(OAuthAuthorization).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        await db.commit()
+        expired = await exchange(http, client_id, code, verifier)
+        assert expired.json()["error"] == "invalid_grant"
+    assert (await world.editor.client.get("/auth/tokens")).json() == []
+
+
+async def test_the_connection_name_carries_the_redirect_host() -> None:
+    assert connection_name({"client_name": "ChatGPT"}, "https://chatgpt.com/cb") == (
+        "ChatGPT (chatgpt.com)"
+    )
+    assert connection_name({}, "cursor://syna/cb") == "MCP client (syna)"
+    long = connection_name({"client_name": "x" * 300 + "\n‮"}, "https://a.example/cb")
+    assert len(long) == 120
+    assert long.endswith("x (a.example)")

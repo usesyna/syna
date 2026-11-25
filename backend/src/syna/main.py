@@ -127,7 +127,12 @@ def create_app() -> FastAPI:
         )
     errors.install(app)
     app.add_middleware(
-        CrossSiteMiddleware, exempt_prefixes=(f"{API_PREFIX}/public/", f"{API_PREFIX}/hooks/")
+        CrossSiteMiddleware,
+        exempt_prefixes=(
+            f"{API_PREFIX}/public/",
+            f"{API_PREFIX}/hooks/",
+            *oauth_endpoints.NO_SESSION_PATHS,
+        ),
     )
     # The body limit runs before middleware that may read the request body.
     app.add_middleware(BodySizeLimitMiddleware, route_limits=BODY_LIMITS)
