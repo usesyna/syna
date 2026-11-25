@@ -57,7 +57,12 @@ from sqlalchemy.orm import Mapper, ORMExecuteState, Session, UOWTransaction
 from syna import permissions
 from syna.audiences.models import AudienceMember
 from syna.auth.models import User
-from syna.auth.principal import Principal, principal_of_session, principal_of_token
+from syna.auth.principal import (
+    Principal,
+    oauth_access_holds,
+    principal_of_session,
+    principal_of_token,
+)
 from syna.auth.token_locks import lock_token_owner_for_call
 from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
 
@@ -134,6 +139,9 @@ async def _credential_holds(
         assert principal.session_id is not None
         current = await principal_of_session(session, principal.session_id, lock=lock)
     if current is None:
+        return False
+    # Under the token's lock: a refresh that replaced the access token waits or is seen.
+    if not await oauth_access_holds(session, principal):
         return False
     if current.workspace_id is None and principal.workspace_id is not None:
         # Narrowed to one workspace after it was resolved: compare the credential as it was

@@ -37,7 +37,7 @@ guests; one on neither serves members only.
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
@@ -94,6 +94,9 @@ class Principal:
     is_bot: bool = False
     # A read-only Claude Code binding cannot send instance-level feedback.
     strict_read_only: bool = False
+    # The OAuth access token a call was admitted with (its hash): the call lasts only as long
+    # as that very token (:func:`oauth_access_holds`). Not part of what the credential allows.
+    oauth_access_hash: str | None = field(default=None, compare=False)
 
 
 # --- Callers limited to a list of routes --------------------------------------------------
@@ -358,7 +361,27 @@ async def principal_from_mcp_token(
         return None
     pat, two_step_verified, kind, claude_code = row
     record_token_use(pat.id, token_hash)
-    return _token_principal(pat, two_step_verified, kind, claude_code)
+    return replace(
+        _token_principal(pat, two_step_verified, kind, claude_code), oauth_access_hash=token_hash
+    )
+
+
+async def oauth_access_holds(session: AsyncSession, principal: Principal) -> bool:
+    """For a call admitted with an OAuth access token: whether that token is still the one of
+    its grant and has not expired, by the clock now. Scheduled work answers to the grant
+    instead (:func:`principal_of_token`)."""
+    if principal.oauth_access_hash is None:
+        return True
+    current = await session.scalar(
+        select(OAuthGrant.id)
+        .join(PersonalAccessToken, PersonalAccessToken.id == OAuthGrant.token_id)
+        .where(
+            PersonalAccessToken.id == principal.token_id,
+            PersonalAccessToken.token_hash == principal.oauth_access_hash,
+            OAuthGrant.access_expires_at > func.clock_timestamp(),
+        )
+    )
+    return current is not None
 
 
 def _token_principal(
@@ -411,7 +434,9 @@ async def still_valid(session: AsyncSession, principal: Principal) -> bool:
         )
     else:
         stmt = select(User.id).where(User.id == principal.user_id)
-    return await session.scalar(stmt.where(User.is_active)) is not None
+    if await session.scalar(stmt.where(User.is_active)) is None:
+        return False
+    return await oauth_access_holds(session, principal)
 
 
 @declares(401, writes=(403,))

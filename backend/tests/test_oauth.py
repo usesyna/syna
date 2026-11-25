@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import dataclasses
 import hashlib
 import secrets
 import uuid
@@ -24,7 +25,9 @@ from syna.auth.token_usage import flush_token_usage
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.main import create_app
+from syna.mcp import tools as mcp_tools
 from syna.mcp.server import endpoint, rate_limit
+from syna.memory.models import MemoryItem
 from syna.oauth import endpoints as oauth_endpoints
 from syna.oauth import provider as oauth_provider
 from syna.oauth.models import (
@@ -38,7 +41,7 @@ from syna.realtime.hub import CLOSE_UNAUTHENTICATED
 from syna.security import OAUTH_REFRESH_PREFIX, hash_token, new_token
 
 from .conftest import Actor, Api, Streams, World
-from .mcp_support import BASE_URL, MCP_URL, connect, http_client, ok
+from .mcp_support import BASE_URL, MCP_URL, call, connect, http_client, ok
 from .messaging import create_channel
 from .migration_support import run_migration
 from .test_guests import invite_guest
@@ -1036,3 +1039,40 @@ async def test_downgrading_oauth_removes_its_tokens_and_keeps_the_others(
     assert (
         await api.client(headers={"Authorization": f"Bearer {created['token']}"}).get("/auth/me")
     ).status_code == 200
+
+
+# --- Calls in flight ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("list_pages", {}),
+        ("create_note", {"text": "Late note"}),
+    ],
+)
+async def test_a_call_ends_with_the_access_token_it_was_admitted_with(
+    api: Api,
+    world: World,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict,
+) -> None:
+    """A refresh waits for the calls holding the token; its expiry by the clock does not."""
+    grant = await oauth_flow(world.editor)
+    spec = mcp_tools.TOOLS[tool]
+
+    async def then_gone(call, args):
+        outcome = await spec.handler(call, args)
+        await expire_access(uuid.UUID(grant.token_id))
+        return outcome
+
+    monkeypatch.setitem(mcp_tools.TOOLS, tool, dataclasses.replace(spec, handler=then_gone))
+    async with connect(grant.access) as client:
+        await client.list_tools()
+        late = await call(client, tool, project_id=world.general, **arguments)
+    assert late.error["code"] == "auth.token_revoked"
+    assert await db.scalar(select(func.count()).select_from(MemoryItem)) == 0
+    # The grant itself lives on, for work it scheduled and for its next refresh.
+    assert await principal_of_token(db, uuid.UUID(grant.token_id)) is not None
