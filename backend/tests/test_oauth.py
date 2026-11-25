@@ -1278,3 +1278,25 @@ def test_the_consent_review_says_exactly_what_the_tools_allow(
     ]
     assert set(row["can"]) == can
     assert set(row["cannot"]) == cannot
+
+
+async def test_an_international_host_gives_the_same_issuer_everywhere(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://Bücher.Example/")
+    async with http_client() as http:
+        server = (await http.get("/.well-known/oauth-authorization-server")).json()
+        resource = (await http.get("/.well-known/oauth-protected-resource/mcp")).json()
+        client = await register(http)
+        approved_id = request_of_location(
+            await authorize(http, client["client_id"], pkce()[1], resource=resource["resource"])
+        )
+        denied_id = request_of_location(
+            await authorize(http, client["client_id"], pkce()[1], resource=resource["resource"])
+        )
+    assert server["issuer"] == "https://xn--bcher-kva.example"
+    assert resource["resource"] == "https://xn--bcher-kva.example/mcp"
+    approved = await approve(world.editor, approved_id)
+    denied = await world.editor.client.post(f"/oauth/requests/{denied_id}/deny")
+    for answer in (approved, denied):
+        assert query(answer.json()["redirect_to"])["iss"] == server["issuer"]

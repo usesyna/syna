@@ -31,6 +31,8 @@ Events: ``token.create`` (with ``oauth``) and ``token.revoke`` of the token.
 from datetime import timedelta
 from urllib.parse import urlsplit
 
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, ValidationError
+
 from syna.config import get_settings
 
 ACCESS_TOKEN_LIFETIME = timedelta(hours=1)
@@ -53,33 +55,40 @@ STATE_MAX_LENGTH = 1024
 REDIRECT_URIS_MAX = 10
 REDIRECT_URI_MAX_LENGTH = 2000
 REGISTRATION_MAX_BYTES = 16 * 1024
-_DEFAULT_PORTS = {"http": 80, "https": 443}
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
-def canonical_url(url: str) -> str:
-    """A URL as Syna compares it: scheme and host in lower case, no default port, no
-    trailing slash, no query or fragment."""
-    parts = urlsplit(url.strip())
-    scheme = parts.scheme.lower()
-    host = (parts.hostname or "").lower()
-    if ":" in host:
-        host = f"[{host}]"
+class _Url(BaseModel):
+    # The form the SDK serialises the URLs of discovery in: an empty path stays empty.
+    model_config = ConfigDict(url_preserve_empty_path=True)
+
+    url: AnyHttpUrl
+
+
+def canonical_url(url: str) -> str | None:
+    """A URL as discovery serialises it, so that every comparison and every redirect agrees
+    with it: scheme and host in lower case, an international host in its ASCII form, no
+    default port, no trailing slash. None when it is not an http(s) URL with a host, or has
+    credentials, a query or a fragment."""
     try:
-        port = parts.port
-    except ValueError:
-        port = None
-    netloc = host if port in (None, _DEFAULT_PORTS.get(scheme)) else f"{host}:{port}"
-    return f"{scheme}://{netloc}{parts.path.rstrip('/')}"
+        parsed = _Url(url=url.strip()).url
+    except ValidationError:
+        return None
+    if parsed.username or parsed.password or parsed.query is not None or parsed.fragment:
+        return None
+    return str(parsed).rstrip("/")
 
 
 def issuer() -> str:
     """The issuer, in discovery and in every redirect: the canonical public URL."""
-    return canonical_url(get_settings().public_base_url)
+    public = get_settings().public_base_url
+    return canonical_url(public) or public.rstrip("/")
 
 
 def available() -> bool:
     """OAuth carries credentials: only over https, or plain http to this machine."""
+    if canonical_url(get_settings().public_base_url) is None:
+        return False
     parts = urlsplit(issuer())
     return parts.scheme == "https" or (
         parts.scheme == "http" and (parts.hostname or "") in LOOPBACK_HOSTS
