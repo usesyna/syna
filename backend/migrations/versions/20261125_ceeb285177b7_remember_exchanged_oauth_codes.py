@@ -28,6 +28,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Without the mark, a code already exchanged would read as one still to exchange.
+    op.execute("DELETE FROM oauth_authorizations WHERE token_id IS NOT NULL")
     op.drop_constraint(
         op.f("fk_oauth_authorizations_token_id_personal_access_tokens"),
         "oauth_authorizations",

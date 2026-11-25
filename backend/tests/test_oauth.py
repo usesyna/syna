@@ -1515,3 +1515,27 @@ async def test_migrating_oauth_down_and_up_keeps_connections(
     await rotated_ago(third, 61)
     assert (await refresh(third)).json()["error"] == "invalid_grant"
     assert (await post_mcp(fourth.access)).status_code == 401
+
+
+async def test_downgrading_forgets_codes_already_exchanged(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        assert (await exchange(http, client["client_id"], code, verifier)).status_code == 200
+    try:
+        for revision in LATER_REVISIONS[:2]:
+            await run_migration(revision, downgrade=True)
+        left = await db.scalar(
+            text("SELECT count(*) FROM oauth_authorizations WHERE code_hash = :code"),
+            {"code": hash_token(code)},
+        )
+        await db.commit()
+        assert left == 0
+    finally:
+        for revision in reversed(LATER_REVISIONS[:2]):
+            await run_migration(revision)
