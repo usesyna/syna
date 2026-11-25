@@ -619,3 +619,120 @@ async def test_the_connection_name_carries_the_redirect_host() -> None:
     long = connection_name({"client_name": "x" * 300 + "\n‮"}, "https://a.example/cb")
     assert len(long) == 120
     assert long.endswith("x (a.example)")
+
+
+# --- Refresh and revocation -------------------------------------------------
+
+
+async def refresh(grant: Grant, token: str | None = None, **extra: str) -> httpx2.Response:
+    async with http_client() as http:
+        return await http.post(
+            "/api/v1/oauth/token",
+            data={
+                "grant_type": "refresh_token",
+                "client_id": grant.client_id,
+                "refresh_token": token or grant.refresh,
+                **extra,
+            },
+        )
+
+
+async def refreshed(grant: Grant) -> Grant:
+    response = await refresh(grant)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["expires_in"], body["scope"]) == (3600, "mcp")
+    return Grant(grant.client_id, body["access_token"], body["refresh_token"], grant.token_id)
+
+
+async def rotated_ago(grant: Grant, seconds: int) -> None:
+    async with SessionLocal() as session:
+        await session.execute(
+            update(OAuthGrant)
+            .where(OAuthGrant.token_id == uuid.UUID(grant.token_id))
+            .values(rotated_at=datetime.now(UTC) - timedelta(seconds=seconds))
+        )
+        await session.commit()
+
+
+async def test_a_refresh_rotates_both_tokens(api: Api, world: World) -> None:
+    first = await oauth_flow(world.editor)
+    second = await refreshed(first)
+    assert {second.access, second.refresh}.isdisjoint({first.access, first.refresh})
+    assert (await post_mcp(first.access)).status_code == 401
+    assert (await post_mcp(second.access)).status_code == 200
+
+    # A retry of the same refresh (a lost response) is refused, and the grant lives on.
+    retried = await refresh(first)
+    assert (retried.status_code, retried.json()["error"]) == (400, "invalid_grant")
+    assert (await post_mcp(second.access)).status_code == 200
+    third = await refreshed(second)
+    assert (await post_mcp(third.access)).status_code == 200
+    [listed] = (await world.editor.client.get("/auth/tokens")).json()
+    assert listed["id"] == first.token_id
+
+    other = await oauth_flow(world.editor)
+    assert (await refresh(other, third.refresh)).json()["error"] == "invalid_grant"
+
+
+async def test_a_late_reuse_of_a_refresh_token_revokes_the_grant(api: Api, world: World) -> None:
+    first = await oauth_flow(world.editor, workspace_id=world.acme)
+    second = await refreshed(first)
+    await rotated_ago(second, 61)
+
+    reused = await refresh(first)
+    assert (reused.status_code, reused.json()["error"]) == (400, "invalid_grant")
+    assert (await world.editor.client.get("/auth/tokens")).json() == []
+    assert (await post_mcp(second.access)).status_code == 401
+    assert (await refresh(second)).json()["error"] == "invalid_grant"
+    [revoked] = await api.audit(world.owner, world.acme, action="token.revoke")
+    assert revoked["target_id"] == first.token_id
+    assert revoked["metadata"]["name"] == "Test client (client.example)"
+
+
+async def test_a_grant_ends_after_thirty_days_without_a_refresh(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    grant = await oauth_flow(world.editor)
+    token_id = uuid.UUID(grant.token_id)
+    await db.execute(
+        update(PersonalAccessToken)
+        .where(PersonalAccessToken.id == token_id)
+        .values(expires_at=datetime.now(UTC) + timedelta(days=1))
+    )
+    await db.commit()
+    # Every refresh pushes the end forward.
+    grant = await refreshed(grant)
+    [listed] = (await world.editor.client.get("/auth/tokens")).json()
+    left = datetime.fromisoformat(listed["expires_at"]) - datetime.now(UTC)
+    assert timedelta(days=29) < left <= timedelta(days=30)
+
+    await db.execute(
+        update(PersonalAccessToken)
+        .where(PersonalAccessToken.id == token_id)
+        .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    await db.commit()
+    assert (await refresh(grant)).json()["error"] == "invalid_grant"
+    assert (await post_mcp(grant.access)).status_code == 401
+    # Listed as expired, like a personal access token.
+    [listed] = (await world.editor.client.get("/auth/tokens")).json()
+    assert datetime.fromisoformat(listed["expires_at"]) < datetime.now(UTC)
+
+
+@pytest.mark.parametrize("how", ["revoked", "removed", "deactivated"])
+async def test_revoking_ends_the_access_and_the_refresh(api: Api, world: World, how: str) -> None:
+    grant = await oauth_flow(world.editor, workspace_id=world.acme)
+    if how == "revoked":
+        response = await world.editor.client.delete(f"/auth/tokens/{grant.token_id}")
+    elif how == "removed":
+        response = await world.owner.client.delete(
+            f"/workspaces/{world.acme}/members/{world.editor.id}"
+        )
+    else:
+        response = await world.owner.client.patch(
+            f"/instance/users/{world.editor.id}", json={"is_active": False}
+        )
+    assert response.status_code in (200, 204), response.text
+    assert (await post_mcp(grant.access)).status_code == 401
+    assert (await refresh(grant)).json()["error"] == "invalid_grant"

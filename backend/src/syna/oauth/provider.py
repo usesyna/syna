@@ -26,7 +26,9 @@ from sqlalchemy import delete, func, select, update
 
 from syna import crypto, events
 from syna.auth import service as auth_service
-from syna.auth.principal import principal_of_user
+from syna.auth.models import PersonalAccessToken
+from syna.auth.principal import principal_of_token, principal_of_user
+from syna.auth.token_locks import lock_tokens_for_change
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -36,11 +38,12 @@ from syna.oauth import (
     ACCESS_TOKEN_LIFETIME,
     PENDING_REQUEST_LIFETIME,
     REFRESH_IDLE_LIFETIME,
+    REFRESH_REUSE_GRACE,
     SCOPE,
     UNUSED_CLIENT_LIFETIME,
 )
 from syna.oauth.models import OAuthAuthorization, OAuthClient, OAuthGrant
-from syna.security import OAUTH_REFRESH_PREFIX, hash_token, new_token
+from syna.security import OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, hash_token, new_token
 
 # Schemes a redirect must never use, whatever the client says.
 _DANGEROUS_SCHEMES = {"javascript", "data", "file", "vbscript", "blob", "about"}
@@ -270,12 +273,95 @@ class SynaProvider:
     async def load_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: str
     ) -> RefreshToken | None:
+        """The current refresh token of a grant. One already rotated is refused; past the
+        grace of a lost response, it was likely copied and the grant is revoked."""
+        presented = hash_token(refresh_token)
+        async with SessionLocal() as session:
+            current = (
+                await session.execute(
+                    select(OAuthGrant, PersonalAccessToken.expires_at)
+                    .join(PersonalAccessToken, PersonalAccessToken.id == OAuthGrant.token_id)
+                    .where(
+                        OAuthGrant.refresh_hash == presented,
+                        OAuthGrant.client_id == _client_id(client),
+                    )
+                )
+            ).one_or_none()
+            if current is not None:
+                grant, expires_at = current
+                return RefreshToken(
+                    token=refresh_token,
+                    client_id=client.client_id,
+                    scopes=grant.scopes,
+                    expires_at=int(expires_at.timestamp()) if expires_at else None,
+                    resource=grant.resource,
+                )
+            reused = (
+                await session.execute(
+                    select(OAuthGrant.token_id, OAuthGrant.rotated_at, PersonalAccessToken.user_id)
+                    .join(PersonalAccessToken, PersonalAccessToken.id == OAuthGrant.token_id)
+                    .where(OAuthGrant.previous_refresh_hash == presented)
+                )
+            ).one_or_none()
+            if reused is None or (
+                reused.rotated_at is not None
+                and datetime.now(UTC) - reused.rotated_at <= REFRESH_REUSE_GRACE
+            ):
+                return None
+            events.set_actor(reused.user_id, None)
+            try:
+                await auth_service.delete_access_token(session, reused.user_id, reused.token_id)
+            except ApiError:
+                return None
+            await session.commit()
         return None
 
     async def exchange_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: RefreshToken, scopes: list[str]
     ) -> OAuthToken:
-        raise TokenError("invalid_grant", "refresh token does not exist")
+        """Rotate: a new access token on the token row, a new refresh token, and a grant that
+        lives on for as long again."""
+        presented = hash_token(refresh_token.token)
+        async with SessionLocal() as session:
+            token_id = await session.scalar(
+                select(OAuthGrant.token_id).where(
+                    OAuthGrant.refresh_hash == presented,
+                    OAuthGrant.client_id == _client_id(client),
+                )
+            )
+            pat = None
+            if token_id is not None:
+                pat = (
+                    await lock_tokens_for_change(
+                        session,
+                        select(PersonalAccessToken).where(PersonalAccessToken.id == token_id),
+                    )
+                ).one_or_none()
+            # A concurrent refresh with the same token rotated it first.
+            grant = await session.scalar(
+                select(OAuthGrant)
+                .where(OAuthGrant.token_id == token_id, OAuthGrant.refresh_hash == presented)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if pat is None or grant is None or await principal_of_token(session, pat.id) is None:
+                raise TokenError("invalid_grant", "refresh token does not exist")
+            access = new_token(OAUTH_ACCESS_PREFIX)
+            refresh = new_token(OAUTH_REFRESH_PREFIX)
+            now = datetime.now(UTC)
+            pat.token_hash = hash_token(access)
+            pat.expires_at = now + REFRESH_IDLE_LIFETIME
+            grant.previous_refresh_hash = grant.refresh_hash
+            grant.refresh_hash = hash_token(refresh)
+            grant.rotated_at = now
+            grant.access_expires_at = now + ACCESS_TOKEN_LIFETIME
+            await session.execute(
+                update(OAuthClient)
+                .where(OAuthClient.id == grant.client_id)
+                .values(last_used_at=now)
+            )
+            await session.commit()
+        return _tokens(access, refresh)
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         """Unused: the MCP server resolves its tokens itself (``syna.auth.principal``)."""
