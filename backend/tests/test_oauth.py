@@ -1371,3 +1371,27 @@ async def test_a_single_callback_client_may_name_it_nowhere(api: Api, world: Wor
             },
         )
     assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("scheme", ["basic", "BASIC"])
+async def test_the_basic_scheme_is_read_in_any_case(api: Api, world: World, scheme: str) -> None:
+    async with http_client() as http:
+        client = await register(http, token_endpoint_auth_method="client_secret_basic")
+        credentials = basic(client["client_id"], client["client_secret"])
+        credentials["Authorization"] = credentials["Authorization"].replace("Basic", scheme, 1)
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        issued = await http.post(
+            "/api/v1/oauth/token",
+            data={"grant_type": "authorization_code", "code": code, "code_verifier": verifier},
+            headers=credentials,
+        )
+        assert issued.status_code == 200, issued.text
+        renewed = await http.post(
+            "/api/v1/oauth/token",
+            data={"grant_type": "refresh_token", "refresh_token": issued.json()["refresh_token"]},
+            headers=credentials,
+        )
+        assert renewed.status_code == 200, renewed.text

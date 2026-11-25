@@ -149,12 +149,17 @@ def _with_form(request: Request, items: list[tuple[str, str]]) -> Request:
     headers = [
         (name, value)
         for name, value in request.scope["headers"]
-        if name not in (b"content-type", b"content-length")
+        if name not in (b"content-type", b"content-length", b"authorization")
     ]
     headers += [
         (b"content-type", b"application/x-www-form-urlencoded"),
         (b"content-length", str(len(body)).encode()),
     ]
+    scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
+    if scheme:
+        # The scheme is case-insensitive (RFC 7235); the handler only reads "Basic".
+        name = "Basic" if scheme.lower() == "basic" else scheme
+        headers.append((b"authorization", f"{name} {credentials.strip()}".encode("latin-1")))
     return Request({**request.scope, "headers": headers}, receive)
 
 
@@ -186,6 +191,8 @@ async def token(request: Request) -> Response:
     basic_client_id = _basic_client_id(request)
     if "client_id" not in form and basic_client_id is not None:
         items.append(("client_id", basic_client_id))
+        changed = True
+    if basic_client_id is not None and not request.headers["authorization"].startswith("Basic "):
         changed = True
     return await _tokens.handle(_with_form(request, items) if changed else request)
 
