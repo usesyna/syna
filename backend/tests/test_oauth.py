@@ -181,7 +181,7 @@ async def test_the_mcp_server_points_to_its_metadata(api: Api, world: World) -> 
     challenge = refused.headers["www-authenticate"]
     assert challenge == (
         'Bearer realm="syna", resource_metadata="'
-        'http://localhost:5180/.well-known/oauth-protected-resource/mcp"'
+        'http://localhost:5180/.well-known/oauth-protected-resource/mcp", scope="mcp"'
     )
     async with http_client() as http:
         for path in (

@@ -130,7 +130,8 @@ ACCEPT = {"Accept": "application/json, text/event-stream"}
 # Where an OAuth client learns how to get a token (RFC 9728).
 CHALLENGE = (
     'Bearer realm="syna", '
-    'resource_metadata="http://localhost:5180/.well-known/oauth-protected-resource/mcp"'
+    'resource_metadata="http://localhost:5180/.well-known/oauth-protected-resource/mcp", '
+    'scope="mcp"'
 )
 
 

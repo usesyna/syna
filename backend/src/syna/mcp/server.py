@@ -324,13 +324,13 @@ def _refusal(
 
 
 def _challenge(error: str | None = None) -> dict[str, str]:
-    """The challenge of a 401: where an OAuth client learns how to get a token (RFC 9728),
-    when the instance offers OAuth."""
+    """The challenge of a 401: where an OAuth client learns how to get a token (RFC 9728)
+    and which scope to ask for, when the instance offers OAuth."""
     from syna.oauth.endpoints import resource_metadata_url
 
     value = 'Bearer realm="syna"'
     if oauth.available():
-        value += f', resource_metadata="{resource_metadata_url()}"'
+        value += f', resource_metadata="{resource_metadata_url()}", scope="{oauth.SCOPE}"'
     if error:
         value += f', error="{error}"'
     return {"WWW-Authenticate": value}
