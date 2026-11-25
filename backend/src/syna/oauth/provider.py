@@ -6,6 +6,7 @@ the value of an ordinary personal access token (``syna.auth.service``), so every
 check made when a token is created is made here too.
 """
 
+import base64
 import contextlib
 import json
 import re
@@ -62,6 +63,17 @@ from syna.oauth.models import (
 from syna.security import OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, hash_token, new_token
 
 _S256_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def _s256_challenge(value: str) -> bool:
+    """RFC 7636 4.2: a SHA-256 digest, 32 bytes, in canonical base64url without padding;
+    any other value matches no verifier."""
+    if not _S256_CHALLENGE.fullmatch(value):
+        return False
+    digest = base64.urlsafe_b64decode(value + "=")
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode() == value
+
+
 # RFC 7636 4.1: 43 to 128 unreserved characters.
 CODE_VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")
 # Schemes a redirect must never use, whatever the client says.
@@ -235,8 +247,7 @@ class SynaProvider:
         # RFC 8707: the grant is bound to the MCP server of Syna, named or implied.
         if params.resource is not None and canonical_url(params.resource) != mcp_url():
             raise AuthorizeError("invalid_target", "The resource must be the MCP server of Syna")
-        # RFC 7636 4.2: an S256 challenge is 32 bytes in base64url without padding.
-        if not _S256_CHALLENGE.fullmatch(params.code_challenge):
+        if not _s256_challenge(params.code_challenge):
             raise AuthorizeError("invalid_request", "The code challenge is not an S256 challenge")
         if params.state is not None and len(params.state) > STATE_MAX_LENGTH:
             raise AuthorizeError("invalid_request", "The state is too long")

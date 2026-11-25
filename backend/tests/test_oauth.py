@@ -6,6 +6,7 @@ import dataclasses
 import hashlib
 import json
 import secrets
+import string
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -51,6 +52,7 @@ from .test_two_step import enrol
 
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
+BASE64URL = string.ascii_uppercase + string.ascii_lowercase + string.digits + "-_"
 INITIALIZE = {
     "jsonrpc": "2.0",
     "id": 1,
@@ -1200,7 +1202,11 @@ async def test_the_redirect_uri_may_be_left_out_of_the_exchange(api: Api, world:
 async def test_pkce_values_must_be_well_formed(api: Api, world: World) -> None:
     async with http_client() as http:
         client = await register(http)
-        for challenge in ("short", "x" * 200, "!" * 43):
+        _, valid = pkce()
+        # Same length and alphabet, but its last character sets bits no 32-byte digest has.
+        last = BASE64URL.index(valid[-1])
+        stray_bits = valid[:-1] + BASE64URL[last | 1]
+        for challenge in ("short", "x" * 200, "!" * 43, stray_bits):
             refused = await authorize(http, client["client_id"], challenge)
             assert authorize_error(refused) == "invalid_request", challenge
         short = "a" * 42
