@@ -15,9 +15,10 @@ its refresh state: every limit, the revocation, the rate limit, the call counts
 and the audit of tokens apply unchanged. Its access tokens (``syna_oat_``) are
 accepted by the MCP server only, for :data:`ACCESS_TOKEN_LIFETIME`; its refresh
 tokens (``syna_ort_``) rotate on every use, and the grant ends after
-:data:`REFRESH_IDLE_LIFETIME` without one. A refresh token used again after its
-rotation is refused; past :data:`REFRESH_REUSE_GRACE` the grant is revoked, as
-the token was likely copied.
+:data:`REFRESH_IDLE_LIFETIME` without one. Every refresh token of a grant shares a
+family secret, so any spent one is recognised: it is refused, and past
+:data:`REFRESH_REUSE_GRACE` after its own rotation the grant is revoked, as the
+token was likely copied.
 
 Metadata (RFC 9728 and RFC 8414) is served under ``/.well-known/`` and every URL
 comes from ``SYNA_PUBLIC_BASE_URL``, never from the request, in one canonical form

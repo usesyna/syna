@@ -6,6 +6,7 @@ the value of an ordinary personal access token (``syna.auth.service``), so every
 check made when a token is created is made here too.
 """
 
+import secrets
 import unicodedata
 import uuid
 from datetime import UTC, datetime
@@ -43,7 +44,12 @@ from syna.oauth import (
     canonical_url,
     issuer,
 )
-from syna.oauth.models import OAuthAuthorization, OAuthClient, OAuthGrant
+from syna.oauth.models import (
+    OAuthAuthorization,
+    OAuthClient,
+    OAuthGrant,
+    OAuthSpentRefreshToken,
+)
 from syna.security import OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, hash_token, new_token
 
 # Schemes a redirect must never use, whatever the client says.
@@ -108,6 +114,22 @@ def _information(client: OAuthClient) -> RegisteredClient:
             "client_secret": crypto.decrypt(client.client_secret) if client.client_secret else None,
         }
     )
+
+
+# The secret every refresh token of a grant starts with (``secrets.token_urlsafe(16)``).
+_FAMILY_LENGTH = 22
+
+
+def _refresh_token(family: str) -> str:
+    return f"{OAUTH_REFRESH_PREFIX}{family}{secrets.token_urlsafe(32)}"
+
+
+def _family_of(refresh_token: str) -> str | None:
+    """The family secret of a refresh token Syna issued, None for anything else."""
+    rest = refresh_token.removeprefix(OAUTH_REFRESH_PREFIX)
+    if rest == refresh_token or len(rest) != _FAMILY_LENGTH + 43:
+        return None
+    return rest[:_FAMILY_LENGTH]
 
 
 def _tokens(access: str, refresh: str) -> OAuthToken:
@@ -259,12 +281,14 @@ class SynaProvider:
                 )
             except ApiError:
                 raise TokenError("invalid_grant", "the approval no longer holds") from None
-            refresh = new_token(OAUTH_REFRESH_PREFIX)
+            family = secrets.token_urlsafe(16)
+            refresh = _refresh_token(family)
             session.add(
                 OAuthGrant(
                     token_id=pat.id,
                     client_id=registered.id,
                     refresh_hash=hash_token(refresh),
+                    family_hash=hash_token(family),
                     access_expires_at=now + ACCESS_TOKEN_LIFETIME,
                     resource=mcp_url(),
                     scopes=[SCOPE],
@@ -277,8 +301,13 @@ class SynaProvider:
     async def load_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: str
     ) -> RefreshToken | None:
-        """The current refresh token of a grant. One already rotated is refused; past the
-        grace of a lost response, it was likely copied and the grant is revoked."""
+        """The current refresh token of a grant.
+
+        Any other refresh token of the grant's family was spent: it is refused, and unless it
+        was replaced less than :data:`REFRESH_REUSE_GRACE` ago (a retry after a lost
+        response), it was copied and the grant is revoked. Only the client the grant
+        belongs to is heard: another client presenting it changes nothing.
+        """
         presented = hash_token(refresh_token)
         async with SessionLocal() as session:
             current = (
@@ -300,21 +329,34 @@ class SynaProvider:
                     expires_at=int(expires_at.timestamp()) if expires_at else None,
                     resource=grant.resource,
                 )
-            reused = (
+            family = _family_of(refresh_token)
+            if family is None:
+                return None
+            spent = (
                 await session.execute(
-                    select(OAuthGrant.token_id, OAuthGrant.rotated_at, PersonalAccessToken.user_id)
+                    select(OAuthGrant.id, OAuthGrant.token_id, PersonalAccessToken.user_id)
                     .join(PersonalAccessToken, PersonalAccessToken.id == OAuthGrant.token_id)
-                    .where(OAuthGrant.previous_refresh_hash == presented)
+                    .where(
+                        OAuthGrant.family_hash == hash_token(family),
+                        OAuthGrant.client_id == _client_id(client),
+                    )
                 )
             ).one_or_none()
-            if reused is None or (
-                reused.rotated_at is not None
-                and datetime.now(UTC) - reused.rotated_at <= REFRESH_REUSE_GRACE
-            ):
+            if spent is None:
                 return None
-            events.set_actor(reused.user_id, None)
+            retried = await session.scalar(
+                select(OAuthSpentRefreshToken.id).where(
+                    OAuthSpentRefreshToken.grant_id == spent.id,
+                    OAuthSpentRefreshToken.token_hash == presented,
+                    OAuthSpentRefreshToken.rotated_at
+                    > func.clock_timestamp() - REFRESH_REUSE_GRACE,
+                )
+            )
+            if retried is not None:
+                return None
+            events.set_actor(spent.user_id, None)
             try:
-                await auth_service.delete_access_token(session, reused.user_id, reused.token_id)
+                await auth_service.delete_access_token(session, spent.user_id, spent.token_id)
             except ApiError:
                 return None
             await session.commit()
@@ -353,13 +395,23 @@ class SynaProvider:
             if pat is None or grant is None or await principal_of_token(session, pat.id) is None:
                 raise TokenError("invalid_grant", "refresh token does not exist")
             access = new_token(OAUTH_ACCESS_PREFIX)
-            refresh = new_token(OAUTH_REFRESH_PREFIX)
+            family = _family_of(refresh_token.token)
+            assert family is not None
+            refresh = _refresh_token(family)
             now = datetime.now(UTC)
             pat.token_hash = hash_token(access)
             pat.expires_at = now + REFRESH_IDLE_LIFETIME
-            grant.previous_refresh_hash = grant.refresh_hash
+            # Only a recent replacement is a retry to tell apart; older ones are just spent.
+            await session.execute(
+                delete(OAuthSpentRefreshToken).where(
+                    OAuthSpentRefreshToken.grant_id == grant.id,
+                    OAuthSpentRefreshToken.rotated_at < now - REFRESH_REUSE_GRACE,
+                )
+            )
+            session.add(
+                OAuthSpentRefreshToken(grant_id=grant.id, token_hash=presented, rotated_at=now)
+            )
             grant.refresh_hash = hash_token(refresh)
-            grant.rotated_at = now
             grant.access_expires_at = now + ACCESS_TOKEN_LIFETIME
             await session.execute(
                 update(OAuthClient)

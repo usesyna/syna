@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
@@ -25,7 +25,12 @@ from syna.db import SessionLocal
 from syna.main import create_app
 from syna.mcp.server import endpoint, rate_limit
 from syna.oauth import endpoints as oauth_endpoints
-from syna.oauth.models import OAuthAuthorization, OAuthClient, OAuthGrant
+from syna.oauth.models import (
+    OAuthAuthorization,
+    OAuthClient,
+    OAuthGrant,
+    OAuthSpentRefreshToken,
+)
 from syna.oauth.provider import connection_name
 from syna.realtime.hub import CLOSE_UNAUTHENTICATED
 from syna.security import OAUTH_REFRESH_PREFIX, hash_token, new_token
@@ -90,6 +95,7 @@ async def direct_grant(
                 token_id=pat.id,
                 client_id=client.id,
                 refresh_hash=hash_token(new_token(OAUTH_REFRESH_PREFIX)),
+                family_hash=hash_token(new_token()),
                 access_expires_at=now + oauth.ACCESS_TOKEN_LIFETIME,
                 resource=MCP_URL,
                 scopes=[oauth.SCOPE],
@@ -650,11 +656,12 @@ async def refreshed(grant: Grant) -> Grant:
     return Grant(grant.client_id, body["access_token"], body["refresh_token"], grant.token_id)
 
 
-async def rotated_ago(grant: Grant, seconds: int) -> None:
+async def rotated_ago(spent: Grant, seconds: int) -> None:
+    """Make the refresh token of ``spent`` look replaced ``seconds`` ago."""
     async with SessionLocal() as session:
         await session.execute(
-            update(OAuthGrant)
-            .where(OAuthGrant.token_id == uuid.UUID(grant.token_id))
+            update(OAuthSpentRefreshToken)
+            .where(OAuthSpentRefreshToken.token_hash == hash_token(spent.refresh))
             .values(rotated_at=datetime.now(UTC) - timedelta(seconds=seconds))
         )
         await session.commit()
@@ -683,7 +690,7 @@ async def test_a_refresh_rotates_both_tokens(api: Api, world: World) -> None:
 async def test_a_late_reuse_of_a_refresh_token_revokes_the_grant(api: Api, world: World) -> None:
     first = await oauth_flow(world.editor, workspace_id=world.acme)
     second = await refreshed(first)
-    await rotated_ago(second, 61)
+    await rotated_ago(first, 61)
 
     reused = await refresh(first)
     assert (reused.status_code, reused.json()["error"]) == (400, "invalid_grant")
@@ -854,3 +861,54 @@ async def test_the_one_scope_granted_is_mcp(api: Api, world: World, db: AsyncSes
     )
     assert (await refresh(grant, scope="claudeai")).json()["error"] == "invalid_scope"
     assert (await refresh(grant, scope="mcp")).status_code == 200
+
+
+async def test_any_spent_refresh_token_is_recognised_after_several_rotations(
+    api: Api, world: World
+) -> None:
+    first = await oauth_flow(world.editor)
+    second = await refreshed(first)
+    third = await refreshed(second)
+    # Still within the grace of its own rotation: refused, the grant lives on.
+    assert (await refresh(first)).json()["error"] == "invalid_grant"
+    assert (await post_mcp(third.access)).status_code == 200
+
+    await rotated_ago(first, 61)
+    fourth = await refreshed(third)
+    assert (await refresh(first)).json()["error"] == "invalid_grant"
+    assert (await world.editor.client.get("/auth/tokens")).json() == []
+    assert (await post_mcp(fourth.access)).status_code == 401
+    assert (await refresh(fourth)).json()["error"] == "invalid_grant"
+
+
+async def test_a_spent_token_long_forgotten_still_revokes_the_grant(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    first = await oauth_flow(world.editor)
+    second = await refreshed(first)
+    await rotated_ago(first, 61)
+    third = await refreshed(second)
+    # The rows of old replacements are gone: the family still recognises them.
+    assert (
+        await db.scalar(
+            select(func.count()).where(
+                OAuthSpentRefreshToken.token_hash == hash_token(first.refresh)
+            )
+        )
+        == 0
+    )
+    assert (await refresh(first)).json()["error"] == "invalid_grant"
+    assert (await post_mcp(third.access)).status_code == 401
+
+
+async def test_another_client_replaying_a_spent_token_changes_nothing(
+    api: Api, world: World
+) -> None:
+    first = await oauth_flow(world.editor)
+    second = await refreshed(first)
+    await rotated_ago(first, 61)
+    other = await oauth_flow(world.editor)
+    foreign = Grant(other.client_id, other.access, first.refresh, other.token_id)
+    assert (await refresh(foreign)).json()["error"] == "invalid_grant"
+    assert (await post_mcp(second.access)).status_code == 200
+    assert (await refreshed(second)).access

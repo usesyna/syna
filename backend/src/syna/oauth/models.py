@@ -60,10 +60,23 @@ class OAuthGrant(Base):
         ForeignKey("oauth_clients.id", ondelete="CASCADE"), index=True
     )
     refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    # The refresh token replaced at the last rotation, to tell a retry from a stolen copy.
-    previous_refresh_hash: Mapped[str | None] = mapped_column(String(64), index=True)
-    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Every refresh token of the grant starts with the same secret, kept for its whole life:
+    # one that is not the current one was spent (``syna.oauth.provider``).
+    family_hash: Mapped[str] = mapped_column(String(64), unique=True)
     # The access token on the token row authenticates on the MCP server until then.
     access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     resource: Mapped[str | None] = mapped_column(Text)
     scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
+
+
+class OAuthSpentRefreshToken(Base):
+    """A refresh token replaced within the grace of a retry, to tell a lost response from
+    a stolen copy; older ones are no longer needed here."""
+
+    __tablename__ = "oauth_spent_refresh_tokens"
+
+    grant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("oauth_grants.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    rotated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
