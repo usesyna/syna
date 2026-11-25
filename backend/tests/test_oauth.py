@@ -1353,3 +1353,21 @@ async def test_every_resource_indicator_must_be_the_mcp_server(
         ]
         refused = await http.post("/api/v1/oauth/token", content=urlencode(renewal), headers=FORM)
         assert refused.json()["error"] == "invalid_target"
+
+
+async def test_a_single_callback_client_may_name_it_nowhere(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        started = await authorize(http, client["client_id"], challenge, redirect_uri=None)
+        code = await approved_code(world.editor, request_of(started))
+        response = await http.post(
+            "/api/v1/oauth/token",
+            data={
+                "grant_type": "authorization_code",
+                "client_id": client["client_id"],
+                "code": code,
+                "code_verifier": verifier,
+            },
+        )
+    assert response.status_code == 200, response.text

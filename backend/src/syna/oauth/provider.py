@@ -308,12 +308,14 @@ class SynaProvider:
         )
 
     async def redirect_uri_of(self, authorization_code: str) -> str | None:
-        """The redirect URI a code was asked for, for a client that leaves it out of the
-        exchange (OAuth 2.1); one that sends it must send exactly that one."""
+        """The redirect URI a code was asked for with, for a client that leaves it out of the
+        exchange (OAuth 2.1); one that sends it must send exactly that one. None when the
+        request named none either: then the exchange names none."""
         async with SessionLocal() as session:
             return await session.scalar(
                 select(OAuthAuthorization.redirect_uri).where(
-                    OAuthAuthorization.code_hash == hash_token(authorization_code)
+                    OAuthAuthorization.code_hash == hash_token(authorization_code),
+                    OAuthAuthorization.redirect_uri_provided_explicitly,
                 )
             )
 
