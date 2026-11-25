@@ -29,7 +29,6 @@ from syna.auth import service as auth_service
 from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import principal_of_token, principal_of_user
 from syna.auth.token_locks import lock_tokens_for_change
-from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
@@ -41,6 +40,8 @@ from syna.oauth import (
     REFRESH_REUSE_GRACE,
     SCOPE,
     UNUSED_CLIENT_LIFETIME,
+    canonical_url,
+    issuer,
 )
 from syna.oauth.models import OAuthAuthorization, OAuthClient, OAuthGrant
 from syna.security import OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, hash_token, new_token
@@ -54,12 +55,13 @@ NAME_MAX = 120
 class RegisteredClient(OAuthClientInformationFull):
     """A client as the handlers see it.
 
-    Scopes mean nothing here: what a client reaches is chosen on the consent page. A
-    request may name any scope; every grant is reported with the scope ``mcp``.
+    What a client reaches is chosen on the consent page, not by scopes: whatever it asks
+    for, the one scope granted is ``mcp``, stored with the grant and returned with every
+    token, so a refresh can only ask for that one.
     """
 
     def validate_scope(self, requested_scope: str | None) -> list[str] | None:
-        return requested_scope.split() if requested_scope else None
+        return [SCOPE]
 
 
 def _clean(text: str) -> str:
@@ -164,7 +166,8 @@ class SynaProvider:
         self, client: OAuthClientInformationFull, params: AuthorizationParams
     ) -> str:
         """Keep the request and send the person to the consent page of the web application."""
-        if params.resource is not None and params.resource.rstrip("/") != mcp_url():
+        # RFC 8707: the grant is bound to the MCP server of Syna, named or implied.
+        if params.resource is not None and canonical_url(params.resource) != mcp_url():
             raise AuthorizeError("invalid_target", "The resource must be the MCP server of Syna")
         async with SessionLocal() as session:
             if not (await instance_settings.get_settings(session)).mcp_enabled:
@@ -181,8 +184,8 @@ class SynaProvider:
                 redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
                 code_challenge=params.code_challenge,
                 state=params.state,
-                scopes=params.scopes or [SCOPE],
-                resource=params.resource,
+                scopes=[SCOPE],
+                resource=mcp_url(),
                 expires_at=now + PENDING_REQUEST_LIFETIME,
             )
             session.add(request)
@@ -192,8 +195,7 @@ class SynaProvider:
                 .values(last_used_at=now)
             )
             await session.commit()
-        base = get_settings().public_base_url.rstrip("/")
-        return f"{base}/oauth/consent?request={request.id}"
+        return f"{issuer()}/oauth/consent?request={request.id}"
 
     async def load_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: str
@@ -223,6 +225,8 @@ class SynaProvider:
         self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode
     ) -> OAuthToken:
         """Use the code once and create the grant, with the choices made on the consent page."""
+        if authorization_code.resource != mcp_url():
+            raise TokenError("invalid_target", "The code was issued for another resource")
         async with SessionLocal() as session:
             approved = await session.scalar(
                 delete(OAuthAuthorization)
@@ -262,8 +266,8 @@ class SynaProvider:
                     client_id=registered.id,
                     refresh_hash=hash_token(refresh),
                     access_expires_at=now + ACCESS_TOKEN_LIFETIME,
-                    resource=approved.resource,
-                    scopes=approved.scopes,
+                    resource=mcp_url(),
+                    scopes=[SCOPE],
                 )
             )
             registered.last_used_at = now
@@ -321,6 +325,8 @@ class SynaProvider:
     ) -> OAuthToken:
         """Rotate: a new access token on the token row, a new refresh token, and a grant that
         lives on for as long again."""
+        if refresh_token.resource != mcp_url():
+            raise TokenError("invalid_target", "The grant was issued for another resource")
         presented = hash_token(refresh_token.token)
         async with SessionLocal() as session:
             token_id = await session.scalar(

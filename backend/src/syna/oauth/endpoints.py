@@ -1,11 +1,10 @@
 """The OAuth endpoints MCP clients call, served by the SDK's handlers outside the versioned API.
 
-Every URL comes from ``SYNA_PUBLIC_BASE_URL``. What a client calls from a browser
-(the metadata, registration and token endpoints) answers any origin, without
-credentials; the authorization endpoint is a page the browser is sent to.
+Every URL comes from ``SYNA_PUBLIC_BASE_URL`` (``syna.oauth.issuer``); on an instance
+that is neither on https nor on this machine, none of them exists. What a client calls
+from a browser (the metadata, registration and token endpoints) answers any origin,
+without credentials; the authorization endpoint is a page the browser is sent to.
 """
-
-from collections.abc import Callable
 
 from mcp.server.auth.handlers.authorize import AuthorizationHandler
 from mcp.server.auth.handlers.metadata import MetadataHandler, ProtectedResourceMetadataHandler
@@ -17,12 +16,12 @@ from mcp.server.auth.settings import ClientRegistrationOptions
 from mcp.shared.auth import OAuthMetadata, ProtectedResourceMetadata
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.types import ASGIApp
+from starlette.routing import request_response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from syna.config import get_settings
 from syna.mcp.server import PATH as MCP_PATH
 from syna.mcp.server import mcp_url
-from syna.oauth import SCOPE
+from syna.oauth import SCOPE, available, canonical_url, issuer
 from syna.oauth.provider import provider
 from syna.ratelimit import RateLimiter
 
@@ -35,21 +34,16 @@ REGISTER_PATH = "/api/v1/oauth/register"
 registrations = RateLimiter(limit=30, window=600.0)
 
 
-def base_url() -> str:
-    """The issuer: the public URL of the instance, without a trailing slash."""
-    return get_settings().public_base_url.rstrip("/")
-
-
 def resource_metadata_url() -> str:
     """Where the MCP server describes how to get a token for it (RFC 9728)."""
-    return f"{base_url()}{PROTECTED_RESOURCE_PATH}{MCP_PATH}"
+    return f"{issuer()}{PROTECTED_RESOURCE_PATH}{MCP_PATH}"
 
 
 async def protected_resource(request: Request) -> Response:
     metadata = ProtectedResourceMetadata.model_validate(
         {
             "resource": mcp_url(),
-            "authorization_servers": [base_url()],
+            "authorization_servers": [issuer()],
             "bearer_methods_supported": ["header"],
             "scopes_supported": [SCOPE],
             "resource_name": "Syna",
@@ -59,7 +53,7 @@ async def protected_resource(request: Request) -> Response:
 
 
 async def authorization_server(request: Request) -> Response:
-    base = base_url()
+    base = issuer()
     metadata = OAuthMetadata.model_validate(
         {
             "issuer": base,
@@ -99,27 +93,68 @@ async def register(request: Request) -> Response:
     return await _registration.handle(request)
 
 
+def _token_error(error: str, description: str) -> Response:
+    return JSONResponse(
+        {"error": error, "error_description": description},
+        status_code=400,
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+_tokens = TokenHandler(provider, ClientAuthenticator(provider))
+
+
+async def token(request: Request) -> Response:
+    """The SDK's token endpoint, after the checks it leaves to the server."""
+    form = await request.form()
+    resource = form.get("resource")
+    # RFC 8707: a token is only ever issued for the MCP server of Syna.
+    if isinstance(resource, str) and canonical_url(resource) != mcp_url():
+        return _token_error("invalid_target", "The resource must be the MCP server of Syna")
+    return await _tokens.handle(request)
+
+
+class _WhenAvailable:
+    """An endpoint that exists only while the instance can offer OAuth safely."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and not available():
+            response = JSONResponse(
+                {
+                    "error": "temporarily_unavailable",
+                    "error_description": "OAuth needs SYNA_PUBLIC_BASE_URL on https",
+                },
+                status_code=404,
+            )
+            await response(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
 def _metadata(handler) -> ASGIApp:
-    return cors_middleware(handler, ["GET", "OPTIONS"])
+    return _WhenAvailable(cors_middleware(handler, ["GET", "OPTIONS"]))
 
 
 def _client_call(handler) -> ASGIApp:
-    return cors_middleware(handler, ["POST", "OPTIONS"])
+    return _WhenAvailable(cors_middleware(handler, ["POST", "OPTIONS"]))
 
 
-# (path, ASGI application or request handler, methods), mounted by ``syna.main``.
-ROUTES: list[tuple[str, Callable, list[str]]] = [
+# (path, ASGI application, methods), mounted by ``syna.main``.
+ROUTES: list[tuple[str, ASGIApp, list[str]]] = [
     (f"{PROTECTED_RESOURCE_PATH}{MCP_PATH}", _metadata(protected_resource), ["GET", "OPTIONS"]),
     (PROTECTED_RESOURCE_PATH, _metadata(protected_resource), ["GET", "OPTIONS"]),
     (AUTHORIZATION_SERVER_PATH, _metadata(authorization_server), ["GET", "OPTIONS"]),
     (REGISTER_PATH, _client_call(register), ["POST", "OPTIONS"]),
-    (
-        TOKEN_PATH,
-        _client_call(TokenHandler(provider, ClientAuthenticator(provider)).handle),
-        ["POST", "OPTIONS"],
-    ),
+    (TOKEN_PATH, _client_call(token), ["POST", "OPTIONS"]),
     # A page the browser is sent to: no CORS.
-    (AUTHORIZE_PATH, AuthorizationHandler(provider).handle, ["GET", "POST"]),
+    (
+        AUTHORIZE_PATH,
+        _WhenAvailable(request_response(AuthorizationHandler(provider).handle)),
+        ["GET", "POST"],
+    ),
 ]
 # They answer any origin themselves: the CORS of the web application leaves them alone.
 OPEN_CORS_PATHS = frozenset(path for path, _, _ in ROUTES if path != AUTHORIZE_PATH)

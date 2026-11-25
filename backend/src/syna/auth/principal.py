@@ -334,10 +334,12 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     return _token_principal(pat, two_step_verified, kind, claude_code)
 
 
-async def principal_from_mcp_token(session: AsyncSession, token: str) -> Principal | None:
+async def principal_from_mcp_token(
+    session: AsyncSession, token: str, *, resource: str
+) -> Principal | None:
     """Resolve a token sent to the MCP server and record its use: a personal access token,
-    or an access token issued through OAuth (``syna.oauth``), which authenticates there only
-    and until its own expiry, earlier than its grant's."""
+    or an access token issued through OAuth (``syna.oauth``) for this ``resource``, which
+    authenticates there only and until its own expiry, earlier than its grant's."""
     if not token.startswith(OAUTH_ACCESS_PREFIX):
         return await principal_from_access_token(session, token)
     token_hash = hash_token(token)
@@ -348,6 +350,7 @@ async def principal_from_mcp_token(session: AsyncSession, token: str) -> Princip
             .where(
                 PersonalAccessToken.token_hash == token_hash,
                 OAuthGrant.access_expires_at > func.clock_timestamp(),
+                OAuthGrant.resource == resource,
             )
         )
     ).one_or_none()

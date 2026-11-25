@@ -741,3 +741,116 @@ async def test_revoking_ends_the_access_and_the_refresh(api: Api, world: World, 
     assert response.status_code in (200, 204), response.text
     assert (await post_mcp(grant.access)).status_code == 401
     assert (await refresh(grant)).json()["error"] == "invalid_grant"
+
+
+# --- One issuer, one resource, one scope -------------------------------------
+
+
+async def test_the_issuer_is_the_same_in_discovery_and_redirects(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "public_base_url", "HTTPS://Syna.Example:443/")
+    async with http_client() as http:
+        server = (await http.get("/.well-known/oauth-authorization-server")).json()
+        resource = (await http.get("/.well-known/oauth-protected-resource/mcp")).json()
+        client = await register(http)
+        _, challenge = pkce()
+        started = await authorize(
+            http, client["client_id"], challenge, resource="https://syna.example/mcp/"
+        )
+        location = started.headers["location"]
+    assert server["issuer"] == "https://syna.example"
+    assert resource == resource | {
+        "resource": "https://syna.example/mcp",
+        "authorization_servers": ["https://syna.example"],
+    }
+    assert location.startswith("https://syna.example/oauth/consent?request=")
+    request_id = query(location)["request"]
+    approved = await approve(world.editor, request_id)
+    assert query(approved.json()["redirect_to"])["iss"] == server["issuer"]
+    denied_id = request_of_location(
+        await _authorize_at(client["client_id"], "https://syna.example/mcp")
+    )
+    denied = await world.editor.client.post(f"/oauth/requests/{denied_id}/deny")
+    assert query(denied.json()["redirect_to"])["iss"] == server["issuer"]
+
+
+async def _authorize_at(client_id: str, resource: str) -> httpx2.Response:
+    async with http_client() as http:
+        return await authorize(http, client_id, pkce()[1], resource=resource)
+
+
+def request_of_location(response: httpx2.Response) -> str:
+    assert response.status_code == 302, response.text
+    return query(response.headers["location"])["request"]
+
+
+async def test_plain_http_away_from_this_machine_offers_no_oauth(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "public_base_url", "http://syna.example")
+    async with http_client() as http:
+        for method, path in (
+            ("GET", "/.well-known/oauth-authorization-server"),
+            ("GET", "/.well-known/oauth-protected-resource/mcp"),
+            ("POST", "/api/v1/oauth/register"),
+            ("POST", "/api/v1/oauth/token"),
+            ("GET", "/api/v1/oauth/authorize"),
+        ):
+            assert (await http.request(method, path)).status_code == 404, path
+    refused = await post_mcp()
+    assert refused.headers["www-authenticate"] == 'Bearer realm="syna"'
+
+
+async def test_tokens_are_only_issued_for_the_mcp_server(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        elsewhere = await exchange(
+            http, client["client_id"], code, verifier, resource="https://other.example/mcp"
+        )
+        assert (elsewhere.status_code, elsewhere.json()["error"]) == (400, "invalid_target")
+        # Refused before the code was used: it still works for the right resource.
+        tokens = await exchange(http, client["client_id"], code, verifier)
+        assert tokens.status_code == 200, tokens.text
+    listed = (await world.editor.client.get("/auth/tokens")).json()
+    grant = Grant(
+        client["client_id"],
+        tokens.json()["access_token"],
+        tokens.json()["refresh_token"],
+        listed[0]["id"],
+    )
+    wrong = await refresh(grant, resource="https://other.example/mcp")
+    assert (wrong.status_code, wrong.json()["error"]) == (400, "invalid_target")
+    assert (await refresh(grant, resource="http://localhost:5180/mcp")).status_code == 200
+
+
+async def test_a_grant_stops_when_the_address_of_the_server_changes(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    grant = await oauth_flow(world.editor)
+    monkeypatch.setattr(get_settings(), "public_base_url", "http://127.0.0.1:5180")
+    assert (await post_mcp(grant.access)).status_code == 401
+    assert (await refresh(grant)).json()["error"] == "invalid_target"
+
+
+async def test_the_one_scope_granted_is_mcp(api: Api, world: World, db: AsyncSession) -> None:
+    async with http_client() as http:
+        client = await register(http, scope="claudeai")
+        verifier, challenge = pkce()
+        started = await authorize(
+            http, client["client_id"], challenge, scope="claudeai offline_access"
+        )
+        code = await approved_code(world.editor, request_of(started))
+        tokens = (await exchange(http, client["client_id"], code, verifier)).json()
+    assert tokens["scope"] == "mcp"
+    assert list(await db.scalars(select(OAuthGrant.scopes))) == [["mcp"]]
+    listed = (await world.editor.client.get("/auth/tokens")).json()
+    grant = Grant(
+        client["client_id"], tokens["access_token"], tokens["refresh_token"], listed[0]["id"]
+    )
+    assert (await refresh(grant, scope="claudeai")).json()["error"] == "invalid_scope"
+    assert (await refresh(grant, scope="mcp")).status_code == 200

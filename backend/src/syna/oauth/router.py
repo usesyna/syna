@@ -13,8 +13,7 @@ from syna.auth import two_step
 from syna.auth.principal import SessionPrincipalDep, principal_of_user
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.oauth import AUTHORIZATION_CODE_LIFETIME
-from syna.oauth.endpoints import base_url
+from syna.oauth import AUTHORIZATION_CODE_LIFETIME, issuer
 from syna.oauth.models import OAuthAuthorization, OAuthClient
 from syna.oauth.provider import client_name, redirect_host
 from syna.security import hash_token, new_token
@@ -111,7 +110,7 @@ async def approve_oauth_request(
     request.code_hash = hash_token(code)
     request.expires_at = datetime.now(UTC) + AUTHORIZATION_CODE_LIFETIME
     redirect = construct_redirect_uri(
-        request.redirect_uri, code=code, state=request.state, iss=base_url()
+        request.redirect_uri, code=code, state=request.state, iss=issuer()
     )
     await session.commit()
     return OAuthRedirect(redirect_to=redirect)
@@ -124,7 +123,7 @@ async def deny_oauth_request(
     request, _client = await _pending(session, request_id)
     await session.execute(delete(OAuthAuthorization).where(OAuthAuthorization.id == request.id))
     redirect = construct_redirect_uri(
-        request.redirect_uri, error="access_denied", state=request.state, iss=base_url()
+        request.redirect_uri, error="access_denied", state=request.state, iss=issuer()
     )
     await session.commit()
     return OAuthRedirect(redirect_to=redirect)

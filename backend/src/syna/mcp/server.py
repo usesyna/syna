@@ -59,7 +59,7 @@ from mcp.types import (
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from syna import events
+from syna import events, oauth
 from syna.auth.principal import Principal, is_guest_only, principal_from_mcp_token
 from syna.config import get_settings
 from syna.db import SessionLocal
@@ -324,10 +324,13 @@ def _refusal(
 
 
 def _challenge(error: str | None = None) -> dict[str, str]:
-    """The challenge of a 401: where an OAuth client learns how to get a token (RFC 9728)."""
+    """The challenge of a 401: where an OAuth client learns how to get a token (RFC 9728),
+    when the instance offers OAuth."""
     from syna.oauth.endpoints import resource_metadata_url
 
-    value = f'Bearer realm="syna", resource_metadata="{resource_metadata_url()}"'
+    value = 'Bearer realm="syna"'
+    if oauth.available():
+        value += f', resource_metadata="{resource_metadata_url()}"'
     if error:
         value += f', error="{error}"'
     return {"WWW-Authenticate": value}
@@ -415,7 +418,7 @@ class McpEndpoint:
                     "'Authorization: Bearer <token>'",
                     headers=_challenge(),
                 )
-            principal = await principal_from_mcp_token(session, token)
+            principal = await principal_from_mcp_token(session, token, resource=mcp_url())
             # Bots and accounts that are only guests take part in conversations and nothing
             # else: their tokens are no tokens here.
             if principal is not None and (
@@ -447,4 +450,5 @@ endpoint = McpEndpoint()
 
 
 def mcp_url() -> str:
-    return f"{get_settings().public_base_url.rstrip('/')}{PATH}"
+    """The address of the server, and the one resource OAuth tokens are issued for."""
+    return f"{oauth.issuer()}{PATH}"
