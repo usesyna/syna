@@ -320,7 +320,14 @@ function Item({
     )
   }
   if (item.views)
-    return <SiteDatabase key={item.id} views={item.views} slug={slug} initialView={viewId} />
+    return (
+      <SiteDatabase
+        key={item.id}
+        views={item.views}
+        itemHref={(id) => sitePath(slug, id)}
+        initialView={viewId}
+      />
+    )
   if (item.board)
     return (
       <Suspense fallback={<ListLoading />}>
@@ -330,7 +337,7 @@ function Item({
   if (embedded) return <PrivateContent />
   return (
     <>
-      {item.row && <SiteRowProperties detail={item.row} slug={slug} />}
+      {item.row && <SiteRowProperties detail={item.row} itemHref={(id) => sitePath(slug, id)} />}
       <PublicDocument
         doc={item.content as unknown as DocNode | null}
         pageHref={href}

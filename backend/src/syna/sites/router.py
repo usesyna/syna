@@ -112,14 +112,11 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
         .where(Page.id == key, Project.id == opened.site.project_id)
     )
     if entry.node.kind == "database":
-        return SiteItem(
-            id=key,
-            full_width=full_width,
-            views=(await databases.views_for(session, opened, {key})).get(key, []),
-        )
+        views = await databases.views_for(session, databases.site_scope(opened), {key})
+        return SiteItem(id=key, full_width=full_width, views=views.get(key, []))
     parent = entry.node.parent_id
     row = (
-        await databases.row_detail(session, opened, key, parent)
+        await databases.row_detail(session, databases.site_scope(opened), key, parent)
         if entry.node.kind == "row" and parent is not None
         else None
     )
@@ -228,14 +225,15 @@ class SearchBoards:
 async def _search_lines(
     cells: databases.Cells, boards: SearchBoards, key: uuid.UUID
 ) -> AsyncIterator[str]:
-    node = cells.opened.nodes[key]
+    opened = boards.opened
+    node = opened.nodes[key]
     yield node.title
     if node.kind == "html":
-        text = html_to_text(await _confirmed_html(cells.session, cells.opened, key))
+        text = html_to_text(await _confirmed_html(cells.session, opened, key))
         if text:
             yield text
         return
-    doc = await _page_content(cells.session, cells.opened, key, boards.attachments)
+    doc = await _page_content(cells.session, opened, key, boards.attachments)
     for item in document.nodes(doc):
         if item.get("type") in ("text", "siteFileLink") and isinstance(item.get("text"), str):
             yield item["text"]
@@ -276,7 +274,7 @@ async def search_public_site(
         if not needle:
             return []
         boards = SearchBoards(session, opened, needle)
-        cells = databases.Cells(session, opened, for_search=True)
+        cells = databases.Cells(session, databases.site_scope(opened), for_search=True)
         results = []
         for key, node in opened.nodes.items():
             if node.kind == "whiteboard":

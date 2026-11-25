@@ -7030,6 +7030,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/public/shares/{token}/pages/{page_id}/views/{view_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Read Public Database View
+     * @description Another view of a database of the link (its `views`), with the rows the link serves.
+     */
+    get: operations['read_public_database_view']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/public/sites/{slug}': {
     parameters: {
       query?: never
@@ -19357,6 +19377,11 @@ export interface components {
        * @description Must be true: the caller saw the preview of what becomes public.
        */
       confirm?: boolean
+      /**
+       * Database Values
+       * @description True when the caller showed that the values of the databases of the preview (`databases`) become public. Without it, the link shows its database pages as a title and their sub-pages only, and their rows without properties.
+       */
+      database_values?: boolean
       /** Expires At */
       expires_at?: string | null
       /** Include Subpages */
@@ -19413,6 +19438,11 @@ export interface components {
        */
       pending_attachments: number | null
       /**
+       * Pending Database Values
+       * @description Whether the link serves databases whose values are not public because it was confirmed before databases showed them: it shows their title and sub-pages only. Same rule as `pending_subpages`; a confirmation (`resume`) publishes them.
+       */
+      pending_database_values: boolean | null
+      /**
        * Pending Subpages
        * @description Sub-pages that would qualify but are not public because nobody confirmed them yet (created, moved or restored under the shared page after the confirmation). Only for people who can manage the link, and only while it is active; else null.
        */
@@ -19467,6 +19497,11 @@ export interface components {
        * @description Memory citations shown as a placeholder.
        */
       citations: number
+      /**
+       * Databases
+       * @description Databases among those pages: anyone with the link reads the values their views show and the properties of their rows (people, files, emails, formulas and references outside the link stay hidden).
+       */
+      databases: number
       /**
        * Embedded Databases
        * @description Embedded database views left out of those pages.
@@ -19581,6 +19616,11 @@ export interface components {
       attachment_ids?: string[] | null
       /** Confirm */
       confirm?: boolean
+      /**
+       * Database Values
+       * @description True when the caller showed that the values of the databases of the preview (`databases`) become public. Without it, the link shows its database pages as a title and their sub-pages only, and their rows without properties.
+       */
+      database_values?: boolean
       /** Expires At */
       expires_at?: string | null
       /** Include Subpages */
@@ -19623,6 +19663,11 @@ export interface components {
       /** @description The cover of the page; null when it has none, or when its image is a file the link does not serve. */
       cover: components['schemas']['PublicCover'] | null
       /**
+       * Description
+       * @description For a database: its description, as plain text. Null for other kinds or when it has none.
+       */
+      description: string | null
+      /**
        * Full Width
        * @description Whether the page is shown across the whole width of the window.
        */
@@ -19638,6 +19683,8 @@ export interface components {
        * @description The pages of the link, the shared page first: open them with /public/shares/{token}/pages/{page_id}.
        */
       pages: components['schemas']['PublicPageNode'][]
+      /** @description For a row of a database the link serves: its property values, made safe like the cells of `view`. Null for other kinds, when the link does not serve the database of the row, or when it was confirmed before databases showed their values. */
+      row: components['schemas']['SiteRowDetail'] | null
       /**
        * Show Subpages
        * @description Whether the page lists its sub-pages (`pages`) under the text; editors can turn the section off.
@@ -19645,6 +19692,13 @@ export interface components {
       show_subpages: boolean
       /** Title */
       title: string
+      /** @description The first of `views`, with only the rows the link serves. A cell `target` is always a page of the link; a value the public may not read (people, files, formulas, emails, relations and links to pages outside the link) is a `placeholder`. */
+      view: components['schemas']['SiteView'] | null
+      /**
+       * Views
+       * @description For a database: its table, board and list views, as a public site shows them. The first comes with its rows in `view`; read another with /public/shares/{token}/pages/{page_id}/views/{view_id}. Null for other kinds, and for a link confirmed before databases showed their values (`pages` lists the rows).
+       */
+      views: components['schemas']['SiteViewDefinition'][] | null
       /** Workspace Name */
       workspace_name: string | null
     }
@@ -21788,6 +21842,12 @@ export interface components {
       id: string
       /** Name */
       name: string
+      /**
+       * Name Hidden
+       * @description The name is not public (a relation to a database the reader does not serve may be named after it): `name` is empty, show a neutral label.
+       * @default false
+       */
+      name_hidden: boolean
       /** Time Format */
       time_format: ('12h' | '24h') | null
       type: components['schemas']['PropertyType']
@@ -47501,6 +47561,57 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PublicPage']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  read_public_database_view: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        token: string
+        page_id: string
+        view_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SiteView']
         }
       }
       /** @description Not found, or out of the caller's reach. */

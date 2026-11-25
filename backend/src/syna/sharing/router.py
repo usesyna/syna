@@ -4,20 +4,23 @@ import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
+from syna.databases.models import Database
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.instance import settings as instance_settings
 from syna.pages import service as pages
+from syna.pages.models import PageKind
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role, WorkspaceAccess, require_workspace_role
 from syna.sharing import content, service
@@ -35,6 +38,7 @@ from syna.sharing.schemas import (
     PublicPageNode,
     WorkspacePublicLink,
 )
+from syna.sites.schemas import SiteNode, SiteRowDetail, SiteView, SiteViewDefinition
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment
 from syna.storage.router import INLINE_TYPES
@@ -282,6 +286,61 @@ async def public_snapshot[T](session: AsyncSession, read: Callable[[], Awaitable
             return result
 
 
+def _database_scope(opened: service.Opened):
+    """What database views of a link may show: the publication itself. Its pages (rows not
+    served are not listed, and nothing outside is named or linked), its project and level."""
+    # The site modules import this router: load them only when they are needed.
+    from syna.sites import databases
+
+    publication = opened.publication
+    return databases.Scope(
+        project_id=opened.link.project_id,
+        level_rank=publication.ceiling,
+        nodes={
+            shared.id: SiteNode(
+                id=shared.id,
+                parent_id=None if shared.id == publication.root.id else shared.parent_id,
+                title=shared.title,
+                icon=None,
+                kind=shared.kind.value,
+            )
+            for shared in publication.pages
+        },
+        slug=None,
+        confirmed_views=None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _DatabaseParts:
+    description: str | None = None
+    views: list[SiteViewDefinition] | None = None
+    view: SiteView | None = None
+    row: SiteRowDetail | None = None
+
+
+async def _database_parts(
+    session: AsyncSession, opened: service.Opened, page: content.SharedPage
+) -> _DatabaseParts:
+    """The description and first view of a database, or the properties of a row, as a site
+    shows them; nothing for a link confirmed before databases showed their values."""
+    if page.kind not in (PageKind.DATABASE, PageKind.ROW) or not opened.link.database_values:
+        return _DatabaseParts()
+    from syna.sites import databases
+
+    scope = _database_scope(opened)
+    if page.kind == PageKind.DATABASE:
+        description = await session.scalar(
+            select(Database.description).where(Database.id == page.id)
+        )
+        views, first = await databases.one_view(session, scope, page.id, None)
+        return _DatabaseParts(description=description or None, views=views, view=first)
+    parent = scope.nodes[page.id].parent_id
+    if parent is None:
+        return _DatabaseParts()
+    return _DatabaseParts(row=await databases.row_detail(session, scope, page.id, parent))
+
+
 async def _read_snapshot(
     session: AsyncSession, token: str, page_id: str | None
 ) -> tuple[PublicPage, uuid.UUID] | None:
@@ -294,6 +353,7 @@ async def _read_snapshot(
     if page is None:
         return None
     rendered = await service.render(session, opened, {page.id}, token, include_charts=True)
+    parts = await _database_parts(session, opened, page)
     look = await instance_settings.get_settings(session)
     shown = PublicPage(
         id=page.id,
@@ -303,6 +363,10 @@ async def _read_snapshot(
         show_subpages=page.show_subpages,
         content=rendered.get(page.id),
         chart=publication.charts.get(page.id),
+        description=parts.description,
+        views=parts.views,
+        view=parts.view,
+        row=parts.row,
         cover=_cover(content.public_cover(page, token, publication.attachments)),
         workspace_name=opened.workspace_name,
         appearance=PublicAppearance(palette=look.palette, font_pair=look.font_pair),
@@ -344,6 +408,38 @@ async def read_public_page(token: str, session: SessionDep) -> PublicPage:
 async def read_public_subpage(token: str, page_id: str, session: SessionDep) -> PublicPage:
     """A sub-page of a link that includes them."""
     return await _read(session, token, page_id)
+
+
+@router.get(
+    "/public/shares/{token}/pages/{page_id}/views/{view_id}",
+    dependencies=[Public],
+    responses=responses(404, 429),
+)
+async def read_public_database_view(
+    token: str, page_id: str, view_id: str, session: SessionDep
+) -> SiteView:
+    """Another view of a database of the link (its `views`), with the rows the link serves."""
+    from syna.sites import databases
+
+    async def read() -> SiteView | None:
+        opened = await service.open_link(session, token)
+        if opened is None or not opened.link.database_values:
+            return None
+        wanted = _uuid(page_id)
+        if not any(
+            page.id == wanted and page.kind == PageKind.DATABASE
+            for page in opened.publication.pages
+        ):
+            return None
+        _, shown = await databases.one_view(
+            session, _database_scope(opened), wanted, _uuid(view_id)
+        )
+        return shown
+
+    shown = await public_snapshot(session, read)
+    if shown is None:
+        raise _gone()
+    return shown
 
 
 def _disposition(file_name: str, inline: bool) -> str:

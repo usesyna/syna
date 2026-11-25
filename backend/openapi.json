@@ -25530,6 +25530,11 @@
             "title": "Confirm",
             "type": "boolean"
           },
+          "database_values": {
+            "description": "True when the caller showed that the values of the databases of the preview (`databases`) become public. Without it, the link shows its database pages as a title and their sub-pages only, and their rows without properties.",
+            "title": "Database Values",
+            "type": "boolean"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -25673,6 +25678,18 @@
             "description": "Files shown in the pages that are not public because nobody confirmed them yet; same rule as `pending_subpages`. Confirm both with a preview, then `PATCH` with `resume` and `confirm`.",
             "title": "Pending Attachments"
           },
+          "pending_database_values": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the link serves databases whose values are not public because it was confirmed before databases showed them: it shows their title and sub-pages only. Same rule as `pending_subpages`; a confirmation (`resume`) publishes them.",
+            "title": "Pending Database Values"
+          },
           "pending_subpages": {
             "anyOf": [
               {
@@ -25751,6 +25768,7 @@
           "token",
           "pending_subpages",
           "pending_attachments",
+          "pending_database_values",
           "url"
         ],
         "title": "PublicLinkInfo",
@@ -25795,6 +25813,11 @@
           "citations": {
             "description": "Memory citations shown as a placeholder.",
             "title": "Citations",
+            "type": "integer"
+          },
+          "databases": {
+            "description": "Databases among those pages: anyone with the link reads the values their views show and the properties of their rows (people, files, emails, formulas and references outside the link stay hidden).",
+            "title": "Databases",
             "type": "integer"
           },
           "embedded_databases": {
@@ -25895,6 +25918,7 @@
           "living_blocks",
           "embedded_whiteboards",
           "embedded_databases",
+          "databases",
           "workspace_name_shown",
           "page_ids",
           "attachment_ids",
@@ -25993,6 +26017,11 @@
           },
           "confirm": {
             "title": "Confirm",
+            "type": "boolean"
+          },
+          "database_values": {
+            "description": "True when the caller showed that the values of the databases of the preview (`databases`) become public. Without it, the link shows its database pages as a title and their sub-pages only, and their rows without properties.",
+            "title": "Database Values",
             "type": "boolean"
           },
           "expires_at": {
@@ -26108,6 +26137,18 @@
             ],
             "description": "The cover of the page; null when it has none, or when its image is a file the link does not serve."
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a database: its description, as plain text. Null for other kinds or when it has none.",
+            "title": "Description"
+          },
           "full_width": {
             "description": "Whether the page is shown across the whole width of the window.",
             "title": "Full Width",
@@ -26129,6 +26170,17 @@
             "title": "Pages",
             "type": "array"
           },
+          "row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SiteRowDetail"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a row of a database the link serves: its property values, made safe like the cells of `view`. Null for other kinds, when the link does not serve the database of the row, or when it was confirmed before databases showed their values."
+          },
           "show_subpages": {
             "description": "Whether the page lists its sub-pages (`pages`) under the text; editors can turn the section off.",
             "title": "Show Subpages",
@@ -26137,6 +26189,32 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SiteView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first of `views`, with only the rows the link serves. A cell `target` is always a page of the link; a value the public may not read (people, files, formulas, emails, relations and links to pages outside the link) is a `placeholder`."
+          },
+          "views": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SiteViewDefinition"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a database: its table, board and list views, as a public site shows them. The first comes with its rows in `view`; read another with /public/shares/{token}/pages/{page_id}/views/{view_id}. Null for other kinds, and for a link confirmed before databases showed their values (`pages` lists the rows).",
+            "title": "Views"
           },
           "workspace_name": {
             "anyOf": [
@@ -26158,6 +26236,10 @@
           "show_subpages",
           "content",
           "chart",
+          "description",
+          "views",
+          "view",
+          "row",
           "cover",
           "workspace_name",
           "appearance",
@@ -31332,6 +31414,12 @@
             "title": "Name",
             "type": "string"
           },
+          "name_hidden": {
+            "default": false,
+            "description": "The name is not public (a relation to a database the reader does not serve may be named after it): `name` is empty, show a neutral label.",
+            "title": "Name Hidden",
+            "type": "boolean"
+          },
           "time_format": {
             "anyOf": [
               {
@@ -31381,6 +31469,7 @@
         "required": [
           "id",
           "name",
+          "name_hidden",
           "type",
           "width",
           "wrap_limit",
@@ -72750,6 +72839,87 @@
           }
         },
         "summary": "Read Public Subpage",
+        "tags": [
+          "public links"
+        ]
+      }
+    },
+    "/api/v1/public/shares/{token}/pages/{page_id}/views/{view_id}": {
+      "get": {
+        "description": "Another view of a database of the link (its `views`), with the rows the link serves.",
+        "operationId": "read_public_database_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "title": "View Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "summary": "Read Public Database View",
         "tags": [
           "public links"
         ]

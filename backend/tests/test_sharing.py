@@ -28,6 +28,7 @@ from syna.sharing.models import PublicLink
 from syna.sharing.router import RedactShareTokens
 
 from .conftest import PASSWORD, Actor, Api, World
+from .database_support import add_property, create_database, create_row, option_id
 from .test_two_step import enrol
 
 
@@ -377,6 +378,7 @@ async def test_the_preview_says_exactly_what_the_public_reads(
         "living_blocks": 0,
         "embedded_whiteboards": 0,
         "embedded_databases": 0,
+        "databases": 0,
         "workspace_name_shown": False,
         "page_ids": [root["id"], child["id"], grandchild["id"]],
         "attachment_ids": [shown],
@@ -1475,3 +1477,306 @@ async def test_disabling_sharing_suspends_links_in_project_trash(
     await allow(world)
     assert (await world.owner.client.post(f"{path}/restore")).is_success
     assert (await read(anonymous, token)).status_code == 404
+
+
+# --- Databases --------------------------------------------------------------
+
+
+def cells_of(view: dict) -> dict[str, dict]:
+    return {row["id"]: row["cells"] for group in view["groups"] for row in group["rows"]}
+
+
+async def test_a_shared_database_shows_its_views_and_rows_with_only_what_the_link_serves(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    host = await page(owner, world.general, "Roadmap", level_rank=10)
+    tickets = await create_database(
+        owner, world.general, "Possible tickets", parent_id=host["id"], description="Ideas"
+    )
+    outside_db = await create_database(owner, world.general, "OutsideInventory")
+    outside = await create_row(owner, outside_db, "OutsideRow")
+    notes = await add_property(owner, tickets, "Notes", "text")
+    stage = await add_property(
+        owner, tickets, "Stage", "select", options=[{"name": "Open", "color": "green"}]
+    )
+    # Named after the database it points at, as the other side of a two-way relation is.
+    inventory = await add_property(
+        owner, tickets, "OutsideInventory", "relation", database_id=outside_db["id"]
+    )
+    blocks = await add_property(owner, tickets, "Blocks", "relation", database_id=tickets["id"])
+    blocked = await add_property(
+        owner,
+        tickets,
+        "Blocked count",
+        "rollup",
+        relation_property_id=blocks["id"],
+        target_property_id="title",
+        function="count",
+    )
+    assignee = await add_property(owner, tickets, "Assignee", "person")
+    contact = await add_property(owner, tickets, "Contact", "email")
+    files = await add_property(owner, tickets, "Files", "files")
+    attachment = await upload(owner, world.general, 10, name="SecretPlan.png")
+    other = await create_row(owner, tickets, "Signup idea")
+    high = await create_row(owner, tickets, "HighRow", level_rank=20)
+    row = await create_row(
+        owner,
+        tickets,
+        "Login bug",
+        values={
+            notes["id"]: "Crash on submit",
+            stage["id"]: option_id(stage, "Open"),
+            inventory["id"]: [outside["id"]],
+            blocks["id"]: [other["id"], high["id"]],
+            assignee["id"]: [str(owner.id)],
+            contact["id"]: "reporter@example.com",
+            files["id"]: [attachment],
+        },
+    )
+    await store(row["id"], paragraph(t("RowBodyText")))
+    token = (await publish(owner, host["id"], include_subpages=True, database_values=True))["link"][
+        "token"
+    ]
+    pending = await create_row(owner, tickets, "PendingRow")
+
+    shown = await read(anonymous, token, f"/pages/{tickets['id']}")
+    assert shown.status_code == 200, shown.text
+    body = shown.json()
+    assert body["description"] == "Ideas"
+    assert body["row"] is None
+    view = body["view"]
+    assert body["views"] == [{key: view[key] for key in body["views"][0]}]
+    [named] = [column for column in view["columns"] if column["id"] == inventory["id"]]
+    assert (named["name"], named["name_hidden"]) == ("", True)
+    rows = cells_of(view)
+    # Rows above the level of the link, or created after it was confirmed, are not listed.
+    assert set(rows) == {row["id"], other["id"]}
+    cells = rows[row["id"]]
+    assert cells["title"] == [
+        {
+            "text": "Login bug",
+            "target": row["id"],
+            "placeholder": False,
+            "color": None,
+            "status_group": None,
+        }
+    ]
+    assert cells[notes["id"]][0]["text"] == "Crash on submit"
+    assert (cells[stage["id"]][0]["text"], cells[stage["id"]][0]["color"]) == ("Open", "green")
+    # A relation names only rows the link serves; the rest is one placeholder.
+    assert [cell["placeholder"] for cell in cells[inventory["id"]]] == [True]
+    assert [
+        (cell["text"], cell["target"], cell["placeholder"]) for cell in cells[blocks["id"]]
+    ] == [
+        ("Signup idea", other["id"], False),
+        (None, None, True),
+    ]
+    for prop in (blocked, assignee, contact, files):
+        assert [cell["placeholder"] for cell in cells[prop["id"]]] == [True], prop["name"]
+
+    opened = await read(anonymous, token, f"/pages/{row['id']}")
+    assert opened.status_code == 200, opened.text
+    detail = opened.json()
+    assert (detail["views"], detail["description"]) == (None, None)
+    assert "RowBodyText" in json.dumps(detail["content"])
+    properties = detail["row"]["cells"]
+    assert {column["name"] for column in detail["row"]["columns"]} >= {
+        "Notes",
+        "Stage",
+        "Blocks",
+        "Assignee",
+    }
+    assert properties[notes["id"]][0]["text"] == "Crash on submit"
+    assert properties[blocks["id"]] == cells[blocks["id"]]
+    for prop in (inventory, blocked, assignee, contact, files):
+        assert [cell["placeholder"] for cell in properties[prop["id"]]] == [True], prop["name"]
+
+    root = await read(anonymous, token)
+    for response in (shown, opened, root):
+        for forbidden in (
+            "OutsideRow",
+            "OutsideInventory",
+            outside["id"],
+            outside_db["id"],
+            "HighRow",
+            high["id"],
+            "PendingRow",
+            pending["id"],
+            "reporter@example.com",
+            owner.email,
+            str(owner.id),
+            "SecretPlan",
+            attachment,
+            "/public/sites/",
+        ):
+            assert forbidden not in response.text, forbidden
+    await assert_gone(anonymous, token, f"/pages/{pending['id']}")
+    await assert_gone(anonymous, token, f"/pages/{high['id']}")
+
+
+async def test_a_row_shared_without_its_database_shows_no_properties(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    tickets = await create_database(world.owner, world.general, "Tickets", level_rank=10)
+    notes = await add_property(world.owner, tickets, "Notes", "text")
+    row = await create_row(world.owner, tickets, "Alone", values={notes["id"]: "HiddenNote"})
+    token = (await publish(world.owner, row["id"], database_values=True))["link"]["token"]
+    response = await read(anonymous, token)
+    assert response.status_code == 200, response.text
+    assert (response.json()["row"], response.json()["views"]) == (None, None)
+    assert "HiddenNote" not in response.text
+
+
+async def test_database_values_are_public_only_once_a_confirmation_acknowledges_them(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    host = await page(owner, world.general, "Roadmap", level_rank=10)
+    tickets = await create_database(owner, world.general, "Tickets", parent_id=host["id"])
+    notes = await add_property(owner, tickets, "Notes", "text")
+    row = await create_row(owner, tickets, "Login bug", values={notes["id"]: "PrivateNote"})
+    assert (await preview(owner, host["id"], include_subpages=True))["databases"] == 1
+    # As a client that never showed the database values, or a link confirmed before them.
+    token = (await publish(owner, host["id"], include_subpages=True))["link"]["token"]
+
+    database_page = await read(anonymous, token, f"/pages/{tickets['id']}")
+    assert database_page.status_code == 200, database_page.text
+    shown = database_page.json()
+    assert (shown["views"], shown["view"], shown["description"]) == (None, None, None)
+    assert row["id"] in {node["id"] for node in shown["pages"]}
+    row_page = await read(anonymous, token, f"/pages/{row['id']}")
+    assert row_page.json()["row"] is None
+    view_id = (await owner.client.get(f"/databases/{tickets['id']}/views")).json()[0]["id"]
+    await assert_gone(anonymous, token, f"/pages/{tickets['id']}/views/{view_id}")
+    for response in (database_page, row_page):
+        assert "PrivateNote" not in response.text
+    assert (await state(owner, host["id"]))["link"]["pending_database_values"] is True
+
+    await change(owner, host["id"], resume=True, confirm=True)
+    assert (await state(owner, host["id"]))["link"]["pending_database_values"] is True
+    assert (await read(anonymous, token, f"/pages/{tickets['id']}")).json()["view"] is None
+    await change(owner, host["id"], resume=True, confirm=True, database_values=True)
+    assert (await state(owner, host["id"]))["link"]["pending_database_values"] is False
+    confirmed = (await read(anonymous, token, f"/pages/{tickets['id']}")).json()
+    assert cells_of(confirmed["view"])[row["id"]][notes["id"]][0]["text"] == "PrivateNote"
+    other = await read(anonymous, token, f"/pages/{tickets['id']}/views/{view_id}")
+    assert other.status_code == 200, other.text
+
+
+async def test_a_rollup_reads_only_the_values_a_view_shows(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    host = await page(owner, world.general, "Budget", level_rank=10)
+    costs = await create_database(owner, world.general, "Costs", parent_id=host["id"])
+    amount = await add_property(owner, costs, "Amount", "number")
+    shown = await create_row(owner, costs, "Shown cost", values={amount["id"]: 5})
+    secret = await create_row(owner, costs, "Secret cost", values={amount["id"]: 4242})
+    database = (await owner.client.get(f"/databases/{costs['id']}")).json()
+    view = database["views"][0]
+    # The only view of the costs leaves the secret cost out.
+    filtered = await owner.client.patch(
+        f"/database-views/{view['id']}",
+        json={
+            "config": {
+                "filter": {"property": "title", "operator": "equals", "value": "Shown cost"}
+            },
+            "filter_revision": view["filter_revision"],
+            "schema_version": database["schema_version"],
+        },
+    )
+    assert filtered.status_code == 200, filtered.text
+    orders = await create_database(owner, world.general, "Orders", parent_id=host["id"])
+    relation = await add_property(owner, orders, "Costs", "relation", database_id=costs["id"])
+    total = await add_property(
+        owner,
+        orders,
+        "Total",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=amount["id"],
+        function="sum",
+    )
+    visible = await create_row(
+        owner, orders, "Visible order", values={relation["id"]: [shown["id"]]}
+    )
+    hidden = await create_row(
+        owner, orders, "Hidden order", values={relation["id"]: [secret["id"]]}
+    )
+    token = (await publish(owner, host["id"], include_subpages=True, database_values=True))["link"][
+        "token"
+    ]
+
+    listed = await read(anonymous, token, f"/pages/{orders['id']}")
+    assert listed.status_code == 200, listed.text
+    rows = cells_of(listed.json()["view"])
+    assert rows[visible["id"]][total["id"]][0]["text"] == "5"
+    assert [cell["placeholder"] for cell in rows[hidden["id"]][total["id"]]] == [True]
+    opened = await read(anonymous, token, f"/pages/{hidden['id']}")
+    assert [cell["placeholder"] for cell in opened.json()["row"]["cells"][total["id"]]] == [True]
+    for response in (listed, opened):
+        assert "4242" not in response.text
+
+
+async def test_boards_and_lists_without_card_properties_still_list_their_rows(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    host = await page(owner, world.general, "Roadmap", level_rank=10)
+    tickets = await create_database(owner, world.general, "Tickets", parent_id=host["id"])
+    stage = await add_property(owner, tickets, "Stage", "status")
+    first_option = stage["config"]["options"][0]
+    row = await create_row(owner, tickets, "Login bug", values={stage["id"]: first_option["id"]})
+    created = {}
+    for layout, config in (
+        ("board", {"group_by": stage["id"], "visible_properties": []}),
+        ("list", {"visible_properties": []}),
+    ):
+        response = await owner.client.post(
+            f"/databases/{tickets['id']}/views",
+            json={"name": layout, "layout": layout, "config": config},
+        )
+        assert response.status_code == 201, response.text
+        created[layout] = response.json()["id"]
+    token = (await publish(owner, host["id"], include_subpages=True, database_values=True))["link"][
+        "token"
+    ]
+
+    listed = (await read(anonymous, token, f"/pages/{tickets['id']}")).json()
+    assert {view["id"] for view in listed["views"]} >= set(created.values())
+    board = (
+        await read(anonymous, token, f"/pages/{tickets['id']}/views/{created['board']}")
+    ).json()
+    # Its grouping is not among its columns: the board lists its rows without groups.
+    assert [column["id"] for column in board["columns"]] == ["title"]
+    assert [group["name"] for group in board["groups"]] == [None]
+    assert set(cells_of(board)) == {row["id"]}
+    assert first_option["name"] not in json.dumps(board)
+    lists = (await read(anonymous, token, f"/pages/{tickets['id']}/views/{created['list']}")).json()
+    assert [column["id"] for column in lists["columns"]] == ["title"]
+    assert set(cells_of(lists)) == {row["id"]}
+    # A view of another database, or of none, is not served.
+    await assert_gone(anonymous, token, f"/pages/{host['id']}/views/{created['list']}")
+    await assert_gone(anonymous, token, f"/pages/{tickets['id']}/views/{uuid.uuid4()}")
+
+
+async def test_a_database_without_a_stored_schema_lists_its_rows_by_title(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    host = await page(owner, world.general, "Roadmap", level_rank=10)
+    bare = await page(owner, world.general, "Bare", kind="database", parent_id=host["id"])
+    row = await page(owner, world.general, "Loose row", kind="row", parent_id=bare["id"])
+    token = (await publish(owner, host["id"], include_subpages=True, database_values=True))["link"][
+        "token"
+    ]
+    shown = (await read(anonymous, token, f"/pages/{bare['id']}")).json()
+    assert [view["columns"][0]["type"] for view in shown["views"]] == ["title"]
+    assert cells_of(shown["view"])[row["id"]]["title"][0]["text"] == "Loose row"

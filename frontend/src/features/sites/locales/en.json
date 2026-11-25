@@ -50,6 +50,7 @@
   "noResults": "No published content matches your search.",
   "unavailable": "This site or page is unavailable.",
   "privateContent": "Private content",
+  "relationColumn": "Relation",
   "databaseViews": "Database views",
   "closeSearch": "Close search results",
   "publicColumns": "Visible database properties",

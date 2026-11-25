@@ -10,6 +10,7 @@ const preview = {
   attachment_ids: ['f'],
   level_rank: 20,
   project_id: 'p1',
+  databases: 0,
 } as PublicLinkPreview
 
 describe('public link confirmation', () => {
@@ -19,7 +20,12 @@ describe('public link confirmation', () => {
       attachment_ids: ['f'],
       level_rank: 20,
       project_id: 'p1',
+      database_values: false,
     })
+  })
+
+  it('acknowledges database values only when the preview showed them', () => {
+    expect(previewScope({ ...preview, databases: 2 }).database_values).toBe(true)
   })
 
   it('reads the fresh preview of a stale answer', () => {

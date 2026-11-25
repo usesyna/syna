@@ -2,7 +2,7 @@
 
 import uuid
 from collections import OrderedDict, defaultdict
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Collection, Iterable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass
 from hashlib import sha256
@@ -21,11 +21,10 @@ from syna.databases.compute import (
     fitting_value,
     output_size,
     row_from,
-    rows_select,
 )
 from syna.databases.formula import FormulaError, Value, format_value
 from syna.databases.models import Database, DatabaseView
-from syna.databases.properties import OPTION_TYPES, Property, Schema
+from syna.databases.properties import OPTION_TYPES, TITLE_ID, Property, Schema, default_schema
 from syna.databases.properties import PropertyType as T
 from syna.pages.models import Page
 from syna.sites import render
@@ -33,6 +32,7 @@ from syna.sites.schemas import (
     SiteCell,
     SiteColumn,
     SiteGroup,
+    SiteNode,
     SitePreviewDatabase,
     SiteRow,
     SiteRowDetail,
@@ -121,19 +121,42 @@ def _rollup_partial(function: str, value: Value, *, for_search: bool) -> Value:
     return aggregate(function, [value])
 
 
+@dataclass(frozen=True, slots=True)
+class Scope:
+    """What a projection may show: the pages a site or a public link serves, and its level."""
+
+    project_id: uuid.UUID
+    level_rank: int
+    # Every page and whiteboard served, with its kind; nothing else is ever named or linked.
+    nodes: Mapping[uuid.UUID, SiteNode]
+    # The site whose addresses a URL value may point at; None for a public link.
+    slug: str | None
+    # The views and columns confirmed per database; None shows every saved one.
+    confirmed_views: dict[str, dict[str, list[str]]] | None
+
+
+def site_scope(opened: OpenSite) -> Scope:
+    site = opened.site
+    return Scope(
+        project_id=site.project_id,
+        level_rank=site.level_rank,
+        nodes=opened.nodes,
+        slug=site.slug,
+        confirmed_views=site.confirmed["views"] if site.published_at is not None else None,
+    )
+
+
 class Cells:
-    def __init__(
-        self, session: AsyncSession, opened: OpenSite, *, for_search: bool = False
-    ) -> None:
+    def __init__(self, session: AsyncSession, scope: Scope, *, for_search: bool = False) -> None:
         self.session = session
-        self.opened = opened
+        self.scope = scope
         self.for_search = for_search
         self.reader = Reader(
-            project_id=opened.site.project_id,
-            level_rank=opened.site.level_rank,
-            published_pages=opened.entries.keys(),
+            project_id=scope.project_id,
+            level_rank=scope.level_rank,
+            published_pages=scope.nodes.keys(),
         )
-        self.eligible: dict[uuid.UUID, tuple[Schema | None, set[str]]] = {}
+        self.eligible: dict[uuid.UUID, _Target | None] = {}
         self.computer = Computer(session, self.reader)
         # One compact contribution per rollup property and target row.
         self.rollup_cache: OrderedDict[tuple[uuid.UUID, str, uuid.UUID], Value] = OrderedDict()
@@ -142,17 +165,17 @@ class Cells:
         self, row: RowData, relation: Property
     ) -> tuple[uuid.UUID | None, list[uuid.UUID], bool]:
         target_db = _uuid(relation.config.get("database_id"))
-        database = self.opened.entries.get(target_db)
-        if database is None or database.node.kind != "database":
+        database = self.scope.nodes.get(target_db)
+        if database is None or database.kind != "database":
             return None, [], True
         raw = fitting_value(row, relation) or []
         targets = [_uuid(value) for value in raw]
         shown = [
             target
             for target in targets
-            if (entry := self.opened.entries.get(target))
-            and entry.node.kind == "row"
-            and entry.node.parent_id == target_db
+            if (node := self.scope.nodes.get(target))
+            and node.kind == "row"
+            and node.parent_id == target_db
         ]
         return target_db, shown, len(shown) != len(targets)
 
@@ -163,6 +186,23 @@ class Cells:
         except FormulaError:
             return SiteCell(placeholder=True)
 
+    async def _target(self, database_id: uuid.UUID) -> "_Target | None":
+        if database_id not in self.eligible:
+            databases, schemas, views = await _definitions(self.session, self.scope, {database_id})
+            listed = views.get(database_id, [])
+            column_sets = [{prop.id for prop in view.columns} for view in listed]
+            self.eligible[database_id] = (
+                _Target(
+                    databases[database_id],
+                    schemas[database_id],
+                    set.intersection(*column_sets) if column_sets else set(),
+                    listed,
+                )
+                if database_id in databases
+                else None
+            )
+        return self.eligible[database_id]
+
     async def _rollup(self, row: RowData, prop: Property, columns: dict[str, Property]) -> SiteCell:
         hidden = SiteCell(placeholder=True)
         relation = columns.get(prop.config.get("relation_property_id") or "")
@@ -172,18 +212,11 @@ class Cells:
         self.computer.charge(len(targets))
         if restricted or target_db is None:
             return hidden
-        if target_db not in self.eligible:
-            _, schemas, views = await _definitions(self.session, self.opened, {target_db})
-            column_sets = [{prop.id for prop in view.columns} for view in views.get(target_db, [])]
-            self.eligible[target_db] = (
-                schemas.get(target_db),
-                set.intersection(*column_sets) if column_sets else set(),
-            )
-        target_schema, eligible = self.eligible[target_db]
-        if target_schema is None:
+        found = await self._target(target_db)
+        if found is None:
             return hidden
-        target = target_schema.get(prop.config.get("target_property_id") or "")
-        if target is None or target.id not in eligible or target.type not in _FILTERS:
+        target = found.schema.get(prop.config.get("target_property_id") or "")
+        if target is None or target.id not in found.eligible or target.type not in _FILTERS:
             return hidden
         function = prop.config.get("function", "count")
         if function == "count":
@@ -222,30 +255,13 @@ class Cells:
         }
         missing = ids - values.keys()
         if prop.type == T.TITLE:
+            # Titles are public: every target is a page of the scope.
             for key in missing:
                 values[key] = _rollup_partial(
-                    function, self.opened.entries[key].node.title, for_search=self.for_search
+                    function, self.scope.nodes[key].title, for_search=self.for_search
                 )
         elif missing:
-            records = await self.session.stream(
-                rows_select(prop.id).where(
-                    Page.id.in_(missing),
-                    Page.parent_id == database,
-                    Page.trashed_at.is_(None),
-                    self.reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
-                ),
-                execution_options={"yield_per": 1},
-            )
-            try:
-                async for record in records:
-                    # These properties are stored scalars and options. Converting
-                    # directly avoids the computer's consumed-row tracking.
-                    value = await self.computer._stored_value(row_from(record), prop)
-                    items = len(value) if isinstance(value, list) else 1
-                    self.computer.charge(items + output_size(value) // 64)
-                    values[record.id] = _rollup_partial(function, value, for_search=self.for_search)
-            finally:
-                await records.close()
+            await self._exposed_values(database, prop, function, missing, values)
         if len(values) != len(ids):
             return None
         for key in targets:
@@ -256,6 +272,42 @@ class Cells:
                 cache.popitem(last=False)
         return [values[key] for key in targets]
 
+    async def _exposed_values(
+        self,
+        database_id: uuid.UUID,
+        prop: Property,
+        function: str,
+        missing: set[uuid.UUID],
+        values: dict[uuid.UUID, Value],
+    ) -> None:
+        """The values of ``prop`` for the rows a view of their database shows it for.
+
+        The same rule as a row's own page (:func:`row_detail`): a row a view filters out,
+        or keeps in a hidden group, does not show that view's properties.
+        """
+        found = await self._target(database_id)
+        if found is None:
+            return
+        queried = 0
+        for view in found.views:
+            if not missing or queried == ROW_DETAIL_VIEW_LIMIT:
+                break
+            if prop not in view.columns:
+                continue
+            queried += 1
+            group_by, show_groups = _grouping(found.schema, view)
+            async with aclosing(
+                _view_rows(self, found.database, view, group_by, show_groups, missing)
+            ) as rows:
+                async for row, _ in rows:
+                    # These properties are stored scalars and options. Converting
+                    # directly avoids the computer's consumed-row tracking.
+                    value = await self.computer._stored_value(row, prop)
+                    items = len(value) if isinstance(value, list) else 1
+                    self.computer.charge(items + output_size(value) // 64)
+                    values[row.id] = _rollup_partial(function, value, for_search=self.for_search)
+            missing = missing - values.keys()
+
     async def cell(
         self, row: RowData, prop: Property, columns: dict[str, Property]
     ) -> list[SiteCell]:
@@ -265,8 +317,7 @@ class Cells:
         if kind == T.RELATION:
             _, targets, restricted = self.targets(row, prop)
             cells = [
-                SiteCell(text=self.opened.entries[target].node.title, target=target)
-                for target in targets
+                SiteCell(text=self.scope.nodes[target].title, target=target) for target in targets
             ]
             return [*cells, SiteCell(placeholder=True)] if restricted else cells
         if kind == T.ROLLUP:
@@ -284,17 +335,17 @@ class Cells:
                 if (option := prop.option(key)) and option["name"]
             ]
         if kind == T.URL and value:
-            target = render.url_target(value, self.opened.site.slug, self.opened.entries.keys())
+            target = render.url_target(value, self.scope.slug, self.scope.nodes.keys())
             return (
-                [SiteCell(text=self.opened.entries[target].node.title, target=target)]
+                [SiteCell(text=self.scope.nodes[target].title, target=target)]
                 if target
                 else [SiteCell(placeholder=True)]
             )
         if kind == T.SUB_PAGES:
             return [
-                SiteCell(text=entry.node.title, target=entry.node.id)
-                for entry in self.opened.entries.values()
-                if entry.node.parent_id == row.id
+                SiteCell(text=node.title, target=node.id)
+                for node in self.scope.nodes.values()
+                if node.parent_id == row.id
             ]
         if kind in _SCALARS:
             return [SiteCell(text=_text(value))]
@@ -313,20 +364,44 @@ class View:
     columns: list[Property]
 
 
+@dataclass(slots=True)
+class _Target:
+    """A database rollups read from: its schema, the properties every view shows, its views."""
+
+    database: Database
+    schema: Schema
+    eligible: set[str]
+    views: list[View]
+
+
+def _named(prop: Property, scope: Scope) -> bool:
+    """Whether a column may show its name: a relation to a database outside the scope may be
+    named after that database (the other side of a two-way relation is, by default)."""
+    if prop.type != T.RELATION:
+        return True
+    node = scope.nodes.get(_uuid(prop.config.get("database_id")))
+    return node is not None and node.kind == "database"
+
+
 async def _definitions(
     session: AsyncSession,
-    opened: OpenSite,
+    scope: Scope,
     database_ids: set[uuid.UUID] | None = None,
 ) -> tuple[dict[uuid.UUID, Database], dict[uuid.UUID, Schema], dict[uuid.UUID, list[View]]]:
     ids = {
         key
-        for key in (opened.entries if database_ids is None else database_ids)
-        if (entry := opened.entries.get(key)) and entry.node.kind == "database"
+        for key in (scope.nodes if database_ids is None else database_ids)
+        if (node := scope.nodes.get(key)) and node.kind == "database"
     }
     if not ids:
         return {}, {}, {}
     records = await session.scalars(select(Database).where(Database.id.in_(ids)))
     databases = {database.id: database for database in records}
+    for key in ids - databases.keys():
+        # A database page without a stored schema has the default one (see syna.databases.access).
+        databases[key] = Database(
+            id=key, description="", properties=default_schema(), next_number=1, schema_version=0
+        )
     schemas = {key: Schema(database.properties) for key, database in databases.items()}
     saved: dict[uuid.UUID, list[DatabaseView]] = defaultdict(list)
     for view in await session.scalars(
@@ -336,7 +411,7 @@ async def _definitions(
     ):
         if view.layout in LAYOUTS:
             saved[view.database_id].append(view)
-    confirmed = opened.site.confirmed["views"] if opened.site.published_at is not None else None
+    confirmed = scope.confirmed_views
     views: dict[uuid.UUID, list[View]] = {}
     for key, schema in schemas.items():
         views[key] = []
@@ -346,17 +421,28 @@ async def _definitions(
             if allowed is not None and view_key not in allowed:
                 continue
             config = view.active_config if view else {"visible_properties": ["title"]}
+            layout = view.layout if view else "table"
             props = _columns(schema, config)
             if allowed is not None:
                 props = [prop for prop in props if prop.id in allowed[view_key]]
+            elif (
+                scope.slug is None
+                and (title := schema.get(TITLE_ID)) is not None
+                and title not in props
+            ):
+                # On a public link the title is structural: boards and lists keep it out of
+                # their card properties, yet they list their rows. A site preview does not
+                # add it, so a site confirms only the columns its views show.
+                props.insert(0, title)
             definition = SiteViewDefinition(
                 id=view.id if view else None,
                 name=view.name if view else None,
-                layout=view.layout if view else "table",
+                layout=layout,
                 columns=[
                     SiteColumn(
                         id=prop.id,
-                        name=prop.name,
+                        name=prop.name if _named(prop, scope) else "",
+                        name_hidden=not _named(prop, scope),
                         type=prop.type,
                         date_format=prop.config.get("date_format") if prop.type is T.DATE else None,
                         time_format=prop.config.get("time_format") if prop.type is T.DATE else None,
@@ -372,35 +458,54 @@ async def _definitions(
     return databases, schemas, views
 
 
-async def preview_views(session: AsyncSession, opened: OpenSite) -> list[SitePreviewDatabase]:
-    _, _, definitions = await _definitions(session, opened)
+async def preview_views(session: AsyncSession, scope: Scope) -> list[SitePreviewDatabase]:
+    _, _, definitions = await _definitions(session, scope)
     return [
         SitePreviewDatabase(
             id=key,
-            title=entry.node.title,
+            title=node.title,
             views=[view.definition for view in definitions[key]],
         )
-        for key, entry in opened.entries.items()
+        for key, node in scope.nodes.items()
         if key in definitions
     ]
 
 
 async def views_for(
-    session: AsyncSession, opened: OpenSite, database_ids: set[uuid.UUID]
+    session: AsyncSession, scope: Scope, database_ids: set[uuid.UUID]
 ) -> dict[uuid.UUID, list[SiteView]]:
-    databases, schemas, views = await _definitions(session, opened, database_ids)
-    renderer = Cells(session, opened)
+    databases, schemas, views = await _definitions(session, scope, database_ids)
+    renderer = Cells(session, scope)
     return {
         key: [await _view(renderer, databases[key], schemas[key], view) for view in views[key]]
         for key in database_ids & databases.keys()
     }
 
 
+async def one_view(
+    session: AsyncSession, scope: Scope, database_id: uuid.UUID, view_id: uuid.UUID | None
+) -> tuple[list[SiteViewDefinition], SiteView | None]:
+    """The views of a database, and one of them with its rows: ``view_id``, or the first.
+
+    None for the rows when the database or the view is not in the scope.
+    """
+    databases, schemas, views = await _definitions(session, scope, {database_id})
+    listed = views.get(database_id, [])
+    chosen = next(
+        (view for view in listed if view_id is None or view.definition.id == view_id), None
+    )
+    if chosen is None:
+        return [view.definition for view in listed], None
+    renderer = Cells(session, scope)
+    shown = await _view(renderer, databases[database_id], schemas[database_id], chosen)
+    return [view.definition for view in listed], shown
+
+
 async def row_detail(
-    session: AsyncSession, opened: OpenSite, row_id: uuid.UUID, database_id: uuid.UUID
+    session: AsyncSession, scope: Scope, row_id: uuid.UUID, database_id: uuid.UUID
 ) -> SiteRowDetail | None:
-    databases, schemas, views = await _definitions(session, opened, {database_id})
-    renderer = Cells(session, opened)
+    databases, schemas, views = await _definitions(session, scope, {database_id})
+    renderer = Cells(session, scope)
     detail = SiteRowDetail(columns=[], cells={})
     queried = 0
     for view in views.get(database_id, []):
@@ -418,7 +523,7 @@ async def row_detail(
         queried += 1
         group_by, show_groups = _grouping(schemas[database_id], view)
         async with aclosing(
-            _view_rows(renderer, databases[database_id], view, group_by, show_groups, row_id)
+            _view_rows(renderer, databases[database_id], view, group_by, show_groups, {row_id})
         ) as rows:
             async for row, _ in rows:
                 for column in pending:
@@ -428,12 +533,13 @@ async def row_detail(
 
 
 async def search_text(renderer: Cells, database_id: uuid.UUID) -> AsyncIterator[str]:
-    databases, schemas, views = await _definitions(renderer.session, renderer.opened, {database_id})
+    databases, schemas, views = await _definitions(renderer.session, renderer.scope, {database_id})
     if database_id not in databases:
         return
     for view in views[database_id]:
         for column in view.definition.columns:
-            yield column.name
+            if column.name:
+                yield column.name
         group_by, show_groups = _grouping(schemas[database_id], view)
         columns = {prop.id: prop for prop in view.columns}
         async with aclosing(
@@ -459,7 +565,7 @@ async def _view_rows(
     view: View,
     group_by: Property | None,
     show_groups: bool,
-    row_id: uuid.UUID | None = None,
+    row_ids: Collection[uuid.UUID] | None = None,
 ) -> AsyncIterator[tuple[RowData, list]]:
     config = view.config
     safe = {prop.id for prop in view.columns if prop.type in _FILTERS}
@@ -484,7 +590,9 @@ async def _view_rows(
             use_view_group=False,
         ),
     )
-    statement = plan.ordered() if row_id is None else plan.matching.where(Page.id == row_id)
+    statement = (
+        plan.ordered() if row_ids is None else plan.matching.where(Page.id.in_(list(row_ids)))
+    )
     records = await renderer.session.stream(statement, execution_options={"yield_per": 1})
     try:
         async for record in records:

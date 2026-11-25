@@ -1,7 +1,8 @@
 import { FileText, Lock, Paperclip, UserRound } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { Select } from '@/components/ui/Input'
@@ -14,11 +15,13 @@ import { OPTION_COLORS, WRAPPABLE_TYPES } from '@/features/databases/model/types
 import type { WrapLimit } from '@/features/databases/model/types'
 import { formatDate } from '@/features/databases/model/values'
 import { cn } from '@/lib/cn'
-import { sitePath } from './api'
 import type { SiteView } from './api'
 
 type SiteColumn = Schemas['SiteColumn']
 type SiteCell = Schemas['SiteCell']
+type SiteViewDefinition = Schemas['SiteViewDefinition']
+/** The address of a page or row the reader serves. */
+type ItemHref = (id: string) => string
 
 const CHIP_LIMIT = 2
 const CHIP_ICONS = {
@@ -54,6 +57,11 @@ export function PrivateContent() {
   )
 }
 
+/** The label of a column; a relation to a database the reader does not serve is not named. */
+function columnName(column: SiteColumn, t: TFunction<'sites'>) {
+  return column.name_hidden ? t('relationColumn') : column.name
+}
+
 function columnWidth(column: SiteColumn) {
   const type = column.type ?? 'text'
   const minimum =
@@ -69,11 +77,11 @@ function columnWidth(column: SiteColumn) {
   return Math.max(minimum, column.width ?? defaultColumnWidth(type))
 }
 
-function RowLink({ slug, rowId }: { slug: string; rowId: string }) {
+function RowLink({ itemHref, rowId }: { itemHref: ItemHref; rowId: string }) {
   const { t } = useTranslation('sites')
   return (
     <Link
-      to={sitePath(slug, rowId)}
+      to={itemHref(rowId)}
       className={cn(VALUE_FOCUS, 'inline-block font-medium underline-offset-2 hover:underline')}
     >
       {t('openRow')}
@@ -92,13 +100,13 @@ function displayDate(value: string, column: SiteColumn, locale: string) {
 function CellValue({
   cells,
   column,
-  slug,
+  itemHref,
   full = false,
   limit = 1,
 }: {
   cells: SiteCell[]
   column: SiteColumn
-  slug: string
+  itemHref: ItemHref
   full?: boolean
   limit?: WrapLimit
 }) {
@@ -155,7 +163,7 @@ function CellValue({
           const link = cell.target ? (
             <Link
               key={index}
-              to={sitePath(slug, cell.target)}
+              to={itemHref(cell.target)}
               title={label}
               className={cn(CHIP, VALUE_FOCUS, 'hover:bg-accent-soft hover:text-accent-text')}
             >
@@ -201,7 +209,7 @@ function CellValue({
                   <li key={index} className="min-w-0">
                     {cell.target ? (
                       <Link
-                        to={sitePath(slug, cell.target)}
+                        to={itemHref(cell.target)}
                         className={cn(
                           VALUE_FOCUS,
                           'block px-1.5 py-1 wrap-anywhere hover:bg-accent-soft hover:text-accent-text',
@@ -237,7 +245,7 @@ function CellValue({
     <PrivateContent />
   ) : cell.target ? (
     <Link
-      to={sitePath(slug, cell.target)}
+      to={itemHref(cell.target)}
       title={value}
       className={cn(className, 'font-medium underline-offset-2 hover:underline')}
     >
@@ -335,7 +343,7 @@ function HorizontalScroll({
   )
 }
 
-function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: string }) {
+function SiteTable({ view, itemHref, name }: { view: SiteView; itemHref: ItemHref; name: string }) {
   const { t } = useTranslation('sites')
   const title = view.columns.find((column) => column.type === 'title' || column.id === 'title')
   const columns = title
@@ -371,9 +379,9 @@ function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: s
                   index === 0 ? 'sticky start-0 z-3' : 'lg:z-2',
                 )}
               >
-                <span className="flex min-w-0 items-center gap-1.5" title={column.name}>
+                <span className="flex min-w-0 items-center gap-1.5" title={columnName(column, t)}>
                   {column.type && <TypeIcon type={column.type} className="shrink-0" />}
-                  <span className="truncate">{column.name}</span>
+                  <span className="truncate">{columnName(column, t)}</span>
                 </span>
               </th>
             ))}
@@ -410,11 +418,11 @@ function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: s
                         index === 0 && 'sticky start-0 z-1',
                       )}
                     >
-                      {index === 0 && !title && <RowLink slug={slug} rowId={row.id} />}
+                      {index === 0 && !title && <RowLink itemHref={itemHref} rowId={row.id} />}
                       <CellValue
                         cells={row.cells[column.id] ?? []}
                         column={column}
-                        slug={slug}
+                        itemHref={itemHref}
                         limit={
                           column.type && WRAPPABLE_TYPES.has(column.type)
                             ? (column.wrap_limit ?? 1)
@@ -433,7 +441,7 @@ function SiteTable({ view, slug, name }: { view: SiteView; slug: string; name: s
   )
 }
 
-function SiteCards({ view, slug, name }: { view: SiteView; slug: string; name: string }) {
+function SiteCards({ view, itemHref, name }: { view: SiteView; itemHref: ItemHref; name: string }) {
   const { t } = useTranslation('sites')
   const id = useId()
   const board = view.layout === 'board'
@@ -476,9 +484,13 @@ function SiteCards({ view, slug, name }: { view: SiteView; slug: string; name: s
                   {!board && <FileText aria-hidden className="size-4 shrink-0 text-fg-subtle" />}
                   <div className="min-w-0 font-semibold">
                     {title ? (
-                      <CellValue cells={row.cells[title.id] ?? []} column={title} slug={slug} />
+                      <CellValue
+                        cells={row.cells[title.id] ?? []}
+                        column={title}
+                        itemHref={itemHref}
+                      />
                     ) : (
-                      <RowLink slug={slug} rowId={row.id} />
+                      <RowLink itemHref={itemHref} rowId={row.id} />
                     )}
                   </div>
                 </div>
@@ -505,12 +517,12 @@ function SiteCards({ view, slug, name }: { view: SiteView; slug: string; name: s
                           className={
                             board ? 'max-w-1/3 shrink-0 truncate text-fg-subtle' : 'sr-only'
                           }
-                          title={column.name}
+                          title={columnName(column, t)}
                         >
-                          {column.name}
+                          {columnName(column, t)}
                         </dt>
                         <dd className="min-w-0">
-                          <CellValue cells={cells} column={column} slug={slug} />
+                          <CellValue cells={cells} column={column} itemHref={itemHref} />
                         </dd>
                       </div>
                     )
@@ -535,11 +547,12 @@ function SiteCards({ view, slug, name }: { view: SiteView; slug: string; name: s
 
 export function SiteRowProperties({
   detail,
-  slug,
+  itemHref,
 }: {
   detail: Schemas['SiteRowDetail']
-  slug: string
+  itemHref: ItemHref
 }) {
+  const { t } = useTranslation('sites')
   return (
     <dl className="mb-6 grid gap-2 border-b border-border pb-4 text-sm">
       {detail.columns.map((column) => (
@@ -549,10 +562,15 @@ export function SiteRowProperties({
         >
           <dt className="flex min-w-0 items-baseline gap-1.5 wrap-anywhere text-fg-muted">
             {column.type && <TypeIcon type={column.type} className="shrink-0 self-center" />}
-            {column.name}
+            {columnName(column, t)}
           </dt>
           <dd className="min-w-0">
-            <CellValue cells={detail.cells[column.id] ?? []} column={column} slug={slug} full />
+            <CellValue
+              cells={detail.cells[column.id] ?? []}
+              column={column}
+              itemHref={itemHref}
+              full
+            />
           </dd>
         </div>
       ))}
@@ -560,14 +578,41 @@ export function SiteRowProperties({
   )
 }
 
+function withRows(view: SiteView | SiteViewDefinition): view is SiteView {
+  return 'groups' in view
+}
+
+/** The rows of one view: a table, or cards for a board or a list. */
+export function SiteViewRows({
+  view,
+  itemHref,
+  name,
+}: {
+  view: SiteView
+  itemHref: ItemHref
+  name: string
+}) {
+  const { t } = useTranslation('sites')
+  if (view.groups.length === 0) return <p className="text-sm text-fg-muted">{t('noRows')}</p>
+  return view.layout === 'table' ? (
+    <SiteTable view={view} itemHref={itemHref} name={name} />
+  ) : (
+    <SiteCards view={view} itemHref={itemHref} name={name} />
+  )
+}
+
 export function SiteDatabase({
   views,
-  slug,
+  itemHref,
   initialView,
+  loadView,
 }: {
-  views: SiteView[]
-  slug: string
+  /** The views, with their rows unless they are loaded on demand. */
+  views: (SiteView | SiteViewDefinition)[]
+  itemHref: ItemHref
   initialView?: string
+  /** Shows a view that came without its rows. */
+  loadView?: (view: SiteViewDefinition, name: string) => ReactNode
 }) {
   const { t } = useTranslation('sites')
   const [active, setActive] = useState(() =>
@@ -595,12 +640,10 @@ export function SiteDatabase({
           ))}
         </Select>
       )}
-      {view.groups.length === 0 ? (
-        <p className="text-sm text-fg-muted">{t('noRows')}</p>
-      ) : view.layout === 'table' ? (
-        <SiteTable key={active} view={view} slug={slug} name={name(active)} />
+      {withRows(view) ? (
+        <SiteViewRows key={active} view={view} itemHref={itemHref} name={name(active)} />
       ) : (
-        <SiteCards key={active} view={view} slug={slug} name={name(active)} />
+        <Fragment key={active}>{loadView?.(view, name(active))}</Fragment>
       )}
     </div>
   )

@@ -11,6 +11,7 @@ import type { paths } from '@/api/schema'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { coverBackground } from '@/features/pages/coverTokens'
+import { SiteDatabase, SiteRowProperties, SiteViewRows } from '@/features/sites/SiteDatabase'
 import { cn } from '@/lib/cn'
 import { applyFontPair } from '@/lib/fontPair'
 import { applyPalette } from '@/lib/palette'
@@ -22,6 +23,7 @@ import './public.css'
 
 type PublicPageData = Schemas['PublicPage']
 type PublicNode = Schemas['PublicPageNode']
+type ViewDefinition = Schemas['SiteViewDefinition']
 
 /*
  * The public reader talks to the public endpoints only, without cookies: it
@@ -40,6 +42,17 @@ function fetchShared(token: string, pageId: string | undefined): Promise<PublicP
   return unwrap(publicApi.GET('/api/v1/public/shares/{token}', { params: { path: { token } } }))
 }
 
+function fetchView(token: string, pageId: string, viewId: string): Promise<Schemas['SiteView']> {
+  return unwrap(
+    publicApi.GET('/api/v1/public/shares/{token}/pages/{page_id}/views/{view_id}', {
+      params: { path: { token, page_id: pageId, view_id: viewId } },
+    }),
+  )
+}
+
+const retryPublic = (count: number, error: unknown) =>
+  count < 2 && !(isApiError(error) && error.status < 500)
+
 export const sharePaths = {
   page: (token: string, pageId?: string) =>
     pageId
@@ -54,7 +67,7 @@ export function PublicPage() {
   const shared = useQuery({
     queryKey: ['public-share', token, pageId ?? null],
     queryFn: () => fetchShared(token, pageId),
-    retry: (count, error) => count < 2 && !(isApiError(error) && error.status < 500),
+    retry: retryPublic,
     staleTime: 60_000,
   })
 
@@ -113,6 +126,8 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
   const rootId = data.pages[0]?.id
   const href = (id: string) =>
     known.has(id) ? sharePaths.page(token, id === rootId ? undefined : id) : null
+  // Database cells only ever point at pages of the link.
+  const itemHref = (id: string) => sharePaths.page(token, id === rootId ? undefined : id)
   const subpages = childrenOf(data.id)
   const tree = data.pages.length > 1
 
@@ -149,13 +164,34 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
         <h1 className="font-display text-3xl leading-tight font-bold tracking-display text-balance sm:text-4xl">
           {title}
         </h1>
+        {data.description ? (
+          <p className="mt-3 whitespace-pre-wrap text-fg-muted">{data.description}</p>
+        ) : null}
         <div className="mt-8">
+          {data.row ? <SiteRowProperties detail={data.row} itemHref={itemHref} /> : null}
           {data.chart ? (
             <PublicChartBlock
               data={data.chart}
               pageHref={href}
               pageTitle={(id) => known.get(id)?.title ?? null}
             />
+          ) : null}
+          {data.views ? (
+            <div className={cn(data.chart && 'mt-8')}>
+              <SiteDatabase
+                views={data.views.map((view) => (view.id === data.view?.id && data.view) || view)}
+                itemHref={itemHref}
+                loadView={(view, name) => (
+                  <SharedViewRows
+                    token={token}
+                    pageId={data.id}
+                    view={view}
+                    name={name}
+                    itemHref={itemHref}
+                  />
+                )}
+              />
+            </div>
           ) : null}
           {data.content ? (
             <PublicDocument
@@ -167,6 +203,7 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
           ) : null}
         </div>
         {(data.show_subpages ?? true) &&
+        !data.views &&
         subpages.length &&
         !listsSubpages(data.content as unknown as DocNode) ? (
           <section aria-labelledby="public-subpages" className="mt-14 border-t border-border pt-5">
@@ -190,6 +227,41 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
         ) : null}
       </article>
     </PublicFrame>
+  )
+}
+
+/** Another view of a shared database: its rows are read when it is chosen. */
+function SharedViewRows({
+  token,
+  pageId,
+  view,
+  name,
+  itemHref,
+}: {
+  token: string
+  pageId: string
+  view: ViewDefinition
+  name: string
+  itemHref: (id: string) => string
+}) {
+  const { t } = useTranslation('sharing')
+  const rows = useQuery({
+    queryKey: ['public-share-view', token, pageId, view.id],
+    queryFn: () => fetchView(token, pageId, view.id!),
+    enabled: Boolean(view.id),
+    retry: retryPublic,
+    staleTime: 60_000,
+  })
+  // A refused read never leaves the rows of an earlier one on screen.
+  if (rows.isError || !view.id)
+    return <p className="text-sm text-fg-muted">{t('public.viewUnavailable')}</p>
+  if (rows.data) return <SiteViewRows view={rows.data} itemHref={itemHref} name={name} />
+  return (
+    <div aria-busy className="grid gap-2">
+      <span className="sr-only">{t('public.loading')}</span>
+      <Skeleton className="h-8 w-full" />
+      <Skeleton className="h-8 w-full" />
+    </div>
   )
 }
 

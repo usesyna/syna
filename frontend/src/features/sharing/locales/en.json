@@ -58,6 +58,8 @@
     "databases_other": "{{count}} database views shown in the page",
     "inlineDatabases_one": "The database kept inside this page is one of its sub-pages, so it is published with them: anyone with the link can read its rows.",
     "inlineDatabases_other": "The {{count}} databases kept inside this page are among its sub-pages, so they are published with them: anyone with the link can read their rows.",
+    "databaseValues_one": "Anyone with the link can read the values the database shows in its views and the properties of its rows. People, files, emails, formulas and references outside the link stay hidden.",
+    "databaseValues_other": "Anyone with the link can read the values the {{count}} databases show in their views and the properties of their rows. People, files, emails, formulas and references outside the link stay hidden.",
     "leftOut": "Left out of the public page, without a trace of what they show:"
   },
   "create": {
@@ -130,6 +132,7 @@
     "other": "Ask a workspace admin."
   },
   "public": {
+    "viewUnavailable": "This view could not be loaded. Reload the page to try again.",
     "loading": "Loading the page",
     "loadingTitle": "Loading…",
     "goneTitle": "This page isn't available",
@@ -211,6 +214,7 @@
     "onlyPages_one": "{{count}} new sub-page is not public yet.",
     "onlyPages_other": "{{count}} new sub-pages are not public yet.",
     "onlyFiles_one": "{{count}} new file is not public yet.",
-    "onlyFiles_other": "{{count}} new files are not public yet."
+    "onlyFiles_other": "{{count}} new files are not public yet.",
+    "databaseValues": "The values of its databases are not public yet: the link shows their rows by title only."
   }
 }

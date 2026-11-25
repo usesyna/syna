@@ -66,6 +66,8 @@ export function previewScope(preview: PublicLinkPreview) {
     attachment_ids: preview.attachment_ids,
     level_rank: preview.level_rank,
     project_id: preview.project_id,
+    // The preview says that the values of its databases become public (see Exposure).
+    database_values: preview.databases > 0,
   }
 }
 

@@ -371,7 +371,7 @@ async def test_rollups_share_target_queries_across_rows(world: World, api: Api):
     queries = []
 
     def count_projections(_connection, _cursor, statement, *_):
-        if "jsonb_build_object(" in statement and "JOIN database_rows" in statement:
+        if "JOIN database_rows" in statement:
             queries.append(statement)
 
     event.listen(engine.sync_engine, "before_cursor_execute", count_projections)
@@ -380,7 +380,8 @@ async def test_rollups_share_target_queries_across_rows(world: World, api: Api):
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", count_projections)
     assert response.status_code == 200, response.text
-    assert len(queries) == 2
+    # The rows of the view, then one load of the shared targets per rollup.
+    assert len(queries) == 3
     for row in response.json()["views"][0]["groups"][0]["rows"]:
         assert row["cells"][rollups["count"]["id"]][0]["text"] == "3"
         assert row["cells"][rollups["count_values"]["id"]][0]["text"] == "3"
@@ -460,27 +461,17 @@ async def test_search_finds_rollup_values_beyond_the_display_limits(world: World
         function="show_original",
     )
     await create_row(editor, orders, values={relation["id"]: targets})
-    database = (await editor.client.get(f"/databases/{inputs['id']}")).json()
-    view = database["views"][0]
-    filtered = await editor.client.patch(
-        f"/database-views/{view['id']}",
-        json={
-            "config": {"filter": {"property": "title", "operator": "equals", "value": "Other"}},
-            "filter_revision": view["filter_revision"],
-            "schema_version": database["schema_version"],
-        },
-    )
-    assert filtered.status_code == 200, filtered.text
     await publish(world)
 
     anon = api.client()
+    # The items show their details themselves; the orders show them through the rollup.
     for term in ("FartherDown", "SixthValue"):
         found = await anon.get(f"{PUBLIC}/search", params={"q": term})
         assert found.status_code == 200, found.text
-        assert [result["id"] for result in found.json()] == [orders["id"]], term
+        assert {result["id"] for result in found.json()} == {orders["id"], inputs["id"]}, term
     capped = await anon.get(f"{PUBLIC}/search", params={"q": "BeyondSearchLimit"})
     assert capped.status_code == 200, capped.text
-    assert capped.json() == []
+    assert [result["id"] for result in capped.json()] == [inputs["id"]]
 
     response = await anon.get(f"{PUBLIC}/items/{orders['id']}")
     assert response.status_code == 200, response.text

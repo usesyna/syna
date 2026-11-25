@@ -63,6 +63,10 @@ class PublicLink(UpdatedAtMixin, Base):
     confirmed_attachment_ids: Mapped[list[uuid.UUID]] = mapped_column(
         ARRAY(Uuid), server_default=text("'{}'")
     )
+    # Whether the confirmation covered the values databases show (their views and the
+    # properties of their rows). Links confirmed before databases showed them keep
+    # serving database pages as a title and their sub-pages until confirmed again.
+    database_values: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     # Encrypted with syna.crypto, to show the link again to who manages it; NULL once revoked.

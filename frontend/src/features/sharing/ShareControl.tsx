@@ -433,6 +433,12 @@ function Exposure({
               {t('preview.inlineDatabases', { count: inlineDatabases })}
             </li>
           ) : null}
+          {preview.databases ? (
+            <li className="flex items-start gap-2 font-medium text-fg">
+              <Table2 aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
+              {t('preview.databaseValues', { count: preview.databases })}
+            </li>
+          ) : null}
           {preview.new_subpages || preview.new_attachments ? (
             <li className="font-medium text-fg">
               {t('preview.newOnes', {
@@ -492,6 +498,8 @@ function ManageLink({
   const suspended = link.status === 'suspended'
   const takeOver = suspended && link.suspended_reason === 'cannot_publish'
   const pending = (link.pending_subpages ?? 0) + (link.pending_attachments ?? 0)
+  // A link confirmed before databases showed their values publishes them once confirmed again.
+  const valuesPending = Boolean(link.pending_database_values)
   // Pages or files added after publishing wait until someone reviews them.
   const [reviewing, setReviewing] = useState(false)
   const expiresAt = expiryFrom(expiry, date)
@@ -547,11 +555,18 @@ function ManageLink({
     <>
       <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
         <LinkStatus link={link} />
-        {link.status === 'active' && pending > 0 && !reviewing ? (
+        {link.status === 'active' && (pending > 0 || valuesPending) && !reviewing ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-subtle px-3 py-2.5 text-sm">
             <Clock aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
             <span className="min-w-0 flex-1 text-fg">
-              {pendingSentence(t, link.pending_subpages ?? 0, link.pending_attachments ?? 0)}
+              {[
+                pending > 0
+                  ? pendingSentence(t, link.pending_subpages ?? 0, link.pending_attachments ?? 0)
+                  : null,
+                valuesPending ? t('pending.databaseValues') : null,
+              ]
+                .filter(Boolean)
+                .join(' ')}
             </span>
             <Button size="sm" onClick={() => setReviewing(true)}>
               {t('pending.review')}

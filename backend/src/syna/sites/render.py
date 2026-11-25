@@ -4,7 +4,7 @@ import json
 import re
 import uuid
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator
 from functools import lru_cache
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -104,7 +104,7 @@ def _id(value: Any) -> uuid.UUID | None:
         return None
 
 
-def url_target(value: Any, slug: str, allowed: set[uuid.UUID]) -> uuid.UUID | None:
+def url_target(value: Any, slug: str | None, allowed: Collection[uuid.UUID]) -> uuid.UUID | None:
     if not isinstance(value, str):
         return None
     try:
@@ -119,7 +119,7 @@ def url_target(value: Any, slug: str, allowed: set[uuid.UUID]) -> uuid.UUID | No
     path = unquote(parts.path)
     if short := _SHORT.fullmatch(path):
         target = _id(short[1])
-    elif path.startswith(f"/s/{slug}/"):
+    elif slug is not None and path.startswith(f"/s/{slug}/"):
         target = _id(path.removeprefix(f"/s/{slug}/"))
     elif reference := weblinks.reference(path):
         target = reference[1] if reference[0] in ("page", "whiteboard") else None

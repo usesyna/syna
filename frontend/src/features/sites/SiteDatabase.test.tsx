@@ -6,6 +6,7 @@ import type { Schemas } from '@/api/client'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 import { SiteDatabase, SiteRowProperties } from './SiteDatabase'
+import { sitePath } from './api'
 import type { SiteView } from './api'
 
 type Column = Schemas['SiteColumn']
@@ -23,6 +24,7 @@ const column = (
 ): Column => ({
   id,
   name,
+  name_hidden: false,
   type,
   width: null,
   wrap_limit: null,
@@ -56,7 +58,7 @@ function database(views: SiteView[]) {
   return render(
     <MemoryRouter>
       <TooltipProvider>
-        <SiteDatabase views={views} slug="conference" />
+        <SiteDatabase views={views} itemHref={(id) => sitePath('conference', id)} />
       </TooltipProvider>
     </MemoryRouter>,
   )
@@ -249,7 +251,7 @@ it('shows all public values and links on the row page', () => {
   render(
     <MemoryRouter>
       <SiteRowProperties
-        slug="conference"
+        itemHref={(id) => sitePath('conference', id)}
         detail={{
           columns: [column('talks', 'Talks', 'relation')],
           cells: {
@@ -261,4 +263,38 @@ it('shows all public values and links on the row page', () => {
   )
   expect(screen.getAllByRole('link')).toHaveLength(3)
   expect(screen.queryByText(/^\+/)).not.toBeInTheDocument()
+})
+
+it('names no column after a database it does not serve', () => {
+  const stage = column('stage', 'Stage', 'status')
+  const board: SiteView = {
+    id: 'board',
+    name: 'Board',
+    layout: 'board',
+    card_size: 'medium',
+    columns: [
+      column('title', 'Name', 'title'),
+      stage,
+      column('outside', '', 'relation', { name_hidden: true }),
+    ],
+    groups: [
+      {
+        name: 'Doing',
+        rows: [
+          {
+            id: 'talk',
+            cells: {
+              title: [cell('Keynote', { target: 'talk' })],
+              stage: [cell('Doing')],
+              outside: [cell(null, { placeholder: true })],
+            },
+          },
+        ],
+      },
+    ],
+  }
+  database([board])
+  const card = screen.getByRole('listitem')
+  expect(within(card).getByText('Relation')).toBeInTheDocument()
+  expect(within(card).queryByText('OutsideInventory')).not.toBeInTheDocument()
 })

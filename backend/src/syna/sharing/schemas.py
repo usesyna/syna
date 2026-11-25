@@ -9,6 +9,7 @@ from syna.pages.models import PageKind
 from syna.pages.schemas import CoverToken
 from syna.sharing.content import PublicChart
 from syna.sharing.models import SuspendReason
+from syna.sites.schemas import SiteRowDetail, SiteView, SiteViewDefinition
 
 LinkStatus = Literal["active", "suspended", "expired", "unavailable"]
 
@@ -52,6 +53,11 @@ class PublicLinkInfo(BaseModel):
         description="Files shown in the pages that are not public because nobody confirmed them "
         "yet; same rule as `pending_subpages`. Confirm both with a preview, then "
         "`PATCH` with `resume` and `confirm`."
+    )
+    pending_database_values: bool | None = Field(
+        description="Whether the link serves databases whose values are not public because "
+        "it was confirmed before databases showed them: it shows their title and sub-pages "
+        "only. Same rule as `pending_subpages`; a confirmation (`resume`) publishes them."
     )
     url: str | None = Field(description="The address to share; same rule as `token`.")
 
@@ -99,6 +105,11 @@ class PublicLinkPreview(BaseModel):
         "out. Whiteboards nested under the pages are never part of a link either."
     )
     embedded_databases: int = Field(description="Embedded database views left out of those pages.")
+    databases: int = Field(
+        description="Databases among those pages: anyone with the link reads the values their "
+        "views show and the properties of their rows (people, files, emails, formulas and "
+        "references outside the link stay hidden)."
+    )
     workspace_name_shown: bool
     page_ids: list[uuid.UUID] = Field(
         description="The pages confirming publishes, the shared page first: send them back "
@@ -136,6 +147,12 @@ class ConfirmedScope(BaseModel):
     level_rank: int | None = Field(default=None, description="The `level_rank` of the preview.")
     project_id: uuid.UUID | None = Field(
         default=None, description="The `project_id` of the preview."
+    )
+    database_values: bool = Field(
+        default=False,
+        description="True when the caller showed that the values of the databases of the "
+        "preview (`databases`) become public. Without it, the link shows its database pages "
+        "as a title and their sub-pages only, and their rows without properties.",
     )
 
 
@@ -236,6 +253,30 @@ class PublicPage(BaseModel):
         "a link mark carries only `href`."
     )
     chart: PublicChart | None = None
+    description: str | None = Field(
+        default=None,
+        description="For a database: its description, as plain text. Null for other kinds or "
+        "when it has none.",
+    )
+    views: list[SiteViewDefinition] | None = Field(
+        default=None,
+        description="For a database: its table, board and list views, as a public site shows "
+        "them. The first comes with its rows in `view`; read another with "
+        "/public/shares/{token}/pages/{page_id}/views/{view_id}. Null for other kinds, and for "
+        "a link confirmed before databases showed their values (`pages` lists the rows).",
+    )
+    view: SiteView | None = Field(
+        default=None,
+        description="The first of `views`, with only the rows the link serves. A cell `target` "
+        "is always a page of the link; a value the public may not read (people, files, "
+        "formulas, emails, relations and links to pages outside the link) is a `placeholder`.",
+    )
+    row: SiteRowDetail | None = Field(
+        default=None,
+        description="For a row of a database the link serves: its property values, made safe "
+        "like the cells of `view`. Null for other kinds, when the link does not serve the "
+        "database of the row, or when it was confirmed before databases showed their values.",
+    )
     cover: PublicCover | None = Field(
         description="The cover of the page; null when it has none, or when its image is a file "
         "the link does not serve."

@@ -121,7 +121,7 @@ async def _preview(
         await render.page_snapshots(session, entries.keys() - boards),
         await render.board_snapshots(session, boards),
     )
-    views = await databases.preview_views(session, opened)
+    views = await databases.preview_views(session, databases.site_scope(opened))
     confirmed = {
         "nodes": proposed.revisions(),
         "html": {

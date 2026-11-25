@@ -73,7 +73,7 @@ from syna.files.models import MemoryFile
 from syna.memory.models import MemoryItem
 from syna.pages import dependencies, document
 from syna.pages import service as pages
-from syna.pages.models import Page
+from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role
 from syna.security import hash_token
@@ -265,8 +265,9 @@ async def _people(session: AsyncSession, *user_ids: uuid.UUID | None) -> dict:
     return {row.id: PublicLinkPerson(id=row.id, name=row.name) for row in rows}
 
 
-async def _pending(session: AsyncSession, link: PublicLink) -> tuple[int, int]:
-    """Sub-pages and files that qualify for the link now but were never confirmed."""
+async def _pending(session: AsyncSession, link: PublicLink) -> tuple[int, int, bool]:
+    """Sub-pages and files that qualify for the link now but were never confirmed, and
+    whether it serves databases whose values were never confirmed."""
     ceiling = await session.scalar(select(Page.level_rank).where(Page.id == link.page_id))
     eligible = await _eligible(
         session,
@@ -277,11 +278,14 @@ async def _pending(session: AsyncSession, link: PublicLink) -> tuple[int, int]:
         include_subpages=link.include_subpages,
     )
     if eligible is None:
-        return 0, 0
+        return 0, 0, False
     served, _ = eligible
+    confirmed = set(link.confirmed_page_ids)
     return (
-        len(served.page_ids - set(link.confirmed_page_ids)),
+        len(served.page_ids - confirmed),
         len(served.attachments - set(link.confirmed_attachment_ids)),
+        not link.database_values
+        and any(page.kind == PageKind.DATABASE and page.id in confirmed for page in served.pages),
     )
 
 
@@ -312,6 +316,7 @@ async def link_info(session: AsyncSession, link: PublicLink, *, manager: bool) -
         url=url_of(token) if token else None,
         pending_subpages=pending[0] if pending else None,
         pending_attachments=pending[1] if pending else None,
+        pending_database_values=pending[2] if pending else None,
     )
 
 
@@ -585,6 +590,7 @@ async def preview(
         people=counts[content.PERSON_PLACEHOLDER],
         living_blocks=sum(map(content.living_blocks, snapshots)),
         embedded_whiteboards=sum(map(content.embedded_whiteboards, snapshots)),
+        databases=sum(shared.kind == PageKind.DATABASE for shared in served.pages),
         embedded_databases=sum(map(content.embedded_databases, snapshots))
         - sum(
             node.get("type") == content.PUBLIC_CHART
@@ -698,6 +704,7 @@ async def create_link(
         include_subpages=include_subpages,
         confirmed_page_ids=confirmed_pages,
         confirmed_attachment_ids=confirmed_files,
+        database_values=scope.database_values,
         expires_at=expires_at,
         token_hash=hash_token(token),
         token_encrypted=crypto.encrypt(token),
@@ -763,6 +770,7 @@ async def update_link(
         pages, files = _confirmed_scope(shown, scope)
         link.confirmed_page_ids = pages
         link.confirmed_attachment_ids = files
+        link.database_values = scope.database_values
         counts = {"subpages": len(pages) - 1, "attachments": len(files)}
     elif widening and await session.scalar(select(_confirmed_answers(link))):
         raise _answer_conflict()

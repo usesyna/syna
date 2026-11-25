@@ -62,6 +62,11 @@ class SiteCell(BaseModel):
 class SiteColumn(BaseModel):
     id: str
     name: str
+    name_hidden: bool = Field(
+        default=False,
+        description="The name is not public (a relation to a database the reader does not "
+        "serve may be named after it): `name` is empty, show a neutral label.",
+    )
     type: PropertyType
     width: int | None = None
     wrap_limit: Literal[1, 2, 3, "all"] | None = None
