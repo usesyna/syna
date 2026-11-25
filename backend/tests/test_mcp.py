@@ -338,6 +338,8 @@ async def test_client_config(api: Api, world: World, anonymous) -> None:
     assert config["enabled"] is True
     assert config["url"] == "http://localhost:5180/mcp"
     assert config["transport"] == "streamable-http"
+    assert "OAuth" in config["note"]
+    assert "server URL http://localhost:5180/mcp" in config["note"]
     server = config["config"]["mcpServers"]["syna"]
     assert server == {
         "type": "http",

@@ -55,7 +55,10 @@ async def get_mcp_client_config(_: PrincipalDep, session: SessionDep) -> McpClie
         note=(
             "Create a personal access token in your account settings and put it in place of "
             f"{TOKEN_PLACEHOLDER}. The agent reaches what the token allows: choose its "
-            "workspace, projects, highest level and read-only or read-write access."
+            "workspace, projects, highest level and read-only or read-write access. "
+            "ChatGPT and Claude.ai connect with OAuth instead, without a token: add a custom "
+            f"connector, choose OAuth, enter the server URL {url} and leave Client ID and "
+            "Client Secret empty. Syna then asks you what to allow."
         ),
         config={
             "mcpServers": {

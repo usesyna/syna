@@ -9,6 +9,11 @@
     "ask": "Ask whoever runs this instance to switch it on."
   },
   "loadFailed": "Couldn't load how agents connect to this instance.",
+  "oauth": {
+    "title": "ChatGPT and Claude.ai",
+    "body": "They connect with OAuth, without a token: add a custom connector, choose OAuth, enter the server URL below and leave Client ID and Client Secret empty. Syna then asks you what to allow.",
+    "url": "Server URL"
+  },
   "token": {
     "title": "Choose what it may reach",
     "lead": "An agent connects with a personal access token. It never reaches more than you can, and you decide how much less.",

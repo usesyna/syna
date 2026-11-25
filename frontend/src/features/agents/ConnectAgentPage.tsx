@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole, queryKeys, useMe, useWorkspaces } from '@/api/hooks'
+import { CopyField } from '@/components/CopyField'
 import { FormAlert } from '@/components/FormAlert'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
@@ -50,10 +51,13 @@ export function ConnectAgentPage() {
       ) : !config.data.enabled ? (
         <ServerOff />
       ) : (
-        // Creating a token may ask for a fresh code from the authenticator app.
-        <TwoStepConfirmProvider>
-          <Steps url={config.data.url} workspaceId={start.id} />
-        </TwoStepConfirmProvider>
+        <>
+          <OAuthNote url={config.data.url} />
+          {/* Creating a token may ask for a fresh code from the authenticator app. */}
+          <TwoStepConfirmProvider>
+            <Steps url={config.data.url} workspaceId={start.id} />
+          </TwoStepConfirmProvider>
+        </>
       )}
       <nav aria-label={t('manage.history')} className="mt-6 flex flex-wrap gap-2">
         <Button variant="ghost" size="sm" asChild>
@@ -124,6 +128,23 @@ function Steps({ url, workspaceId }: { url: string; workspaceId: string }) {
       <AgentCapabilities />
       <AgentLimits />
     </div>
+  )
+}
+
+/** Assistants hosted on the web connect with OAuth: no token to make, Syna asks what to allow. */
+function OAuthNote({ url }: { url: string }) {
+  const { t } = useTranslation('agents')
+  return (
+    <section aria-labelledby="agent-oauth" className="paper mb-10 rounded-lg px-5 py-4">
+      <h2 id="agent-oauth" className="font-display text-lg font-semibold tracking-heading">
+        {t('oauth.title')}
+      </h2>
+      <p className="mt-1 max-w-(--measure) text-sm text-fg-muted">{t('oauth.body')}</p>
+      <div className="mt-3 grid max-w-120 gap-1.5">
+        <span className="text-sm font-semibold">{t('oauth.url')}</span>
+        <CopyField value={url} label={t('oauth.url')} />
+      </div>
+    </section>
   )
 }
 

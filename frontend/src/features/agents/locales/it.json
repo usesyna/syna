@@ -9,6 +9,11 @@
     "ask": "Chiedi a chi gestisce questa istanza di accenderlo."
   },
   "loadFailed": "Non è stato possibile caricare le istruzioni per collegare un agente a questa istanza.",
+  "oauth": {
+    "title": "ChatGPT e Claude.ai",
+    "body": "Si collegano con OAuth, senza token: aggiungi un connettore personalizzato, scegli OAuth, inserisci l'URL del server qui sotto e lascia vuoti Client ID e Client Secret. Syna ti chiederà poi cosa consentire.",
+    "url": "URL del server"
+  },
   "token": {
     "title": "Scegli cosa può raggiungere",
     "lead": "Un agente si collega con un token di accesso personale. Non va mai oltre ciò che raggiungi tu, e sei tu a decidere quanto limitarlo.",
