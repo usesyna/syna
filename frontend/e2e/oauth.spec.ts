@@ -14,6 +14,8 @@ let context: BrowserContext
 let page: Page
 let problems: string[]
 let clientId: string
+/** The address of the web application under test: every URL Syna gives out starts with it. */
+const origin = () => new URL(test.info().project.use.baseURL ?? '').origin
 
 function pkce() {
   const verifier = randomBytes(32).toString('base64url')
@@ -28,7 +30,7 @@ function authorizeUrl(challenge: string, state: string): string {
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state,
-    resource: new URL('/mcp', test.info().project.use.baseURL).toString(),
+    resource: `${origin()}/mcp`,
   })
   return `/api/v1/oauth/authorize?${params}`
 }
@@ -80,12 +82,12 @@ test('the metadata tells a client where to register and ask', async () => {
   const challenge = await context.request.post('/mcp', { data: {} })
   expect(challenge.status()).toBe(401)
   expect(challenge.headers()['www-authenticate']).toContain(
-    'resource_metadata="http://localhost:5190/.well-known/oauth-protected-resource/mcp"',
+    `resource_metadata="${origin()}/.well-known/oauth-protected-resource/mcp"`,
   )
   const resource = await context.request.get('/.well-known/oauth-protected-resource/mcp')
-  expect(await resource.json()).toMatchObject({ authorization_servers: ['http://localhost:5190'] })
+  expect(await resource.json()).toMatchObject({ authorization_servers: [origin()] })
   const server = await (await context.request.get('/.well-known/oauth-authorization-server')).json()
-  expect(server.registration_endpoint).toBe('http://localhost:5190/api/v1/oauth/register')
+  expect(server.registration_endpoint).toBe(`${origin()}/api/v1/oauth/register`)
 
   const registered = await context.request.post('/api/v1/oauth/register', {
     data: {
@@ -119,7 +121,7 @@ test('the person signs in, chooses what to allow, and the client gets its tokens
 
   const params = await returned()
   expect(params.get('state')).toBe('first')
-  expect(params.get('iss')).toBe('http://localhost:5190')
+  expect(params.get('iss')).toBe(origin())
   const tokens = await context.request.post('/api/v1/oauth/token', {
     form: {
       grant_type: 'authorization_code',
