@@ -40,6 +40,7 @@ def test_every_domain_is_discovered() -> None:
         "memory",
         "messaging",
         "notifications",
+        "oauth",
         "pages",
         "realtime",
         "sample",
