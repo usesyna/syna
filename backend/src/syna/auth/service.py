@@ -28,7 +28,14 @@ from syna.auth.token_locks import lock_tokens_for_change
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal
-from syna.security import PAT_PREFIX, hash_password, hash_token, new_token, verify_password
+from syna.security import (
+    OAUTH_ACCESS_PREFIX,
+    PAT_PREFIX,
+    hash_password,
+    hash_token,
+    new_token,
+    verify_password,
+)
 from syna.workspaces.models import WorkspaceMember
 
 # How recent a sign-in must be for a change that needs one.
@@ -217,10 +224,13 @@ async def create_access_token(
     project_ids: list[uuid.UUID] | None,
     max_level_rank: int | None,
     include_conversations: bool = False,
+    oauth: bool = False,
 ) -> tuple[PersonalAccessToken, str]:
     """Create a token and return it with its plain value, which is not stored.
 
     A token can only be limited to a workspace and to projects its owner reaches.
+    With ``oauth`` it is the access token of an OAuth grant (``syna.oauth``), which the
+    caller adds.
     """
     # Lock the account, and the memberships a bound token depends on, before the
     # checks: a concurrent deactivation, removal or suspension is either seen
@@ -249,12 +259,13 @@ async def create_access_token(
         }
         if not set(project_ids) <= reachable:
             raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
-    token = new_token(PAT_PREFIX)
+    token = new_token(OAUTH_ACCESS_PREFIX if oauth else PAT_PREFIX)
     pat = PersonalAccessToken(
         user_id=principal.user_id,
         name=name,
         token_hash=hash_token(token),
-        suffix=token[-4:],
+        # The access token of a grant changes every hour: no suffix to recognise it by.
+        suffix=None if oauth else token[-4:],
         workspace_id=workspace_id,
         read_only=read_only,
         expires_at=expires_at,
@@ -276,6 +287,7 @@ async def create_access_token(
             "project_ids": pat.project_ids,
             "max_level_rank": max_level_rank,
             "include_conversations": include_conversations,
+            **({"oauth": True} if oauth else {}),
         },
     )
     return pat, token

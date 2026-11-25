@@ -1,7 +1,9 @@
 """Authentication: who is calling.
 
 A request is authenticated either by the session cookie or by a personal
-access token sent as ``Authorization: Bearer``. Both resolve to a
+access token sent as ``Authorization: Bearer``. The MCP server also accepts the
+access tokens of OAuth grants (:func:`principal_from_mcp_token`); no other
+route does. Both resolve to a
 :class:`Principal`, which is all that ``syna.permissions`` needs to decide what
 the caller can reach. Credentials of a deactivated account resolve to nobody.
 
@@ -51,7 +53,8 @@ from syna.auth.token_usage import record_token_use
 from syna.claude_code.models import ClaudeCodeBinding
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
-from syna.security import PAT_PREFIX, hash_token
+from syna.oauth.models import OAuthGrant
+from syna.security import OAUTH_ACCESS_PREFIX, PAT_PREFIX, hash_token
 from syna.workspaces.models import Role, WorkspaceMember
 
 SESSION_COOKIE = "syna_session"
@@ -323,6 +326,30 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     token_hash = hash_token(token)
     row = (
         await session.execute(_valid_token().where(PersonalAccessToken.token_hash == token_hash))
+    ).one_or_none()
+    if row is None:
+        return None
+    pat, two_step_verified, kind, claude_code = row
+    record_token_use(pat.id, token_hash)
+    return _token_principal(pat, two_step_verified, kind, claude_code)
+
+
+async def principal_from_mcp_token(session: AsyncSession, token: str) -> Principal | None:
+    """Resolve a token sent to the MCP server and record its use: a personal access token,
+    or an access token issued through OAuth (``syna.oauth``), which authenticates there only
+    and until its own expiry, earlier than its grant's."""
+    if not token.startswith(OAUTH_ACCESS_PREFIX):
+        return await principal_from_access_token(session, token)
+    token_hash = hash_token(token)
+    row = (
+        await session.execute(
+            _valid_token()
+            .join(OAuthGrant, OAuthGrant.token_id == PersonalAccessToken.id)
+            .where(
+                PersonalAccessToken.token_hash == token_hash,
+                OAuthGrant.access_expires_at > func.clock_timestamp(),
+            )
+        )
     ).one_or_none()
     if row is None:
         return None

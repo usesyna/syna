@@ -7,6 +7,9 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 PAT_PREFIX = "syna_pat_"
+# Tokens issued to MCP clients through OAuth (``syna.oauth``).
+OAUTH_ACCESS_PREFIX = "syna_oat_"
+OAUTH_REFRESH_PREFIX = "syna_ort_"
 
 _hasher = PasswordHasher()
 # Verified when the account does not exist, so a failed login costs the same either way.

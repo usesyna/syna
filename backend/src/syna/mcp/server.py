@@ -1,4 +1,4 @@
-"""The MCP server at ``/mcp``: Streamable HTTP, authenticated with personal access tokens.
+"""The MCP server at ``/mcp``: Streamable HTTP, authenticated with access tokens.
 
 Transport
 ---------
@@ -11,10 +11,11 @@ lifetime of the API (:meth:`McpEndpoint.running`, entered by the app's lifespan)
 Every request
 -------------
 1. The instance setting ``mcp_enabled`` must be on (404 ``mcp.disabled`` otherwise).
-2. ``Authorization: Bearer <personal access token>`` is resolved by
-   ``syna.auth.principal`` into a :class:`Principal`; no token or a bad one is a
-   401 with a ``WWW-Authenticate: Bearer`` challenge, and so is the token of a
-   bot or of an account that is only a guest. Session cookies are ignored.
+2. ``Authorization: Bearer <token>``, a personal access token or the access token
+   of an OAuth grant (``syna.oauth``), is resolved by ``syna.auth.principal`` into
+   a :class:`Principal`; no token or a bad one is a 401 with a
+   ``WWW-Authenticate: Bearer`` challenge, and so is the token of a bot or of an
+   account that is only a guest. Session cookies are ignored.
 3. A token sends at most ``SYNA_MCP_RATE_LIMIT_PER_MINUTE`` requests a minute
    (429 with ``Retry-After``). Counted in the memory of each process.
 4. The SDK checks ``Host`` and ``Origin`` against the public URL of the instance
@@ -58,7 +59,7 @@ from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from syna import events
-from syna.auth.principal import Principal, is_guest_only, principal_from_access_token
+from syna.auth.principal import Principal, is_guest_only, principal_from_mcp_token
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.instance import settings as instance_settings
@@ -409,7 +410,7 @@ class McpEndpoint:
                     "Send a personal access token as 'Authorization: Bearer <token>'",
                     headers=_challenge(),
                 )
-            principal = await principal_from_access_token(session, token)
+            principal = await principal_from_mcp_token(session, token)
             # Bots and accounts that are only guests take part in conversations and nothing
             # else: their tokens are no tokens here.
             if principal is not None and (
