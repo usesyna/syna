@@ -11,6 +11,7 @@
   "gone": {
     "title": "Questa richiesta non si può usare",
     "body": "È scaduta o ha già ricevuto una risposta. Riavvia il collegamento dall'app.",
-    "home": "Vai a Syna"
+    "home": "Vai a Syna",
+    "framed": "Per sicurezza, un collegamento si può approvare solo nella sua pagina. Riavvia il collegamento dall'app."
   }
 }

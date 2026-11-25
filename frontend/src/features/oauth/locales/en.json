@@ -11,6 +11,7 @@
   "gone": {
     "title": "This request can't be used",
     "body": "It has expired or was already answered. Start connecting again from the app.",
-    "home": "Go to Syna"
+    "home": "Go to Syna",
+    "framed": "For your safety, a connection can only be approved on its own page. Start connecting again from the app."
   }
 }

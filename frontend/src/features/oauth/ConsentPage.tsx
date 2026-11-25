@@ -43,6 +43,8 @@ export function ConsentPage() {
     retry: false,
   })
 
+  // Approving takes one click: never inside a frame another page could lay over it.
+  if (window.self !== window.top) return <Gone framed />
   if (requestId === '') return <Gone />
   if (request.isPending) return <AuthLoading />
   if (request.isError) {
@@ -56,10 +58,14 @@ export function ConsentPage() {
   )
 }
 
-function Gone() {
+function Gone({ framed = false }: { framed?: boolean }) {
   const { t } = useTranslation('oauth')
   return (
-    <AuthLayout title={t('gone.title')} documentTitle={t('documentTitle')} lead={t('gone.body')}>
+    <AuthLayout
+      title={t('gone.title')}
+      documentTitle={t('documentTitle')}
+      lead={framed ? t('gone.framed') : t('gone.body')}
+    >
       <Button asChild variant="primary">
         <Link to={paths.root}>{t('gone.home')}</Link>
       </Button>
