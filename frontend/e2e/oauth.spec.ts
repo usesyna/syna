@@ -108,11 +108,13 @@ test('the person signs in, chooses what to allow, and the client gets its tokens
   await expect(page.getByRole('heading', { name: 'Connect Lab Assistant to Syna' })).toBeVisible()
   await expect(page.getByText('http://127.0.0.1:5999', { exact: true })).toBeVisible()
   await expect(page.getByText('A local app receives this access', { exact: false })).toBeVisible()
-  await expect(page.getByText('Change, create or delete anything.')).toBeVisible()
+  await expect(
+    page.getByText('Create, change or delete anything in your workspaces.'),
+  ).toBeVisible()
 
   await page.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Connected Lab' })
   await page.getByRole('radio', { name: 'Read and write' }).click()
-  await expect(page.getByText('Change, create or delete anything.')).toBeHidden()
+  await expect(page.getByText('Create, change or delete anything in your workspaces.')).toBeHidden()
   await page.getByRole('button', { name: 'Allow' }).click()
 
   const params = await returned()
