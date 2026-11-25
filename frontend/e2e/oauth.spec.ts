@@ -1,0 +1,163 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { expect, test } from '@playwright/test'
+import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
+import { ada, createWorkspace, fillSignIn, signInAdmin, watchConsole } from './support'
+
+// An MCP client (ChatGPT, Claude.ai) connecting with OAuth: it registers, sends the person to
+// Syna, who signs in and chooses what to allow, then it exchanges the code for its tokens.
+test.describe.configure({ mode: 'serial' })
+
+// Where the client waits for the person to come back: answered here, never reached.
+const CALLBACK = 'http://127.0.0.1:5999/callback'
+
+let context: BrowserContext
+let page: Page
+let problems: string[]
+let clientId: string
+
+function pkce() {
+  const verifier = randomBytes(32).toString('base64url')
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
+}
+
+function authorizeUrl(challenge: string, state: string): string {
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: CALLBACK,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state,
+    resource: new URL('/mcp', test.info().project.use.baseURL).toString(),
+  })
+  return `/api/v1/oauth/authorize?${params}`
+}
+
+/** Where the browser was sent back to, once the person answered. */
+async function returned(): Promise<URLSearchParams> {
+  await page.waitForURL((url) => url.href.startsWith(CALLBACK))
+  return new URL(page.url()).searchParams
+}
+
+async function mcpInitialize(request: APIRequestContext, token: string) {
+  return request.post('/mcp', {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream' },
+    data: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'e2e', version: '1' },
+      },
+    },
+  })
+}
+
+test.beforeAll(async ({ browser, playwright }) => {
+  const admin = await playwright.request.newContext({
+    baseURL: test.info().project.use.baseURL,
+  })
+  await signInAdmin(admin)
+  await createWorkspace(admin, 'Connected Lab', 'connected-lab')
+  await admin.dispose()
+
+  context = await browser.newContext()
+  await context.route(`${CALLBACK}**`, (route) =>
+    route.fulfill({ contentType: 'text/plain', body: 'Back at the client' }),
+  )
+  page = await context.newPage()
+  problems = watchConsole(page)
+})
+
+test.afterAll(async () => {
+  expect(problems).toEqual([])
+  await context?.close()
+})
+
+test('the metadata tells a client where to register and ask', async () => {
+  const challenge = await context.request.post('/mcp', { data: {} })
+  expect(challenge.status()).toBe(401)
+  expect(challenge.headers()['www-authenticate']).toContain(
+    'resource_metadata="http://localhost:5190/.well-known/oauth-protected-resource/mcp"',
+  )
+  const resource = await context.request.get('/.well-known/oauth-protected-resource/mcp')
+  expect(await resource.json()).toMatchObject({ authorization_servers: ['http://localhost:5190'] })
+  const server = await (await context.request.get('/.well-known/oauth-authorization-server')).json()
+  expect(server.registration_endpoint).toBe('http://localhost:5190/api/v1/oauth/register')
+
+  const registered = await context.request.post('/api/v1/oauth/register', {
+    data: {
+      client_name: 'Lab Assistant',
+      redirect_uris: [CALLBACK],
+      token_endpoint_auth_method: 'none',
+    },
+  })
+  expect(registered.status()).toBe(201)
+  clientId = (await registered.json()).client_id
+})
+
+test('the person signs in, chooses what to allow, and the client gets its tokens', async () => {
+  const { verifier, challenge } = pkce()
+  await page.goto(authorizeUrl(challenge, 'first'))
+
+  // Not signed in yet: sign-in comes first, then the consent page.
+  await expect(page).toHaveURL(/\/login\?next=/)
+  await fillSignIn(page, ada)
+  await expect(page.getByRole('heading', { name: 'Connect Lab Assistant to Syna' })).toBeVisible()
+  await expect(page.getByText('127.0.0.1', { exact: true })).toBeVisible()
+  await expect(page.getByText('Change, create or delete anything.')).toBeVisible()
+
+  await page.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Connected Lab' })
+  await page.getByRole('radio', { name: 'Read and write' }).click()
+  await expect(page.getByText('Change, create or delete anything.')).toBeHidden()
+  await page.getByRole('button', { name: 'Allow' }).click()
+
+  const params = await returned()
+  expect(params.get('state')).toBe('first')
+  expect(params.get('iss')).toBe('http://localhost:5190')
+  const tokens = await context.request.post('/api/v1/oauth/token', {
+    form: {
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code: params.get('code') ?? '',
+      code_verifier: verifier,
+      redirect_uri: CALLBACK,
+    },
+  })
+  expect(tokens.status()).toBe(200)
+  const { access_token: access, refresh_token: refresh } = await tokens.json()
+  expect((await mcpInitialize(context.request, access)).status()).toBe(200)
+
+  const renewed = await context.request.post('/api/v1/oauth/token', {
+    form: { grant_type: 'refresh_token', client_id: clientId, refresh_token: refresh },
+  })
+  expect(renewed.status()).toBe(200)
+  expect((await mcpInitialize(context.request, access)).status()).toBe(401)
+  expect((await mcpInitialize(context.request, (await renewed.json()).access_token)).status()).toBe(
+    200,
+  )
+})
+
+test('the connection is listed with the tokens and can be revoked', async () => {
+  await page.goto('/settings/you/tokens')
+  const row = page.getByRole('listitem').filter({ hasText: 'Lab Assistant (127.0.0.1)' })
+  await expect(row.getByText('OAuth', { exact: true })).toBeVisible()
+  await expect(row).toContainText('Reads and writes in Connected Lab')
+  await row.getByRole('button', { name: 'Lab Assistant (127.0.0.1)' }).click()
+  await expect(row.getByText(/^Stays connected while in use, until /)).toBeVisible()
+  await expect(row.getByText(/syna_pat_/)).toHaveCount(0)
+  await row.getByRole('button', { name: 'Revoke Lab Assistant (127.0.0.1)' }).click()
+  await page.getByRole('button', { name: 'Revoke token' }).click()
+  await expect(row).toHaveCount(0)
+})
+
+test('denying sends the client back with a refusal', async () => {
+  const { challenge } = pkce()
+  await page.goto(authorizeUrl(challenge, 'second'))
+  await page.getByRole('button', { name: 'Deny' }).click()
+  const params = await returned()
+  expect(params.get('error')).toBe('access_denied')
+  expect(params.get('state')).toBe('second')
+})
