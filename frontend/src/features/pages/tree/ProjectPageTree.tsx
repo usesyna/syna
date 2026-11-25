@@ -75,7 +75,9 @@ import { MoveDialog } from './MoveDialog'
 
 // Long lists open a page of rows at a time.
 const BATCH = 50
-const INDENT = 18
+const INDENT = 20
+// Where the first level of pages starts, a step in from its project.
+const BASE = 32
 
 type Dragged = DropRow & { title: string }
 
@@ -472,7 +474,7 @@ function PageList({
   const { t } = useTranslation('pages')
   const children = usePageChildren(context.project.id, parentId)
   const [shown, setShown] = useState(BATCH)
-  const guide = 16 + depth * INDENT
+  const guide = BASE - 10 + depth * INDENT
 
   if (children.isPending) {
     return (
@@ -618,7 +620,7 @@ function BoardRow({
   return (
     <div
       className={cn(rowClasses, drop && dropClasses[drop])}
-      style={{ paddingLeft: 26 + depth * INDENT }}
+      style={{ paddingLeft: BASE + depth * INDENT }}
       onDragOver={onDragOver}
       onDragLeave={() => setDrop(null)}
       onDrop={onDrop}
@@ -733,7 +735,7 @@ function PageRow({
   const hasChildren = page.has_children && !isDatabase
   const open = hasChildren && context.isOpen(page.id)
   const title = page.title || t('untitled')
-  const indent = 26 + depth * INDENT
+  const indent = BASE + depth * INDENT
   const place: DropRow = {
     id: page.id,
     projectId: project.id,
