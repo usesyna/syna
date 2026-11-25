@@ -40,6 +40,7 @@ from syna.security import OAUTH_REFRESH_PREFIX, hash_token, new_token
 from .conftest import Actor, Api, Streams, World
 from .mcp_support import BASE_URL, MCP_URL, connect, http_client, ok
 from .messaging import create_channel
+from .migration_support import run_migration
 from .test_guests import invite_guest
 from .test_two_step import enrol
 
@@ -1011,3 +1012,27 @@ async def test_what_a_client_sends_is_bounded(api: Api, world: World) -> None:
             )
             assert response.status_code == 400, fields
             assert response.json()["error"] == "invalid_client_metadata"
+
+
+# --- Migrations ---------------------------------------------------------------
+
+OAUTH_REVISIONS = ["49e3deab859d", "9815529174d1", "ceeb285177b7", "88bc2982d9a8"]
+
+
+async def test_downgrading_oauth_removes_its_tokens_and_keeps_the_others(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, created = await api.token(world.editor, name="Script")
+    await oauth_flow(world.editor)
+    try:
+        for revision in reversed(OAUTH_REVISIONS):
+            await run_migration(revision, downgrade=True)
+        names = list(await db.scalars(select(PersonalAccessToken.name)))
+        await db.commit()
+        assert names == ["Script"]
+    finally:
+        for revision in OAUTH_REVISIONS:
+            await run_migration(revision)
+    assert (
+        await api.client(headers={"Authorization": f"Bearer {created['token']}"}).get("/auth/me")
+    ).status_code == 200

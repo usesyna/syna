@@ -125,6 +125,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Without its grant, the token of an OAuth connection would pass for a personal one.
+    op.execute("DELETE FROM personal_access_tokens WHERE id IN (SELECT token_id FROM oauth_grants)")
     op.drop_index(op.f("ix_oauth_grants_previous_refresh_hash"), table_name="oauth_grants")
     op.drop_index(op.f("ix_oauth_grants_client_id"), table_name="oauth_grants")
     op.drop_table("oauth_grants")
