@@ -28,7 +28,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from syna.mcp.server import PATH as MCP_PATH
 from syna.mcp.server import mcp_url
 from syna.oauth import SCOPE, available, canonical_url, issuer
-from syna.oauth.provider import provider
+from syna.oauth.provider import CODE_VERIFIER, provider
 from syna.ratelimit import RateLimiter
 
 PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource"
@@ -150,6 +150,11 @@ async def token(request: Request) -> Response:
     # RFC 8707: a token is only ever issued for the MCP server of Syna.
     if isinstance(resource, str) and canonical_url(resource) != mcp_url():
         return _token_error("invalid_target", "The resource must be the MCP server of Syna")
+    verifier = form.get("code_verifier")
+    if form.get("grant_type") == "authorization_code" and not (
+        isinstance(verifier, str) and CODE_VERIFIER.fullmatch(verifier)
+    ):
+        return _token_error("invalid_request", "The code verifier is not a PKCE verifier")
     changed = False
     # OAuth 2.1 leaves the redirect URI out of the exchange: the handler, written for 2.0,
     # compares it with the one of the request, so it gets that one.

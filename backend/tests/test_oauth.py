@@ -1142,3 +1142,19 @@ async def test_the_redirect_uri_may_be_left_out_of_the_exchange(api: Api, world:
                 form["redirect_uri"] = sent
             response = await http.post("/api/v1/oauth/token", data=form)
             assert response.status_code == expected, (sent, response.text)
+
+
+async def test_pkce_values_must_be_well_formed(api: Api, world: World) -> None:
+    async with http_client() as http:
+        client = await register(http)
+        for challenge in ("short", "x" * 200, "!" * 43):
+            refused = await authorize(http, client["client_id"], challenge)
+            assert authorize_error(refused) == "invalid_request", challenge
+        short = "a" * 42
+        digest = hashlib.sha256(short.encode()).digest()
+        challenge = base64.urlsafe_b64encode(digest).decode().rstrip("=")
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        undersized = await exchange(http, client["client_id"], code, short)
+        assert (undersized.status_code, undersized.json()["error"]) == (400, "invalid_request")
