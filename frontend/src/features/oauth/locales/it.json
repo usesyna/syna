@@ -1,0 +1,16 @@
+{
+  "documentTitle": "Collega un'app",
+  "title": "Collega {{client}} a Syna",
+  "lead": "{{client}} chiede di raggiungere Syna al posto tuo, tramite il server MCP di Syna.",
+  "sentTo": "Il collegamento viene inviato a",
+  "sentToHelp": "Consentilo solo se hai avviato tu il collegamento da {{host}}.",
+  "signedInAs": "Hai effettuato l'accesso come {{email}}.",
+  "staysConnected": "Resta collegato finché lo usi e si interrompe dopo 30 giorni senza uso. Puoi revocarlo in qualsiasi momento in Token di accesso.",
+  "allow": "Consenti",
+  "deny": "Rifiuta",
+  "gone": {
+    "title": "Questa richiesta non si può usare",
+    "body": "È scaduta o ha già ricevuto una risposta. Riavvia il collegamento dall'app.",
+    "home": "Vai a Syna"
+  }
+}

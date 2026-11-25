@@ -408,7 +408,8 @@ function Frame({
   )
 }
 
-function ReviewList({
+/** What a token will or will never be able to do, as a list to read before it exists. */
+export function ReviewList({
   title,
   tone,
   items,

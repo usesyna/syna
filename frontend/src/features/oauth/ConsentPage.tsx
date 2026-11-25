@@ -1,0 +1,220 @@
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router'
+import { api, isApiError, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useMe, useWorkspaces } from '@/api/hooks'
+import { FormAlert } from '@/components/FormAlert'
+import { LoadError } from '@/components/LoadError'
+import { Button } from '@/components/ui/Button'
+import { Switch } from '@/components/ui/Checkbox'
+import { FormField } from '@/components/ui/FormField'
+import { Select } from '@/components/ui/Input'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { isCancelled, TwoStepConfirmProvider, useConfirmed } from '@/features/account/confirmation'
+import { ReviewList } from '@/features/account/TokenForm'
+import { tokenReview } from '@/features/account/tokenSentence'
+import { AuthLayout, AuthLoading } from '@/features/auth/AuthLayout'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { lastWorkspace, paths } from '@/lib/paths'
+
+type OAuthRequest = Schemas['OAuthRequestOut']
+type Access = 'read' | 'write'
+const ALL = 'all'
+
+/**
+ * An MCP client asks to connect: the person chooses what it reaches, as for an access token,
+ * and the browser goes back to the client with a code, or with a refusal.
+ */
+export function ConsentPage() {
+  const [params] = useSearchParams()
+  const requestId = params.get('request') ?? ''
+  const request = useQuery({
+    queryKey: ['oauth', 'requests', requestId],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/oauth/requests/{request_id}', {
+          params: { path: { request_id: requestId } },
+        }),
+      ),
+    enabled: requestId !== '',
+    retry: false,
+  })
+
+  if (requestId === '') return <Gone />
+  if (request.isPending) return <AuthLoading />
+  if (request.isError) {
+    if (isApiError(request.error, 404) || isApiError(request.error, 422)) return <Gone />
+    return <LoadError error={request.error} onRetry={request.refetch} />
+  }
+  return (
+    <TwoStepConfirmProvider>
+      <Consent requestId={requestId} request={request.data} />
+    </TwoStepConfirmProvider>
+  )
+}
+
+function Gone() {
+  const { t } = useTranslation('oauth')
+  return (
+    <AuthLayout title={t('gone.title')} documentTitle={t('documentTitle')} lead={t('gone.body')}>
+      <Button asChild variant="primary">
+        <Link to={paths.root}>{t('gone.home')}</Link>
+      </Button>
+    </AuthLayout>
+  )
+}
+
+function Consent({ requestId, request }: { requestId: string; request: OAuthRequest }) {
+  const { t } = useTranslation('oauth')
+  const { t: tAccount } = useTranslation('account')
+  const me = useMe().data
+  const workspaces = useWorkspaces()
+  const label = useWorkspaceLabel()
+  const confirmed = useConfirmed()
+  const [chosenWorkspace, setChosenWorkspace] = useState<string>(
+    () => workspaces.find((item) => item.slug === lastWorkspace())?.id ?? ALL,
+  )
+  const [access, setAccess] = useState<Access>('read')
+  const [conversations, setConversations] = useState(false)
+
+  const workspace = workspaces.find((item) => item.id === chosenWorkspace)
+  const path = { params: { path: { request_id: requestId } } }
+  const approve = useMutation({
+    // With two-step verification on, the API may ask for a fresh code first: the same request
+    // is sent again once the person has confirmed.
+    mutationFn: (body: Schemas['OAuthApproval']) =>
+      confirmed(() =>
+        unwrap(api.POST('/api/v1/oauth/requests/{request_id}/approve', { ...path, body })),
+      ),
+    onSuccess: ({ redirect_to }) => window.location.assign(redirect_to),
+  })
+  const deny = useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/oauth/requests/{request_id}/deny', path)),
+    onSuccess: ({ redirect_to }) => window.location.assign(redirect_to),
+  })
+
+  const failure = approve.error ?? deny.error
+  if (isApiError(failure, 404) && failure.code === 'oauth.request_not_found') return <Gone />
+
+  const lines = tokenReview(
+    {
+      readOnly: access === 'read',
+      workspace: workspace ? label(workspace) : null,
+      projects: null,
+      level: null,
+      conversations,
+    },
+    '',
+  )
+  const client = request.client_name
+  const pending = approve.isPending || deny.isPending || approve.isSuccess || deny.isSuccess
+
+  return (
+    <AuthLayout
+      wide
+      title={t('title', { client })}
+      documentTitle={t('documentTitle')}
+      lead={t('lead', { client })}
+    >
+      <div className="grid gap-5">
+        <section className="paper rounded-lg px-4 py-3">
+          <p className="text-sm text-fg-muted">{t('sentTo')}</p>
+          <p className="font-mono text-base font-semibold break-all">{request.redirect_host}</p>
+          <p className="mt-1 text-xs leading-snug text-fg-subtle">
+            {t('sentToHelp', { host: request.redirect_host })}
+          </p>
+        </section>
+
+        {failure && !isCancelled(failure) ? <FormAlert>{errorMessage(failure)}</FormAlert> : null}
+
+        <FormField label={tAccount('create.workspace')} help={tAccount('create.workspaceHelp')}>
+          <Select
+            value={chosenWorkspace}
+            onChange={(event) => setChosenWorkspace(event.target.value)}
+          >
+            <option value={ALL}>{tAccount('create.allWorkspaces')}</option>
+            {workspaces.map((item) => (
+              <option key={item.id} value={item.id}>
+                {label(item)}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+
+        <fieldset className="grid gap-1.5">
+          <legend className="mb-1.5 text-sm font-semibold">{tAccount('create.access')}</legend>
+          <SegmentedControl<Access>
+            label={tAccount('create.access')}
+            value={access}
+            onValueChange={setAccess}
+            className="justify-self-start"
+            options={[
+              { value: 'read', label: tAccount('create.readOnly') },
+              { value: 'write', label: tAccount('create.readWrite') },
+            ]}
+          />
+          <p className="text-xs leading-snug text-fg-subtle">
+            {access === 'read' ? tAccount('create.readOnlyHelp') : tAccount('create.readWriteHelp')}
+          </p>
+        </fieldset>
+
+        <fieldset className="grid gap-1.5">
+          <legend className="mb-1.5 text-sm font-semibold">
+            {tAccount('create.conversations')}
+          </legend>
+          <Switch
+            label={tAccount('create.conversationsLabel')}
+            checked={conversations}
+            onCheckedChange={setConversations}
+          />
+          <p className="text-xs leading-snug text-fg-subtle">
+            {conversations
+              ? tAccount('create.conversationsOn')
+              : tAccount('create.conversationsOff')}
+          </p>
+        </fieldset>
+
+        <div className="grid gap-3">
+          <ReviewList
+            title={tAccount('review.can.title')}
+            tone="can"
+            items={lines.can.map((line) => tAccount(`review.${line.key}`, line.params ?? {}))}
+          />
+          <ReviewList
+            title={tAccount('review.cannot.title')}
+            tone="cannot"
+            items={lines.cannot.map((line) => tAccount(`review.${line.key}`, line.params ?? {}))}
+          />
+        </div>
+
+        <p className="text-sm text-fg-muted">
+          {t('staysConnected')}
+          {me ? ` ${t('signedInAs', { email: me.user.email })}` : ''}
+        </p>
+
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button disabled={pending} loading={deny.isPending} onClick={() => deny.mutate()}>
+            {t('deny')}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={pending}
+            loading={approve.isPending}
+            onClick={() =>
+              approve.mutate({
+                workspace_id: workspace?.id ?? null,
+                read_only: access === 'read',
+                include_conversations: conversations,
+              })
+            }
+          >
+            {t('allow')}
+          </Button>
+        </div>
+      </div>
+    </AuthLayout>
+  )
+}
