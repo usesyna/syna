@@ -88,10 +88,34 @@ def _clean(text: str) -> str:
     return " ".join(kept.split())
 
 
-def redirect_host(redirect_uri: str) -> str:
-    """Where the code goes: the host of the redirect URI, or its scheme for an app."""
+def redirect_origin(redirect_uri: str) -> str:
+    """Where the code goes, in full: scheme, host and any port other than the default one,
+    or the scheme alone for an app that has no host."""
     parts = urlsplit(redirect_uri)
-    return _clean(parts.hostname or f"{parts.scheme}:")[:80]
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if port is not None and port != {"http": 80, "https": 443}.get(scheme):
+        host = f"{host}:{port}"
+    return _clean(f"{scheme}://{host}" if host else f"{scheme}:")
+
+
+def local_app(redirect_uri: str) -> bool:
+    """Whether the code goes to an app on the person's device rather than to a website."""
+    return urlsplit(redirect_uri).scheme.lower() != "https"
+
+
+def _shortened(text: str, limit: int) -> str:
+    """Cut in the middle, so that the end of a host, its registrable domain, stays visible."""
+    if len(text) <= limit:
+        return text
+    tail = (limit - 1) * 2 // 3
+    return f"{text[: limit - 1 - tail]}…{text[-tail:]}"
 
 
 def client_name(registration: dict) -> str:
@@ -100,8 +124,8 @@ def client_name(registration: dict) -> str:
 
 
 def connection_name(registration: dict, redirect_uri: str) -> str:
-    """The name of the token: the client's name and the host it redirects to."""
-    suffix = f" ({redirect_host(redirect_uri)})"
+    """The name of the token: the client's name and the origin it redirects to."""
+    suffix = f" ({_shortened(redirect_origin(redirect_uri), 80)})"
     return client_name(registration)[: NAME_MAX - len(suffix)].rstrip() + suffix
 
 

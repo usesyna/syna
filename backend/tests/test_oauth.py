@@ -87,7 +87,7 @@ async def direct_grant(
         pat, token = await auth_service.create_access_token(
             session,
             await principal_of_user(session, actor.id),
-            name="Test client (client.example)",
+            name="Test client (https://client.example)",
             workspace_id=uuid.UUID(workspace_id) if workspace_id else None,
             read_only=read_only,
             expires_at=now + oauth.REFRESH_IDLE_LIFETIME,
@@ -365,7 +365,8 @@ async def test_a_client_connects_with_the_choices_of_the_consent_page(
             "client_name": "Test client",
             "client_uri": None,
             "redirect_uri": REDIRECT,
-            "redirect_host": "client.example",
+            "redirect_origin": "https://client.example",
+            "local_app": False,
             "expires_at": None,
         }
         response = await approve(
@@ -398,7 +399,7 @@ async def test_a_client_connects_with_the_choices_of_the_consent_page(
     )
     assert pat["oauth"] is False
     assert listed["oauth"] is True
-    assert listed["name"] == "Test client (client.example)"
+    assert listed["name"] == "Test client (https://client.example)"
     assert (listed["workspace_id"], listed["read_only"], listed["include_conversations"]) == (
         world.acme,
         True,
@@ -648,14 +649,39 @@ async def test_codes_are_bound_to_their_verifier_redirect_and_time(
     assert (await world.editor.client.get("/auth/tokens")).json() == []
 
 
-async def test_the_connection_name_carries_the_redirect_host() -> None:
+async def test_the_connection_name_carries_the_full_redirect_origin() -> None:
     assert connection_name({"client_name": "ChatGPT"}, "https://chatgpt.com/cb") == (
-        "ChatGPT (chatgpt.com)"
+        "ChatGPT (https://chatgpt.com)"
     )
-    assert connection_name({}, "cursor://syna/cb") == "MCP client (syna)"
-    long = connection_name({"client_name": "x" * 300 + "\n‮"}, "https://a.example/cb")
+    # An app on the device says so by its scheme, and a port other than the default shows.
+    assert connection_name({}, "cursor://syna/cb") == "MCP client (cursor://syna)"
+    assert connection_name({}, "http://127.0.0.1:33418/cb") == "MCP client (http://127.0.0.1:33418)"
+    assert connection_name({}, "HTTPS://Chat.Example:443/cb") == "MCP client (https://chat.example)"
+    long = connection_name({"client_name": "x" * 300 + "\n\u202e"}, "https://a.example/cb")
     assert len(long) == 120
-    assert long.endswith("x (a.example)")
+    assert long.endswith("x (https://a.example)")
+    # A long host is cut in the middle: the domain that controls it stays visible.
+    host = "chatgpt.com." + "a" * 100 + ".attacker.example"
+    shortened = connection_name({"client_name": "ChatGPT"}, f"https://{host}/cb")
+    assert len(shortened) <= 120
+    assert shortened.startswith("ChatGPT (https://chatgpt.com.")
+    assert shortened.endswith("aaaa.attacker.example)")
+    assert "…" in shortened
+
+
+async def test_consent_shows_an_app_on_the_device_for_what_it_is(api: Api, world: World) -> None:
+    async with http_client() as http:
+        for uri, origin, local in (
+            ("cursor://anysphere.cursor/oauth", "cursor://anysphere.cursor", True),
+            ("http://localhost:33418/callback", "http://localhost:33418", True),
+            ("https://chatgpt.com/connector/oauth/x", "https://chatgpt.com", False),
+        ):
+            client = await register(http, client_name="ChatGPT", redirect_uris=[uri])
+            request_id = request_of(
+                await authorize(http, client["client_id"], pkce()[1], redirect_uri=uri)
+            )
+            shown = (await world.editor.client.get(f"/oauth/requests/{request_id}")).json()
+            assert (shown["redirect_origin"], shown["local_app"]) == (origin, local)
 
 
 # --- Refresh and revocation -------------------------------------------------
@@ -725,7 +751,7 @@ async def test_a_late_reuse_of_a_refresh_token_revokes_the_grant(api: Api, world
     assert (await refresh(second)).json()["error"] == "invalid_grant"
     [revoked] = await api.audit(world.owner, world.acme, action="token.revoke")
     assert revoked["target_id"] == first.token_id
-    assert revoked["metadata"]["name"] == "Test client (client.example)"
+    assert revoked["metadata"]["name"] == "Test client (https://client.example)"
 
 
 async def test_a_grant_ends_after_thirty_days_without_a_refresh(

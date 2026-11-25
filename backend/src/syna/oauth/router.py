@@ -16,7 +16,7 @@ from syna.errors import ApiError, responses
 from syna.oauth import AUTHORIZATION_CODE_LIFETIME, issuer
 from syna.oauth.endpoints import NO_STORE
 from syna.oauth.models import OAuthAuthorization, OAuthClient
-from syna.oauth.provider import client_name, redirect_host
+from syna.oauth.provider import client_name, local_app, redirect_origin
 from syna.security import hash_token, new_token
 
 router = APIRouter(prefix="/oauth", tags=["oauth"])
@@ -29,7 +29,12 @@ class OAuthRequestOut(BaseModel):
     client_name: str
     client_uri: str | None
     redirect_uri: str
-    redirect_host: str = Field(description="Where the connection is sent: show it prominently.")
+    redirect_origin: str = Field(
+        description="Where the connection is sent, scheme and port included: show it whole."
+    )
+    local_app: bool = Field(
+        description="The connection goes to an app on the person's device, not to a website."
+    )
     expires_at: datetime
 
 
@@ -80,7 +85,8 @@ async def get_oauth_request(
         client_name=client_name(client.registration),
         client_uri=uri if isinstance(uri, str) else None,
         redirect_uri=request.redirect_uri,
-        redirect_host=redirect_host(request.redirect_uri),
+        redirect_origin=redirect_origin(request.redirect_uri),
+        local_app=local_app(request.redirect_uri),
         expires_at=request.expires_at,
     )
 

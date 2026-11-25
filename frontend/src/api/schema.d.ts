@@ -17741,10 +17741,15 @@ export interface components {
        */
       expires_at: string
       /**
-       * Redirect Host
-       * @description Where the connection is sent: show it prominently.
+       * Local App
+       * @description The connection goes to an app on the person's device, not to a website.
        */
-      redirect_host: string
+      local_app: boolean
+      /**
+       * Redirect Origin
+       * @description Where the connection is sent, scheme and port included: show it whole.
+       */
+      redirect_origin: string
       /** Redirect Uri */
       redirect_uri: string
     }

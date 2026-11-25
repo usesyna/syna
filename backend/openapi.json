@@ -21422,9 +21422,14 @@
             "title": "Expires At",
             "type": "string"
           },
-          "redirect_host": {
-            "description": "Where the connection is sent: show it prominently.",
-            "title": "Redirect Host",
+          "local_app": {
+            "description": "The connection goes to an app on the person's device, not to a website.",
+            "title": "Local App",
+            "type": "boolean"
+          },
+          "redirect_origin": {
+            "description": "Where the connection is sent, scheme and port included: show it whole.",
+            "title": "Redirect Origin",
             "type": "string"
           },
           "redirect_uri": {
@@ -21436,7 +21441,8 @@
           "client_name",
           "client_uri",
           "redirect_uri",
-          "redirect_host",
+          "redirect_origin",
+          "local_app",
           "expires_at"
         ],
         "title": "OAuthRequestOut",

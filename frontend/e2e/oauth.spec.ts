@@ -106,7 +106,8 @@ test('the person signs in, chooses what to allow, and the client gets its tokens
   await expect(page).toHaveURL(/\/login\?next=/)
   await fillSignIn(page, ada)
   await expect(page.getByRole('heading', { name: 'Connect Lab Assistant to Syna' })).toBeVisible()
-  await expect(page.getByText('127.0.0.1', { exact: true })).toBeVisible()
+  await expect(page.getByText('http://127.0.0.1:5999', { exact: true })).toBeVisible()
+  await expect(page.getByText('A local app receives this access', { exact: false })).toBeVisible()
   await expect(page.getByText('Change, create or delete anything.')).toBeVisible()
 
   await page.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Connected Lab' })
@@ -142,13 +143,15 @@ test('the person signs in, chooses what to allow, and the client gets its tokens
 
 test('the connection is listed with the tokens and can be revoked', async () => {
   await page.goto('/settings/you/tokens')
-  const row = page.getByRole('listitem').filter({ hasText: 'Lab Assistant (127.0.0.1)' })
+  const row = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Lab Assistant (http://127.0.0.1:5999)' })
   await expect(row.getByText('OAuth', { exact: true })).toBeVisible()
   await expect(row).toContainText('Reads and writes in Connected Lab')
-  await row.getByRole('button', { name: 'Lab Assistant (127.0.0.1)' }).click()
+  await row.getByRole('button', { name: 'Lab Assistant (http://127.0.0.1:5999)' }).click()
   await expect(row.getByText(/^Stays connected while in use, until /)).toBeVisible()
   await expect(row.getByText(/syna_pat_/)).toHaveCount(0)
-  await row.getByRole('button', { name: 'Revoke Lab Assistant (127.0.0.1)' }).click()
+  await row.getByRole('button', { name: 'Revoke Lab Assistant (http://127.0.0.1:5999)' }).click()
   await page.getByRole('button', { name: 'Revoke token' }).click()
   await expect(row).toHaveCount(0)
 })

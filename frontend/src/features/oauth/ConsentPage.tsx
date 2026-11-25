@@ -128,9 +128,12 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
       <div className="grid gap-5">
         <section className="paper rounded-lg px-4 py-3">
           <p className="text-sm text-fg-muted">{t('sentTo')}</p>
-          <p className="font-mono text-base font-semibold break-all">{request.redirect_host}</p>
+          <p className="font-mono text-base font-semibold break-all">{request.redirect_origin}</p>
+          {request.local_app ? (
+            <p className="mt-1 text-sm font-medium text-warning-text">{t('localApp')}</p>
+          ) : null}
           <p className="mt-1 text-xs leading-snug text-fg-subtle">
-            {t('sentToHelp', { host: request.redirect_host })}
+            {t('sentToHelp', { origin: request.redirect_origin })}
           </p>
         </section>
 
