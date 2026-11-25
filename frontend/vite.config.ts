@@ -208,6 +208,8 @@ export default defineConfig({
       // ws: the realtime endpoint of pages is a WebSocket under /api.
       '/api': { target: backend, ws: true },
       '/mcp': backend,
+      // How MCP clients find the OAuth endpoints of the MCP server.
+      '/.well-known/oauth-': backend,
     },
   },
   test: {

@@ -3,6 +3,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx2
 import pytest
 from sqlalchemy import update
 from websockets.asyncio.client import connect as ws_connect
@@ -11,14 +12,16 @@ from websockets.exceptions import ConnectionClosed
 from syna import oauth
 from syna.auth import service as auth_service
 from syna.auth.principal import principal_of_token, principal_of_user
+from syna.config import get_settings
 from syna.db import SessionLocal
+from syna.main import create_app
 from syna.mcp.server import endpoint, rate_limit
 from syna.oauth.models import OAuthClient, OAuthGrant
 from syna.realtime.hub import CLOSE_UNAUTHENTICATED
 from syna.security import OAUTH_REFRESH_PREFIX, hash_token, new_token
 
 from .conftest import Actor, Api, Streams, World
-from .mcp_support import MCP_URL, connect, http_client, ok
+from .mcp_support import BASE_URL, MCP_URL, connect, http_client, ok
 
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 INITIALIZE = {
@@ -136,3 +139,71 @@ async def test_an_access_token_keeps_the_limits_of_its_grant(api: Api, world: Wo
     assert "create_note" not in names
     assert "list_conversations" not in names
     assert [workspace["id"] for workspace in workspaces["workspaces"]] == [world.acme]
+
+
+# --- Metadata ---------------------------------------------------------------
+
+
+async def test_the_mcp_server_points_to_its_metadata(api: Api, world: World) -> None:
+    refused = await post_mcp()
+    assert refused.status_code == 401
+    challenge = refused.headers["www-authenticate"]
+    assert challenge == (
+        'Bearer realm="syna", resource_metadata="'
+        'http://localhost:5180/.well-known/oauth-protected-resource/mcp"'
+    )
+    async with http_client() as http:
+        for path in (
+            "/.well-known/oauth-protected-resource/mcp",
+            "/.well-known/oauth-protected-resource",
+        ):
+            resource = await http.get(path)
+            assert resource.status_code == 200
+            assert resource.json() == {
+                "resource": "http://localhost:5180/mcp",
+                "authorization_servers": ["http://localhost:5180"],
+                "bearer_methods_supported": ["header"],
+                "scopes_supported": ["mcp"],
+                "resource_name": "Syna",
+            }
+        server = (await http.get("/.well-known/oauth-authorization-server")).json()
+    assert server == {
+        "issuer": "http://localhost:5180",
+        "authorization_endpoint": "http://localhost:5180/api/v1/oauth/authorize",
+        "token_endpoint": "http://localhost:5180/api/v1/oauth/token",
+        "registration_endpoint": "http://localhost:5180/api/v1/oauth/register",
+        "scopes_supported": ["mcp"],
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "token_endpoint_auth_methods_supported": [
+            "none",
+            "client_secret_post",
+            "client_secret_basic",
+        ],
+        "code_challenge_methods_supported": ["S256"],
+        "authorization_response_iss_parameter_supported": True,
+    }
+
+
+async def test_metadata_answers_any_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Also when the web application has CORS origins of its own.
+    monkeypatch.setattr(get_settings(), "cors_origins", ["https://app.example"])
+    application = create_app()
+    preflight = {
+        "Origin": "https://client.example",
+        "Access-Control-Request-Method": "GET",
+    }
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=application), base_url=BASE_URL
+    ) as http:
+        for path in (
+            "/.well-known/oauth-authorization-server",
+            "/.well-known/oauth-protected-resource/mcp",
+        ):
+            allowed = await http.options(path, headers=preflight)
+            assert allowed.status_code == 200
+            assert allowed.headers["access-control-allow-origin"] == "*"
+            assert "access-control-allow-credentials" not in allowed.headers
+        # The API keeps the origins of the web application.
+        refused = await http.options("/api/v1/auth/me", headers=preflight)
+        assert refused.status_code == 400

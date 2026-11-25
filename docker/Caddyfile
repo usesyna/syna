@@ -17,6 +17,10 @@
 	handle /mcp* {
 		reverse_proxy api:8000
 	}
+	# How MCP clients find the OAuth endpoints of the MCP server.
+	handle /.well-known/oauth-* {
+		reverse_proxy api:8000
+	}
 
 	# Built assets have hashed names: cache them for good.
 	handle /assets/* {

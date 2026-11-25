@@ -5,6 +5,7 @@ from importlib.metadata import version
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.types import Receive, Scope, Send
 
 from syna import errors, openapi
 from syna.api import api_router
@@ -28,6 +29,7 @@ from syna.limits import (
     BodySizeLimitMiddleware,
 )
 from syna.mcp import server as mcp_server
+from syna.oauth import endpoints as oauth_endpoints
 
 API_PREFIX = "/api/v1"
 
@@ -72,6 +74,17 @@ BODY_LIMITS = (
 )
 
 
+class AppCorsMiddleware(CORSMiddleware):
+    """The CORS of the web application, except on the OAuth endpoints MCP clients call:
+    they answer any origin themselves, without credentials."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] in oauth_endpoints.OPEN_CORS_PATHS:
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
@@ -106,7 +119,7 @@ def create_app() -> FastAPI:
     origins = get_settings().cors_origins
     if origins:
         app.add_middleware(
-            CORSMiddleware,
+            AppCorsMiddleware,
             allow_origins=origins,
             allow_credentials=True,
             allow_methods=["*"],
@@ -127,6 +140,9 @@ def create_app() -> FastAPI:
         methods=["GET", "POST", "DELETE"],
         include_in_schema=False,
     )
+    # How MCP clients get a token for it (OAuth): metadata, registration and tokens.
+    for path, endpoint, methods in oauth_endpoints.ROUTES:
+        app.add_route(path, endpoint, methods=methods, include_in_schema=False)
     load_extensions()
     for router in registry.routers:
         app.include_router(router, prefix=API_PREFIX)

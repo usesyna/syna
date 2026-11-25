@@ -14,8 +14,9 @@ Every request
 2. ``Authorization: Bearer <token>``, a personal access token or the access token
    of an OAuth grant (``syna.oauth``), is resolved by ``syna.auth.principal`` into
    a :class:`Principal`; no token or a bad one is a 401 with a
-   ``WWW-Authenticate: Bearer`` challenge, and so is the token of a bot or of an
-   account that is only a guest. Session cookies are ignored.
+   ``WWW-Authenticate: Bearer`` challenge that points OAuth clients to the
+   metadata of the server (``syna.oauth.endpoints``), and so is the token of a
+   bot or of an account that is only a guest. Session cookies are ignored.
 3. A token sends at most ``SYNA_MCP_RATE_LIMIT_PER_MINUTE`` requests a minute
    (429 with ``Retry-After``). Counted in the memory of each process.
 4. The SDK checks ``Host`` and ``Origin`` against the public URL of the instance
@@ -323,7 +324,10 @@ def _refusal(
 
 
 def _challenge(error: str | None = None) -> dict[str, str]:
-    value = 'Bearer realm="syna"'
+    """The challenge of a 401: where an OAuth client learns how to get a token (RFC 9728)."""
+    from syna.oauth.endpoints import resource_metadata_url
+
+    value = f'Bearer realm="syna", resource_metadata="{resource_metadata_url()}"'
     if error:
         value += f', error="{error}"'
     return {"WWW-Authenticate": value}
@@ -407,7 +411,8 @@ class McpEndpoint:
                 return _refusal(
                     status.HTTP_401_UNAUTHORIZED,
                     "auth.required",
-                    "Send a personal access token as 'Authorization: Bearer <token>'",
+                    "Connect with OAuth, or send a personal access token as "
+                    "'Authorization: Bearer <token>'",
                     headers=_challenge(),
                 )
             principal = await principal_from_mcp_token(session, token)

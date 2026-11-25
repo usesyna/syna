@@ -127,6 +127,11 @@ INITIALIZE = {
     },
 }
 ACCEPT = {"Accept": "application/json, text/event-stream"}
+# Where an OAuth client learns how to get a token (RFC 9728).
+CHALLENGE = (
+    'Bearer realm="syna", '
+    'resource_metadata="http://localhost:5180/.well-known/oauth-protected-resource/mcp"'
+)
 
 
 @pytest.fixture(autouse=True)
@@ -184,7 +189,7 @@ async def test_bots_and_guests_never_open_the_server(api: Api, world: World) -> 
 
     for refused in (await post(of_bot), await post(created["token"])):
         assert refused.status_code == 401
-        assert refused.headers["www-authenticate"] == 'Bearer realm="syna", error="invalid_token"'
+        assert refused.headers["www-authenticate"] == f'{CHALLENGE}, error="invalid_token"'
         assert refused.json()["code"] == "auth.invalid_token"
     # A member who is a guest elsewhere still is a member.
     assert (await post(await token(api, world.editor))).status_code == 200
@@ -242,12 +247,12 @@ async def test_list_members_applies_workspace_and_project_access(api: Api, world
 async def test_requests_need_a_valid_token(api: Api, world: World) -> None:
     missing = await post()
     assert missing.status_code == 401
-    assert missing.headers["www-authenticate"] == 'Bearer realm="syna"'
+    assert missing.headers["www-authenticate"] == CHALLENGE
     assert missing.json()["code"] == "auth.required"
 
     invalid = await post("syna_pat_not-a-real-token")
     assert invalid.status_code == 401
-    assert invalid.headers["www-authenticate"] == 'Bearer realm="syna", error="invalid_token"'
+    assert invalid.headers["www-authenticate"] == f'{CHALLENGE}, error="invalid_token"'
     assert invalid.json()["code"] == "auth.invalid_token"
 
     # A browser session is not a credential here.
