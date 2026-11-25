@@ -136,7 +136,16 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
       wide={publicPageIsWide(data.full_width)}
       nav={
         tree ? (
-          <PageTree token={token} pages={data.pages} currentId={data.id} rootId={rootId} />
+          <PageTree
+            token={token}
+            pages={data.pages}
+            currentId={
+              data.kind === 'row'
+                ? (data.pages.find((p) => p.id === data.id)?.parent_id ?? data.id)
+                : data.id
+            }
+            rootId={rootId}
+          />
         ) : undefined
       }
     >
@@ -298,8 +307,10 @@ function PageTree({
   rootId: string | undefined
 }) {
   const { t } = useTranslation('sharing')
+  // Rows are opened from their database's table: listing them would bury the pages.
+  const listed = pages.filter((page) => page.kind !== 'row')
   const branch = (parentId: string | null, depth: number): ReactNode => {
-    const level = pages.filter((page) =>
+    const level = listed.filter((page) =>
       parentId === null ? page.id === rootId : page.parent_id === parentId,
     )
     if (!level.length) return null
@@ -311,7 +322,7 @@ function PageTree({
               to={sharePaths.page(token, page.id === rootId ? undefined : page.id)}
               aria-current={page.id === currentId ? 'page' : undefined}
               className={cn(
-                'block truncate rounded-sm px-2 py-1 text-sm text-fg-muted hover:bg-subtle hover:text-fg',
+                'block rounded-sm px-2 py-1 text-sm wrap-anywhere text-fg-muted hover:bg-subtle hover:text-fg',
                 'aria-[current=page]:bg-muted aria-[current=page]:font-semibold aria-[current=page]:text-fg',
               )}
             >
@@ -327,11 +338,11 @@ function PageTree({
     <nav aria-label={t('public.pages')} className="mb-8 lg:mb-0">
       <details className="group rounded-md border border-border lg:hidden">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-          {t('public.pagesCount', { count: pages.length })}
+          {t('public.pagesCount', { count: listed.length })}
         </summary>
         <div className="border-t border-border p-2">{branch(null, 0)}</div>
       </details>
-      <div className="sticky top-16 hidden max-h-[calc(100dvh-8rem)] overflow-y-auto lg:block">
+      <div className="hidden lg:block">
         <p className="mb-2 px-2 text-xs font-semibold text-fg-subtle">{t('public.pages')}</p>
         {branch(null, 0)}
       </div>
