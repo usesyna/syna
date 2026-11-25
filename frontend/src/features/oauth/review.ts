@@ -54,3 +54,12 @@ export function consentReview({
   const cannot = row.cannot as CannotKey[]
   return { can, cannot: workspace === null ? cannot : [...cannot, 'otherWorkspaces'] }
 }
+
+/** What the conversations switch means with the access chosen next to it. */
+export function conversationsNote(
+  readOnly: boolean,
+  conversations: boolean,
+): 'conversationsOff' | 'conversationsRead' | 'conversationsWrite' {
+  if (!conversations) return 'conversationsOff'
+  return readOnly ? 'conversationsRead' : 'conversationsWrite'
+}

@@ -18,7 +18,7 @@ import { ReviewList } from '@/features/account/TokenForm'
 import { AuthLayout, AuthLoading } from '@/features/auth/AuthLayout'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { lastWorkspace, paths } from '@/lib/paths'
-import { consentReview } from './review'
+import { consentReview, conversationsNote } from './review'
 import { ALL_WORKSPACES, approvalWorkspace } from './workspaceChoice'
 
 type OAuthRequest = Schemas['OAuthRequestOut']
@@ -184,9 +184,7 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
             onCheckedChange={setConversations}
           />
           <p className="text-xs leading-snug text-fg-subtle">
-            {conversations
-              ? tAccount('create.conversationsOn')
-              : tAccount('create.conversationsOff')}
+            {t(conversationsNote(access === 'read', conversations))}
           </p>
         </fieldset>
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import en from './locales/en.json'
 import it_ from './locales/it.json'
-import { consentReview } from './review'
+import { consentReview, conversationsNote } from './review'
 
 describe('consentReview', () => {
   it('says what each choice allows, from the table the backend checks', () => {
@@ -47,6 +47,23 @@ describe('consentReview', () => {
             expect(it_.review.cannot[key]).toBeTruthy()
           }
         }
+      }
+    }
+  })
+})
+
+describe('conversationsNote', () => {
+  it('never says a read-only app can post', () => {
+    expect(conversationsNote(true, false)).toBe('conversationsOff')
+    expect(conversationsNote(true, true)).toBe('conversationsRead')
+    expect(conversationsNote(false, true)).toBe('conversationsWrite')
+    expect(en[conversationsNote(true, true)]).not.toMatch(/can post/)
+    expect(en[conversationsNote(true, true)]).toMatch(/can't post/)
+    expect(it_[conversationsNote(true, true)]).toMatch(/non può pubblicare/)
+    for (const readOnly of [true, false]) {
+      for (const conversations of [true, false]) {
+        expect(en[conversationsNote(readOnly, conversations)]).toBeTruthy()
+        expect(it_[conversationsNote(readOnly, conversations)]).toBeTruthy()
       }
     }
   })
