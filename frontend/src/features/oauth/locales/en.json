@@ -6,6 +6,8 @@
   "localApp": "A local app receives this access: a program on your device, not a website. Allow it only if you are connecting such an app yourself.",
   "sentToHelp": "Allow it only if you started connecting from {{origin}}.",
   "signedInAs": "You're signed in as {{email}}.",
+  "chooseWorkspace": "Choose a workspace",
+  "workspaceGone": "The workspace you chose is no longer one of yours. Choose again before you allow.",
   "staysConnected": "It stays connected while in use, and stops after 30 days without use. Revoke it at any time in Access tokens.",
   "allow": "Allow",
   "deny": "Deny",

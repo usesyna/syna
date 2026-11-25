@@ -19,10 +19,10 @@ import { tokenReview } from '@/features/account/tokenSentence'
 import { AuthLayout, AuthLoading } from '@/features/auth/AuthLayout'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { lastWorkspace, paths } from '@/lib/paths'
+import { ALL_WORKSPACES, approvalWorkspace } from './workspaceChoice'
 
 type OAuthRequest = Schemas['OAuthRequestOut']
 type Access = 'read' | 'write'
-const ALL = 'all'
 
 /**
  * An MCP client asks to connect: the person chooses what it reaches, as for an access token,
@@ -81,12 +81,15 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
   const label = useWorkspaceLabel()
   const confirmed = useConfirmed()
   const [chosenWorkspace, setChosenWorkspace] = useState<string>(
-    () => workspaces.find((item) => item.slug === lastWorkspace())?.id ?? ALL,
+    () => workspaces.find((item) => item.slug === lastWorkspace())?.id ?? ALL_WORKSPACES,
   )
   const [access, setAccess] = useState<Access>('read')
   const [conversations, setConversations] = useState(false)
 
   const workspace = workspaces.find((item) => item.id === chosenWorkspace)
+  const limitedTo = approvalWorkspace(chosenWorkspace, workspaces)
+  // The chosen workspace is no longer the person's: never fall back to all of them.
+  const chooseAgain = limitedTo === undefined
   const path = { params: { path: { request_id: requestId } } }
   const approve = useMutation({
     // With two-step verification on, the API may ask for a fresh code first: the same request
@@ -141,10 +144,15 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
 
         <FormField label={tAccount('create.workspace')} help={tAccount('create.workspaceHelp')}>
           <Select
-            value={chosenWorkspace}
+            value={chooseAgain ? '' : chosenWorkspace}
             onChange={(event) => setChosenWorkspace(event.target.value)}
           >
-            <option value={ALL}>{tAccount('create.allWorkspaces')}</option>
+            {chooseAgain ? (
+              <option value="" disabled>
+                {t('chooseWorkspace')}
+              </option>
+            ) : null}
+            <option value={ALL_WORKSPACES}>{tAccount('create.allWorkspaces')}</option>
             {workspaces.map((item) => (
               <option key={item.id} value={item.id}>
                 {label(item)}
@@ -152,6 +160,7 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
             ))}
           </Select>
         </FormField>
+        {chooseAgain ? <FormAlert>{t('workspaceGone')}</FormAlert> : null}
 
         <fieldset className="grid gap-1.5">
           <legend className="mb-1.5 text-sm font-semibold">{tAccount('create.access')}</legend>
@@ -210,15 +219,16 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
           </Button>
           <Button
             variant="primary"
-            disabled={pending}
+            disabled={pending || chooseAgain}
             loading={approve.isPending}
-            onClick={() =>
+            onClick={() => {
+              if (limitedTo === undefined) return
               approve.mutate({
-                workspace_id: workspace?.id ?? null,
+                workspace_id: limitedTo,
                 read_only: access === 'read',
                 include_conversations: conversations,
               })
-            }
+            }}
           >
             {t('allow')}
           </Button>

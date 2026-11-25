@@ -6,6 +6,8 @@
   "localApp": "Questo accesso va a un'app locale: un programma sul tuo dispositivo, non un sito. Consentilo solo se stai collegando tu un'app di questo tipo.",
   "sentToHelp": "Consentilo solo se hai avviato tu il collegamento da {{origin}}.",
   "signedInAs": "Hai effettuato l'accesso come {{email}}.",
+  "chooseWorkspace": "Scegli uno spazio di lavoro",
+  "workspaceGone": "Lo spazio di lavoro che avevi scelto non è più tra i tuoi. Scegli di nuovo prima di consentire.",
   "staysConnected": "Resta collegato finché lo usi e si interrompe dopo 30 giorni senza uso. Puoi revocarlo in qualsiasi momento in Token di accesso.",
   "allow": "Consenti",
   "deny": "Rifiuta",
