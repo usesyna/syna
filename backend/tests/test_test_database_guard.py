@@ -78,12 +78,22 @@ class _Cursor:
         pass
 
 
+def _connection(current: str) -> SimpleNamespace:
+    ended = SimpleNamespace(rolled_back=False)
+
+    def rollback() -> None:
+        ended.rolled_back = True
+
+    return SimpleNamespace(cursor=lambda: _Cursor(current), rollback=rollback, ended=ended)
+
+
 @pytest.mark.parametrize("current", ["syna", "syna_test_other"])
 def test_a_connection_to_another_database_ends_the_run(current: str) -> None:
     """Whatever its URL says, a connection is checked against the database it reached."""
-    connection = SimpleNamespace(cursor=lambda: _Cursor(current))
+    connection = _connection(current)
     with pytest.raises(pytest.exit.Exception, match=f"'{current}'"):
         harness._check_new_connection(connection, None)
+    assert connection.ended.rolled_back
     with pytest.raises(pytest.exit.Exception, match="Refusing to run the tests"):
         harness.require_connected_to_test_database(
             current, "the cleanup", harness.TEST_DATABASE_URL.database
@@ -91,6 +101,7 @@ def test_a_connection_to_another_database_ends_the_run(current: str) -> None:
 
 
 async def test_the_connections_of_the_run_are_on_the_test_database(db) -> None:
-    connection = SimpleNamespace(cursor=lambda: _Cursor(harness.TEST_DATABASE_URL.database))
+    connection = _connection(harness.TEST_DATABASE_URL.database)
     harness._check_new_connection(connection, None)
+    assert connection.ended.rolled_back
     await harness._require_on_test_database(await db.connection())

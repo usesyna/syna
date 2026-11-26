@@ -113,6 +113,8 @@ def _check_new_connection(dbapi_connection: object, _record: object) -> None:
         current = cursor.fetchone()[0]
     finally:
         cursor.close()
+        # The check opened a transaction: end it, so the connection can still change its mode.
+        dbapi_connection.rollback()
     require_connected_to_test_database(current, "a connection")
 
 
