@@ -38003,7 +38003,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'text/html': components['schemas']['ErrorResponse']
+          'application/json': components['schemas']['ErrorResponse']
         }
       }
       /** @description The request is not valid. */
@@ -49134,7 +49134,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'text/html': components['schemas']['ErrorResponse']
+          'application/json': components['schemas']['ErrorResponse']
         }
       }
       /** @description The request is not valid. */
@@ -49152,7 +49152,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'text/html': components['schemas']['ErrorResponse']
+          'application/json': components['schemas']['ErrorResponse']
         }
       }
     }

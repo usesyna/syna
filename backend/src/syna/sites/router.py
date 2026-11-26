@@ -176,9 +176,13 @@ async def _confirmed_html(session: AsyncSession, opened: scope.OpenSite, key: uu
 
 @router.get(
     html_document.PUBLIC_PATH,
-    response_class=HTMLResponse,
+    # The document is HTML; its errors are JSON like every other.
+    response_class=Response,
     dependencies=[Public],
-    responses=responses(404, 429),
+    responses={
+        200: {"content": {"text/html": {"schema": {"type": "string"}}}},
+        **responses(404, 429),
+    },
 )
 async def get_public_html_page_document(
     slug: str, item_id: uuid.UUID, session: SessionDep

@@ -69,7 +69,12 @@ async def update_html_page_source(
     return HtmlSource(html=payload.html, revision=revision)
 
 
-@router.get(document.PRIVATE_PATH, response_class=HTMLResponse, responses=responses(404))
+@router.get(
+    document.PRIVATE_PATH,
+    # The document is HTML; its errors are JSON like every other.
+    response_class=Response,
+    responses={200: {"content": {"text/html": {"schema": {"type": "string"}}}}, **responses(404)},
+)
 async def get_html_page_document(
     page_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> HTMLResponse:
