@@ -1,7 +1,15 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { memoryKeys } from '@/features/memories/api'
 import { attachmentUrl } from '@/features/pages/page/upload'
 
 /**
@@ -159,13 +167,8 @@ export function useFileBatches(projectId: string, query: FileQuery, enabled = tr
 }
 
 /** Every file of one batch, for a batch with more than the 24 it came with. */
-export function useBatchFiles(
-  projectId: string,
-  batchId: string,
-  query: FileQuery,
-  enabled: boolean,
-) {
-  return useQuery({
+export function batchFilesQuery(projectId: string, batchId: string, query: FileQuery) {
+  return queryOptions({
     queryKey: fileLibraryKeys.batch(projectId, batchId, query),
     queryFn: async ({ signal }) => {
       const page = await unwrap(
@@ -179,8 +182,16 @@ export function useBatchFiles(
       )
       return page.files as ProjectFile[]
     },
-    enabled,
   })
+}
+
+export function useBatchFiles(
+  projectId: string,
+  batchId: string,
+  query: FileQuery,
+  enabled: boolean,
+) {
+  return useQuery({ ...batchFilesQuery(projectId, batchId, query), enabled })
 }
 
 const LIST_PAGE = 100
@@ -237,5 +248,41 @@ export function useFileDetail(
       )) as FileDetail,
     enabled: Boolean(fileId),
     staleTime: 15_000,
+  })
+}
+
+/** Everything that shows the files of a project, and the memory list where uploads live too. */
+export function invalidateFiles(queryClient: QueryClient, projectId: string) {
+  void queryClient.invalidateQueries({ queryKey: fileLibraryKeys.project(projectId) })
+  void queryClient.invalidateQueries({ queryKey: memoryKeys.all })
+}
+
+/** Moves files to the trash, all or none (editors). */
+export function useTrashFiles(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      unwrap(
+        api.POST('/api/v1/projects/{project_id}/files/trash', {
+          params: { path: { project_id: projectId } },
+          body: { ids },
+        }),
+      ),
+    onSettled: () => invalidateFiles(queryClient, projectId),
+  })
+}
+
+/** Takes files out of the trash, all or none (editors): undo, and the Restore of the trash. */
+export function useRestoreFiles(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      unwrap(
+        api.POST('/api/v1/projects/{project_id}/files/restore', {
+          params: { path: { project_id: projectId } },
+          body: { ids },
+        }),
+      ),
+    onSettled: () => invalidateFiles(queryClient, projectId),
   })
 }

@@ -174,7 +174,9 @@
         "title_other": "{{count}} files over 10 MB,",
         "body_one": "{{size}}.",
         "body_other": "{{size}}."
-      }
+      },
+      "selectAll_one": "Choose it",
+      "selectAll_other": "Choose all {{count}}"
     },
     "bar": {
       "search": "Search by name",
@@ -246,11 +248,15 @@
       "duplicateBodyPage_one": "The same file was already uploaded {{when}} and is in «{{page}}». This one is in no page.",
       "duplicateBodyPage_other": "The same {{count}} files were already uploaded {{when}} and are in «{{page}}». These are in no page.",
       "loadMore": "Show earlier uploads",
-      "loadingMore": "Loading earlier uploads"
+      "loadingMore": "Loading earlier uploads",
+      "chooseBatch": "Choose the whole upload",
+      "trashCopies_one": "Move it to the trash",
+      "trashCopies_other": "Move the {{count}} to the trash"
     },
     "row": {
       "noPage": "In no page",
-      "copyOf": "Copy of {{name}}"
+      "copyOf": "Copy of {{name}}",
+      "choose": "Choose {{name}}"
     },
     "peek": {
       "label": "Details of {{name}}"
@@ -276,7 +282,10 @@
       "linkCopied_one": "Link copied",
       "linkCopied_other": "{{count}} links copied",
       "linkHint": "It opens only for people who can read the file in {{project}}.",
-      "copyFailed": "The link couldn't be copied"
+      "copyFailed": "The link couldn't be copied",
+      "trash": "Move to trash",
+      "restore": "Restore",
+      "withPage": "Goes to the trash with its page."
     },
     "preview": {
       "textLabel": "The first lines of the file"
@@ -316,7 +325,8 @@
       "matches_one": "{{count}} of {{total}} files · {{size}}",
       "matches_other": "{{count}} of {{total}} files · {{size}}",
       "someShown_one": "The first {{count}} file · {{size}}. Scroll for more.",
-      "someShown_other": "The first {{count}} files · {{size}}. Scroll for more."
+      "someShown_other": "The first {{count}} files · {{size}}. Scroll for more.",
+      "chooseAll": "Choose every file listed"
     },
     "panel": {
       "label": "Preview",
@@ -325,7 +335,8 @@
     "copy": {
       "title": "Identical copy",
       "body": "of «{{name}}». This one is in no page.",
-      "showOriginal": "Show the original"
+      "showOriginal": "Show the original",
+      "trash": "Move the copy to the trash"
     },
     "quickLook": {
       "title": "Quick Look: {{name}}",
@@ -350,7 +361,53 @@
       "search": "Search",
       "lenses": "Lenses: none, in no page, copies, idle, over 10 MB",
       "escape": "Close, then clear the lens and the search",
-      "act": "On files"
+      "act": "On files",
+      "choose": "Choose (an upload: all of it)",
+      "range": "Choose a range",
+      "all": "Choose every file listed",
+      "trash": "Move to trash",
+      "undo": "Undo"
+    },
+    "bulk": {
+      "label": "Actions on the chosen files",
+      "count_one": "{{formatted}} file chosen",
+      "count_other": "{{formatted}} files chosen",
+      "clear": "Let the choice go",
+      "copyLinks_one": "Copy link",
+      "copyLinks_other": "Copy links",
+      "trash": "Move to trash"
+    },
+    "multi": {
+      "unused_one": "{{count}} in no page",
+      "unused_other": "{{count}} in no page",
+      "usedIn": "Where they are used",
+      "none": "None of these files is in a page.",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files"
+    },
+    "trashing": {
+      "confirmTitle_one": "Move this file to the trash?",
+      "confirmTitle_other": "Move {{count}} files to the trash?",
+      "confirmBody_one": "One of them shows in a page. Until it is restored, the page shows a missing file in its place.",
+      "confirmBody_other": "{{count}} of them show in pages. Until they are restored, those pages show a missing file in their place.",
+      "confirm": "Move to trash",
+      "doneOne": "«{{name}}» moved to the trash",
+      "done_one": "{{count}} file moved to the trash",
+      "done_other": "{{count}} files moved to the trash",
+      "restoreHint": "Restore brings it back until the trash is emptied",
+      "kept_one": "1 imported file stayed: it goes with its page",
+      "kept_other": "{{count}} imported files stayed: they go with their page",
+      "undo": "Undo",
+      "back_one": "The file is back where it was",
+      "back_other": "The {{count}} files are back where they were",
+      "failed": "Nothing was moved to the trash",
+      "undoFailed": "The files couldn't be brought back",
+      "restoreFailed": "Nothing was restored",
+      "restored_one": "File restored",
+      "restored_other": "{{count}} files restored",
+      "withPageTitle_one": "This file goes with its page",
+      "withPageTitle_other": "These files go with their page",
+      "withPageBody": "Files imported with a page go to the trash, and come back, with that page."
     }
   }
 }

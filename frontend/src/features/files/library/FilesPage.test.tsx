@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { ProjectScopeContext } from '@/features/projects/scope'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
+import { Toaster } from '@/lib/toast'
 import type { FileBatch, FilesSummary, ProjectFile } from './api'
 import { FilesPage } from './FilesPage'
 
@@ -130,12 +131,20 @@ const summary: FilesSummary = {
   ],
 }
 
+const posted: { path: string; body: unknown }[] = []
+
 function stubApi({ empty = false } = {}) {
   const requests: URL[] = []
+  posted.length = 0
   vi.stubGlobal('fetch', async (input: Request) => {
     const url = new URL(input.url)
     requests.push(url)
     const base = '/api/v1/projects/p1/files'
+    if (input.method === 'POST') {
+      const body = (await input.json()) as { ids: string[] }
+      posted.push({ path: url.pathname, body })
+      return Response.json({ ids: body.ids })
+    }
     if (url.pathname === `${base}/summary`) {
       return Response.json(
         empty
@@ -189,21 +198,23 @@ function showFiles(path = '/w/acme/p/orders/files') {
   return render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <ShellPageContext.Provider
-          value={{
-            workspace,
-            setTitle: () => {},
-            topBarSlots: { level: null, presence: null, actions: null },
-          }}
-        >
-          <ProjectScopeContext.Provider value={project}>
-            <MemoryRouter initialEntries={[path]}>
-              <Routes>
-                <Route path="/w/:workspace/p/:project/files/:fileId?" element={<FilesPage />} />
-              </Routes>
-            </MemoryRouter>
-          </ProjectScopeContext.Provider>
-        </ShellPageContext.Provider>
+        <Toaster>
+          <ShellPageContext.Provider
+            value={{
+              workspace,
+              setTitle: () => {},
+              topBarSlots: { level: null, presence: null, actions: null },
+            }}
+          >
+            <ProjectScopeContext.Provider value={project}>
+              <MemoryRouter initialEntries={[path]}>
+                <Routes>
+                  <Route path="/w/:workspace/p/:project/files/:fileId?" element={<FilesPage />} />
+                </Routes>
+              </MemoryRouter>
+            </ProjectScopeContext.Provider>
+          </ShellPageContext.Provider>
+        </Toaster>
       </TooltipProvider>
     </QueryClientProvider>,
   )
@@ -322,8 +333,7 @@ describe('the files ledger', () => {
     await within(ledger).findAllByText('Copy of fix-01.zip')
 
     fireEvent.keyDown(document.body, { key: 'j' })
-    const [first] = within(ledger).getAllByRole('treeitem', { selected: true })
-    expect(first).toHaveAttribute('aria-level', '1')
+    expect(ledger.querySelector('[data-focused]')).toHaveAttribute('aria-level', '1')
     // → on an open batch steps onto its first file; → again opens its peek.
     fireEvent.keyDown(document.body, { key: 'ArrowRight' })
     fireEvent.keyDown(document.body, { key: 'ArrowRight' })
@@ -348,6 +358,64 @@ describe('the files ledger', () => {
       'href',
       '/w/acme/p/orders/pages/page-qa',
     )
+  })
+
+  it('moves a duplicate upload to the trash in one go, with a way back', async () => {
+    stubApi()
+    showFiles()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Move the 9 to the trash' }))
+    // Copies in no page go without asking.
+    await vi.waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toEqual({
+      path: '/api/v1/projects/p1/files/trash',
+      body: { ids: copies.map((file) => file.id) },
+    })
+    expect(await screen.findByText('9 files moved to the trash')).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await vi.waitFor(() => expect(posted).toHaveLength(2))
+    expect(posted[1]).toEqual({
+      path: '/api/v1/projects/p1/files/restore',
+      body: { ids: copies.map((file) => file.id) },
+    })
+    expect(await screen.findByText('The 9 files are back where they were')).toBeVisible()
+  })
+
+  it('chooses files with the keyboard and asks before trashing files shown in pages', async () => {
+    stubApi()
+    showFiles('/w/acme/p/orders/files?view=all&sort=name&order=asc')
+    await screen.findByRole('grid', { name: 'Files of the project' })
+
+    fireEvent.keyDown(document.body, { key: 'a', metaKey: true })
+    const bar = await screen.findByRole('toolbar', { name: 'Actions on the chosen files' })
+    expect(within(bar).getByText('18 files chosen')).toBeVisible()
+    fireEvent.keyDown(document.body, { key: 'Backspace' })
+
+    const confirm = await screen.findByRole('dialog', { name: 'Move 18 files to the trash?' })
+    expect(within(confirm).getByText(/9 of them show in pages/)).toBeVisible()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Move to trash' }))
+    await vi.waitFor(() => expect(posted).toHaveLength(1))
+    expect((posted[0]!.body as { ids: string[] }).ids).toHaveLength(18)
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('toolbar', { name: 'Actions on the chosen files' })).toBeNull()
+  })
+
+  it('leaves imported files to their page', async () => {
+    stubApi()
+    const imported = originals[0]!
+    imported.origin = 'import'
+    imported.trash_with_page = true
+    try {
+      showFiles(`/w/acme/p/orders/files/${imported.id}`)
+      const look = await screen.findByRole('dialog', { name: `Quick Look: ${imported.name}` })
+      expect(within(look).getByText('Goes to the trash with its page.')).toBeVisible()
+      expect(within(look).queryByRole('button', { name: /Move to trash/ })).toBeNull()
+    } finally {
+      imported.origin = 'upload'
+      imported.trash_with_page = false
+    }
   })
 
   it('speaks Italian', async () => {

@@ -43,6 +43,11 @@ interface FileTableProps {
   footer?: ReactNode
   /** The choice box of a row, from the selection. */
   check?: (file: ProjectFile) => ReactNode
+  /** The box of the header: every file listed. */
+  checkAll?: ReactNode
+  selected?: ReadonlySet<string>
+  /** ⌘ or Ctrl click chooses a row, Shift click the range up to it. */
+  onCheck?: (file: ProjectFile, range: boolean) => void
   onOpen?: (file: ProjectFile) => void
   /** Changes each time the keyboard moves the focus: its row scrolls into view. */
   moved?: number
@@ -65,6 +70,9 @@ export function FileTable({
   onEndReached,
   footer,
   check,
+  checkAll,
+  selected,
+  onCheck,
   onOpen,
   moved = 0,
 }: FileTableProps) {
@@ -168,7 +176,13 @@ export function FileTable({
           'sticky top-[calc(var(--topbar-height)+var(--files-bar,53px))] z-2 h-8.5 border-b border-border bg-surface pr-4 pl-2',
         )}
       >
-        <span role="columnheader" aria-label={t('library.table.choose')} />
+        <span
+          role="columnheader"
+          aria-label={t('library.table.choose')}
+          className="grid place-items-center"
+        >
+          {checkAll}
+        </span>
         {column('name', t('library.table.name'))}
         <span className="contents max-[820px]:hidden">
           {column('size', t('library.table.size'), true)}
@@ -190,16 +204,22 @@ export function FileTable({
           if (!file) return null
           const nav = fileNav(file.id)
           const focused = focus === nav
+          const chosen = selected?.has(file.id) ?? false
           return (
             <div
               key={row.key}
               role="row"
               aria-rowindex={row.index + 2}
-              aria-selected={focused}
+              aria-selected={chosen}
+              data-focused={focused || undefined}
               data-nav={nav}
               data-file={file.id}
               id={`files-${nav}`}
-              onClick={() => onFocus(nav)}
+              onClick={(event) => {
+                onFocus(nav)
+                if (event.metaKey || event.ctrlKey || event.shiftKey)
+                  onCheck?.(file, event.shiftKey)
+              }}
               onDoubleClick={() => onOpen?.(file)}
               style={{ transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)` }}
               className={cn(
@@ -209,6 +229,7 @@ export function FileTable({
                 'transition-colors duration-(--duration-fast) hover:bg-subtle',
                 focused &&
                   'bg-subtle before:absolute before:top-2.5 before:bottom-2.5 before:left-0 before:w-0.5 before:rounded-full before:bg-secondary',
+                chosen && 'bg-secondary-soft hover:bg-secondary-soft',
               )}
             >
               <span role="gridcell" className="grid place-items-center">

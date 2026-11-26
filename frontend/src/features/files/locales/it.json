@@ -174,7 +174,9 @@
         "title_other": "{{count}} file oltre 10 MB,",
         "body_one": "{{size}}.",
         "body_other": "{{size}}."
-      }
+      },
+      "selectAll_one": "Sceglilo",
+      "selectAll_other": "Scegli tutti e {{count}}"
     },
     "bar": {
       "search": "Cerca per nome",
@@ -246,11 +248,15 @@
       "duplicateBodyPage_one": "Lo stesso file era già stato caricato {{when}} ed è in «{{page}}». Questo non è in nessuna pagina.",
       "duplicateBodyPage_other": "Gli stessi {{count}} file erano già stati caricati {{when}} e sono in «{{page}}». Questi non sono in nessuna pagina.",
       "loadMore": "Mostra i caricamenti precedenti",
-      "loadingMore": "Carico i caricamenti precedenti"
+      "loadingMore": "Carico i caricamenti precedenti",
+      "chooseBatch": "Scegli tutto il caricamento",
+      "trashCopies_one": "Spostalo nel cestino",
+      "trashCopies_other": "Sposta i {{count}} nel cestino"
     },
     "row": {
       "noPage": "In nessuna pagina",
-      "copyOf": "Copia di {{name}}"
+      "copyOf": "Copia di {{name}}",
+      "choose": "Scegli {{name}}"
     },
     "peek": {
       "label": "Dettaglio di {{name}}"
@@ -276,7 +282,10 @@
       "linkCopied_one": "Link copiato",
       "linkCopied_other": "{{count}} link copiati",
       "linkHint": "Si apre solo per chi può leggere il file in {{project}}.",
-      "copyFailed": "Non sono riuscito a copiare il link"
+      "copyFailed": "Non sono riuscito a copiare il link",
+      "trash": "Sposta nel cestino",
+      "restore": "Ripristina",
+      "withPage": "Va nel cestino con la sua pagina."
     },
     "preview": {
       "textLabel": "Le prime righe del file"
@@ -316,7 +325,8 @@
       "matches_one": "{{count}} di {{total}} file · {{size}}",
       "matches_other": "{{count}} di {{total}} file · {{size}}",
       "someShown_one": "Il primo file · {{size}}. Scorri per vederne altri.",
-      "someShown_other": "I primi {{count}} file · {{size}}. Scorri per vederne altri."
+      "someShown_other": "I primi {{count}} file · {{size}}. Scorri per vederne altri.",
+      "chooseAll": "Scegli tutti i file elencati"
     },
     "panel": {
       "label": "Anteprima",
@@ -325,7 +335,8 @@
     "copy": {
       "title": "Copia identica",
       "body": "di «{{name}}». Questa non è in nessuna pagina.",
-      "showOriginal": "Mostra l’originale"
+      "showOriginal": "Mostra l’originale",
+      "trash": "Sposta la copia nel cestino"
     },
     "quickLook": {
       "title": "Anteprima di {{name}}",
@@ -350,7 +361,53 @@
       "search": "Cerca",
       "lenses": "Lenti: nessuna, in nessuna pagina, copie, ferme, oltre 10 MB",
       "escape": "Chiudi, poi togli la lente e la ricerca",
-      "act": "Sui file"
+      "act": "Sui file",
+      "choose": "Scegli (un caricamento: tutto)",
+      "range": "Scegli un intervallo",
+      "all": "Scegli tutti i file elencati",
+      "trash": "Sposta nel cestino",
+      "undo": "Annulla"
+    },
+    "bulk": {
+      "label": "Azioni sui file scelti",
+      "count_one": "{{formatted}} file scelto",
+      "count_other": "{{formatted}} file scelti",
+      "clear": "Annulla la scelta",
+      "copyLinks_one": "Copia il link",
+      "copyLinks_other": "Copia i link",
+      "trash": "Sposta nel cestino"
+    },
+    "multi": {
+      "unused_one": "{{count}} in nessuna pagina",
+      "unused_other": "{{count}} in nessuna pagina",
+      "usedIn": "Dove sono usati",
+      "none": "Nessuno di questi file è in una pagina.",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} file"
+    },
+    "trashing": {
+      "confirmTitle_one": "Spostare questo file nel cestino?",
+      "confirmTitle_other": "Spostare {{count}} file nel cestino?",
+      "confirmBody_one": "Uno di questi compare in una pagina. Finché non lo ripristini, al suo posto la pagina mostra un file mancante.",
+      "confirmBody_other": "{{count}} di questi compaiono in pagine. Finché non li ripristini, al loro posto quelle pagine mostrano un file mancante.",
+      "confirm": "Sposta nel cestino",
+      "doneOne": "«{{name}}» spostato nel cestino",
+      "done_one": "{{count}} file spostato nel cestino",
+      "done_other": "{{count}} file spostati nel cestino",
+      "restoreHint": "Ripristina lo riporta indietro finché il cestino non si svuota",
+      "kept_one": "1 file importato è rimasto: va con la sua pagina",
+      "kept_other": "{{count}} file importati sono rimasti: vanno con la loro pagina",
+      "undo": "Annulla",
+      "back_one": "Il file è tornato al suo posto",
+      "back_other": "I {{count}} file sono tornati al loro posto",
+      "failed": "Non ho spostato niente nel cestino",
+      "undoFailed": "Non sono riuscito a riportare indietro i file",
+      "restoreFailed": "Non ho ripristinato niente",
+      "restored_one": "File ripristinato",
+      "restored_other": "{{count}} file ripristinati",
+      "withPageTitle_one": "Questo file va con la sua pagina",
+      "withPageTitle_other": "Questi file vanno con la loro pagina",
+      "withPageBody": "I file importati con una pagina vanno nel cestino, e ne tornano, insieme a quella pagina."
     }
   }
 }

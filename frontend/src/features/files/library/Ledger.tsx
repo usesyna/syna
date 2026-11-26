@@ -1,7 +1,8 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Project } from '@/api/hooks'
+import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
@@ -9,7 +10,17 @@ import { useBatchFiles, useFileDetail } from './api'
 import type { FileBatch, FileQuery, ProjectFile } from './api'
 import { FileFacts, FileLevel, UsedIn, useFileMeta } from './details'
 import { batchUsage, dayHeading, groupByDay, middleTruncate, sharedType } from './grouping'
-import { formatTime, UploaderMark, useBytes, useIsMe, UsedCell, useUploaderName } from './marks'
+import {
+  ChoiceBox,
+  formatTime,
+  UploaderMark,
+  useBytes,
+  useIsMe,
+  UsedCell,
+  useUploaderName,
+} from './marks'
+import { groupState } from './selection'
+import type { Selection } from './selection'
 import { Thumbnail } from './Thumbnail'
 
 /** Keys of what the keyboard can stand on: a batch (`b:`) or a file (`f:`). */
@@ -36,6 +47,11 @@ export interface LedgerProps {
   /** The quiet buttons that show on a hovered or focused row. */
   rowActions: (file: ProjectFile) => ReactNode
   onQuickLook: (file: ProjectFile) => void
+  selected: Selection
+  onCheck: (file: ProjectFile, range: boolean) => void
+  onCheckBatch: (batch: FileBatch, files: ProjectFile[]) => void
+  /** Moves a duplicate upload to the trash, for the people who may. */
+  onTrashBatch?: (batch: FileBatch) => void
 }
 
 /**
@@ -87,6 +103,10 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
   const files = (open && more.data) || batch.files
   const nav = batchNav(batch.id)
   const focused = props.focus === nav
+  const chosen = groupState(
+    props.selected,
+    files.map((file) => file.id),
+  )
   const usage = batchUsage(batch)
   const type = batch.more ? null : sharedType(batch.files)
   const what =
@@ -123,7 +143,8 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
         role="treeitem"
         aria-expanded={open}
         aria-level={1}
-        aria-selected={focused}
+        aria-selected={chosen === 'all'}
+        data-focused={focused || undefined}
         data-nav={nav}
         id={`files-${nav}`}
         onClick={() => {
@@ -132,14 +153,21 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
         }}
         style={{ animationDelay: `${Math.min(order, 16) * 14}ms` }}
         className={cn(
-          'relative grid min-h-15 cursor-default grid-cols-[1.5rem_3.5rem_minmax(0,1fr)_auto_1.5rem] items-center gap-3 rounded-md py-2 pr-2.5 pl-3',
+          'group/row relative grid min-h-15 cursor-default grid-cols-[1.5rem_3.5rem_minmax(0,1fr)_auto_1.5rem] items-center gap-3 rounded-md py-2 pr-2.5 pl-3',
           'scroll-mt-[calc(var(--files-bar,53px)+1rem)] scroll-mb-24',
           'anim-fade transition-colors duration-(--duration-fast) hover:bg-subtle',
           focused && cn('bg-subtle', focusBar),
           'max-[820px]:grid-cols-[1.5rem_minmax(0,1fr)_1.5rem] max-[820px]:gap-2.5 max-[820px]:pl-2',
         )}
       >
-        <span aria-hidden />
+        <span className="grid place-items-center">
+          <ChoiceBox
+            state={chosen}
+            label={t('library.ledger.chooseBatch')}
+            shown={props.selected.size > 0 || focused}
+            onPick={() => props.onCheckBatch(batch, files)}
+          />
+        </span>
         <span className="text-right text-sm text-fg-muted tabular-nums max-[820px]:hidden">
           {formatTime(batch.started_at, i18n.language)}
         </span>
@@ -195,7 +223,7 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
           )}
         />
       </div>
-      {batch.duplicate_of ? <DuplicateFlag batch={batch} /> : null}
+      {batch.duplicate_of ? <DuplicateFlag batch={batch} onTrash={props.onTrashBatch} /> : null}
       {open ? (
         <div
           role="group"
@@ -215,7 +243,13 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
   )
 }
 
-function DuplicateFlag({ batch }: { batch: FileBatch }) {
+function DuplicateFlag({
+  batch,
+  onTrash,
+}: {
+  batch: FileBatch
+  onTrash?: (batch: FileBatch) => void
+}) {
   const { t, i18n } = useTranslation('files')
   const earlier = batch.duplicate_of
   if (!earlier) return null
@@ -242,27 +276,45 @@ function DuplicateFlag({ batch }: { batch: FileBatch }) {
             })
           : t('library.ledger.duplicateBody', { count: batch.file_count, when })}
       </p>
+      {onTrash ? (
+        <Button
+          size="sm"
+          onClick={() => onTrash(batch)}
+          className="text-danger-text hover:not-disabled:text-danger-text"
+        >
+          <Trash2 aria-hidden />
+          {t('library.ledger.trashCopies', { count: batch.file_count })}
+        </Button>
+      ) : null}
     </div>
   )
 }
 
 function FileRow({ file, ...props }: LedgerProps & { file: ProjectFile }) {
   const bytes = useBytes()
+  const { t } = useTranslation('files')
   const nav = fileNav(file.id)
   const focused = props.focus === nav
   const peeking = props.peek === file.id
+  const chosen = props.selected.has(file.id)
   return (
     <>
       <div
         role="treeitem"
         aria-level={2}
-        aria-selected={focused}
+        aria-selected={chosen}
+        data-focused={focused || undefined}
         aria-expanded={peeking}
         data-nav={nav}
         data-file={file.id}
         id={`files-${nav}`}
-        onClick={() => {
+        onClick={(event) => {
           props.onFocus(nav)
+          // ⌘ or Ctrl chooses the file, Shift the range up to it; a plain click opens it.
+          if (event.metaKey || event.ctrlKey || event.shiftKey) {
+            props.onCheck(file, event.shiftKey)
+            return
+          }
           props.onPeek(peeking ? null : file.id)
         }}
         className={cn(
@@ -270,10 +322,18 @@ function FileRow({ file, ...props }: LedgerProps & { file: ProjectFile }) {
           'scroll-mt-[calc(var(--files-bar,53px)+1rem)] scroll-mb-24',
           'transition-colors duration-(--duration-fast) hover:bg-subtle',
           focused && cn('bg-subtle', focusBar),
+          chosen && 'bg-secondary-soft hover:bg-secondary-soft',
           'max-[820px]:h-auto max-[820px]:grid-cols-[1.5rem_2.5rem_minmax(0,1fr)] max-[820px]:py-1.5',
         )}
       >
-        <span aria-hidden />
+        <span className="grid place-items-center">
+          <ChoiceBox
+            state={chosen ? 'all' : 'none'}
+            label={t('library.row.choose', { name: file.name })}
+            shown={props.selected.size > 0 || focused}
+            onPick={(range) => props.onCheck(file, range)}
+          />
+        </span>
         <span className="block h-7.5 w-10 overflow-hidden rounded-xs bg-subtle shadow-[inset_0_0_0_1px_var(--color-border)]">
           <Thumbnail file={file} size="row" />
         </span>
@@ -289,7 +349,7 @@ function FileRow({ file, ...props }: LedgerProps & { file: ProjectFile }) {
           {bytes(file.size_bytes)}
         </span>
         <UsedCell file={file} className="max-[820px]:hidden" />
-        <span className="flex gap-0.5 opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-aria-selected/row:opacity-100 max-[820px]:hidden">
+        <span className="flex gap-0.5 opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-focused/row:opacity-100 max-[820px]:hidden">
           {props.rowActions(file)}
         </span>
       </div>

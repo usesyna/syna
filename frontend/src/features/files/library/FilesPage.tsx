@@ -1,14 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Download, Keyboard, Link2, Upload } from 'lucide-react'
+import { Download, Keyboard, Link2, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import type { Project } from '@/api/hooks'
+import { errorMessage } from '@/api/errors'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { Kbd } from '@/components/ui/Kbd'
+import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { UploadDialog } from '@/features/files/UploadDialog'
@@ -21,15 +23,23 @@ import { useShell } from '@/features/shell/ShellContext'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
+import { historyOrder, useHistoryShortcut } from '@/lib/historyShortcut'
+import type { HistoryDirection } from '@/lib/historyShortcut'
 import { paths } from '@/lib/paths'
+import { useToast, useToastHandle } from '@/lib/toast'
 import {
+  batchFilesQuery,
   cachedFile,
   fileLibraryKeys,
+  trashesWithPage,
   useFileBatches,
   useFileDetail,
   useFileList,
   useFilesSummary,
+  useRestoreFiles,
+  useTrashFiles,
 } from './api'
+import { BulkBar, BulkDivider } from './BulkBar'
 import type { FileBatch, ProjectFile } from './api'
 import { useShareActions } from './details'
 import { FilterBar } from './FilterBar'
@@ -40,10 +50,20 @@ import type { FilesFilters, Lens } from './filters'
 import { initiallyOpen } from './grouping'
 import { HealthStrip, LensLine } from './HealthStrip'
 import { batchNav, fileNav, Ledger, LedgerSkeleton } from './Ledger'
-import { useBytes } from './marks'
+import { ChoiceBox, useBytes } from './marks'
 import { PreviewPanel, ShowOriginal } from './PreviewPanel'
 import { QuickLook } from './QuickLook'
 import { Thumbnail } from './Thumbnail'
+import {
+  emptySelection,
+  extend,
+  groupState,
+  toggle as toggleOne,
+  toggleAll,
+  without,
+} from './selection'
+import type { Selection } from './selection'
+import { SelectionSummary } from './SelectionSummary'
 import { useFileKeys } from './useFileKeys'
 
 const TYPING_MS = 150
@@ -76,7 +96,16 @@ function ProjectFiles({ project }: { project: Project }) {
   const [showKeys, setShowKeys] = useState(false)
   // Bumped when the keyboard moves, so that the row it lands on scrolls into view.
   const [moved, setMoved] = useState(0)
+  const [selected, setSelected] = useState<Selection>(emptySelection)
+  const [anchor, setAnchor] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<ProjectFile[] | null>(null)
+  // The last move to the trash, for Undo and ⌘Z.
+  const lastTrash = useRef<{ at: number; ids: string[]; toast: number } | null>(null)
   const share = useShareActions(project)
+  const toast = useToast()
+  const toasts = useToastHandle()
+  const trash = useTrashFiles(project.id)
+  const restore = useRestoreFiles(project.id)
   const navigate = useNavigate()
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
@@ -135,6 +164,7 @@ function ProjectFiles({ project }: { project: Project }) {
   const setFilters = (next: FilesFilters) => {
     setParams(writeFilters(params, next), { replace: true })
     setPeek(null)
+    setSelected(emptySelection)
   }
   const setLens = (lens: Lens | undefined) => setFilters({ ...filters, lens })
 
@@ -157,8 +187,144 @@ function ProjectFiles({ project }: { project: Project }) {
   const batchAt = (nav: string | null) => loaded.find((batch) => batchNav(batch.id) === nav)
   const batchOfFile = (id: string) =>
     loaded.find((batch) => filesOf(batch).some((file) => file.id === id))
-  // The files an action is about: the focused file, or every file of the focused batch.
+  const order = shown.map((file) => file.id)
+  const chosenFiles = [...selected]
+    .map((id) => shown.find((file) => file.id === id) ?? cachedFile(queryClient, project.id, id))
+    .filter((file): file is ProjectFile => Boolean(file))
+  const chosenBytes = chosenFiles.reduce((sum, file) => sum + file.size_bytes, 0)
+
+  const check = (file: ProjectFile, range: boolean) => {
+    setSelected(range ? extend(selected, order, anchor, file.id) : toggleOne(selected, file.id))
+    setAnchor(file.id)
+  }
+  // Every file of a batch, also those past the 24 it came with.
+  const allOf = async (batch: FileBatch) =>
+    batch.more ? queryClient.fetchQuery(batchFilesQuery(project.id, batch.id, query)) : batch.files
+  const checkBatch = (batch: FileBatch) => {
+    void allOf(batch).then((files) =>
+      setSelected((current) =>
+        toggleAll(
+          current,
+          files.map((file) => file.id),
+        ),
+      ),
+    )
+  }
+  const extendFocus = (step: number) => {
+    if (!navs.length) return
+    const at = here ? navs.indexOf(here) : -1
+    const next = navs[Math.max(0, Math.min(navs.length - 1, at + step))]
+    if (!next) return
+    const ids = [here, next]
+      .filter((nav): nav is string => Boolean(nav?.startsWith('f:')))
+      .map((nav) => nav.slice(2))
+    setSelected((current) => new Set([...current, ...ids]))
+    if (ids.length) setAnchor(ids.at(-1) ?? null)
+    setFocus(next)
+    setMoved((count) => count + 1)
+  }
+
+  const moveToTrash = async (files: ProjectFile[]) => {
+    const movable = files.filter((file) => !trashesWithPage(file))
+    const kept = files.length - movable.length
+    const ids = movable.map((file) => file.id)
+    try {
+      await trash.mutateAsync(ids)
+    } catch (error) {
+      toast({
+        tone: 'error',
+        title: t('library.trashing.failed'),
+        description: errorMessage(error),
+      })
+      return
+    }
+    setConfirming(null)
+    setSelected((current) => without(current, ids))
+    if (peek && ids.includes(peek)) setPeek(null)
+    if (focusedId && ids.includes(focusedId)) {
+      // The keyboard stays where the file was: on the next one still listed.
+      const rest = navs.filter((nav) => !ids.includes(nav.slice(2)))
+      const at = navs.indexOf(here ?? '')
+      setFocus(rest[Math.min(Math.max(0, at - ids.length + 1), rest.length - 1)] ?? null)
+    }
+    if (fileId && ids.includes(fileId)) closeQuickLook()
+    const size = bytes(movable.reduce((sum, file) => sum + file.size_bytes, 0))
+    const toastId = toasts.show({
+      title:
+        movable.length === 1 && movable[0]
+          ? t('library.trashing.doneOne', { name: movable[0].name })
+          : t('library.trashing.done', { count: movable.length }),
+      description: [
+        size,
+        kept ? t('library.trashing.kept', { count: kept }) : t('library.trashing.restoreHint'),
+      ].join(' · '),
+      action: { label: t('library.trashing.undo'), onClick: () => void undoTrash(ids) },
+    })
+    lastTrash.current = { at: historyOrder(), ids, toast: toastId }
+  }
+  const undoTrash = async (ids: string[]) => {
+    if (lastTrash.current?.ids === ids) {
+      toasts.dismiss(lastTrash.current.toast)
+      lastTrash.current = null
+    }
+    try {
+      await restore.mutateAsync(ids)
+      toast({ title: t('library.trashing.back', { count: ids.length }) })
+    } catch (error) {
+      toast({
+        tone: 'error',
+        title: t('library.trashing.undoFailed'),
+        description: errorMessage(error),
+      })
+    }
+  }
+  /** Asks first when the files show in pages: those pages would show a missing file. */
+  const requestTrash = (files: ProjectFile[]) => {
+    if (!canEdit || filters.trash || !files.length) return
+    const movable = files.filter((file) => !trashesWithPage(file))
+    if (!movable.length) {
+      toast({
+        title: t('library.trashing.withPageTitle', { count: files.length }),
+        description: t('library.trashing.withPageBody'),
+      })
+      return
+    }
+    if (movable.some((file) => file.used_in.count > 0)) setConfirming(files)
+    else void moveToTrash(files)
+  }
+  const restoreFiles = async (files: ProjectFile[]) => {
+    const movable = files.filter((file) => !trashesWithPage(file))
+    if (!movable.length) return
+    const ids = movable.map((file) => file.id)
+    try {
+      await restore.mutateAsync(ids)
+    } catch (error) {
+      toast({
+        tone: 'error',
+        title: t('library.trashing.restoreFailed'),
+        description: errorMessage(error),
+      })
+      return
+    }
+    setSelected((current) => without(current, ids))
+    if (fileId && ids.includes(fileId)) closeQuickLook()
+    toast({ title: t('library.trashing.restored', { count: ids.length }) })
+  }
+
+  const undoRef = useRef(undoTrash)
+  useEffect(() => {
+    undoRef.current = undoTrash
+  })
+  const historyAction = useCallback((direction: HistoryDirection) => {
+    const last = lastTrash.current
+    if (direction !== 'undo' || !last) return null
+    return { at: last.at, run: () => void undoRef.current(last.ids) }
+  }, [])
+  useHistoryShortcut('files', historyAction, { fallback: true })
+
+  // The files an action is about: the chosen ones, the focused file, or every file of the focused batch.
   const targets = (): ProjectFile[] => {
+    if (chosenFiles.length) return chosenFiles
     if (focusedFile) return [focusedFile]
     const batch = batchAt(here)
     return batch ? filesOf(batch) : []
@@ -219,6 +385,18 @@ function ProjectFiles({ project }: { project: Project }) {
       if (focusedFile) share.download(focusedFile)
     },
     '?': () => setShowKeys(true),
+    x: () => {
+      if (focusedFile) return check(focusedFile, false)
+      const batch = batchAt(here)
+      if (batch) checkBatch(batch)
+    },
+    'Shift+ArrowDown': () => extendFocus(1),
+    'Shift+ArrowUp': () => extendFocus(-1),
+    'Mod+a': () => {
+      setSelected(new Set(order))
+    },
+    Backspace: () => requestTrash(targets()),
+    Delete: () => requestTrash(targets()),
     '1': () => setLens(undefined),
     '2': () => setLens(LENSES[1]),
     '3': () => setLens(LENSES[2]),
@@ -226,6 +404,7 @@ function ProjectFiles({ project }: { project: Project }) {
     '5': () => setLens(LENSES[4]),
     Escape: () => {
       if (peek) setPeek(null)
+      else if (selected.size) setSelected(emptySelection)
       else if (filters.lens) setLens(undefined)
       else if (filters.q) setFilters({ ...filters, q: '' })
       else return false
@@ -262,8 +441,17 @@ function ProjectFiles({ project }: { project: Project }) {
     {
       title: t('library.keys.act'),
       keys: [
+        { keys: ['X'], label: t('library.keys.choose') },
+        { keys: ['⇧', '↑', '↓'], label: t('library.keys.range') },
+        { keys: [`${modKeyLabel().trim()}`, 'A'], label: t('library.keys.all') },
         { keys: ['C'], label: t('library.actions.copyLink') },
         { keys: ['D'], label: t('library.actions.download') },
+        ...(canEdit
+          ? [
+              { keys: ['⌫'], label: t('library.keys.trash') },
+              { keys: [`${modKeyLabel().trim()}`, 'Z'], label: t('library.keys.undo') },
+            ]
+          : []),
       ],
     },
   ]
@@ -288,6 +476,30 @@ function ProjectFiles({ project }: { project: Project }) {
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, fetchNextPage])
 
+  /** Trash, restore, or why neither: what an editor can do about one file. */
+  const trashAction = (file: ProjectFile, size: 'sm' | 'xs' = 'sm') => {
+    if (!canEdit) return null
+    if (trashesWithPage(file)) {
+      return <p className="text-xs text-fg-subtle">{t('library.actions.withPage')}</p>
+    }
+    return filters.trash ? (
+      <Button size={size} variant="primary" onClick={() => void restoreFiles([file])}>
+        <RotateCcw aria-hidden />
+        {t('library.actions.restore')}
+      </Button>
+    ) : (
+      <Button
+        size={size}
+        variant="ghost"
+        onClick={() => requestTrash([file])}
+        className="text-danger-text hover:not-disabled:bg-danger-soft hover:not-disabled:text-danger-text"
+      >
+        <Trash2 aria-hidden />
+        {t('library.actions.trash')}
+        <Kbd>⌫</Kbd>
+      </Button>
+    )
+  }
   const peekActions = (file: ProjectFile) => (
     <>
       <Button size="sm" onClick={() => share.copyLinks([file])}>
@@ -299,6 +511,7 @@ function ProjectFiles({ project }: { project: Project }) {
         <Download aria-hidden />
         {t('library.actions.download')}
       </Button>
+      {trashAction(file)}
     </>
   )
   const panelActions = (file: ProjectFile) => (
@@ -318,23 +531,66 @@ function ProjectFiles({ project }: { project: Project }) {
     </>
   )
   const rowActions = (file: ProjectFile) => (
-    <IconButton
-      label={t('library.actions.copyLink')}
-      shortcut="C"
-      icon={<Link2 aria-hidden />}
-      onClick={(event) => {
-        event.stopPropagation()
-        share.copyLinks([file])
-      }}
-    />
+    <>
+      <IconButton
+        label={t('library.actions.copyLink')}
+        shortcut="C"
+        icon={<Link2 aria-hidden />}
+        onClick={(event) => {
+          event.stopPropagation()
+          share.copyLinks([file])
+        }}
+      />
+      {canEdit && !trashesWithPage(file) ? (
+        filters.trash ? (
+          <IconButton
+            label={t('library.actions.restore')}
+            icon={<RotateCcw aria-hidden />}
+            onClick={(event) => {
+              event.stopPropagation()
+              void restoreFiles([file])
+            }}
+          />
+        ) : (
+          <IconButton
+            label={t('library.actions.trash')}
+            shortcut="⌫"
+            icon={<Trash2 aria-hidden />}
+            onClick={(event) => {
+              event.stopPropagation()
+              requestTrash([file])
+            }}
+          />
+        )
+      ) : null}
+    </>
   )
   // Both twins share the name: searching for it shows the original beside its copy.
   const copyActions = (file: ProjectFile) =>
     file.copy_of ? (
-      <ShowOriginal
-        onShow={() => setFilters({ ...filters, view: 'all', q: file.copy_of?.name ?? '' })}
-      />
+      <>
+        <ShowOriginal
+          onShow={() => {
+            if (fileId) closeQuickLook()
+            setFilters({ ...filters, view: 'all', q: file.copy_of?.name ?? '' })
+          }}
+        />
+        {canEdit && !filters.trash && !trashesWithPage(file) ? (
+          <Button size="xs" variant="destructive" onClick={() => requestTrash([file])}>
+            <Trash2 aria-hidden />
+            {t('library.copy.trash')}
+          </Button>
+        ) : null}
+      </>
     ) : null
+  const choice = (file: ProjectFile) => (
+    <ChoiceBox
+      state={selected.has(file.id) ? 'all' : 'none'}
+      label={t('library.row.choose', { name: file.name })}
+      shown={selected.size > 0 || here === fileNav(file.id)}
+      onPick={(range) => check(file, range)}
+    />
+  )
 
   const empty = summary.data?.total.count === 0 && !filters.trash && !filtered
   const reset = () =>
@@ -367,6 +623,17 @@ function ProjectFiles({ project }: { project: Project }) {
         focus={here}
         onFocus={setFocus}
         moved={moved}
+        selected={selected}
+        onCheck={check}
+        check={choice}
+        checkAll={
+          <ChoiceBox
+            state={groupState(selected, order)}
+            label={t('library.table.chooseAll')}
+            shown
+            onPick={() => setSelected(toggleAll(selected, order))}
+          />
+        }
         onOpen={openQuickLook}
         scrollElement={scroller}
         onEndReached={loadMoreRows}
@@ -400,6 +667,12 @@ function ProjectFiles({ project }: { project: Project }) {
           peekActions={peekActions}
           rowActions={rowActions}
           onQuickLook={openQuickLook}
+          selected={selected}
+          onCheck={check}
+          onCheckBatch={checkBatch}
+          onTrashBatch={
+            canEdit && !filters.trash ? (batch) => void allOf(batch).then(requestTrash) : undefined
+          }
         />
         <div
           ref={sentinel}
@@ -432,7 +705,18 @@ function ProjectFiles({ project }: { project: Project }) {
 
   const lensLine =
     filters.lens && !filters.trash ? (
-      <LensLine lens={filters.lens} summary={summary.data} onClear={() => setLens(undefined)} />
+      <LensLine
+        lens={filters.lens}
+        summary={summary.data}
+        onClear={() => setLens(undefined)}
+        actions={
+          canEdit && filters.lens !== 'used' && shown.length ? (
+            <Button size="sm" onClick={() => setSelected(new Set(order))}>
+              {t('library.lens.selectAll', { count: shown.length })}
+            </Button>
+          ) : null
+        }
+      />
     ) : null
   const busy = current.isPlaceholderData
 
@@ -474,6 +758,16 @@ function ProjectFiles({ project }: { project: Project }) {
             file={focusedFile}
             loading={list.isPending}
             onPreview={openQuickLook}
+            footer={(file) => trashAction(file)}
+            multiple={
+              chosenFiles.length > 1 ? (
+                <SelectionSummary
+                  files={chosenFiles}
+                  project={project}
+                  onCopyLinks={() => share.copyLinks(chosenFiles)}
+                />
+              ) : undefined
+            }
             actions={panelActions}
             copyActions={copyActions}
             preview={(file) => <Thumbnail file={file} size="panel" />}
@@ -491,6 +785,43 @@ function ProjectFiles({ project }: { project: Project }) {
           {body}
         </div>
       )}
+      <BulkBar
+        count={chosenFiles.length}
+        bytes={chosenBytes}
+        onClear={() => setSelected(emptySelection)}
+      >
+        <Button variant="ghost" size="sm" onClick={() => share.copyLinks(chosenFiles)}>
+          <Link2 aria-hidden />
+          {t('library.bulk.copyLinks', { count: chosenFiles.length })}
+        </Button>
+        {chosenFiles.length === 1 && chosenFiles[0] ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => chosenFiles[0] && share.download(chosenFiles[0])}
+          >
+            <Download aria-hidden />
+            {t('library.actions.download')}
+          </Button>
+        ) : null}
+        {canEdit ? (
+          <>
+            <BulkDivider />
+            {filters.trash ? (
+              <Button variant="primary" size="sm" onClick={() => void restoreFiles(chosenFiles)}>
+                <RotateCcw aria-hidden />
+                {t('library.actions.restore')}
+              </Button>
+            ) : (
+              <Button variant="destructive" size="sm" onClick={() => requestTrash(chosenFiles)}>
+                <Trash2 aria-hidden />
+                {t('library.bulk.trash')}
+                <Kbd className="bg-on-danger/18 text-on-danger shadow-none">⌫</Kbd>
+              </Button>
+            )}
+          </>
+        ) : null}
+      </BulkBar>
       {canEdit ? (
         <UploadDialog open={uploading} onOpenChange={setUploading} projectSlug={project.slug} />
       ) : null}
@@ -515,14 +846,35 @@ function ProjectFiles({ project }: { project: Project }) {
           </>
         )}
         copyActions={copyActions}
+        footer={(file) => trashAction(file)}
         onKey={(event, file) => {
           if (event.metaKey || event.ctrlKey || event.altKey) return false
           if (event.key === 'c') share.copyLinks([file])
           else if (event.key === 'd') share.download(file)
+          else if (event.key === 'Backspace' || event.key === 'Delete') requestTrash([file])
           else return false
           return true
         }}
       />
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null)
+        }}
+        title={t('library.trashing.confirmTitle', { count: confirming?.length ?? 0 })}
+        confirmLabel={t('library.trashing.confirm')}
+        destructive
+        pending={trash.isPending}
+        onConfirm={() => {
+          if (confirming) void moveToTrash(confirming)
+        }}
+      >
+        <p>
+          {t('library.trashing.confirmBody', {
+            count: confirming?.filter((file) => file.used_in.count > 0).length ?? 0,
+          })}
+        </p>
+      </ConfirmDialog>
       <ShortcutsDialog open={showKeys} onOpenChange={setShowKeys} groups={shortcutGroups} />
       <TopBarSlot slot="actions">
         <Tooltip content={t('library.keys.title')} shortcut="?">

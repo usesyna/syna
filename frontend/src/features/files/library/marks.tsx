@@ -3,6 +3,7 @@ import { Bot, FileText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useMe } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { formatBytes } from '@/lib/format'
@@ -41,6 +42,41 @@ export function UploaderMark({
       size={size}
       decorative
       className={cn(size === 'md' && '[--avatar-size:26px]', className)}
+    />
+  )
+}
+
+/**
+ * The choice box of a row: quiet until the row is hovered or focused, or once
+ * anything is chosen. A click with Shift chooses the range from the last one.
+ */
+export function ChoiceBox({
+  state,
+  label,
+  onPick,
+  shown,
+}: {
+  state: 'all' | 'some' | 'none'
+  label: string
+  onPick: (range: boolean) => void
+  /** Something is chosen, or the row has the keyboard: the box shows. */
+  shown: boolean
+}) {
+  return (
+    <Checkbox
+      checked={state === 'all' ? true : state === 'some' ? 'indeterminate' : false}
+      aria-label={label}
+      onCheckedChange={() => {}}
+      onClick={(event) => {
+        event.stopPropagation()
+        onPick(event.shiftKey)
+      }}
+      className={cn(
+        'transition-opacity duration-(--duration-fast)',
+        shown || state !== 'none'
+          ? 'opacity-100'
+          : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 max-[820px]:opacity-100',
+      )}
     />
   )
 }
