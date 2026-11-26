@@ -6,6 +6,10 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
+from syna.auth.principal import principal_of_token
+from syna.db import SessionLocal
+from syna.mcp import tools
+from syna.mcp.invoke import invoke
 
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
@@ -88,6 +92,28 @@ async def test_list_files_leaves_out_what_the_token_cannot_read(
             assert refused.error["code"] == "permission.role_required"
             hidden = await call(reader, "list_files", project_id=world.secret)
             assert hidden.error["code"] == "project.not_found"
+
+
+async def test_list_files_is_read_again_before_it_leaves(api: Api, world: World) -> None:
+    [notes] = await upload(world.editor.client, world.general, ("notes.txt", b"notes"))
+    _, created = await api.token(world.editor)
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(created["id"]))
+    assert principal is not None
+    arguments = {"project_id": str(world.general)}
+
+    async def raise_file(call: tools.Call, outcome: tools.Outcome) -> None:
+        async with SessionLocal() as session:
+            await session.execute(
+                text("UPDATE attachments SET level_rank = 20 WHERE id = :id"),
+                {"id": notes["attachment_id"]},
+            )
+            await session.commit()
+
+    refused = await invoke(principal, tools.MCP, "list_files", arguments, after=raise_file)
+    assert refused.outcome is None
+    assert refused.error is not None
+    assert refused.error.code == "server.busy"
 
 
 async def test_trash_and_restore_files_move_several_at_once_and_are_audited(

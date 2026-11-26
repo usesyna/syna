@@ -27,7 +27,7 @@ from syna.errors import ApiError
 from syna.files import library
 from syna.files import service as files
 from syna.files.library import FileFilters, FileLens, FileState
-from syna.files.schemas import FileOrigin, ProjectFileOut, TypeGroup
+from syna.files.schemas import FileOrigin, ProjectFileOut, ProjectFilePage, TypeGroup
 from syna.mcp.tools import (
     Arguments,
     Call,
@@ -431,22 +431,39 @@ async def list_files(call: Call, args: ListFiles) -> Outcome:
     access = await permissions.require_project_access(
         call.session, call.principal, args.project_id, minimum
     )
-    page = await library.list_files(
-        call.session,
-        call.principal,
-        access.project_id,
-        state=FileState.TRASH if args.trashed else FileState.LIVE,
-        filters=FileFilters(
-            query=args.query,
-            lens=args.filter,
-            types=[args.type] if args.type else (),
-            origins=[args.origin] if args.origin else (),
-            uploader=f"u:{args.uploader_id}" if args.uploader_id else None,
-            agent=args.agent,
-        ),
-        cursor=args.cursor,
-        limit=args.limit,
-    )
+
+    async def read() -> ProjectFilePage:
+        return await library.list_files(
+            call.session,
+            call.principal,
+            access.project_id,
+            state=FileState.TRASH if args.trashed else FileState.LIVE,
+            filters=FileFilters(
+                query=args.query,
+                lens=args.filter,
+                types=[args.type] if args.type else (),
+                origins=[args.origin] if args.origin else (),
+                uploader=f"u:{args.uploader_id}" if args.uploader_id else None,
+                agent=args.agent,
+            ),
+            cursor=args.cursor,
+            limit=args.limit,
+        )
+
+    page = await read()
+
+    async def unchanged() -> None:
+        # The files are read as plain values: read again under the access as it is when the
+        # answer leaves, with the copies and pages they count, or answer server.busy.
+        again = await read()
+        # The cursor is sealed anew on each read: only whether there is more must match.
+        if again.files != page.files or (again.next_cursor is None) != (page.next_cursor is None):
+            raise ToolError(
+                "server.busy",
+                "What this answer was made from changed while it was made: make the call again.",
+            )
+
+    call.authorization.guard(unchanged)
     lines = [_file_line(entry) for entry in page.files]
     if page.next_cursor:
         lines.append(f"(More: call again with cursor={page.next_cursor}.)")
