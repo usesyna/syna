@@ -27,7 +27,7 @@ from collections.abc import Callable
 from typing import Annotated, Any, Literal, Self
 
 from pycrdt import Doc
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AliasChoices, Field, StringConstraints, model_validator
 from sqlalchemy import select
 
 from syna import permissions
@@ -248,7 +248,7 @@ async def list_whiteboards(call: Call, args: ListWhiteboards) -> Outcome:
 
 
 class GetWhiteboard(Arguments):
-    whiteboard_id: Id
+    whiteboard_id: Id = Field(validation_alias=AliasChoices("whiteboard_id", "id"))
     offset: int = Field(
         default=0, ge=0, le=1_000_000, description="next_offset of the previous call."
     )

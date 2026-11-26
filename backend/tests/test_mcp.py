@@ -36,6 +36,7 @@ from .messaging import create_channel
 from .search_support import imported, note
 from .test_guests import invite_guest
 from .test_mcp_conversations import CONVERSATION_READ_TOOLS, CONVERSATION_TOOLS, revoke
+from .test_whiteboards_nesting import board
 
 WRITE_TOOLS = {
     "create_note",
@@ -225,6 +226,42 @@ def test_the_instructions_are_short_and_suggest_ask() -> None:
     assert "ask" in {tool.name for tool in TOOLS.values()}
     for directive in (":::toggle", ":::callout", "::::columns", ":::column"):
         assert directive in INSTRUCTIONS
+
+
+async def test_read_tools_accept_the_obvious_id_names(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    item = await note(db, world.owner, world.general, "Pump maintenance", "Replace the seals")
+    database = await create_database(world.owner, world.general, "Pumps")
+    row = await create_row(world.owner, database, "Pump one")
+    sketch = await board(world.owner, world.general, "Sketch")
+    async with connect(await token(api, world.editor)) as client:
+        page = (await ok(client, "create_page", project_id=world.general, title="Plan")).data[
+            "page"
+        ]
+        by_alias = {
+            "get_page": {"page_id": page["id"]},
+            "get_memory_item": {"item_id": str(item.id)},
+            "get_row": {"id": row["id"]},
+            "get_whiteboard": {"id": sketch["id"]},
+            "get_database": {"id": database["id"]},
+        }
+        canonical = {
+            "get_page": {"id": page["id"]},
+            "get_memory_item": {"id": str(item.id)},
+            "get_row": {"row_id": row["id"]},
+            "get_whiteboard": {"whiteboard_id": sketch["id"]},
+            "get_database": {"database_id": database["id"]},
+        }
+        for name, arguments in by_alias.items():
+            aliased = await ok(client, name, **arguments)
+            assert aliased.data == (await ok(client, name, **canonical[name])).data, name
+        listed = {tool.name: tool for tool in (await client.list_tools()).tools}
+        # The canonical name is the one advertised.
+        assert "row_id" in listed["get_row"].input_schema["properties"]
+        assert "id" not in listed["get_row"].input_schema["properties"]
+        unknown = await call(client, "get_row", row=row["id"])
+        assert unknown.error["code"] == "request.invalid"
 
 
 async def test_bots_and_guests_never_open_the_server(api: Api, world: World) -> None:

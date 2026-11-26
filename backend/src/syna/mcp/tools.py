@@ -23,6 +23,7 @@ from typing import Annotated, Any, Literal
 from fastapi import HTTPException
 from pycrdt import Doc
 from pydantic import (
+    AliasChoices,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -989,7 +990,9 @@ async def _read_each(
 
 
 class GetMemoryItem(ReadTarget):
-    pass
+    id: Id | None = Field(
+        default=None, validation_alias=AliasChoices("id", "item_id"), description="Read this one."
+    )
 
 
 def _provenance(item: MemoryItem) -> Json:
@@ -1273,7 +1276,9 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
 
 
 class GetPage(ReadTarget):
-    pass
+    id: Id | None = Field(
+        default=None, validation_alias=AliasChoices("id", "page_id"), description="Read this one."
+    )
 
 
 @tool(

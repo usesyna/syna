@@ -20,7 +20,7 @@ from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
-from pydantic import Field, StringConstraints
+from pydantic import AliasChoices, Field, StringConstraints
 from sqlalchemy import Text, cast, func, literal_column, select, tuple_
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
@@ -654,7 +654,7 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
 
 
 class GetDatabase(Arguments):
-    database_id: Id
+    database_id: Id = Field(validation_alias=AliasChoices("database_id", "id"))
 
 
 @tool(
@@ -840,7 +840,7 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
 
 
 class GetRow(Arguments):
-    row_id: Id
+    row_id: Id = Field(validation_alias=AliasChoices("row_id", "id"))
 
 
 @tool(
