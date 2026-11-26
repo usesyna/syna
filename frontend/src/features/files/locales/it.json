@@ -408,6 +408,25 @@
       "withPageTitle_one": "Questo file va con la sua pagina",
       "withPageTitle_other": "Questi file vanno con la loro pagina",
       "withPageBody": "I file importati con una pagina vanno nel cestino, e ne tornano, insieme a quella pagina."
+    },
+    "insert": {
+      "action": "Inserisci in una pagina",
+      "short": "Inserisci",
+      "title": "Inserisci «{{name}}» in una pagina",
+      "search": "Cerca una pagina di {{project}}",
+      "pages": "Pagine",
+      "searching": "Cerco le pagine",
+      "nothing": "Nessuna pagina di {{project}} ha questo titolo.",
+      "noPages": "Ancora nessuna pagina: scrivi per cercarne una.",
+      "wider": "«{{title}}» è {{page}}: chi la legge non vedrà questo file, che è {{file}}.",
+      "atEnd": "in fondo alla pagina",
+      "done": "Inserito in «{{title}}»",
+      "where": "In fondo alla pagina, dopo l’ultimo blocco.",
+      "open": "Apri la pagina",
+      "failed": "Non sono riuscito a inserire il file",
+      "notDoc": "I file vanno solo nelle pagine documento, non in database o lavagne.",
+      "tooLarge": "Quella pagina è troppo grande per un altro blocco.",
+      "notFound": "Quella pagina non c’è più, o non puoi modificarla."
     }
   }
 }

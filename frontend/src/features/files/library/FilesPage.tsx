@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Download, Keyboard, Link2, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { CornerDownRight, Download, Keyboard, Link2, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -52,6 +52,7 @@ import { HealthStrip, LensLine } from './HealthStrip'
 import { batchNav, fileNav, Ledger, LedgerSkeleton } from './Ledger'
 import { ChoiceBox, useBytes } from './marks'
 import { PreviewPanel, ShowOriginal } from './PreviewPanel'
+import { InsertPicker } from './InsertPicker'
 import { QuickLook } from './QuickLook'
 import { Thumbnail } from './Thumbnail'
 import {
@@ -99,6 +100,9 @@ function ProjectFiles({ project }: { project: Project }) {
   const [selected, setSelected] = useState<Selection>(emptySelection)
   const [anchor, setAnchor] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<ProjectFile[] | null>(null)
+  const [inserting, setInserting] = useState<{ file: ProjectFile; anchor: HTMLElement } | null>(
+    null,
+  )
   // The last move to the trash, for Undo and ⌘Z.
   const lastTrash = useRef<{ at: number; ids: string[]; toast: number } | null>(null)
   const share = useShareActions(project)
@@ -322,6 +326,16 @@ function ProjectFiles({ project }: { project: Project }) {
   }, [])
   useHistoryShortcut('files', historyAction, { fallback: true })
 
+  // Inserting writes into a page: for the people who edit, and never from the trash.
+  const canInsert = canEdit && !filters.trash
+  const startInsert = (file: ProjectFile, anchor?: HTMLElement | null) => {
+    const at =
+      anchor ??
+      document.querySelector<HTMLElement>(`[data-insert-anchor="${file.id}"]`) ??
+      document.getElementById(`files-${fileNav(file.id)}`)
+    if (at) setInserting({ file, anchor: at })
+  }
+
   // The files an action is about: the chosen ones, the focused file, or every file of the focused batch.
   const targets = (): ProjectFile[] => {
     if (chosenFiles.length) return chosenFiles
@@ -381,6 +395,10 @@ function ProjectFiles({ project }: { project: Project }) {
     },
     '/': () => searchRef.current?.focus(),
     c: () => share.copyLinks(targets()),
+    i: () => {
+      const file = chosenFiles.length === 1 ? chosenFiles[0] : focusedFile
+      if (canInsert && file) startInsert(file)
+    },
     d: () => {
       if (focusedFile) share.download(focusedFile)
     },
@@ -446,6 +464,7 @@ function ProjectFiles({ project }: { project: Project }) {
         { keys: [`${modKeyLabel().trim()}`, 'A'], label: t('library.keys.all') },
         { keys: ['C'], label: t('library.actions.copyLink') },
         { keys: ['D'], label: t('library.actions.download') },
+        ...(canEdit ? [{ keys: ['I'], label: t('library.insert.action') }] : []),
         ...(canEdit
           ? [
               { keys: ['⌫'], label: t('library.keys.trash') },
@@ -500,8 +519,25 @@ function ProjectFiles({ project }: { project: Project }) {
       </Button>
     )
   }
+  /** The first action of a file: it goes into a page. */
+  const insertButton = (file: ProjectFile, wide = false) =>
+    canInsert ? (
+      <Button
+        size="sm"
+        variant="primary"
+        data-insert-anchor={file.id}
+        onClick={(event) => startInsert(file, event.currentTarget)}
+      >
+        <CornerDownRight aria-hidden />
+        {t('library.insert.action')}
+        <Kbd className={cn('bg-on-secondary/16 text-on-secondary shadow-none', wide && 'ml-auto')}>
+          I
+        </Kbd>
+      </Button>
+    ) : null
   const peekActions = (file: ProjectFile) => (
     <>
+      {insertButton(file)}
       <Button size="sm" onClick={() => share.copyLinks([file])}>
         <Link2 aria-hidden />
         {t('library.actions.copyLink')}
@@ -516,6 +552,7 @@ function ProjectFiles({ project }: { project: Project }) {
   )
   const panelActions = (file: ProjectFile) => (
     <>
+      {insertButton(file)}
       <Button size="sm" onClick={() => share.copyLinks([file])}>
         <Link2 aria-hidden />
         {t('library.actions.copyLink')}
@@ -532,6 +569,17 @@ function ProjectFiles({ project }: { project: Project }) {
   )
   const rowActions = (file: ProjectFile) => (
     <>
+      {canInsert ? (
+        <IconButton
+          label={t('library.insert.action')}
+          shortcut="I"
+          icon={<CornerDownRight aria-hidden />}
+          onClick={(event) => {
+            event.stopPropagation()
+            startInsert(file, event.currentTarget)
+          }}
+        />
+      ) : null}
       <IconButton
         label={t('library.actions.copyLink')}
         shortcut="C"
@@ -794,6 +842,16 @@ function ProjectFiles({ project }: { project: Project }) {
           <Link2 aria-hidden />
           {t('library.bulk.copyLinks', { count: chosenFiles.length })}
         </Button>
+        {canInsert && chosenFiles.length === 1 && chosenFiles[0] ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={(event) => chosenFiles[0] && startInsert(chosenFiles[0], event.currentTarget)}
+          >
+            <CornerDownRight aria-hidden />
+            {t('library.insert.short')}
+          </Button>
+        ) : null}
         {chosenFiles.length === 1 && chosenFiles[0] ? (
           <Button
             variant="ghost"
@@ -833,6 +891,7 @@ function ProjectFiles({ project }: { project: Project }) {
         onClose={closeQuickLook}
         actions={(file) => (
           <>
+            {insertButton(file, true)}
             <Button size="sm" onClick={() => share.copyLinks([file])}>
               <Link2 aria-hidden />
               {t('library.actions.copyLink')}
@@ -851,10 +910,22 @@ function ProjectFiles({ project }: { project: Project }) {
           if (event.metaKey || event.ctrlKey || event.altKey) return false
           if (event.key === 'c') share.copyLinks([file])
           else if (event.key === 'd') share.download(file)
-          else if (event.key === 'Backspace' || event.key === 'Delete') requestTrash([file])
+          else if (event.key === 'i' && canInsert) {
+            // The picker hangs from Quick Look's own button, not from the page behind it.
+            startInsert(
+              file,
+              event.currentTarget.querySelector<HTMLElement>(`[data-insert-anchor="${file.id}"]`),
+            )
+          } else if (event.key === 'Backspace' || event.key === 'Delete') requestTrash([file])
           else return false
           return true
         }}
+      />
+      <InsertPicker
+        project={project}
+        file={inserting?.file ?? null}
+        anchor={inserting?.anchor ?? null}
+        onClose={() => setInserting(null)}
       />
       <ConfirmDialog
         open={Boolean(confirming)}

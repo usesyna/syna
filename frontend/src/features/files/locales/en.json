@@ -408,6 +408,25 @@
       "withPageTitle_one": "This file goes with its page",
       "withPageTitle_other": "These files go with their page",
       "withPageBody": "Files imported with a page go to the trash, and come back, with that page."
+    },
+    "insert": {
+      "action": "Insert into page",
+      "short": "Insert",
+      "title": "Insert «{{name}}» into a page",
+      "search": "Find a page of {{project}}",
+      "pages": "Pages",
+      "searching": "Looking for pages",
+      "nothing": "No page of {{project}} has that title.",
+      "noPages": "No pages yet: type to look for one.",
+      "wider": "«{{title}}» is {{page}}: its readers won’t see this file, which is {{file}}.",
+      "atEnd": "at the end of the page",
+      "done": "Inserted into «{{title}}»",
+      "where": "At the end of the page, after the last block.",
+      "open": "Open the page",
+      "failed": "The file couldn't be inserted",
+      "notDoc": "Files go into document pages only, not databases or whiteboards.",
+      "tooLarge": "That page is too large to take another block.",
+      "notFound": "That page is gone, or you can’t edit it."
     }
   }
 }

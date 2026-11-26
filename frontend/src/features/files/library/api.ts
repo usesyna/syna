@@ -286,3 +286,18 @@ export function useRestoreFiles(projectId: string) {
     onSettled: () => invalidateFiles(queryClient, projectId),
   })
 }
+
+/** Adds a block showing the file at the end of a doc page, written through the page's room. */
+export function useInsertFile(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ fileId, pageId }: { fileId: string; pageId: string }) =>
+      unwrap(
+        api.POST('/api/v1/projects/{project_id}/files/{file_id}/insert', {
+          params: { path: { project_id: projectId, file_id: fileId } },
+          body: { page_id: pageId },
+        }),
+      ),
+    onSuccess: () => invalidateFiles(queryClient, projectId),
+  })
+}

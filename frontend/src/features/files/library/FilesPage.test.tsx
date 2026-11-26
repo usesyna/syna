@@ -141,9 +141,50 @@ function stubApi({ empty = false } = {}) {
     requests.push(url)
     const base = '/api/v1/projects/p1/files'
     if (input.method === 'POST') {
-      const body = (await input.json()) as { ids: string[] }
+      const body = (await input.json()) as { ids?: string[]; page_id?: string }
       posted.push({ path: url.pathname, body })
+      if (url.pathname.endsWith('/insert')) {
+        return Response.json({ page_id: body.page_id, block_id: 'block-1', version: 4 })
+      }
       return Response.json({ ids: body.ids })
+    }
+    if (url.pathname === '/api/v1/workspaces/w1/levels') {
+      return Response.json([
+        { rank: 0, name: 'Public', color: null },
+        { rank: 10, name: 'Internal', color: null },
+        { rank: 20, name: 'Restricted', color: null },
+        { rank: 30, name: 'Confidential', color: null },
+      ])
+    }
+    if (url.pathname === '/api/v1/projects/p1/pages') {
+      return Response.json([
+        {
+          node: 'page',
+          id: qa.id,
+          title: qa.title,
+          icon: null,
+          kind: 'doc',
+          level_rank: 0,
+          parent_id: null,
+          private: false,
+          project_id: 'p1',
+          has_children: false,
+          updated_at: '2026-11-26T09:00:00Z',
+        },
+        {
+          node: 'page',
+          id: 'page-db',
+          title: 'Orders board',
+          icon: null,
+          kind: 'database',
+          level_rank: 10,
+          parent_id: null,
+          private: false,
+          project_id: 'p1',
+          has_children: false,
+          updated_at: '2026-11-26T09:00:00Z',
+        },
+      ])
     }
     if (url.pathname === `${base}/summary`) {
       return Response.json(
@@ -400,6 +441,29 @@ describe('the files ledger', () => {
 
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(screen.queryByRole('toolbar', { name: 'Actions on the chosen files' })).toBeNull()
+  })
+
+  it('inserts a file at the end of a page picked by its title', async () => {
+    stubApi()
+    showFiles('/w/acme/p/orders/files/fix-05-again')
+
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: fix-05.zip' })
+    fireEvent.click(within(look).getByRole('button', { name: /Insert into page/ }))
+    const picker = await screen.findByRole('dialog', { name: 'Insert «fix-05.zip» into a page' })
+    // Doc pages only: a database cannot take a file block.
+    const option = await within(picker).findByRole('option', { name: /QA release 2.4/ })
+    expect(within(picker).queryByRole('option', { name: /Orders board/ })).toBeNull()
+    // The page is read more widely than the file: said before anything happens.
+    expect(within(picker).getByText(/its readers won’t see this file/)).toBeVisible()
+
+    fireEvent.click(option)
+    await vi.waitFor(() =>
+      expect(posted).toContainEqual({
+        path: '/api/v1/projects/p1/files/fix-05-again/insert',
+        body: { page_id: 'page-qa' },
+      }),
+    )
+    expect(await screen.findByText('Inserted into «QA release 2.4»')).toBeVisible()
   })
 
   it('leaves imported files to their page', async () => {
