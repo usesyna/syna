@@ -784,6 +784,24 @@ async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> No
     assert "(truncated" not in attached.text
 
 
+async def test_a_resource_carries_a_page_longer_than_any_cut(api: Api, world: World) -> None:
+    """Past the most a read returns (100,000 characters), to the last one."""
+    body = "\n\n".join(f"Paragraph {number:05d} of a very long page." for number in range(4000))
+    markdown = body + "\n\nSENTINEL at the very end."
+    assert len(body) > 100_000
+    async with connect(await token(api, world.editor), structured=False) as client:
+        created = await ok(
+            client, "create_page", project_id=world.general, title="Huge", markdown=markdown
+        )
+        page_id = re.search(r"syna://page/(\S+)", created.text)[1]
+        resource = await client.read_resource(f"syna://page/{page_id}")
+
+    [attached] = resource.contents
+    assert attached.text.endswith("SENTINEL at the very end.")
+    assert "Paragraph 03999 of a very long page." in attached.text
+    assert "(truncated" not in attached.text
+
+
 async def test_a_part_of_a_long_page_tells_when_the_text_changed_since_the_previous_one(
     api: Api, world: World
 ) -> None:
