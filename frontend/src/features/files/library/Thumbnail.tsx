@@ -80,7 +80,8 @@ export function Thumbnail({
   }
   return (
     <span
-      aria-hidden
+      // Rows and filmstrips repeat the name beside them; the large preview is content.
+      aria-hidden={size === 'row' || size === 'film' || undefined}
       className={cn('relative grid size-full place-items-center overflow-hidden', className)}
     >
       {content}
