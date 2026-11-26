@@ -1559,6 +1559,8 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
                     f" The mapping would change {conversion.changed} rows "
                     f"and empty {conversion.emptied}."
                 )
+            if conversion.preview_token:
+                text += f" To apply it, pass preview_token={conversion.preview_token}."
             return Outcome({"database_id": found.id, **extra}, text)
         found = await get_database(call.session, call.principal, found.id, Role.EDITOR)
     config = None if converting or args.config is None else args.config
@@ -1581,9 +1583,18 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
         target_id=found.id,
         property_id=property_id,
     )
-    return await _property_outcome(
+    outcome = await _property_outcome(
         call, found, property_id, "Restored" if args.undo_id else "Changed", extra
     )
+    converted = extra.get("conversion")
+    if converted is None:
+        return outcome
+    line = f"Converted: {converted['converted']} values kept, {converted['lost']} lost"
+    if "changed" in converted:
+        line += f", {converted['changed']} rows mapped, {converted['emptied']} emptied"
+    if converted.get("undo_id"):
+        line += f"; undo_id={converted['undo_id']} takes it back"
+    return Outcome(outcome.data, f"{outcome.text}\n{line}.")
 
 
 class PropertyTarget(Arguments):

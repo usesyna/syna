@@ -1,5 +1,6 @@
 """Databases and rows through the MCP server: read through the database services, never broken."""
 
+import re
 import uuid
 
 import pytest
@@ -993,26 +994,26 @@ async def test_update_property_maps_values_through_preview_apply_and_undo(
     people = [str(world.editor.id), str(world.admin.id)]
     target = {"database_id": database["id"], "property": "Team"}
     conversion = {"type": "person", "mapping": {option_id(prop, "Pair"): people}}
-    async with connect(await token(api, world.editor)) as client:
+    # What a client gets on the wire: text only, the tokens included.
+    async with connect(await token(api, world.editor), structured=False) as client:
         preview = await ok(client, "update_property", **target, **conversion, dry_run=True)
-        assert preview.data["conversion"]["changed"] == 1
-        assert preview.data["conversion"]["emptied"] == 0
-        assert preview.data["conversion"]["applied"] is False
+        assert "The mapping would change 1 rows and empty 0." in preview.text
+        assert "Nothing was changed." in preview.text
         assert (await get_row(world.editor, row))["values"][prop["id"]] == option_id(prop, "Pair")
+        token_match = re.search(r"preview_token=([0-9a-f]{64})", preview.text)
+        assert token_match is not None, preview.text
 
         applied = await ok(
-            client,
-            "update_property",
-            **target,
-            **conversion,
-            preview_token=preview.data["conversion"]["preview_token"],
+            client, "update_property", **target, **conversion, preview_token=token_match[1]
         )
-        assert applied.data["property"]["type"] == "person"
+        assert "(person)" in applied.text
+        assert "1 rows mapped, 0 emptied" in applied.text
         assert (await get_row(world.editor, row))["values"][prop["id"]] == people
-        restored = await ok(
-            client, "update_property", **target, undo_id=applied.data["conversion"]["undo_id"]
-        )
-    assert restored.data["property"]["type"] == "select"
+        undo = re.search(r"undo_id=(\S+) takes it back", applied.text)
+        assert undo is not None, applied.text
+        restored = await ok(client, "update_property", **target, undo_id=undo[1])
+    assert "Restored the property:" in restored.text
+    assert "(select:" in restored.text
     assert (await get_row(world.editor, row))["values"][prop["id"]] == option_id(prop, "Pair")
 
 
