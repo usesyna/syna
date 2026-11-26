@@ -42,7 +42,10 @@ async def test_list_files_answers_one_line_per_file_in_text(api: Api, world: Wor
         everything = await ok(client, "list_files", project_id=world.general)
         assert everything.data == {}
         text = everything.text
-        assert f"- shot.png [image, 19 B] {pasted['id']} · Editor · " in line_of(text, "shot.png")
+        assert f"- shot.png [image, 19 B] attachment={pasted['id']} · Editor · " in line_of(
+            text, "shot.png"
+        )
+        assert f"memory_item={copy['item']['id']} · " in line_of(text, "shot copy.png")
         assert line_of(text, "shot.png").endswith("· in 1 page")
         assert line_of(text, "shot copy.png").endswith(f"· copy of {pasted['id']}")
         assert copy["item"]["id"] in line_of(text, "shot copy.png")

@@ -412,8 +412,11 @@ def _file_line(entry: ProjectFileOut) -> str:
         parts.append(
             f"trashed {entry.trashed_at:%Y-%m-%d}, deleted for good {entry.purge_at:%Y-%m-%d}"
         )
+    # What the id is: a file uploaded to memory is its memory item, a file of a page (added
+    # or imported) its attachment.
+    kind = "memory_item" if entry.item_id is not None else "attachment"
     return (
-        f"- {entry.name} [{entry.type_group}, {_size(entry.size_bytes)}] {entry.id} · "
+        f"- {entry.name} [{entry.type_group}, {_size(entry.size_bytes)}] {kind}={entry.id} · "
         + " · ".join(parts)
     )
 
@@ -425,7 +428,8 @@ def _file_line(entry: ProjectFileOut) -> str:
     description=(
         "List the files of a project that you can read, newest first, as the Files tab does: "
         "filter by usage, type, origin, uploader or name; with trashed, the trash (editors). "
-        "The ids work with trash_files, restore_files and get_memory_item."
+        "Each id is a memory_item (a file uploaded to memory: also works with get_memory_item) "
+        "or an attachment (a file of a page); both work with trash_files and restore_files."
     ),
 )
 async def list_files(call: Call, args: ListFiles) -> Outcome:
