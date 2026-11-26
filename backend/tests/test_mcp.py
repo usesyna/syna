@@ -181,6 +181,42 @@ async def test_tools_listed_depend_on_the_token(api: Api, world: World, mode: st
         assert search.input_schema["properties"]["limit"]["maximum"] == 50
 
 
+def _schema_noise(node, path: str = "") -> list[str]:
+    """Titles (outside property maps) and null types found in a tool's input schema."""
+    found = []
+    if isinstance(node, list):
+        for index, item in enumerate(node):
+            found += _schema_noise(item, f"{path}[{index}]")
+    elif isinstance(node, dict):
+        if node.get("type") == "null":
+            found.append(f"{path}: null type")
+        for key, value in node.items():
+            if key in ("properties", "$defs"):
+                for name, schema in value.items():
+                    found += _schema_noise(schema, f"{path}.{key}.{name}")
+            elif key == "title":
+                found.append(f"{path}: title")
+            elif key not in ("default", "enum", "const", "examples", "required"):
+                found += _schema_noise(value, f"{path}.{key}")
+    return found
+
+
+async def test_tool_schemas_carry_no_titles_or_null_unions(api: Api, world: World) -> None:
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        listed = (await client.list_tools()).tools
+    assert not [
+        f"{tool.name}{found}" for tool in listed for found in _schema_noise(tool.input_schema)
+    ]
+    # A property called title is a field, not a schema title.
+    create_page = next(tool for tool in listed if tool.name == "create_page")
+    assert "title" in create_page.input_schema["properties"]
+    # An optional field keeps its description and loses its null alternative.
+    search = next(tool for tool in listed if tool.name == "search")
+    cursor = search.input_schema["properties"]["cursor"]
+    assert cursor == {"type": "string", "description": "next_cursor of the previous call."}
+    assert "default" not in cursor
+
+
 async def test_bots_and_guests_never_open_the_server(api: Api, world: World) -> None:
     bot = await install_bot(world.admin, world.acme)
     _, of_bot = await bot_token(api, world.admin, bot)

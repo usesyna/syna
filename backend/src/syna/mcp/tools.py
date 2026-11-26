@@ -155,7 +155,43 @@ class ToolSpec:
     feedback: bool = False
 
     def input_schema(self) -> Json:
-        return self.arguments.model_json_schema()
+        """The JSON schema of the arguments, without the noise pydantic adds (titles, null
+        unions, null defaults). It is only advertised: calls are validated by the model."""
+        return _slim_schema(self.arguments.model_json_schema())
+
+
+# Keys whose value maps names to schemas: the names are not keywords (a property may be called
+# "title").
+_SCHEMA_MAPS = {"properties", "$defs"}
+# Keys whose value is data, not a schema.
+_SCHEMA_DATA = {"default", "const", "enum", "examples", "required"}
+_NULL = {"type": "null"}
+
+
+def _slim_schema(node: Any) -> Any:
+    if isinstance(node, list):
+        return [_slim_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    slim: Json = {}
+    for key, value in node.items():
+        if key == "title" or (key == "default" and value is None):
+            continue
+        if key in _SCHEMA_MAPS and isinstance(value, dict):
+            slim[key] = {name: _slim_schema(schema) for name, schema in value.items()}
+        elif key in _SCHEMA_DATA:
+            slim[key] = value
+        else:
+            slim[key] = _slim_schema(value)
+    options = slim.get("anyOf")
+    if isinstance(options, list) and _NULL in options:
+        rest = [option for option in options if option != _NULL]
+        del slim["anyOf"]
+        if len(rest) == 1 and isinstance(rest[0], dict):
+            slim = {**rest[0], **slim}
+        elif rest:
+            slim["anyOf"] = rest
+    return slim
 
 
 TOOLS: dict[str, ToolSpec] = {}
