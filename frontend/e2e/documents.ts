@@ -1,4 +1,4 @@
-import { crc32 } from 'node:zlib'
+import { crc32, deflateSync } from 'node:zlib'
 
 /*
  * Documents and archives for the end-to-end suite, built here so that no
@@ -72,6 +72,56 @@ export function pdf(text: string): Buffer {
   for (const offset of offsets) out += `${String(offset).padStart(10, '0')} 00000 n \n`
   out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
   return Buffer.from(out)
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type), data])
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE(crc32(body) >>> 0)
+  return Buffer.concat([length, body, checksum])
+}
+
+/**
+ * A screenshot of an app as an agent would take it: a dark header, a sidebar and
+ * rows of text, with a coloured band that differs with `seed`, so that each one
+ * is a file of its own and the same seed is the same file twice.
+ */
+export function screenshot(seed: number, width = 320, height = 200): Buffer {
+  const tints = [
+    [13, 92, 75],
+    [184, 69, 111],
+    [79, 91, 191],
+    [169, 80, 47],
+    [36, 115, 94],
+  ]
+  const tint = tints[seed % tints.length]!
+  const rows: Buffer[] = []
+  for (let y = 0; y < height; y++) {
+    const row = Buffer.alloc(1 + width * 3)
+    for (let x = 0; x < width; x++) {
+      let colour = [252, 253, 251]
+      if (y < 20) colour = [23, 34, 30]
+      else if (x < 64) colour = [233, 240, 235]
+      else if (y > 36 + seed * 4 && y < 60 + seed * 4 && x > 80 && x < 200 + seed * 8) colour = tint
+      else if (y > 76 && (y - 76) % 18 < 7 && x > 80 && x < width - 24 - ((y + seed * 13) % 80))
+        colour = [201, 208, 204]
+      row.set(colour, 1 + x * 3)
+    }
+    rows.push(row)
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8 // bits per channel
+  header[9] = 2 // RGB
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(Buffer.concat(rows))),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
 }
 
 const PNG = Buffer.from(
