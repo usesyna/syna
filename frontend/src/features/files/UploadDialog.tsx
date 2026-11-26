@@ -44,10 +44,18 @@ interface UploadDialogProps {
   arrival?: Arrival | null
   /** Slug of the project to start in, such as the one the list is filtered on. */
   projectSlug?: string
+  /** The only project the files can go to, such as the one whose Files tab is open. */
+  projectId?: string
 }
 
 /** Choose files, where they go and who can read them: nothing leaves before the person says so. */
-export function UploadDialog({ open, onOpenChange, arrival, projectSlug }: UploadDialogProps) {
+export function UploadDialog({
+  open,
+  onOpenChange,
+  arrival,
+  projectSlug,
+  projectId,
+}: UploadDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-150 flex-col">
@@ -55,6 +63,7 @@ export function UploadDialog({ open, onOpenChange, arrival, projectSlug }: Uploa
           <UploadForm
             arrival={arrival}
             projectSlug={projectSlug}
+            fixedProjectId={projectId}
             onDone={() => onOpenChange(false)}
           />
         ) : null}
@@ -79,10 +88,12 @@ interface Notice {
 function UploadForm({
   arrival,
   projectSlug,
+  fixedProjectId,
   onDone,
 }: {
   arrival?: Arrival | null
   projectSlug?: string
+  fixedProjectId?: string
   onDone: () => void
 }) {
   const { t, i18n } = useTranslation('files')
@@ -117,8 +128,10 @@ function UploadForm({
     add(arrival.files, arrival.folders)
   }
 
-  const project =
-    projects.find((item) => item.id === projectId) ?? startProject(projects, projectSlug)
+  // A fixed project is that one or none: files never fall back to another project's readers.
+  const project = fixedProjectId
+    ? projects.find((item) => item.id === fixedProjectId)
+    : (projects.find((item) => item.id === projectId) ?? startProject(projects, projectSlug))
   // The project's own level is the safe start: nothing is wider than the project decided.
   const chosenLevel = levelRank ?? project?.default_level_rank
   const level = levels.find((item) => item.rank === chosenLevel)
@@ -136,6 +149,7 @@ function UploadForm({
 
   function submit() {
     if (!project || files.length === 0) return
+    if (fixedProjectId && project.id !== fixedProjectId) return
     manager.add(
       {
         workspaceId: workspace.id,
@@ -274,12 +288,13 @@ function UploadForm({
           <FormField label={t('dialog.project')}>
             <Select
               value={project?.id ?? ''}
+              disabled={Boolean(fixedProjectId)}
               onChange={(event) => {
                 setProjectId(event.target.value)
                 setLevelRank(undefined)
               }}
             >
-              {projects.map((item) => (
+              {(fixedProjectId ? (project ? [project] : []) : projects).map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
                 </option>

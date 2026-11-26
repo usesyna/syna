@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
+import { UploadsProvider } from '@/features/files/UploadsProvider'
 import { ProjectScopeContext } from '@/features/projects/scope'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
@@ -165,6 +166,16 @@ function stubApi({ empty = false } = {}) {
         }))
       return Response.json({ items })
     }
+    if (url.pathname === '/api/v1/auth/me') {
+      return Response.json({ user: { id: sara.user_id, name: sara.name }, workspaces: [workspace] })
+    }
+    if (url.pathname === '/api/v1/workspaces/w1/projects') {
+      // The workspace's default project comes first: uploads from this tab never go there.
+      return Response.json([
+        { ...project, id: 'p-general', slug: 'general', name: 'General', is_default: true },
+        project,
+      ])
+    }
     if (url.pathname === '/api/v1/workspaces/w1/levels') {
       return Response.json([
         { rank: 0, name: 'Public', color: null },
@@ -256,23 +267,25 @@ function showFiles(path = '/w/acme/p/orders/files') {
   return render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <Toaster>
-          <ShellPageContext.Provider
-            value={{
-              workspace,
-              setTitle: () => {},
-              topBarSlots: { level: null, presence: null, actions: null },
-            }}
-          >
-            <ProjectScopeContext.Provider value={project}>
-              <MemoryRouter initialEntries={[path]}>
-                <Routes>
-                  <Route path="/w/:workspace/p/:project/files/:fileId?" element={<FilesPage />} />
-                </Routes>
-              </MemoryRouter>
-            </ProjectScopeContext.Provider>
-          </ShellPageContext.Provider>
-        </Toaster>
+        <UploadsProvider>
+          <Toaster>
+            <ShellPageContext.Provider
+              value={{
+                workspace,
+                setTitle: () => {},
+                topBarSlots: { level: null, presence: null, actions: null },
+              }}
+            >
+              <ProjectScopeContext.Provider value={project}>
+                <MemoryRouter initialEntries={[path]}>
+                  <Routes>
+                    <Route path="/w/:workspace/p/:project/files/:fileId?" element={<FilesPage />} />
+                  </Routes>
+                </MemoryRouter>
+              </ProjectScopeContext.Provider>
+            </ShellPageContext.Provider>
+          </Toaster>
+        </UploadsProvider>
       </TooltipProvider>
     </QueryClientProvider>,
   )
@@ -342,6 +355,22 @@ describe('the files ledger', () => {
     const peek = await screen.findByRole('region', { name: 'Details of fix-01.zip' })
     expect(within(peek).getByRole('button', { name: /Copy link/ })).toBeVisible()
     expect(within(peek).getByText('Used in')).toBeVisible()
+  })
+
+  it('uploads from the tab into its own project only', async () => {
+    stubApi()
+    showFiles()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Upload files' })
+    const where = within(dialog).getByRole('combobox', { name: 'Project' })
+    await vi.waitFor(() => expect(where).toHaveValue('p1'))
+    expect(where).toBeDisabled()
+    expect(
+      within(where)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Orders portal'])
   })
 
   it('explains where files come from in an empty project', async () => {

@@ -897,7 +897,7 @@ function ProjectFiles({ project }: { project: Project }) {
         ) : null}
       </BulkBar>
       {canEdit ? (
-        <UploadDialog open={uploading} onOpenChange={setUploading} projectSlug={project.slug} />
+        <UploadDialog open={uploading} onOpenChange={setUploading} projectId={project.id} />
       ) : null}
       <QuickLook
         project={project}
