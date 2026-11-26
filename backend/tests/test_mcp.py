@@ -62,6 +62,8 @@ WRITE_TOOLS = {
     "update_row",
     "trash_rows",
     "restore_rows",
+    "trash_files",
+    "restore_files",
     "duplicate_row",
     "create_database",
     "update_database",
@@ -639,6 +641,8 @@ async def test_no_tool_reaches_a_privilege_path(
             "import_csv": {"database_id": database_id, "csv": "Name\nPump C\n", "dry_run": False},
             "list_whiteboards": {"project_id": world.general},
             "list_files": {"project_id": world.general},
+            "trash_files": {"project_id": world.general, "ids": [str(uuid.uuid4())]},
+            "restore_files": {"project_id": world.general, "ids": [str(uuid.uuid4())]},
             "get_whiteboard": {"whiteboard_id": board_id},
             "get_html_page": {"id": html_id},
             "create_html_page": {

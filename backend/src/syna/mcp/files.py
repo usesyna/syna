@@ -36,6 +36,7 @@ from syna.mcp.tools import (
     Outcome,
     ToolError,
     _agent_label,
+    _audit_write,
     _lines,
     _room_write,
     revision_agent,
@@ -468,4 +469,72 @@ async def list_files(call: Call, args: ListFiles) -> Outcome:
     return Outcome(
         {"files": out, "project_id": access.project_id, "next_cursor": page.next_cursor},
         _lines("Files:", lines, "No file here that you can read."),
+    )
+
+
+MAX_FILE_BATCH = 100
+
+
+class FileBatch(Arguments):
+    project_id: Id
+    ids: list[uuid.UUID] = Field(
+        min_length=1,
+        max_length=MAX_FILE_BATCH,
+        description="Ids of files of this project (list_files).",
+    )
+
+
+async def _change_files(
+    call: Call, args: FileBatch, *, restore: bool
+) -> tuple[list[uuid.UUID], str]:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    change = library.restore_files if restore else library.trash_files
+    ids = await change(call.session, call.principal, access.project_id, args.ids)
+    await _audit_write(
+        call,
+        workspace_id=access.workspace_id,
+        target_type="project",
+        target_id=access.project_id,
+        file_ids=[str(file_id) for file_id in ids],
+    )
+    return ids, "file" if len(ids) == 1 else "files"
+
+
+@tool(
+    "trash_files",
+    FileBatch,
+    target="project",
+    writes=True,
+    description=(
+        f"Move from 1 to {MAX_FILE_BATCH} files of a project to the trash (restore_files takes "
+        "them out for 30 days). Nothing is trashed unless you can edit every one of them; "
+        "imported files go with their page only."
+    ),
+)
+async def trash_files(call: Call, args: FileBatch) -> Outcome:
+    ids, noun = await _change_files(call, args, restore=False)
+    return Outcome(
+        {"project_id": args.project_id, "file_ids": ids},
+        f"Moved {len(ids)} {noun} to the trash.",
+    )
+
+
+@tool(
+    "restore_files",
+    FileBatch,
+    target="project",
+    writes=True,
+    description=(
+        f"Take from 1 to {MAX_FILE_BATCH} files of a project out of the trash (list_files with "
+        "trashed lists them). Nothing is restored unless every one of them is in the trash and "
+        "you can edit it."
+    ),
+)
+async def restore_files(call: Call, args: FileBatch) -> Outcome:
+    ids, noun = await _change_files(call, args, restore=True)
+    return Outcome(
+        {"project_id": args.project_id, "file_ids": ids},
+        f"Took {len(ids)} {noun} out of the trash.",
     )

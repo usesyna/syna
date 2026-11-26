@@ -338,6 +338,8 @@ INTERNAL_TOOLS = {
     "list_whiteboards",
     "get_whiteboard",
     "list_files",
+    "trash_files",
+    "restore_files",
     "create_whiteboard",
     "rename_whiteboard",
     "set_whiteboard_icon",

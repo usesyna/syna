@@ -1,6 +1,11 @@
 """The files of a project through the MCP server: list them, trash and restore several."""
 
+import uuid
+
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audit.models import AuditEvent
 
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
@@ -83,3 +88,106 @@ async def test_list_files_leaves_out_what_the_token_cannot_read(
             assert refused.error["code"] == "permission.role_required"
             hidden = await call(reader, "list_files", project_id=world.secret)
             assert hidden.error["code"] == "project.not_found"
+
+
+async def test_trash_and_restore_files_move_several_at_once_and_are_audited(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    pasted = await paste(
+        world.editor, world.general, "shot.png", b"\x89PNG\r\n\x1a\nx", "image/png"
+    )
+    [notes] = await upload(world.editor.client, world.general, ("notes.txt", b"notes"))
+    ids = [pasted["id"], notes["item"]["id"]]
+    async with connect(await token(api, world.editor), structured=False) as client:
+        trashed = await ok(client, "trash_files", project_id=world.general, ids=ids)
+        assert "Moved 2 files to the trash." in trashed.text
+        live = await ok(client, "list_files", project_id=world.general)
+        assert "No file here that you can read." in live.text
+        bin_ = await ok(client, "list_files", project_id=world.general, trashed=True)
+        assert "shot.png" in bin_.text
+        assert "notes.txt" in bin_.text
+        assert "deleted for good" in bin_.text
+
+        restored = await ok(client, "restore_files", project_id=world.general, ids=ids)
+        assert "Took 2 files out of the trash." in restored.text
+        back = await ok(client, "list_files", project_id=world.general)
+        assert "shot.png" in back.text
+        assert "notes.txt" in back.text
+
+        # All or none: one file that is not in the trash keeps the others where they are.
+        refused = await call(client, "restore_files", project_id=world.general, ids=ids)
+        assert refused.error["code"] == "file.not_found"
+        await ok(client, "trash_files", project_id=world.general, ids=[ids[0]])
+        refused = await call(client, "restore_files", project_id=world.general, ids=ids)
+        assert refused.error["code"] == "file.not_found"
+        assert (
+            "shot.png"
+            in (await ok(client, "list_files", project_id=world.general, trashed=True)).text
+        )
+
+    events = (await db.scalars(select(AuditEvent).where(AuditEvent.action == "mcp.write"))).all()
+    tools = [event.details["tool"] for event in events]
+    assert tools.count("trash_files") == 2
+    assert tools.count("restore_files") == 1
+    first = next(e for e in events if e.details["tool"] == "trash_files")
+    assert first.details["file_ids"] == sorted(ids)
+
+
+async def test_trashing_a_file_the_token_cannot_read_looks_like_a_missing_one(
+    api: Api, world: World
+) -> None:
+    [mine] = await upload(world.editor.client, world.general, ("plan.txt", b"the plan"))
+    [vault] = await upload(world.admin.client, world.general, ("vault.txt", b"v"), level_rank="20")
+    hidden, missing = vault["item"]["id"], str(uuid.uuid4())
+    async with connect(await token(api, world.editor), structured=False) as client:
+        one = await call(
+            client, "trash_files", project_id=world.general, ids=[mine["item"]["id"], hidden]
+        )
+        other = await call(
+            client, "trash_files", project_id=world.general, ids=[mine["item"]["id"], missing]
+        )
+        assert one.is_error
+        assert one.text.replace(hidden, "ID") == other.text.replace(missing, "ID")
+        # Nothing was trashed along the way.
+        assert "plan.txt" in (await ok(client, "list_files", project_id=world.general)).text
+    async with connect(await token(api, world.admin), structured=False) as client:
+        assert "vault.txt" in (await ok(client, "list_files", project_id=world.general)).text
+
+
+async def test_a_read_only_token_or_a_viewer_cannot_trash_or_restore_files(
+    api: Api, world: World
+) -> None:
+    [notes] = await upload(world.editor.client, world.general, ("notes.txt", b"notes"))
+    ids = [notes["item"]["id"]]
+    async with connect(await token(api, world.editor, read_only=True), structured=False) as client:
+        listed = {tool.name for tool in (await client.list_tools()).tools}
+        assert "list_files" in listed
+        assert not listed & {"trash_files", "restore_files"}
+        refused = await call(client, "trash_files", project_id=world.general, ids=ids)
+        assert refused.is_error
+    async with connect(await token(api, world.viewer), structured=False) as client:
+        refused = await call(client, "trash_files", project_id=world.general, ids=ids)
+        assert refused.error["code"] == "permission.role_required"
+        refused = await call(client, "restore_files", project_id=world.general, ids=ids)
+        assert refused.error["code"] == "permission.role_required"
+    async with connect(await token(api, world.editor), structured=False) as client:
+        assert "notes.txt" in (await ok(client, "list_files", project_id=world.general)).text
+
+
+async def test_an_imported_file_is_listed_but_cannot_be_trashed_alone(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    pasted = await paste(
+        world.editor, world.general, "scan.png", b"\x89PNG\r\n\x1a\nx", "image/png"
+    )
+    await db.execute(
+        text("UPDATE attachments SET purpose = 'import_asset' WHERE id = :id"), {"id": pasted["id"]}
+    )
+    await db.commit()
+    async with connect(await token(api, world.editor), structured=False) as client:
+        listed = await ok(client, "list_files", project_id=world.general)
+        assert f"{pasted['id']} · Editor" in listed.text
+        assert listed.text.rstrip().endswith("· with its page (imported)")
+        refused = await call(client, "trash_files", project_id=world.general, ids=[pasted["id"]])
+        assert refused.error["code"] == "file.not_found"
+        assert "scan.png" in (await ok(client, "list_files", project_id=world.general)).text
