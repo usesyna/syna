@@ -863,6 +863,35 @@ async def test_an_insert_waiting_for_the_room_stops_when_the_credential_changed(
     assert stored == version
 
 
+async def test_an_insert_whose_store_fails_leaves_nothing_in_an_open_room(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.pages import realtime
+
+    release = await page(world.editor, world.general, "Release", level_rank=10)
+    await store(release["id"], paragraph("Intro"))
+    shot = await paste(world.editor, world.general, "shot.png", b"s", "image/png")
+    original = realtime.service.store_content
+
+    async def failing(*args, **kwargs):
+        raise OSError("the database went away")
+
+    async with rooms.open(uuid.UUID(release["id"])) as room:
+        monkeypatch.setattr(realtime.service, "store_content", failing)
+        with pytest.raises(OSError, match="went away"):
+            await world.editor.client.post(
+                f"/projects/{world.general}/files/{shot['id']}/insert",
+                json={"page_id": release["id"]},
+            )
+        monkeypatch.setattr(realtime.service, "store_content", original)
+        # The editor's next autosave stores nothing the insert left behind.
+        assert not room.dirty
+        async with room.lock:
+            await room.store()
+    content = (await world.editor.client.get(f"/pages/{release['id']}/content")).json()
+    assert "shot.png" not in str(content)
+
+
 async def test_a_file_is_not_inserted_into_a_private_page(world: World) -> None:
     note = await create(world.editor, world.general, "Private note", private=True)
     pasted = await paste(world.editor, world.general, "shot.png", b"s", "image/png")

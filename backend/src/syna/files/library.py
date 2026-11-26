@@ -1058,18 +1058,19 @@ async def insert_into_page(
     if found.page.kind not in DOCUMENT_KINDS:
         raise ApiError(409, "page.not_a_document", "Files are inserted into doc pages only")
     block_id = str(uuid.uuid4())
-    blocks: list[dict[str, Any]] = []
 
-    async def authorize() -> None:
-        if not await _credential_holds(session, principal):
+    async def insert(locked: AsyncSession, draft: Any) -> None:
+        # In the transaction that stores the block, which reaches the room only once it is
+        # committed: a failed store leaves nothing behind to be saved later unchecked.
+        if not await _credential_holds(locked, principal):
             raise ApiError(401, "auth.required", "Not authenticated")
-        await permissions.lock_membership(session, principal, found.page.workspace_id)
-        fresh = await pages.lock_for_content(session, found)
+        await permissions.lock_membership(locked, principal, found.page.workspace_id)
+        fresh = await pages.lock_for_content(locked, found)
         if fresh.page.project_id != project_id:
             raise ApiError(404, "page.not_found", "Page not found")
         pages.project_attachment_level(fresh.page, None)
         # A change of the file's level, project or trash also changes its attachment.
-        await session.execute(
+        await locked.execute(
             select(Attachment.id)
             .where(
                 or_(
@@ -1081,32 +1082,27 @@ async def insert_into_page(
             )
             .with_for_update(read=True)
         )
-        row = await _one(session, principal, project_id, file_id, FileState.LIVE)
+        row = await _one(locked, principal, project_id, file_id, FileState.LIVE)
         image = row.content_type in INLINE_TYPES
-        blocks[:] = [
-            {
-                "type": "blockContainer",
-                "attrs": {"id": block_id},
-                "content": [
-                    {
-                        "type": "image" if image else "file",
-                        "attrs": {
-                            "url": f"/api/v1/attachments/{row.attachment_id}/content",
-                            "name": row.name if row.level_rank <= fresh.page.level_rank else "",
-                            "showPreview": image,
-                        },
-                    }
-                ],
-            }
-        ]
-
-    def append(doc: Any) -> bool:
-        document.append_content(doc, page_content(blocks))
-        return True
+        block = {
+            "type": "blockContainer",
+            "attrs": {"id": block_id},
+            "content": [
+                {
+                    "type": "image" if image else "file",
+                    "attrs": {
+                        "url": f"/api/v1/attachments/{row.attachment_id}/content",
+                        "name": row.name if row.level_rank <= fresh.page.level_rank else "",
+                        "showPreview": image,
+                    },
+                }
+            ],
+        }
+        document.append_content(draft, page_content([block]))
 
     try:
         version = await rooms.write(
-            found.page.id, append, editor_id=found.access.user_id, authorize=authorize
+            found.page.id, None, editor_id=found.access.user_id, draft_change=insert
         )
     except DocumentTooLarge as exc:
         raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc
