@@ -20,8 +20,16 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
+from fastapi import HTTPException
 from pycrdt import Doc
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 from pydantic_core import to_json
 from sqlalchemy import BigInteger, Select, String, case, event, func, or_, select, tuple_, update
 from sqlalchemy import text as sql_text
@@ -891,8 +899,54 @@ async def search(call: Call, args: Search) -> Outcome:
     return Outcome({"hits": hits, "mode": results.mode, "next_cursor": results.next_cursor}, text)
 
 
-class GetMemoryItem(Arguments):
-    id: Id
+MAX_READ_IDS = 10
+_READ_SEPARATOR = "\n\n---\n\n"
+
+
+class ReadTarget(Arguments):
+    """The arguments of a read of one thing by id or of several by ids."""
+
+    id: Id | None = Field(default=None, description="Read this one.")
+    ids: list[Id] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_READ_IDS,
+        description=f"Read these instead of id, up to {MAX_READ_IDS} in one call.",
+    )
+
+    @model_validator(mode="after")
+    def _one_of_id_and_ids(self) -> "ReadTarget":
+        if (self.id is None) == (self.ids is None):
+            raise ValueError("Give either id or ids")
+        return self
+
+
+async def _read_each(
+    call: Call,
+    ids: list[uuid.UUID],
+    read: Callable[[Call, uuid.UUID], Awaitable[Outcome]],
+    key: str,
+) -> Outcome:
+    """Read several ids with ``read``. One that does not exist or cannot be read is reported
+    in its place, in the same words whatever the cause."""
+    found: list[Json] = []
+    texts = []
+    for target in ids:
+        try:
+            outcome = await read(call, target)
+        except (ToolError, HTTPException) as exc:
+            if isinstance(exc, ToolError) and exc.code.startswith("auth."):
+                raise
+            found.append({"id": target, "found": False})
+            texts.append(f"{target}: not found")
+            continue
+        found.append(outcome.data)
+        texts.append(outcome.text)
+    return Outcome({key: found}, _READ_SEPARATOR.join(texts))
+
+
+class GetMemoryItem(ReadTarget):
+    pass
 
 
 def _provenance(item: MemoryItem) -> Json:
@@ -911,14 +965,22 @@ def _provenance(item: MemoryItem) -> Json:
     GetMemoryItem,
     target="memory_item",
     description=(
-        "Read one memory item in full: its text, where it comes from (provenance and source "
-        "link), its confidentiality level and, among what you can read, the facts derived "
-        "from it or, for a fact, the evidence it rests on. The mirror of a whiteboard also "
-        "lists the readable pages, databases and whiteboards it shows as cards."
+        "Read a memory item in full, or up to 10 with ids: its text, where it comes from "
+        "(provenance and source link), its confidentiality level and, among what you can "
+        "read, the facts derived from it or, for a fact, the evidence it rests on. The "
+        "mirror of a whiteboard also lists the readable pages, databases and whiteboards it "
+        "shows as cards."
     ),
 )
 async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
-    item = await memory_access.get_readable(call.session, call.principal, args.id)
+    if args.ids is not None:
+        return await _read_each(call, args.ids, _one_item, "items")
+    assert args.id is not None
+    return await _one_item(call, args.id)
+
+
+async def _one_item(call: Call, item_id: uuid.UUID) -> Outcome:
+    item = await memory_access.get_readable(call.session, call.principal, item_id)
     related: list[MemoryItem] = []
     if item.kind is MemoryKind.FACT:
         evidence = await memory_access.evidence_of(call.session, call.principal, [item.id])
@@ -1167,8 +1229,8 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
     return _RenderedPage(markdown, citations, mentions, whiteboards)
 
 
-class GetPage(Arguments):
-    id: Id
+class GetPage(ReadTarget):
+    pass
 
 
 @tool(
@@ -1176,9 +1238,10 @@ class GetPage(Arguments):
     GetPage,
     target="page",
     description=(
-        "Read a page as Markdown. Citations read [title](syna://memory/<id>), page links "
-        "[title](syna://page/<id>), embedded whiteboards [title](syna://whiteboard/<id>) and "
-        "databases [title](syna://database/<id>). Block directives (:::toggle, :::callout, "
+        "Read a page as Markdown, or up to 10 with ids. Citations read "
+        "[title](syna://memory/<id>), page links [title](syna://page/<id>), embedded "
+        "whiteboards [title](syna://whiteboard/<id>) and databases [title](syna://database/<id>)"
+        ". Block directives (:::toggle, :::callout, "
         "::::columns, :::paragraph, :::child-pages) are part of the page: keep them when you "
         "write it back. 'version' is the base_version of update_page. A database row starts "
         "with its values, then its body ('body': what update_page writes; values change with "
@@ -1186,7 +1249,14 @@ class GetPage(Arguments):
     ),
 )
 async def get_page(call: Call, args: GetPage) -> Outcome:
-    found = await pages.get_page(call.session, call.principal, args.id, in_trash=False)
+    if args.ids is not None:
+        return await _read_each(call, args.ids, _one_page, "pages")
+    assert args.id is not None
+    return await _one_page(call, args.id)
+
+
+async def _one_page(call: Call, page_id: uuid.UUID) -> Outcome:
+    found = await pages.get_page(call.session, call.principal, page_id, in_trash=False)
     await rooms.flush(found.page.id)
     page = found.page
     visible = await call.session.scalar(

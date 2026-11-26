@@ -684,6 +684,35 @@ async def test_read_tools(api: Api, world: World, db: AsyncSession) -> None:
         assert "query" in invalid.error["message"]
 
 
+async def test_several_memory_items_are_read_in_one_call(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    pump = await note(db, world.owner, world.general, "Pump maintenance", "Replace the seals")
+    issue = await imported(db, world.general, "Pump leaks", "The pump leaks under pressure")
+    missing = uuid.uuid4()
+    async with connect(await token(api, world.editor)) as client:
+        single = await ok(client, "get_memory_item", id=str(pump.id))
+        batch = await ok(client, "get_memory_item", ids=[str(issue.id), str(missing), str(pump.id)])
+        both = await call(client, "get_memory_item", id=str(pump.id), ids=[str(issue.id)])
+        neither = await call(client, "get_memory_item")
+        too_many = await call(client, "get_memory_item", ids=[str(uuid.uuid4())] * 11)
+
+    # One id answers as it always did.
+    assert "items" not in single.data
+    assert single.data["item"]["body"] == "Replace the seals"
+    first, gone, last = batch.data["items"]
+    assert first["item"]["body"] == "The pump leaks under pressure"
+    assert gone == {"id": str(missing), "found": False}
+    assert last["item"] == single.data["item"]
+    parts = batch.text.removeprefix(content.UNTRUSTED_PREFACE).strip().split("\n\n---\n\n")
+    assert len(parts) == 3
+    assert "Pump leaks" in parts[0]
+    assert parts[1] == f"{missing}: not found"
+    assert "Pump maintenance" in parts[2]
+    for refused in (both, neither, too_many):
+        assert refused.error["code"] == "request.invalid"
+
+
 async def test_everything_stored_is_labelled_untrusted(
     api: Api, world: World, db: AsyncSession
 ) -> None:

@@ -708,3 +708,38 @@ async def test_a_token_revoked_during_a_write_changes_nothing(
     for page_id, stored in before.items():
         assert (await world.owner.client.get(f"/pages/{page_id}")).json() == stored
     assert await api.audit(world.owner, world.acme, action="mcp.write") == []
+
+
+# --- Reading several pages at once ----------------------------------------------------
+
+
+async def test_several_pages_are_read_in_one_call(api: Api, world: World) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        ids = []
+        for title in ("Alpha plan", "Beta plan"):
+            created = await ok(
+                client,
+                "create_page",
+                project_id=world.general,
+                title=title,
+                markdown=f"Text of {title}.",
+            )
+            ids.append(created.data["page"]["id"])
+        missing = str(uuid.uuid4())
+        single = await ok(client, "get_page", id=ids[0])
+        batch = await ok(client, "get_page", ids=[ids[1], missing, ids[0]])
+        neither = await call(client, "get_page")
+        both = await call(client, "get_page", id=ids[0], ids=ids)
+
+    assert "pages" not in single.data
+    first, gone, last = batch.data["pages"]
+    assert first["page"]["title"] == "Beta plan"
+    assert gone == {"id": missing, "found": False}
+    assert last["page"] == single.data["page"]
+    assert last["markdown"] == single.data["markdown"] == "Text of Alpha plan."
+    parts = batch.text.split("\n\n---\n\n")
+    assert len(parts) == 3
+    assert parts[0].endswith("Text of Beta plan.")
+    assert parts[1] == f"{missing}: not found"
+    assert parts[2].endswith("Text of Alpha plan.")
+    assert neither.error["code"] == both.error["code"] == "request.invalid"

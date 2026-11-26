@@ -44,7 +44,7 @@ from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
 from .messaging import create_channel, post
-from .search_support import run_jobs
+from .search_support import note, run_jobs
 from .test_database_permissions import storage_dir  # noqa: F401
 from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
@@ -1244,3 +1244,50 @@ async def test_a_token_is_narrowed_only_within_its_own_scope(api: Api, world: Wo
     )
     assert isinstance(elsewhere, tools.ToolError)
     assert elsewhere.code == "auth.token_revoked"
+
+
+async def test_a_hidden_id_in_a_batch_reads_as_not_found(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """Each id of a batch is checked on its own, and what the token cannot read answers in the
+    same words as what does not exist."""
+    visible_page = await _page(api, world)
+    visible_item = await note(db, world.owner, world.general, "Open note", "Anyone may read this")
+    hidden_item = await note(
+        db, world.owner, world.secret, "Osprey note", "The Osprey note", level_rank=0
+    )
+    _, created = await api.token(world.owner)
+    async with connect(created["token"]) as owner:
+        hidden_page = (
+            await ok(
+                owner,
+                "create_page",
+                project_id=world.secret,
+                title="Osprey page",
+                markdown="The Osprey page.",
+            )
+        ).data["page"]
+    missing = str(uuid.uuid4())
+
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        items = await ok(
+            client, "get_memory_item", ids=[str(hidden_item.id), str(visible_item.id), missing]
+        )
+        read_pages = await ok(
+            client, "get_page", ids=[hidden_page["id"], visible_page["id"], missing]
+        )
+
+    hidden, shown, absent = items.data["items"]
+    assert hidden == {"id": str(hidden_item.id), "found": False}
+    assert shown["item"]["title"] == "Open note"
+    assert absent == {"id": missing, "found": False}
+    assert f"{hidden_item.id}: not found" in items.text
+    hidden, shown, absent = read_pages.data["pages"]
+    assert hidden == {"id": hidden_page["id"], "found": False}
+    assert shown["page"]["title"] == f"{SECRET} plan"
+    assert absent == {"id": missing, "found": False}
+    assert f"{hidden_page['id']}: not found" in read_pages.text
+    assert f"{missing}: not found" in read_pages.text
+    for result in (items, read_pages):
+        assert "Osprey" not in result.dump()
