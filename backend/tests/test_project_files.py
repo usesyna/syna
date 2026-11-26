@@ -413,6 +413,39 @@ async def test_a_second_upload_of_the_same_files_is_a_duplicate_batch(
     assert viewer.json() == {"batches": [], "next_cursor": None}
 
 
+async def test_a_batch_is_a_duplicate_only_of_an_earlier_batch_whatever_the_filters(
+    world: World, db: AsyncSession
+) -> None:
+    async def batches(**params) -> dict[str, dict]:
+        response = await world.editor.client.get(
+            f"/projects/{world.general}/files/batches", params=params
+        )
+        assert response.status_code == 200, response.text
+        return {b["files"][0]["name"]: b for b in response.json()["batches"]}
+
+    await upload(world.editor.client, world.general, ("kept.txt", b"kept"))
+    await db.execute(text("UPDATE attachments SET created_at = created_at - interval '1 hour'"))
+    await db.commit()
+    # A copy and a new file: the batch is not a duplicate, also when only its copy is shown.
+    await upload(world.editor.client, world.general, ("kept (1).txt", b"kept"), ("new.txt", b"n"))
+    for params in ({}, {"lens": "copies"}):
+        assert (await batches(**params))["kept (1).txt"]["duplicate_of"] is None
+    copies = await batches(lens="copies")
+    assert [f["name"] for f in copies["kept (1).txt"]["files"]] == ["kept (1).txt"]
+    assert copies["kept (1).txt"]["file_count"] == 1
+
+    # The earlier batch is all copies of a file kept because a page shows it, uploaded later:
+    # it is no duplicate of that later batch.
+    await db.execute(text("UPDATE attachments SET created_at = created_at - interval '1 hour'"))
+    await db.commit()
+    [used] = await upload(world.editor.client, world.general, ("kept (2).txt", b"kept"))
+    shown = await page(world.editor, world.general, "Uses it", level_rank=10)
+    await store(shown["id"], shows(used["attachment_id"]))
+    listed = await batches()
+    assert listed["kept (2).txt"]["duplicate_of"] is None
+    assert listed["kept.txt"]["duplicate_of"] is None
+
+
 # --- Summary and detail -----------------------------------------------------
 
 

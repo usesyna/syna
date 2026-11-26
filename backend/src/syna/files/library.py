@@ -624,37 +624,66 @@ async def list_batches(
 ) -> FileBatchPage:
     """The upload batches of the files that pass the filters, newest first.
 
-    A batch whose files are all unused copies of the files of one other batch is
-    a duplicate of that batch.
+    A batch whose readable files are all unused copies of the files of one earlier batch
+    is a duplicate of that batch, whatever the filters show of either.
     """
     files = _files(principal, project_id, state)
     f = files.c
     where = filters.where(f)
-    grouped = (
+    # When a batch started and what its files are copies of: over all its readable files,
+    # whatever the filters show of it.
+    whole = (
         select(
             f.batch_id,
             func.min(f.created_at).label("started_at"),
-            func.count().label("file_count"),
-            func.sum(f.size_bytes).label("total_bytes"),
-            func.count().filter(f.used_count > 0).label("used_count"),
             func.bool_and(_is_copy(f)).label("all_copies"),
             func.count(distinct(f.keeper_batch)).label("keepers"),
             func.min(cast(f.keeper_batch, Text)).label("keeper_batch"),
         )
+        .group_by(f.batch_id)
+        .subquery("whole_batches")
+    )
+    shown = (
+        select(
+            f.batch_id,
+            func.count().label("file_count"),
+            func.sum(f.size_bytes).label("total_bytes"),
+            func.count().filter(f.used_count > 0).label("used_count"),
+        )
         .where(*where)
         .group_by(f.batch_id)
-        .subquery("batches")
+        .subquery("shown_batches")
     )
-    g = grouped.c
-    stmt = select(grouped)
+    earlier_batches = whole.alias("earlier_batches")
+    w, earlier = whole.c, earlier_batches.c
+    page = (
+        select(
+            shown,
+            w.started_at,
+            case(
+                (
+                    and_(
+                        w.all_copies,
+                        w.keepers == 1,
+                        w.keeper_batch != cast(w.batch_id, Text),
+                        earlier.started_at < w.started_at,
+                    ),
+                    earlier.batch_id,
+                )
+            ).label("original_id"),
+            earlier.started_at.label("original_started_at"),
+        )
+        .join(whole, w.batch_id == shown.c.batch_id)
+        .outerjoin(earlier_batches, earlier.batch_id == cast(w.keeper_batch, Uuid))
+    )
     if cursor is not None:
         after = _BatchesCursor.decode(cursor)
-        stmt = stmt.where(
-            tuple_(g.started_at, g.batch_id) < tuple_(literal(after.started_at), literal(after.id))
+        page = page.where(
+            tuple_(w.started_at, w.batch_id) < tuple_(literal(after.started_at), literal(after.id))
         )
     batches = (
         await session.execute(
-            stmt.order_by(g.started_at.desc(), g.batch_id.desc()).limit(limit + 1)
+            page.order_by(w.started_at.desc(), w.batch_id.desc()).limit(limit + 1)
         )
     ).all()
     more, batches = len(batches) > limit, batches[:limit]
@@ -682,27 +711,11 @@ async def list_batches(
     for row in rows:
         in_batch.setdefault(row.batch_id, []).append(row)
 
-    originals = {
-        batch.batch_id: uuid.UUID(batch.keeper_batch)
-        for batch in batches
-        if batch.all_copies and batch.keepers == 1 and batch.keeper_batch != str(batch.batch_id)
-    }
-    started = {}
-    if originals:
-        started = dict(
-            (
-                await session.execute(
-                    select(f.batch_id, func.min(f.created_at))
-                    .where(f.batch_id.in_(set(originals.values())))
-                    .group_by(f.batch_id)
-                )
-            ).all()
-        )
-    summary = await _batch_pages(session, principal, files, list({*batch_ids, *originals.values()}))
+    originals = {batch.original_id for batch in batches if batch.original_id}
+    summary = await _batch_pages(session, principal, files, list({*batch_ids, *originals}))
     out = []
     for batch in batches:
         listed = in_batch.get(batch.batch_id, [])
-        original = originals.get(batch.batch_id)
         out.append(
             FileBatchOut(
                 id=batch.batch_id,
@@ -713,9 +726,11 @@ async def list_batches(
                 used_count=batch.used_count,
                 used_summary_page=summary.get(batch.batch_id),
                 duplicate_of=FileBatchCopyOf(
-                    id=original, started_at=started[original], page=summary.get(original)
+                    id=batch.original_id,
+                    started_at=batch.original_started_at,
+                    page=summary.get(batch.original_id),
                 )
-                if original is not None and original in started
+                if batch.original_id is not None
                 else None,
                 files=[_out(row, first_pages) for row in listed],
                 more=batch.file_count > len(listed),
