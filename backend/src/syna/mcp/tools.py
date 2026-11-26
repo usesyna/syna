@@ -348,7 +348,13 @@ def _item_line(item: MemoryItem, names: Names) -> str:
     label = item.kind.value if item.kind is not MemoryKind.SOURCE else item.item_type
     level = names.level_name(item.workspace_id, item.level_rank)
     place = names.place(item.workspace_id, item.project_id)
-    return f"{title} [{label}, {place}, {level}] {content.memory_uri(item.id)}"
+    # A mirror is read with get_page or get_whiteboard, by the id of what it mirrors.
+    page_id, whiteboard_id = mirrored(item)
+    return (
+        f"{title} [{label}, {place}, {level}] {content.memory_uri(item.id)}"
+        + (f" page_id={page_id}" if page_id else "")
+        + (f" whiteboard_id={whiteboard_id}" if whiteboard_id else "")
+    )
 
 
 def _page_summary(page: Page, names: Names) -> Json:
@@ -903,7 +909,9 @@ async def search(call: Call, args: Search) -> Outcome:
             f"{number}. {hit.title or '(untitled)'} [{label}, {hit.workspace_name} / "
             f"{hit.project_name}, {level['name'] or hit.level_rank}] "
             f"{content.memory_uri(hit.item_id)}"
-            f"\n   {' '.join(snippet.split())}"
+            + (f" page_id={hit.page_id}" if hit.page_id else "")
+            + (f" whiteboard_id={hit.whiteboard_id}" if hit.whiteboard_id else "")
+            + f"\n   {' '.join(snippet.split())}"
         )
     footer = []
     if results.mode == "text":

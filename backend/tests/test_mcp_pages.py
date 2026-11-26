@@ -13,6 +13,7 @@ from syna.pages import mirror
 
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
+from .search_support import run_jobs
 from .test_mcp_conversations import revoke
 from .test_pages import write
 from .test_whiteboard_cards import board, card, draw
@@ -811,3 +812,27 @@ async def test_a_part_of_a_long_page_tells_when_the_text_changed_since_the_previ
     assert fingerprint(first) == fingerprint(same)
     # The path of the page is longer: the text moved, and the fingerprint says so.
     assert fingerprint(renamed) != fingerprint(first)
+
+
+async def test_a_text_client_reads_a_page_found_by_search_with_the_page_id_of_its_hit(
+    api: Api, world: World
+) -> None:
+    async with connect(await token(api, world.editor), structured=False) as client:
+        created = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title="Pump seals guide",
+            markdown="Replace the pump seals every spring.",
+        )
+        page_id = re.search(r"syna://page/(\S+)", created.text)[1]
+        await run_jobs()
+        found = await ok(client, "search", query="pump seals")
+        [hit] = [line for line in found.text.splitlines() if "Pump seals guide" in line]
+        assert f"page_id={page_id}" in hit
+        item_id = re.search(r"syna://memory/(\S+)", hit)[1]
+        item = await ok(client, "get_memory_item", id=item_id)
+        read = await ok(client, "get_page", id=page_id)
+    [line] = [line for line in item.text.splitlines() if line.startswith("Pump seals guide [")]
+    assert line.endswith(f"syna://memory/{item_id} page_id={page_id}")
+    assert "Replace the pump seals every spring." in read.text
