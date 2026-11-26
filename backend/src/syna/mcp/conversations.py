@@ -146,7 +146,16 @@ def _message(
     }
 
 
-def _message_line(message: Json) -> str:
+# The end of a list cut at its limit.
+_MORE = "(More than shown: raise limit or narrow the request.)"
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _message_line(message: Json, where: bool = False) -> str:
+    """A message on one line; ``where`` adds its conversation, for a message read alone."""
     author = message["author"]
     if author["kind"] is AuthorKind.SYSTEM:
         when = f"{message['created_at']:%Y-%m-%d %H:%M}"
@@ -161,10 +170,22 @@ def _message_line(message: Json) -> str:
         text = "(withheld: written from something you cannot read)"
     replies = f" [{message['reply_count']} replies]" if message["reply_count"] else ""
     files = ", ".join(attachment["name"] for attachment in message["attachments"])
-    extra = (f" [files: {files}]" if files else "") + (" [pinned]" if message["pinned"] else "")
-    return (
+    reactions = " ".join(
+        f"{reaction['emoji']}{reaction['count']}" + ("*" if reaction["mine"] else "")
+        for reaction in message["reactions"]
+    )
+    extra = (
+        (f" [files: {files}]" if files else "")
+        + (f" [reactions: {reactions}]" if reactions else "")
+        + (" [pinned]" if message["pinned"] else "")
+        + (" [edited]" if message["edited_at"] else "")
+    )
+    line = (
         f"- {message['created_at']:%Y-%m-%d %H:%M} {who}: {text}{replies}{extra} id={message['id']}"
     )
+    if message["thread_root_id"]:
+        line += f" thread={message['thread_root_id']}"
+    return line + (f" conversation={message['conversation_id']}" if where else "")
 
 
 async def _messages(call: Call, found: list[MessageOut]) -> list[Json]:
@@ -394,7 +415,7 @@ async def read_thread(call: Call, args: ReadThread) -> Outcome:
     )
     [root, *replies] = await _messages(call, [thread.root, *thread.replies])
     await still_authorized(call)
-    lines = [_message_line(root), *("  " + _message_line(reply) for reply in replies)]
+    lines = [_message_line(root, where=True), *("  " + _message_line(reply) for reply in replies)]
     if thread.has_older and replies:
         lines.append(f"Older replies: call read_thread with before={replies[0]['id']}")
     return Outcome(
@@ -464,7 +485,9 @@ async def search_messages(call: Call, args: SearchMessages) -> Outcome:
         call.authorization.see(Conversation, conversation_id, **places[conversation_id])
     hits = await _messages(call, shown)
     await still_authorized(call)
-    lines = [_message_line(hit) + f" conversation={hit['conversation_id']}" for hit in hits]
+    lines = [_message_line(hit, where=True) for hit in hits]
+    if more:
+        lines.append(_MORE)
     return Outcome(
         {"messages": hits, "has_more": more},
         "\n".join([f"Messages matching {args.query!r}, newest first:", *lines])
@@ -555,7 +578,7 @@ async def get_message(call: Call, args: MessageRef) -> Outcome:
     [out] = await _messages(call, [shown])
     await still_authorized(call)
     references = [_reference(reference) for reference in found]
-    lines = [_message_line(out)]
+    lines = [_message_line(out, where=True)]
     if references:
         lines.append("References:")
         lines += [
@@ -757,6 +780,8 @@ def _scheduled_line(entry: Json) -> str:
     return (
         f"- {entry['send_at']:%Y-%m-%d %H:%M %Z} [{state}] {text} "
         f"conversation={entry['conversation_id']} id={entry['id']}"
+        + (f" thread={entry['thread_root_id']}" if entry["thread_root_id"] else "")
+        + (f" message_id={entry['message_id']}" if entry["message_id"] else "")
     )
 
 
@@ -828,9 +853,10 @@ async def list_scheduled_messages(call: Call, args: ListScheduledMessages) -> Ou
     )
     await still_authorized(call)
     found = [_scheduled(row) for row in rows[: args.limit]]
+    more = [_MORE] if len(rows) > args.limit else []
     return Outcome(
         {"scheduled_messages": found, "has_more": len(rows) > args.limit},
-        "\n".join(["Your scheduled messages:", *map(_scheduled_line, found)])
+        "\n".join(["Your scheduled messages:", *map(_scheduled_line, found), *more])
         if found
         else "You have no scheduled message here.",
     )
@@ -901,6 +927,20 @@ async def cancel_scheduled_message(call: Call, args: CancelScheduledMessage) -> 
 # in Syna, with a person at a browser.
 
 
+def _states(entry: Json) -> str:
+    """What the caller can do with a conversation, as ", joined, can manage" and so on."""
+    states = [
+        name
+        for name, on in (
+            ("archived", entry["archived"]),
+            ("joined", entry["joined"]),
+            ("you manage it", entry["can_manage"]),
+        )
+        if on
+    ]
+    return "".join(f", {state}" for state in states)
+
+
 async def _describe(call: Call, access: ConversationAccess) -> tuple[Json, str]:
     """A conversation as the caller sees it, with a one-line label."""
     shown = await channels.describe(call.session, access)
@@ -924,14 +964,24 @@ async def _describe(call: Call, access: ConversationAccess) -> tuple[Json, str]:
             "level_rank": conversation.level_rank,
         }
         privacy = "private channel" if conversation.is_private else "channel"
-        label = f"#{conversation.name} [{privacy}, level {conversation.level_rank}]"
+        label = (
+            f"#{conversation.name} [{privacy}, level {conversation.level_rank}"
+            f"{_states(entry)}] project_id={conversation.project_id}"
+        )
+        about = " ".join(part for part in (conversation.topic, conversation.description) if part)
+        if about:
+            label += f" about: {_one_line(about)}"
     else:
         people = await _people(call, set(conversation.participant_ids or ()))
         entry["participants"] = [
             {"id": user_id, "name": people.get(user_id)}
             for user_id in conversation.participant_ids or ()
         ]
-        label = "Direct: " + ", ".join(p["name"] or str(p["id"]) for p in entry["participants"])
+        label = (
+            "Direct: "
+            + ", ".join(f"{p['name'] or 'someone'} ({p['id']})" for p in entry["participants"])
+            + (f" [{_states(entry)[2:]}]" if _states(entry) else "")
+        )
     return entry, f"{label} id={conversation.id}"
 
 
@@ -1171,6 +1221,8 @@ async def list_conversation_members(call: Call, args: ListConversationMembers) -
         f"- {m['name'] or m['user_id']}{' (manager)' if m['is_manager'] else ''} id={m['user_id']}"
         for m in members
     ]
+    if len(found) > args.limit:
+        lines.append(_MORE)
     return Outcome(
         {"members": members, "has_more": len(found) > args.limit},
         "\n".join(["Members:", *lines]),
@@ -1222,11 +1274,11 @@ async def list_mentions(call: Call, args: ListMentions) -> Outcome:
         for row, message in zip(page, shown, strict=True)
     ]
     lines = [
-        ("  " if entry["read"] else "* ")
-        + _message_line(entry["message"])[2:]
-        + f" conversation={entry['message']['conversation_id']}"
+        ("  " if entry["read"] else "* ") + _message_line(entry["message"], where=True)[2:]
         for entry in found
     ]
+    if len(rows) > args.limit:
+        lines.append(_MORE)
     return Outcome(
         {"mentions": found, "has_more": len(rows) > args.limit},
         "\n".join(["Mentions of you, newest first (* unread):", *lines])
@@ -1277,7 +1329,9 @@ async def list_my_threads(call: Call, args: ListMyThreads) -> Outcome:
     ]
     lines = []
     for thread in threads:
-        lines.append(_message_line(thread["root"]) + f" ({thread['unread_count']} unread)")
+        lines.append(
+            _message_line(thread["root"], where=True) + f" ({thread['unread_count']} unread)"
+        )
         if thread["last_reply"] is not None:
             lines.append("  latest " + _message_line(thread["last_reply"]))
     if page.next_cursor:

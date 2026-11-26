@@ -288,6 +288,19 @@ async def test_the_person_edits_and_deletes_only_their_own_messages(
     assert await rest_code(response) == refused.error["code"] == "message.delete_not_allowed"
 
 
+async def test_a_text_client_sees_where_a_message_is_and_its_reactions(
+    api: Api, world: World, chat: dict
+) -> None:
+    theirs, public = chat["theirs"]["id"], chat["public"]["id"]
+    editor = await token(api, world.editor, include_conversations=True)
+    async with connect(editor, structured=False) as client:
+        reacted = await ok(client, "react_to_message", message_id=theirs, emoji="👍")
+        read = await ok(client, "get_message", message_id=theirs)
+    assert "[reactions: 👍1*]" in reacted.text
+    # A message read alone says its conversation: post_message takes it to reply there.
+    assert f"id={theirs} conversation={public}" in read.text
+
+
 # --- Reactions, pins, saved messages and read positions -----------------------
 
 
