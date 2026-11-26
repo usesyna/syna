@@ -171,6 +171,14 @@ class ToolSpec:
         the model."""
         return _slim_schema(self.arguments.model_json_schema())
 
+    def client_schema(self) -> Json:
+        """The schema MCP clients get: a read also says it takes id or ids, never both. The
+        assistant keeps :meth:`input_schema`, since some model APIs refuse a top-level oneOf."""
+        schema = self.input_schema()
+        if issubclass(self.arguments, ReadTarget):
+            schema["oneOf"] = [{"required": ["id"]}, {"required": ["ids"]}]
+        return schema
+
 
 # Keys whose value maps names to schemas: the names are not keywords (a property may be called
 # "title").

@@ -230,6 +230,11 @@ async def test_tool_schemas_carry_no_titles_or_needless_null_unions(api: Api, wo
     # A read takes id or ids, never both: said where a client looks.
     get_page = next(tool for tool in listed if tool.name == "get_page")
     assert "never both" in get_page.input_schema["properties"]["id"]["description"]
+    # And in the schema itself: {} and both at once match neither choice.
+    for name in ("get_page", "get_memory_item"):
+        schema = next(tool for tool in listed if tool.name == name).input_schema
+        assert schema["oneOf"] == [{"required": ["id"]}, {"required": ["ids"]}]
+    assert "oneOf" not in TOOLS["get_page"].input_schema()
 
 
 def test_the_instructions_are_short_and_suggest_ask() -> None:

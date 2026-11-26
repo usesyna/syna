@@ -116,7 +116,7 @@ def _tool_definition(spec: tools.ToolSpec) -> Tool:
     return Tool(
         name=spec.name,
         description=spec.description,
-        input_schema=spec.input_schema(),
+        input_schema=spec.client_schema(),
         annotations=ToolAnnotations(read_only_hint=not spec.writes),
     )
 
