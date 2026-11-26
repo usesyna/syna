@@ -128,6 +128,7 @@
     "agentOf": "{{name}}, agente di {{owner}}",
     "agentOfShort": "agente di {{owner}}",
     "untitled": "Senza titolo",
+    "listFailed": "Non sono riuscito a elencare i file",
     "health": {
       "label": "I file in breve",
       "lenses": "Lenti",
@@ -176,7 +177,8 @@
         "body_other": "{{size}}."
       },
       "selectAll_one": "Sceglilo",
-      "selectAll_other": "Scegli tutti e {{count}}"
+      "selectAll_other": "Scegli tutti e {{count}}",
+      "selectEvery": "Sceglili tutti"
     },
     "bar": {
       "search": "Cerca per nome",

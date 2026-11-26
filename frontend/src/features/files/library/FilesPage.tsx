@@ -270,11 +270,29 @@ function ProjectFiles({ project }: { project: Project }) {
     setSelected(range ? extend(selected, order, anchor, file.id) : toggleOne(selected, file.id))
     setAnchor(file.id)
   }
-  // Every file of a batch, also those past the 24 it came with.
-  const allOf = async (batch: FileBatch) =>
-    batch.more ? queryClient.fetchQuery(batchFilesQuery(project.id, batch.id, query)) : batch.files
-  const checkBatch = (batch: FileBatch) => {
-    void allOf(batch).then((files) =>
+  // The filters a choice that waits for the server started from: it lands only if they still hold.
+  const scopeRef = useRef(scope)
+  useLayoutEffect(() => {
+    scopeRef.current = scope
+  })
+  const whileSame = <T,>(work: Promise<T> | T, then: (value: T) => void) => {
+    const started = scope
+    void Promise.resolve(work).then(
+      (value) => {
+        if (scopeRef.current === started) then(value)
+      },
+      (error: unknown) =>
+        toast({ tone: 'error', title: t('library.listFailed'), description: errorMessage(error) }),
+    )
+  }
+  // Every file of a batch, also those past the 24 it came with: at once when already listed.
+  const allOf = (batch: FileBatch): ProjectFile[] | Promise<ProjectFile[]> =>
+    !batch.more
+      ? batch.files
+      : (listOf.get(batch.id) ??
+        queryClient.fetchQuery(batchFilesQuery(project.id, batch.id, query)))
+  const checkBatch = (batch: FileBatch) =>
+    whileSame(allOf(batch), (files) =>
       setSelected((current) =>
         toggleAll(
           current,
@@ -282,7 +300,36 @@ function ProjectFiles({ project }: { project: Project }) {
         ),
       ),
     )
+  /** Every file the filters list: past the pages loaded so far, and inside closed uploads. */
+  const everyFile = async (): Promise<ProjectFile[]> => {
+    if (table) {
+      let more = list.hasNextPage
+      let pages = list.data?.pages ?? []
+      while (more) {
+        const next = await list.fetchNextPage()
+        if (next.isError) throw next.error
+        more = next.hasNextPage
+        pages = next.data?.pages ?? pages
+      }
+      return pages.flatMap((page) => page.files)
+    }
+    let more = hasNextPage
+    let pages = batches.data?.pages ?? []
+    while (more) {
+      const next = await fetchNextPage()
+      if (next.isError) throw next.error
+      more = next.hasNextPage
+      pages = next.data?.pages ?? pages
+    }
+    const all = pages.flatMap((page) => page.batches)
+    return (await Promise.all(all.map(allOf))).flat()
   }
+  const chooseEvery = () =>
+    whileSame(everyFile(), (files) => setSelected(new Set(files.map((file) => file.id))))
+  // Whether every listed file is here already, so that a count of them is the whole count.
+  const allListed =
+    !(table ? list.hasNextPage : hasNextPage) &&
+    (table || loaded.every((batch) => !batch.more || listOf.get(batch.id)))
   const extendFocus = (step: number) => {
     if (!navs.length) return
     const at = here ? navs.indexOf(here) : -1
@@ -422,12 +469,13 @@ function ProjectFiles({ project }: { project: Project }) {
     if (at) setInserting({ file, anchor: at })
   }
 
-  // The files an action is about: the chosen ones, the focused file, or every file of the focused batch.
-  const targets = (): ProjectFile[] => {
-    if (chosenFiles.length) return chosenFiles
-    if (focusedFile) return [focusedFile]
+  // The files an action is about: the chosen ones, the focused file, or every file of the
+  // focused batch, also those past the 24 it came with.
+  const withTargets = (run: (files: ProjectFile[]) => void) => {
+    if (chosenFiles.length) return run(chosenFiles)
+    if (focusedFile) return run([focusedFile])
     const batch = batchAt(here)
-    return batch ? filesOf(batch) : []
+    if (batch) whileSame(allOf(batch), run)
   }
 
   useLayoutEffect(() => {
@@ -480,7 +528,7 @@ function ProjectFiles({ project }: { project: Project }) {
       if (batch && !forceOpen) toggle(batch.id)
     },
     '/': () => searchRef.current?.focus(),
-    c: () => share.copyLinks(targets()),
+    c: () => withTargets(share.copyLinks),
     i: () => {
       const file = chosenFiles.length === 1 ? chosenFiles[0] : focusedFile
       if (canInsert && file) startInsert(file)
@@ -496,11 +544,9 @@ function ProjectFiles({ project }: { project: Project }) {
     },
     'Shift+ArrowDown': () => extendFocus(1),
     'Shift+ArrowUp': () => extendFocus(-1),
-    'Mod+a': () => {
-      setSelected(new Set(order))
-    },
-    Backspace: () => requestTrash(targets()),
-    Delete: () => requestTrash(targets()),
+    'Mod+a': chooseEvery,
+    Backspace: () => withTargets(requestTrash),
+    Delete: () => withTargets(requestTrash),
     '1': () => setLens(undefined),
     '2': () => setLens(LENSES[1]),
     '3': () => setLens(LENSES[2]),
@@ -819,7 +865,7 @@ function ProjectFiles({ project }: { project: Project }) {
           onCheck={check}
           onCheckBatch={checkBatch}
           onTrashBatch={
-            canEdit && !filters.trash ? (batch) => void allOf(batch).then(requestTrash) : undefined
+            canEdit && !filters.trash ? (batch) => whileSame(allOf(batch), requestTrash) : undefined
           }
         />
         <div
@@ -859,8 +905,12 @@ function ProjectFiles({ project }: { project: Project }) {
         onClear={() => setLens(undefined)}
         actions={
           canEdit && filters.lens !== 'used' && shown.length ? (
-            <Button size="sm" onClick={() => setSelected(new Set(order))}>
-              {t('library.lens.selectAll', { count: shown.length })}
+            <Button size="sm" onClick={chooseEvery}>
+              {allListed
+                ? t('library.lens.selectAll', { count: known.size })
+                : !filters.type && !filters.by && !q.trim() && summary.data
+                  ? t('library.lens.selectAll', { count: summary.data[filters.lens].count })
+                  : t('library.lens.selectEvery')}
             </Button>
           ) : null
         }

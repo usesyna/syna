@@ -156,7 +156,16 @@ const summary: FilesSummary = {
 
 const posted: { path: string; body: unknown }[] = []
 
-function stubApi({ empty = false, large = false, many = 0 } = {}) {
+function stubApi({
+  empty = false,
+  large,
+  many = 0,
+}: {
+  empty?: boolean
+  /** An upload of 25 files: the newest one, open, or the oldest, closed and never listed. */
+  large?: 'newest' | 'oldest'
+  many?: number
+} = {}) {
   const requests: URL[] = []
   posted.length = 0
   vi.stubGlobal('fetch', async (input: Request) => {
@@ -250,7 +259,13 @@ function stubApi({ empty = false, large = false, many = 0 } = {}) {
     }
     if (url.pathname === `${base}/batches`) {
       const lens = url.searchParams.get('lens')
-      const all = large ? [bigBatch, ...batches] : batches
+      const oldest = { ...bigBatch, started_at: '2026-11-25T08:00:00Z' }
+      const all =
+        large === 'newest'
+          ? [bigBatch, ...batches]
+          : large === 'oldest'
+            ? [...batches, oldest]
+            : batches
       const shown = empty ? [] : lens === 'copies' ? batches.slice(0, 1) : all
       return Response.json({ batches: shown, next_cursor: null })
     }
@@ -480,7 +495,7 @@ describe('the files ledger', () => {
   })
 
   it('walks every file of a large upload once its own list has loaded', async () => {
-    stubApi({ large: true })
+    stubApi({ large: 'newest' })
     showFiles()
     const ledger = await screen.findByRole('tree', { name: 'Uploads' })
     expect(await within(ledger).findByText('big-25.zip')).toBeVisible()
@@ -511,6 +526,31 @@ describe('the files ledger', () => {
     fireEvent.keyDown(document.body, { key: 'Delete' })
     expect(screen.queryByRole('dialog', { name: /to the trash\?/ })).toBeNull()
     expect(posted).toEqual([])
+  })
+
+  it('chooses every file listed, also in closed uploads, and trashes a whole closed upload', async () => {
+    const requests = stubApi({ large: 'oldest' })
+    showFiles()
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    await within(ledger).findAllByText('Copy of fix-01.zip')
+
+    // The copies, the originals and the 25 files of the oldest upload, none of them open.
+    fireEvent.keyDown(document.body, { key: 'a', metaKey: true })
+    const bar = await screen.findByRole('toolbar', { name: 'Actions on the chosen files' })
+    expect(await within(bar).findByText('43 files chosen')).toBeVisible()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('toolbar', { name: 'Actions on the chosen files' })).toBeNull()
+
+    // On the closed upload, Delete moves all 25 of its files, not the 24 it came with.
+    for (let step = 0; step < 12; step += 1) fireEvent.keyDown(document.body, { key: 'j' })
+    expect(ledger.querySelector('[data-focused]')).toHaveAttribute('data-nav', 'b:b-big')
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    await vi.waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toEqual({
+      path: '/api/v1/projects/p1/files/trash',
+      body: { ids: big.map((file) => file.id) },
+    })
+    expect(requests.some((url) => url.searchParams.get('batch_id') === 'b-big')).toBe(true)
   })
 
   it('opens a file from its own address', async () => {
@@ -731,6 +771,7 @@ describe('the files ledger', () => {
       showFiles('/w/acme/p/orders/files?view=all&sort=name&order=asc')
       await screen.findByRole('grid', { name: 'Files of the project' })
       fireEvent.keyDown(document.body, { key: 'a', metaKey: true })
+      expect(await screen.findAllByText('18 files chosen')).not.toHaveLength(0)
       fireEvent.keyDown(document.body, { key: 'Backspace' })
       const confirm = await screen.findByRole('dialog', { name: 'Move 14 files to the trash?' })
       expect(within(confirm).getByText(/7 of them show in pages/)).toBeVisible()

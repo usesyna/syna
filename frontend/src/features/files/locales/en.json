@@ -128,6 +128,7 @@
     "agentOf": "{{name}}, agent of {{owner}}",
     "agentOfShort": "agent of {{owner}}",
     "untitled": "Untitled",
+    "listFailed": "The files couldn't be listed",
     "health": {
       "label": "Files at a glance",
       "lenses": "Lenses",
@@ -176,7 +177,8 @@
         "body_other": "{{size}}."
       },
       "selectAll_one": "Choose it",
-      "selectAll_other": "Choose all {{count}}"
+      "selectAll_other": "Choose all {{count}}",
+      "selectEvery": "Choose them all"
     },
     "bar": {
       "search": "Search by name",
