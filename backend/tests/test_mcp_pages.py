@@ -769,6 +769,8 @@ async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> No
     assert second.data["next_offset"] == 1000
     assert "(truncated: chars 500-1000 of " in second.text
     assert batch.data["pages"][0]["truncated"] is True
+    # One page among several is continued on its own.
+    assert f"call again with id={page_id} offset=500," in batch.text
     assert batch.data["pages"][0]["page"]["version"] == first.data["page"]["version"]
     # Ten thousand characters is the default.
     assert default.data["next_offset"] == 10_000

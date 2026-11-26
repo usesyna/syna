@@ -224,6 +224,9 @@ async def test_tool_schemas_carry_no_titles_or_needless_null_unions(api: Api, wo
     cursor = search.input_schema["properties"]["cursor"]
     assert cursor == {"type": "string", "description": "next_cursor of the previous call."}
     assert "default" not in cursor
+    # A read takes id or ids, never both: said where a client looks.
+    get_page = next(tool for tool in listed if tool.name == "get_page")
+    assert "never both" in get_page.input_schema["properties"]["id"]["description"]
 
 
 def test_the_instructions_are_short_and_suggest_ask() -> None:

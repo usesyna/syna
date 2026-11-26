@@ -926,10 +926,15 @@ _WHOLE_PAGE = "Read the whole page before you replace it with update_page."
 _READ_SEPARATOR = "\n\n---\n\n"
 
 
+# Exactly one of id and ids, as validated: said in words, since a schema that requires one
+# of two (oneOf at the top) is refused by some model APIs.
+_READ_ONE = "Read this one. Give id or ids, never both."
+
+
 class ReadTarget(Arguments):
     """The arguments of a read of one thing by id or of several by ids."""
 
-    id: Id | None = Field(default=None, description="Read this one.")
+    id: Id | None = Field(default=None, description=_READ_ONE)
     ids: list[Id] | None = Field(
         default=None,
         min_length=1,
@@ -966,9 +971,16 @@ def _max_chars(call: Call, args: "ReadTarget") -> int | None:
     return None if isinstance(call.actor, AssistantActor) else DEFAULT_MAX_CHARS
 
 
-def _capped(outcome: Outcome, max_chars: int | None, offset: int = 0, note: str = "") -> Outcome:
+def _capped(
+    outcome: Outcome,
+    max_chars: int | None,
+    offset: int = 0,
+    note: str = "",
+    target: uuid.UUID | None = None,
+) -> Outcome:
     """The text of ``outcome`` from ``offset``, cut after ``max_chars`` characters. Only the
     text is cut: the data stays complete and says whether the text was and where it goes on.
+    The part of one ``target`` among several says to read it on its own.
 
     Each part carries a fingerprint of the whole text: the text is rendered again for every
     part (a parent renamed changes its path), so a part whose fingerprint differs from the
@@ -988,7 +1000,8 @@ def _capped(outcome: Outcome, max_chars: int | None, offset: int = 0, note: str 
     if cut:
         shown += (
             f"\n\n(truncated: chars {offset}-{end} of {total}, fp={fingerprint}; call again with "
-            f"offset={end}, and from offset 0 if fp changes)"
+            + (f"id={target} " if target is not None else "")
+            + f"offset={end}, and from offset 0 if fp changes)"
         )
         shown += f" {note}" if note else ""
     else:
@@ -1028,7 +1041,7 @@ async def _read_each(
             found.append({"id": target, "found": False})
             texts.append(f"{target}: not found")
             continue
-        outcome = _capped(outcome, max_chars, note=note)
+        outcome = _capped(outcome, max_chars, note=note, target=target)
         found.append(outcome.data)
         texts.append(outcome.text)
     return Outcome({key: found}, _READ_SEPARATOR.join(texts))
@@ -1043,7 +1056,7 @@ def _not_found(exc: ToolError | HTTPException) -> bool:
 
 class GetMemoryItem(ReadTarget):
     id: Id | None = Field(
-        default=None, validation_alias=AliasChoices("id", "item_id"), description="Read this one."
+        default=None, validation_alias=AliasChoices("id", "item_id"), description=_READ_ONE
     )
 
 
@@ -1336,7 +1349,7 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
 
 class GetPage(ReadTarget):
     id: Id | None = Field(
-        default=None, validation_alias=AliasChoices("id", "page_id"), description="Read this one."
+        default=None, validation_alias=AliasChoices("id", "page_id"), description=_READ_ONE
     )
 
 
