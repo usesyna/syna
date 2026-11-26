@@ -242,6 +242,46 @@ async def visible_config(
     }
 
 
+# What a shown filter holds in place of a related row the reader cannot read.
+HIDDEN_ROW = "(hidden row)"
+
+
+async def visible_filter(computer: Computer, schema: Schema, node: Any) -> Any:
+    """``node`` with each relation operand the reader cannot read replaced by
+    :data:`HIDDEN_ROW`, for showing it only: a condition holding it cannot be saved back."""
+    if not node:
+        return node
+    operands: dict[str, list[str]] = {}
+
+    def collect(current: dict[str, Any]) -> None:
+        for join in ("and", "or"):
+            if join in current:
+                for child in current[join]:
+                    collect(child)
+                return
+        prop = schema.get(str(current.get("property")), deleted=True)
+        if prop is not None and prop.type is T.RELATION and isinstance(current.get("value"), str):
+            operands.setdefault(prop.id, []).append(current["value"])
+
+    collect(node)
+    readable: set[str] = set()
+    for property_id, values in operands.items():
+        prop = schema.get(property_id, deleted=True)
+        assert prop is not None
+        readable.update(str(row.id) for row in await computer.related_rows(prop, _uuids(values)))
+
+    def redact(current: dict[str, Any]) -> dict[str, Any]:
+        for join in ("and", "or"):
+            if join in current:
+                return {join: [redact(child) for child in current[join]]}
+        value = current.get("value")
+        if current.get("property") in operands and isinstance(value, str) and value not in readable:
+            return {**current, "value": HIDDEN_ROW}
+        return current
+
+    return redact(node) if operands else node
+
+
 MAX_GROUP_KEYS = 500
 
 

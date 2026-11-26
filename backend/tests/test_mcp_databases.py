@@ -1451,3 +1451,59 @@ async def test_read_only_tools_list_forms_and_read_configuration_in_scope(api: A
     async with connect(await token(api, world.outsider, read_only=True)) as client:
         refused = await call(client, "get_database_form", database_id=database["id"], view_id=view)
         assert refused.is_error
+
+
+async def _related_view(world: World) -> dict:
+    """Tasks related to Projects, with a view grouped and filtered by rows of Projects: one
+    above the editor's clearance, one the editor reads at level 10."""
+    projects = await create_database(world.owner, world.general, "Projects", level_rank=0)
+    secret = await create_row(world.owner, projects, "Merger", level_rank=20)
+    internal = await create_row(world.owner, projects, "Internal", level_rank=10)
+    tasks = await create_database(world.owner, world.general, "Tasks", level_rank=0)
+    prop = await add_property(world.owner, tasks, "Project", "relation", database_id=projects["id"])
+    created = await world.owner.client.post(
+        f"/databases/{tasks['id']}/views",
+        json={
+            "name": "Mine",
+            "layout": "board",
+            "config": {
+                "group_by": prop["id"],
+                "group_order": [internal["id"]],
+                "filter": {
+                    "or": [
+                        {"property": prop["id"], "operator": "contains", "value": secret["id"]},
+                        {"property": prop["id"], "operator": "contains", "value": internal["id"]},
+                        {"property": prop["id"], "operator": "is_empty"},
+                    ]
+                },
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    return {"tasks": tasks, "secret": secret, "internal": internal, "view": created.json()}
+
+
+async def test_a_saved_filter_hides_the_rows_the_reader_cannot_read(api: Api, world: World) -> None:
+    related = await _related_view(world)
+    tasks, view = related["tasks"], related["view"]
+    async with connect(await token(api, world.editor), structured=False) as client:
+        shown = await ok(client, "get_database", id=tasks["id"])
+        sent_back = json.loads(re.search(r'"filter":(\{.*?\]\})', shown.text)[1])
+        refused = await call(
+            client,
+            "update_view",
+            database_id=tasks["id"],
+            view_id=view["id"],
+            filter_revision=view["filter_revision"],
+            schema_version=int(re.search(r"schema_version=(\d+)", shown.text)[1]),
+            config={"filter": sent_back},
+        )
+
+    assert related["secret"]["id"] not in shown.text
+    assert '"value":"(hidden row)"' in shown.text
+    assert related["internal"]["id"] in shown.text
+    # Sent back, the hidden condition is refused rather than lost.
+    assert refused.error["message"] == "Expected the id of a row"
+    saved = await world.owner.client.get(f"/databases/{tasks['id']}/views")
+    [config] = [v["config"] for v in saved.json() if v["id"] == view["id"]]
+    assert related["secret"]["id"] in json.dumps(config["filter"])

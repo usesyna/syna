@@ -342,6 +342,11 @@ def _property_line(prop: Property) -> str:
 
 async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> Json:
     config = await views.visible_config(computer, schema, view.active_config)
+    if config.get("filter"):
+        config = {
+            **config,
+            "filter": await views.visible_filter(computer, schema, config["filter"]),
+        }
     return {
         "id": view.id,
         "name": view.name,
