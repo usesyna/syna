@@ -21,6 +21,7 @@ from syna.storage import service as storage
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
+from .test_pages import create
 from .test_whiteboards_embedding import page, paragraph, store
 
 
@@ -825,3 +826,14 @@ async def test_an_insert_waiting_for_the_room_is_checked_again_once_it_has_it(
         .execution_options(populate_existing=True)
     )
     assert stored == version
+
+
+async def test_a_file_is_not_inserted_into_a_private_page(world: World) -> None:
+    note = await create(world.editor, world.general, "Private note", private=True)
+    pasted = await paste(world.editor, world.general, "shot.png", b"s", "image/png")
+    refused = await world.editor.client.post(
+        f"/projects/{world.general}/files/{pasted['id']}/insert", json={"page_id": note["id"]}
+    )
+    assert (refused.status_code, refused.json()["code"]) == (409, "page.private_files")
+    content = (await world.editor.client.get(f"/pages/{note['id']}/content")).json()
+    assert "shot.png" not in str(content)

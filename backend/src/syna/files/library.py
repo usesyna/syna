@@ -1050,6 +1050,7 @@ async def insert_into_page(
         fresh = await pages.lock_for_content(session, found)
         if fresh.page.project_id != project_id:
             raise ApiError(404, "page.not_found", "Page not found")
+        pages.project_attachment_level(fresh.page, None)
         # A change of the file's level, project or trash also changes its attachment.
         await session.execute(
             select(Attachment.id)
