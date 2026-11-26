@@ -1281,7 +1281,8 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
         for order, node in enumerate(nodes)
     ]
     lines = [
-        f"- {node.title or '(untitled)'} [{kinds[node.id]}, "
+        f"- {_with_icon(getattr(node, 'icon', None), node.title or '(untitled)')} "
+        f"[{kinds[node.id]}, "
         f"{names.level_name(workspace_id, node.level_rank)}] {uris[node.id]}"
         + (
             (" (has rows)" if kinds[node.id] is PageKind.DATABASE else " (has sub-pages)")
@@ -1439,7 +1440,8 @@ async def read_page(call: Call, page_id: uuid.UUID) -> Outcome:
         f"# {page.title or '(untitled)'}",
         f"[{page.kind}, {names.place(page.workspace_id, page.project_id)}, "
         f"{names.level_name(page.workspace_id, page.level_rank)}, version {version}] "
-        f"{content.page_uri(page.id)}",
+        f"{content.page_uri(page.id)}"
+        + (f" database_id={page.parent_id}" if page.kind is PageKind.ROW else ""),
         f"Path: {path}",
         "",
         data["markdown"]

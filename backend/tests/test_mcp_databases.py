@@ -730,6 +730,8 @@ async def test_duplicate_row_copies_what_the_caller_reads(
     assert row["title"] == "Write spec"
     assert row["values"][tasks["status"]["id"]]["value"] == "Todo"
     assert page.data["body"] == "Draft it."
+    # The row says which database it belongs to: update_row and query_database take it.
+    assert f"syna://page/{row['id']} database_id={tasks['database']['id']}" in page.text
     same_refusal(hidden, missing)
     [event] = await mcp_writes(api, world, "duplicate_row")
     assert (event["target_type"], event["target_id"]) == ("database_row", row["id"])

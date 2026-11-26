@@ -74,6 +74,7 @@ async def test_an_icon_is_set_listed_and_removed(api: Api, world: World) -> None
         ("Notes", None, 1),
         ("Runbook", "🚀", 2),
     ]
+    assert "- 📚 Handbook [doc, " in listed.text
     assert removed.data["page"]["icon"] is None
     assert read.data["page"]["icon"] is None
     stored = (await world.editor.client.get(f"/pages/{handbook['id']}")).json()
