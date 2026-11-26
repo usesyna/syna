@@ -198,7 +198,9 @@ export class UploadManager {
       this.update(entry.id, { phase: 'stored', progress: 1, itemId: file?.item.id })
       // The file is in the memory list and the Files tab at once, before its text is read.
       void this.queryClient.invalidateQueries({ queryKey: memoryKeys.all })
-      void this.queryClient.invalidateQueries({ queryKey: fileLibraryKeys.all })
+      void this.queryClient.invalidateQueries({
+        queryKey: fileLibraryKeys.project(entry.target.projectId),
+      })
     } catch (error) {
       this.update(entry.id, isAbort(error) ? { phase: 'cancelled' } : { phase: 'failed', error })
     } finally {

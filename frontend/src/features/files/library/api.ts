@@ -10,6 +10,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { memoryKeys } from '@/features/memories/api'
+import { pageKeys } from '@/features/pages/api'
 import { attachmentUrl } from '@/features/pages/page/upload'
 
 /**
@@ -298,6 +299,10 @@ export function useInsertFile(projectId: string) {
           body: { page_id: pageId },
         }),
       ),
-    onSuccess: () => invalidateFiles(queryClient, projectId),
+    onSuccess: (inserted) => {
+      invalidateFiles(queryClient, projectId)
+      // The page opened next shows the block, not the version it had before.
+      void queryClient.invalidateQueries({ queryKey: pageKeys.page(inserted.page_id) })
+    },
   })
 }
