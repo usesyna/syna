@@ -1,6 +1,7 @@
 """Organising pages and reading their history through the MCP server, exactly as far as the
 pages API lets the same token go."""
 
+import re
 import uuid
 
 import pytest
@@ -763,7 +764,7 @@ async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> No
     assert first.data["truncated"] is True
     assert first.data["next_offset"] == 500
     assert "(truncated: chars 0-500 of " in first.text
-    assert "call again with offset=500)" in first.text
+    assert "call again with offset=500, and from offset 0 if fp changes)" in first.text
     assert "Read the whole page before you replace it" in first.text
     assert second.data["next_offset"] == 1000
     assert "(truncated: chars 500-1000 of " in second.text
@@ -776,3 +777,35 @@ async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> No
     [attached] = resource.contents
     assert attached.text.endswith("Paragraph 0999 of a long page.")
     assert "(truncated" not in attached.text
+
+
+async def test_a_part_of_a_long_page_tells_when_the_text_changed_since_the_previous_one(
+    api: Api, world: World
+) -> None:
+    markdown = "\n\n".join(f"Paragraph {number:03d} of a long page." for number in range(100))
+    async with connect(await token(api, world.editor), structured=False) as client:
+        parent = await ok(client, "create_page", project_id=world.general, title="Plans")
+        parent_id = re.search(r"syna://page/(\S+)", parent.text)[1]
+        child = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            parent_id=parent_id,
+            title="Long",
+            markdown=markdown,
+        )
+        page_id = re.search(r"syna://page/(\S+)", child.text)[1]
+        first = await ok(client, "get_page", id=page_id, max_chars=500)
+        same = await ok(client, "get_page", id=page_id, max_chars=500, offset=500)
+        renaming = await world.editor.client.patch(
+            f"/pages/{parent_id}", json={"title": "Plans for the year"}
+        )
+        assert renaming.status_code == 200, renaming.text
+        renamed = await ok(client, "get_page", id=page_id, max_chars=500, offset=1000)
+
+    def fingerprint(result) -> str:
+        return re.search(r"fp=([0-9a-f]{8})", result.text)[1]
+
+    assert fingerprint(first) == fingerprint(same)
+    # The path of the page is longer: the text moved, and the fingerprint says so.
+    assert fingerprint(renamed) != fingerprint(first)

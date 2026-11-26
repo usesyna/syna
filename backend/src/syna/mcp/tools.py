@@ -14,6 +14,7 @@ only with a token created with the conversations option.
 """
 
 import dataclasses
+import hashlib
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -967,7 +968,11 @@ def _max_chars(call: Call, args: "ReadTarget") -> int | None:
 
 def _capped(outcome: Outcome, max_chars: int | None, offset: int = 0, note: str = "") -> Outcome:
     """The text of ``outcome`` from ``offset``, cut after ``max_chars`` characters. Only the
-    text is cut: the data stays complete and says whether the text was and where it goes on."""
+    text is cut: the data stays complete and says whether the text was and where it goes on.
+
+    Each part carries a fingerprint of the whole text: the text is rendered again for every
+    part (a parent renamed changes its path), so a part whose fingerprint differs from the
+    previous one's does not continue it."""
     text = outcome.text
     total = len(text)
     if offset and offset >= total:
@@ -978,15 +983,22 @@ def _capped(outcome: Outcome, max_chars: int | None, offset: int = 0, note: str 
     if offset == 0 and end == total:
         return outcome
     cut = end < total
+    fingerprint = hashlib.sha256(text.encode()).hexdigest()[:8]
     shown = text[offset:end]
     if cut:
-        shown += f"\n\n(truncated: chars {offset}-{end} of {total}; call again with offset={end})"
+        shown += (
+            f"\n\n(truncated: chars {offset}-{end} of {total}, fp={fingerprint}; call again with "
+            f"offset={end}, and from offset 0 if fp changes)"
+        )
         shown += f" {note}" if note else ""
+    else:
+        shown += f"\n\n(end: chars {offset}-{end} of {total}, fp={fingerprint})"
     data = {
         **outcome.data,
         "truncated": cut,
         "total_chars": total,
         "next_offset": end if cut else None,
+        "fingerprint": fingerprint,
     }
     return Outcome(data, shown)
 

@@ -768,7 +768,7 @@ async def test_several_memory_items_are_read_in_one_call(
 
 def _without_cut_notice(text: str) -> str:
     body = text.removeprefix(content.UNTRUSTED_PREFACE).removeprefix("\n\n")
-    return re.sub(r"\n\n\(truncated: chars [^)]*\).*\Z", "", body, flags=re.S)
+    return re.sub(r"\n\n\((truncated|end): chars [^)]*\).*\Z", "", body, flags=re.S)
 
 
 async def test_a_long_memory_item_is_cut_in_the_text_only(
@@ -783,10 +783,8 @@ async def test_a_long_memory_item_is_cut_in_the_text_only(
         assert first.data["total_chars"] == len(_without_cut_notice(whole.text))
         assert first.data["next_offset"] == 500
         assert first.data["item"]["body"] == body
-        assert f"(truncated: chars 0-500 of {first.data['total_chars']}; call again with" in (
-            first.text
-        )
-        assert "offset=500)" in first.text
+        assert f"(truncated: chars 0-500 of {first.data['total_chars']}, fp=" in (first.text)
+        assert "offset=500, and from offset 0 if fp changes)" in first.text
         pieces, offset = [], 0
         while offset is not None:
             part = await ok(
