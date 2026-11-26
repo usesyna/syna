@@ -23,7 +23,7 @@ from syna.errors import ApiError, responses
 from syna.favourites.models import Favourite
 from syna.limits import FAVOURITES_MAX
 from syna.messaging.access import active_conversation, readable_conversations, shown_in
-from syna.messaging.models import Conversation
+from syna.messaging.models import Conversation, ConversationMember
 from syna.pages.models import Page
 from syna.pages.service import paths_to
 from syna.permissions import WorkspaceAccess, require_workspace_role
@@ -147,6 +147,26 @@ async def _lock(session: AsyncSession, access: WorkspaceAccess, principal: Princ
     at a time, so two additions at once cannot both pass the limit."""
     await permissions.lock_membership(session, principal, access.workspace_id, write=True)
     await permissions.require_workspace_access(session, principal, access.workspace_id, Role.GUEST)
+
+
+async def _lock_target(
+    session: AsyncSession, principal: Principal, kind: FavouriteKind, target_id: uuid.UUID
+) -> None:
+    """Keep a conversation readable as resolved until the commit: it and the caller's
+    membership of it are locked as a removal locks them, before readability is resolved."""
+    if kind != "conversation":
+        return
+    await session.execute(
+        select(Conversation.id).where(Conversation.id == target_id).with_for_update(key_share=True)
+    )
+    await session.execute(
+        select(ConversationMember.id)
+        .where(
+            ConversationMember.conversation_id == target_id,
+            ConversationMember.user_id == principal.user_id,
+        )
+        .with_for_update(read=True)
+    )
 
 
 async def _rows(session: AsyncSession, access: WorkspaceAccess) -> list[Favourite]:
@@ -418,6 +438,7 @@ async def add_favourite(
     """
     permissions.ensure_browser_session(principal)
     await _lock(session, access, principal)
+    await _lock_target(session, principal, payload.kind, payload.target_id)
     resolved = await _resolve(
         session, principal, access.workspace_id, [(payload.kind, payload.target_id)]
     )
@@ -528,6 +549,7 @@ async def restore_favourite(
 
     await _lock(session, access, principal)
     item = receipt.item
+    await _lock_target(session, principal, item.kind, item.target_id)
     current = (await _list(session, principal, access)).items
     if _list_state(current) != receipt.remaining:
         raise _order_changed()

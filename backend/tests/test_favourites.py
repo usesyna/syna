@@ -18,7 +18,7 @@ from syna.favourites.models import Favourite
 from syna.limits import FAVOURITES_MAX
 
 from .bot_support import bot_token, install_bot
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .messaging import add_member, create_channel, open_direct
 from .test_guests import invite_guest
 
@@ -500,6 +500,41 @@ async def test_two_additions_at_once_never_pass_the_limit(
     assert sorted(answer.status_code for answer in answers) == [201, 409]
     mine = select(func.count()).where(Favourite.user_id == world.editor.id)
     assert await db.scalar(mine) == FAVOURITES_MAX
+
+
+async def test_a_guest_removed_while_restoring_a_favourite_never_gets_it_back_unseen(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The manager removes the guest after the restore resolved the channel, before it
+    inserts the favourite: the removal waits for the restore, which answers with what it
+    restored."""
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    await add(guest, world.acme, "conversation", channel["id"])
+    base = url(world.acme)
+    removed = await guest.client.delete(
+        f"{base}/conversation/{channel['id']}", params={"remember": True}
+    )
+    assert removed.status_code == 204, removed.text
+    removal: asyncio.Task | None = None
+    count = router._count_and_last
+
+    async def removing_meanwhile(*args):
+        nonlocal removal
+        removal = asyncio.create_task(
+            world.editor.client.delete(f"/conversations/{channel['id']}/members/{guest.id}")
+        )
+        await wait_until_blocked(removal)
+        return await count(*args)
+
+    monkeypatch.setattr(router, "_count_and_last", removing_meanwhile)
+    restored = await guest.client.post(
+        f"{base}/restore", json={"undo_token": removed.headers["X-Undo-Token"]}
+    )
+    assert removal is not None
+    assert (await removal).status_code == 204
+    assert restored.status_code == 200, restored.text
+    assert [item["title"] for item in restored.json()["items"]] == ["project-x"]
 
 
 async def test_favourites_take_the_conversations_listed_in_the_workspace(world: World) -> None:
