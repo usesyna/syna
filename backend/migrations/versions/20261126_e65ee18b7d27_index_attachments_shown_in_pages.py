@@ -2,7 +2,8 @@
 
 A page refers to every attachment its content shows, like the whiteboards it
 embeds. The references of the pages already stored are added from their
-content, within the cap of references a page keeps.
+content, within the cap of references a page keeps, a committed batch of pages
+at a time.
 
 Revision ID: e65ee18b7d27
 Revises: 411b134a5ad6
@@ -10,6 +11,7 @@ Create Date: 2026-11-26 10:20:00.000000
 
 """
 
+import uuid
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -28,31 +30,47 @@ _TARGETS_AFTER = (*_TARGETS_BEFORE, "attachment")
 _MAX_REFERENCES = 1000
 
 
-def _reference_targets(values: tuple[str, ...]) -> None:
-    op.drop_constraint(op.f("ck_page_references_target_type"), "page_references", type_="check")
-    listed = ", ".join(f"'{value}'" for value in values)
-    op.create_check_constraint(
-        op.f("ck_page_references_target_type"), "page_references", f"target_type IN ({listed})"
+_PAGES_PER_BATCH = 64
+
+
+def _reference_targets(values: tuple[str, ...], *, validate: bool = True) -> None:
+    op.execute(
+        "ALTER TABLE page_references DROP CONSTRAINT IF EXISTS ck_page_references_target_type"
     )
+    listed = ", ".join(f"'{value}'" for value in values)
+    op.execute(
+        "ALTER TABLE page_references ADD CONSTRAINT ck_page_references_target_type "
+        f"CHECK (target_type IN ({listed})) NOT VALID"
+    )
+    if validate:
+        op.execute("ALTER TABLE page_references VALIDATE CONSTRAINT ck_page_references_target_type")
 
 
 def upgrade() -> None:
-    _reference_targets(_TARGETS_AFTER)
-    connection = op.get_bind()
-    pages = sa.text("""
-        SELECT p.id, p.content_json,
-            (SELECT count(*) FROM page_references r WHERE r.page_id = p.id) AS stored
-        FROM pages p WHERE p.content_json IS NOT NULL
-    """)
-    insert = sa.text("""
-        INSERT INTO page_references (page_id, target_type, target_id)
-        VALUES (:page_id, 'attachment', :target_id)
-        ON CONFLICT DO NOTHING
-    """)
-    with connection.execute(pages.execution_options(yield_per=64)) as rows:
-        for batch in rows.partitions(64):
+    # The wider check comes unchecked for a moment, then it is validated while pages are
+    # written; the pages are read and their references added a batch at a time, each
+    # batch committed on its own. It can all run again after a failure.
+    _reference_targets(_TARGETS_AFTER, validate=False)
+    with op.get_context().autocommit_block():
+        op.execute("ALTER TABLE page_references VALIDATE CONSTRAINT ck_page_references_target_type")
+        connection = op.get_bind()
+        pages = sa.text("""
+            SELECT p.id, p.version, p.content_json,
+                (SELECT count(*) FROM page_references r WHERE r.page_id = p.id) AS stored
+            FROM pages p WHERE p.content_json IS NOT NULL AND p.id > :after
+            ORDER BY p.id LIMIT :limit
+        """)
+        # Not when the page changed since it was read: its own write keeps its references.
+        insert = sa.text("""
+            INSERT INTO page_references (page_id, target_type, target_id)
+            SELECT :page_id, 'attachment', :target_id
+            WHERE EXISTS (SELECT 1 FROM pages WHERE id = :page_id AND version = :version)
+            ON CONFLICT DO NOTHING
+        """)
+        after = uuid.UUID(int=0)
+        while batch := connection.execute(pages, {"after": after, "limit": _PAGES_PER_BATCH}).all():
             values = [
-                {"page_id": row.id, "target_id": target_id}
+                {"page_id": row.id, "version": row.version, "target_id": target_id}
                 for row in batch
                 for target_id in sorted(attachment_ids(row.content_json))[
                     : max(_MAX_REFERENCES - row.stored, 0)
@@ -60,6 +78,7 @@ def upgrade() -> None:
             ]
             if values:
                 connection.execute(insert, values)
+            after = batch[-1].id
 
 
 def downgrade() -> None:

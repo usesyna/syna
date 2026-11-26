@@ -26,13 +26,16 @@ async def run_migration(revision: str, *, downgrade: bool = False) -> None:
     spec.loader.exec_module(module)
 
     def migrate(connection: Connection) -> None:
-        with Operations.context(MigrationContext.configure(connection)):
+        # In a transaction of the migration context, as alembic runs it: a revision may
+        # commit it to run statements outside of any (``autocommit_block``).
+        context = MigrationContext.configure(connection)
+        with Operations.context(context), context.begin_transaction():
             if downgrade:
                 module.downgrade()
             else:
                 module.upgrade()
 
-    async with engine.begin() as connection:
+    async with engine.connect() as connection:
         await connection.run_sync(migrate)
 
 

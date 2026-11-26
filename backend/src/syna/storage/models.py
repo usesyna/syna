@@ -93,7 +93,10 @@ class Attachment(ChangeStamp, Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64))
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)
-    purpose: Mapped[AttachmentPurpose] = mapped_column(string_enum(AttachmentPurpose, "purpose"))
+    # The default is for writers older than the column; every write of this code names one.
+    purpose: Mapped[AttachmentPurpose] = mapped_column(
+        string_enum(AttachmentPurpose, "purpose"), server_default=AttachmentPurpose.PAGE.value
+    )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

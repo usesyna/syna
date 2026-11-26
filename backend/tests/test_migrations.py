@@ -676,6 +676,47 @@ async def test_attachment_purpose_backfill_follows_what_points_at_each_attachmen
     assert sorted(purposes.values()) == ["cover", "memory_file", "page", "whiteboard"]
     with pytest.raises(DBAPIError, match="ck_attachments_purpose"):
         await db.execute(text("UPDATE attachments SET purpose = 'unknown'"))
+    await db.rollback()
+
+    # Again after a failure: what was committed is not done twice.
+    await run_migration(ATTACHMENT_PURPOSE)
+    column = (
+        await db.execute(
+            text(
+                "SELECT is_nullable, column_default FROM information_schema.columns "
+                "WHERE table_name = 'attachments' AND column_name = 'purpose'"
+            )
+        )
+    ).one()
+    assert column.is_nullable == "NO"
+    assert column.column_default.startswith("'page'")
+    indexes = (
+        await db.execute(
+            text(
+                "SELECT c.relname, i.indisvalid FROM pg_index i "
+                "JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE c.relname IN ('ix_attachments_project_id_purpose_created_at', "
+                "'ix_attachments_project_id_sha256')"
+            )
+        )
+    ).all()
+    assert sorted(indexes) == [
+        ("ix_attachments_project_id_purpose_created_at", True),
+        ("ix_attachments_project_id_sha256", True),
+    ]
+    # A writer older than the column stores a file added to a page.
+    await db.execute(
+        text(
+            "INSERT INTO attachments (workspace_id, project_id, level_rank, file_name, "
+            "content_type, size_bytes, sha256, storage_key) "
+            "VALUES (:workspace, :project, 10, 'old.txt', 'text/plain', 1, 'x', 'old-writer')"
+        ),
+        {"workspace": world.acme, "project": world.general},
+    )
+    assert (
+        await db.scalar(text("SELECT purpose FROM attachments WHERE storage_key = 'old-writer'"))
+        == "page"
+    )
 
 
 ATTACHMENT_BATCHES = "411b134a5ad6"
