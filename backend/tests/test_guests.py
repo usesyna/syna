@@ -91,6 +91,7 @@ ALLOWED = {
     ("POST", "/workspaces/{workspace_id}/favourites"),
     ("DELETE", "/workspaces/{workspace_id}/favourites/{kind}/{target_id}"),
     ("PUT", "/workspaces/{workspace_id}/favourites/order"),
+    ("POST", "/workspaces/{workspace_id}/favourites/restore"),
 }
 
 
