@@ -2259,11 +2259,12 @@ _AUDITED_CONTENT = (
 # any depth. Every key an audited event stores is either one of these or one that names
 # no content: ``tests/test_audit_content.py`` walks every audit call to keep it so.
 _AUDITED_REFERENCES = (
+    "attachment_ids",
     "database_id",
-    "file_ids",
     "from_parent_page_id",
     "input_ids",
     "item_id",
+    "item_ids",
     "page_id",
     "page_ids",
     "parent_id",
@@ -2427,7 +2428,7 @@ async def _audited_content(
     ]
     for index, key in enumerate(_AUDITED_REFERENCES):
         values, value = _metadata_values(f"lax $.**.{key}[*]", f"audit_reference_{index}")
-        memory = key in {"file_ids", "input_ids", "item_id"}
+        memory = key in {"input_ids", "item_id", "item_ids"}
         conditions.append(
             ~exists(select(1).select_from(values).where(unknown(value, memory=memory)))
         )

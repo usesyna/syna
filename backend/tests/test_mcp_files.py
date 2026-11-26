@@ -156,7 +156,15 @@ async def test_trash_and_restore_files_move_several_at_once_and_are_audited(
     assert tools.count("trash_files") == 2
     assert tools.count("restore_files") == 1
     first = next(e for e in events if e.details["tool"] == "trash_files")
-    assert first.details["file_ids"] == sorted(ids)
+    assert first.details["item_ids"] == [notes["item"]["id"]]
+    assert first.details["attachment_ids"] == [pasted["id"]]
+
+    # Purged, the page's file is known still to who reads every level (as an attachment,
+    # not as a memory item the log never placed).
+    await db.execute(text("DELETE FROM attachments WHERE id = :id"), {"id": pasted["id"]})
+    await db.commit()
+    logged = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert first.id in {uuid.UUID(entry["id"]) for entry in logged}
 
 
 async def test_trashing_a_file_the_token_cannot_read_looks_like_a_missing_one(

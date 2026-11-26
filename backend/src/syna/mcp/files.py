@@ -18,6 +18,7 @@ import httpx
 from fastapi import UploadFile
 from pycrdt import Doc
 from pydantic import Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 
@@ -42,6 +43,7 @@ from syna.mcp.tools import (
     revision_agent,
     tool,
 )
+from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.markdown import page_content
@@ -509,12 +511,16 @@ async def _change_files(
     )
     change = library.restore_files if restore else library.trash_files
     ids = await change(call.session, call.principal, access.project_id, args.ids)
+    # Typed, as the audit log reads each kind: a file in memory is its item, a file of a
+    # page its attachment.
+    items = set(await call.session.scalars(select(MemoryItem.id).where(MemoryItem.id.in_(ids))))
     await _audit_write(
         call,
         workspace_id=access.workspace_id,
         target_type="project",
         target_id=access.project_id,
-        file_ids=[str(file_id) for file_id in ids],
+        item_ids=sorted(str(file_id) for file_id in ids if file_id in items),
+        attachment_ids=sorted(str(file_id) for file_id in ids if file_id not in items),
     )
     return ids, "file" if len(ids) == 1 else "files"
 
