@@ -19,7 +19,7 @@ Public API
 ----------
 * :func:`syna.files.extract.extract_text`: recognize and extract, without I/O.
 * :func:`syna.files.service.upload_files`: store uploads as memory files.
-* :func:`syna.files.service.retry_extraction`, ``get_file``, ``list_files``.
+* :func:`syna.files.service.retry_extraction`, ``get_file``.
 """
 
 CAPABILITIES = ("files",)

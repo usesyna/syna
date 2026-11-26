@@ -18,7 +18,7 @@ from syna.files.extract import Extraction, ExtractionState, detect
 from syna.files.isolation import extract_isolated
 from syna.files.models import MemoryFile
 from syna.memory import service as memory
-from syna.memory.access import get_manageable, get_readable, readable
+from syna.memory.access import get_manageable, get_readable
 from syna.memory.errors import Conflict, ItemNotFound
 from syna.memory.models import MemoryItem
 from syna.permissions import Principal, Role
@@ -139,22 +139,6 @@ async def _with_file(session: AsyncSession, item: MemoryItem) -> StoredFile:
 async def get_file(session: AsyncSession, principal: Principal, item_id: uuid.UUID) -> StoredFile:
     """The file of an item the caller can read."""
     return await _with_file(session, await get_readable(session, principal, item_id))
-
-
-async def list_files(
-    session: AsyncSession, principal: Principal, project_id: uuid.UUID, *, limit: int = 100
-) -> list[StoredFile]:
-    """Files of a project the caller can read, newest first."""
-    scope = permissions.access_scope_cte(principal, project_id=project_id)
-    rows = await session.execute(
-        select(MemoryItem, MemoryFile, Attachment)
-        .join_from(MemoryItem, scope, readable(principal, scope))
-        .join_from(MemoryItem, MemoryFile, MemoryFile.item_id == MemoryItem.id)
-        .outerjoin_from(MemoryFile, Attachment, Attachment.id == MemoryFile.attachment_id)
-        .order_by(MemoryItem.created_at.desc(), MemoryItem.id)
-        .limit(limit)
-    )
-    return [StoredFile(*row) for row in rows]
 
 
 async def retry_extraction(
