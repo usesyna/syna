@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.config import get_settings
 from syna.memory.models import MemoryItem
 from syna.pages import references
+from syna.pages import tasks as page_tasks
 from syna.pages.models import PageReference, ReferenceTarget
 from syna.storage.models import Attachment
 
@@ -494,3 +495,64 @@ async def test_moving_duplicate_copies_to_the_trash_keeps_the_page_files(
     for entry in first:
         content = await world.editor.client.get(f"/attachments/{entry['attachment_id']}/content")
         assert content.status_code == 200
+
+
+# --- Insert into a page -----------------------------------------------------
+
+
+async def test_an_editor_inserts_a_file_at_the_end_of_a_page(api: Api, world: World) -> None:
+    pasted = await paste(world.editor, world.general, "shot.png", b"s", "image/png")
+    [secret] = await upload(world.admin.client, world.general, ("s.txt", b"s"), level_rank="20")
+    release = await page(world.editor, world.general, "Release", level_rank=10)
+    await store(release["id"], paragraph("Intro"))
+    url = f"/projects/{world.general}/files"
+
+    inserted = await world.editor.client.post(
+        f"{url}/{pasted['id']}/insert", json={"page_id": release["id"]}
+    )
+    assert inserted.status_code == 200, inserted.text
+    content = (await world.editor.client.get(f"/pages/{release['id']}/content")).json()
+    [intro, block] = content["content"]["content"][0]["content"]
+    assert intro["content"][0]["content"][0]["text"] == "Intro"
+    assert block["attrs"]["id"] == inserted.json()["block_id"]
+    assert block["content"] == [
+        {
+            "type": "image",
+            "attrs": {
+                "url": f"/api/v1/attachments/{pasted['id']}/content",
+                "name": "shot.png",
+                "showPreview": True,
+            },
+        }
+    ]
+    assert content["version"] == inserted.json()["version"]
+    await page_tasks.sync_memory.func(page_id=release["id"])
+    used = by_name(await files(world.editor, world.general))["shot.png"]["used_in"]
+    assert used == {"count": 1, "first": {"id": release["id"], "title": "Release"}}
+
+    # More confidential than the page: shown without its name.
+    hidden = await world.admin.client.post(
+        f"{url}/{secret['item']['id']}/insert", json={"page_id": release["id"]}
+    )
+    assert hidden.status_code == 200, hidden.text
+    content = (await world.admin.client.get(f"/pages/{release['id']}/content")).json()
+    last = content["content"]["content"][0]["content"][-1]["content"][0]
+    assert (last["type"], last["attrs"]["name"]) == ("file", "")
+
+    public = await paste(world.editor, world.general, "p.txt", b"p", level_rank="0")
+    lobby = await page(world.editor, world.general, "Lobby", level_rank=0)
+    viewer = await world.viewer.client.post(
+        f"{url}/{public['id']}/insert", json={"page_id": lobby["id"]}
+    )
+    assert (viewer.status_code, viewer.json()["code"]) == (403, "permission.role_required")
+    ops = (await api.create_project(world.owner, world.acme, "Ops"))["id"]
+    elsewhere = await page(world.editor, ops, "Elsewhere")
+    for page_id in (elsewhere["id"], str(uuid.uuid4())):
+        refused = await world.editor.client.post(
+            f"{url}/{pasted['id']}/insert", json={"page_id": page_id}
+        )
+        assert refused.status_code == 404, refused.text
+    unknown = await world.editor.client.post(
+        f"{url}/{uuid.uuid4()}/insert", json={"page_id": release["id"]}
+    )
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "file.not_found")

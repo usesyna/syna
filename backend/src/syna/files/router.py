@@ -17,6 +17,8 @@ from syna.files.schemas import (
     FileDetailOut,
     FileExtraction,
     FileIds,
+    FileInsert,
+    FileInsertOut,
     FileOrigin,
     FilesSummary,
     ProjectFilePage,
@@ -277,6 +279,23 @@ async def get_project_file(
     page), with the pages the caller can open that show it (at most 50)."""
     return await library.get_file(
         session, principal, access.project_id, file_id, state=_state(access, state)
+    )
+
+
+@router.post("/projects/{project_id}/files/{file_id}/insert", responses=responses(404, 409, 413))
+async def insert_project_file(
+    file_id: uuid.UUID,
+    payload: FileInsert,
+    access: Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))],
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> FileInsertOut:
+    """Add a block showing the file at the end of a doc page of the project (its editors).
+
+    Written like any edit of the page: people who have it open see the block at once.
+    """
+    return await library.insert_into_page(
+        session, principal, access.project_id, file_id, payload.page_id
     )
 
 

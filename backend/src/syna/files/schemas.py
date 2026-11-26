@@ -196,3 +196,13 @@ class FileIds(BaseModel):
         max_length=200,
         description="Memory item ids for files in memory, attachment ids for files of pages.",
     )
+
+
+class FileInsert(BaseModel):
+    page_id: uuid.UUID = Field(description="A doc page of the file's project the caller edits.")
+
+
+class FileInsertOut(BaseModel):
+    page_id: uuid.UUID
+    block_id: str = Field(description="The block added at the end of the page.")
+    version: int = Field(description="The version of the page with the block.")

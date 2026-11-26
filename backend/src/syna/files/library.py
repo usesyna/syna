@@ -53,6 +53,7 @@ from syna.files.schemas import (
     FileCopyOf,
     FileDetailOut,
     FileExtraction,
+    FileInsertOut,
     FileKind,
     FileOrigin,
     FilePageOut,
@@ -73,11 +74,15 @@ from syna.files.schemas import (
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
-from syna.pages import references
-from syna.pages.models import Page, PageReference, ReferenceTarget
+from syna.pages import document, references
+from syna.pages import service as pages
+from syna.pages.markdown import page_content
+from syna.pages.models import DOCUMENT_KINDS, Page, PageReference, ReferenceTarget
+from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.pages.service import visible_pages
-from syna.permissions import Principal
+from syna.permissions import Principal, Role
 from syna.storage import service as storage
+from syna.storage.download import INLINE_TYPES
 from syna.storage.models import (
     LISTED_PURPOSES,
     PAGE_FILE_PURPOSES,
@@ -886,3 +891,57 @@ async def restore_files(
             )
             await storage.restore(session, attachment, role)
     return [target.id for target in targets]
+
+
+# --- Insert into a page -----------------------------------------------------
+
+
+async def insert_into_page(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    page_id: uuid.UUID,
+) -> FileInsertOut:
+    """Add a block showing a file at the end of a page of its project (editor of the page).
+
+    The block is the one the editor writes (an image for the types shown inline, a file
+    otherwise) and is written through the page's room, so people who have the page open
+    receive it as an ordinary edit. The name is left out when the file is more
+    confidential than the page: its readers may not read it.
+    """
+    row = await _one(session, principal, project_id, file_id, FileState.LIVE)
+    found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    if found.page.project_id != project_id:
+        raise ApiError(404, "page.not_found", "Page not found")
+    if found.page.kind not in DOCUMENT_KINDS:
+        raise ApiError(409, "page.not_a_document", "Files are inserted into doc pages only")
+    found = await pages.lock_for_content(session, found)
+    image = row.content_type in INLINE_TYPES
+    block_id = str(uuid.uuid4())
+    block = {
+        "type": "blockContainer",
+        "attrs": {"id": block_id},
+        "content": [
+            {
+                "type": "image" if image else "file",
+                "attrs": {
+                    "url": f"/api/v1/attachments/{row.attachment_id}/content",
+                    "name": row.name if row.level_rank <= found.page.level_rank else "",
+                    "showPreview": image,
+                },
+            }
+        ],
+    }
+
+    def append(doc: Any) -> bool:
+        document.append_content(doc, page_content([block]))
+        return True
+
+    try:
+        version = await rooms.write(found.page.id, append, editor_id=found.access.user_id)
+    except DocumentTooLarge as exc:
+        raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc
+    except PageGone as exc:
+        raise ApiError(404, "page.not_found", "Page not found") from exc
+    return FileInsertOut(page_id=found.page.id, block_id=block_id, version=version)
