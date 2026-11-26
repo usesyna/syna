@@ -799,6 +799,7 @@ async def list_projects(call: Call, args: ListProjects) -> Outcome:
             f"{_with_icon(project.icon, project.name)} id={project.id} "
             f"role={project.role}{' (can write)' if can_write else ''}; default level "
             f"{names.level_name(project.workspace_id, project.default_level_rank)}"
+            + ("; new facts wait for review" if project.fact_review_mode == "queue" else "")
         )
     return Outcome({"projects": out}, _lines("Projects:", lines, "No project is reachable."))
 

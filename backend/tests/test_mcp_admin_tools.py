@@ -280,6 +280,9 @@ async def test_the_inbox_lists_the_facts_that_wait_with_their_sources(
         one_project = await ok(client, "list_review_items", project_id=queue)
         elsewhere = await ok(client, "list_review_items", project_id=world.general)
         in_workspace = await ok(client, "list_review_items", workspace_id=world.acme)
+        projects = await ok(client, "list_projects", workspace_id=world.acme)
+    [line] = [line for line in projects.text.splitlines() if f"id={queue}" in line]
+    assert line.endswith("; new facts wait for review")
     items = listed.data["items"]
     assert [item["title"] for item in items] == ["Valves leak", "Pumps need seals"]
     assert listed.data["next_cursor"] is None
