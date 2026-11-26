@@ -18,7 +18,7 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.storage.backend import CHUNK_SIZE, get_storage
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project
 
@@ -84,6 +84,7 @@ async def _store(
     level_rank: int | None,
     file_name: str | None,
     content_type: str | None,
+    purpose: AttachmentPurpose,
     limit_bytes: int | None = None,
 ) -> Attachment:
     """Stream an upload into the blob store, within the size limit, and add its row."""
@@ -111,6 +112,7 @@ async def _store(
         size_bytes=size,
         sha256=digest.hexdigest(),
         storage_key=storage_key,
+        purpose=purpose,
         created_by_id=user_id,
     )
     session.add(attachment)
@@ -126,9 +128,13 @@ async def create_attachment(
     file_name: str | None,
     content_type: str | None,
     level_rank: int | None,
+    purpose: AttachmentPurpose,
     limit_bytes: int | None = None,
 ) -> Attachment:
-    """Store an upload. ``limit_bytes`` replaces the upload limit for larger files (imports)."""
+    """Store an upload. ``limit_bytes`` replaces the upload limit for larger files (imports).
+
+    ``purpose`` says what the file is for: the files of a project list only some.
+    """
     project = await session.get_one(Project, access.project_id)
     level = project.default_level_rank if level_rank is None else level_rank
     permissions.ensure_can_assign_level(access, level)
@@ -142,6 +148,7 @@ async def create_attachment(
         level_rank=level,
         file_name=file_name,
         content_type=content_type,
+        purpose=purpose,
         limit_bytes=limit_bytes,
     )
     await events.emit(
@@ -184,6 +191,7 @@ async def create_owned_attachment(
         level_rank=None,
         file_name=file_name,
         content_type=content_type,
+        purpose=AttachmentPurpose.OWNED,
     )
 
 

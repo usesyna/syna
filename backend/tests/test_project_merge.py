@@ -28,7 +28,7 @@ from syna.pages import dependencies, realtime
 from syna.pages.models import ContentDependency, Page, PageRevision, PageRevisionKind
 from syna.realtime.models import RealtimeEvent
 from syna.sites.models import PublicSite, site_slug_reservations
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import project_transfer, trash
@@ -395,6 +395,7 @@ async def test_preview_includes_trashed_content(world: World, db: AsyncSession, 
             size_bytes=0,
             sha256="0" * 64,
             storage_key="notes",
+            purpose=AttachmentPurpose.PAGE,
         )
         db.add(content)
     else:

@@ -15,6 +15,7 @@ from syna.pages import service as pages
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service
 from syna.storage.download import INLINE_TYPES, content_response
+from syna.storage.models import AttachmentPurpose
 
 __all__ = ["INLINE_TYPES", "router"]
 
@@ -81,6 +82,7 @@ async def upload_attachment(
         file_name=file.filename,
         content_type=file.content_type,
         level_rank=level_rank,
+        purpose=AttachmentPurpose.PAGE,
     )
     await session.commit()
     return AttachmentOut.model_validate(attachment)

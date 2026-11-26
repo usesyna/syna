@@ -5,6 +5,7 @@ message of a conversation). No query through the access scope returns it: the
 owning domain authorizes every read.
 """
 
+import enum
 import uuid
 from datetime import datetime
 
@@ -21,7 +22,34 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base, ChangeStamp
+from syna.db import Base, ChangeStamp, string_enum
+
+
+class AttachmentPurpose(enum.StrEnum):
+    """What an attachment is for, chosen by whoever stores it."""
+
+    # The original of a file in memory (``syna.files``).
+    MEMORY_FILE = "memory_file"
+    # A file added to a page from the editor.
+    PAGE = "page"
+    # A file of an imported archive, shown in the page it was imported into.
+    IMPORT_ASSET = "import_asset"
+    COVER = "cover"
+    WHITEBOARD = "whiteboard"
+    IMPORT_ARCHIVE = "import_archive"
+    # A file of an object of another domain, without a project.
+    OWNED = "owned"
+
+
+# The attachments the files of a project are made of: files in memory and files in pages.
+LISTED_PURPOSES = (
+    AttachmentPurpose.MEMORY_FILE,
+    AttachmentPurpose.PAGE,
+    AttachmentPurpose.IMPORT_ASSET,
+)
+# The ones that are not a memory item: trashed and restored as attachments.
+PAGE_FILE_PURPOSES = (AttachmentPurpose.PAGE, AttachmentPurpose.IMPORT_ASSET)
+_LISTED = ", ".join(f"'{purpose}'" for purpose in LISTED_PURPOSES)
 
 
 class Attachment(ChangeStamp, Base):
@@ -44,6 +72,14 @@ class Attachment(ChangeStamp, Base):
         ),
         Index(None, "project_id", "created_at"),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
+        Index(None, "project_id", "purpose", "created_at"),
+        # Twins: the same content in the files of a project.
+        Index(
+            None,
+            "project_id",
+            "sha256",
+            postgresql_where=text(f"trashed_at IS NULL AND purpose IN ({_LISTED})"),
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column()
@@ -56,6 +92,7 @@ class Attachment(ChangeStamp, Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64))
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)
+    purpose: Mapped[AttachmentPurpose] = mapped_column(string_enum(AttachmentPurpose, "purpose"))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

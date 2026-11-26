@@ -35,7 +35,7 @@ from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 from syna.whiteboards import document, preview
 from syna.whiteboards.models import (
     MirrorState,
@@ -1130,6 +1130,7 @@ async def copy_image(
         file_name=source.file_name,
         content_type=source.content_type,
         level_rank=board.level_rank,
+        purpose=AttachmentPurpose.WHITEBOARD,
     )
     await add_image(session, found, attachment)
     return attachment

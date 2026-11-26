@@ -43,7 +43,7 @@ from syna.pages.service import PageAccess
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.service import visible_whiteboards
 from syna.workspaces.models import Role
@@ -110,6 +110,7 @@ async def _copy_cover(
         file_name=original.file_name,
         content_type=original.content_type,
         level_rank=copy.level_rank,
+        purpose=AttachmentPurpose.COVER,
     )
     copy.cover_attachment_id = attachment.id
 

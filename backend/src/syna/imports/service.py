@@ -34,7 +34,7 @@ from syna.pages.models import Page, PageKind
 from syna.permissions import ProjectAccess, Role
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 from syna.workspaces.models import Project
 from syna.workspaces.service import ensure_level_exists
 
@@ -194,6 +194,7 @@ async def create_import(
         file_name=name,
         content_type="application/zip",
         level_rank=level,
+        purpose=AttachmentPurpose.IMPORT_ARCHIVE,
         limit_bytes=limit,
     )
     row = Import(
@@ -615,6 +616,7 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
                     file_name=name,
                     content_type=content_type,
                     level_rank=row.level_rank,
+                    purpose=AttachmentPurpose.IMPORT_ASSET,
                 )
                 written.append(attachment.storage_key)
                 session.add(

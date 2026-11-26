@@ -25,7 +25,7 @@ from syna.permissions import Principal, Role
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.download import INLINE_TYPES
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 
 MAX_FILES_PER_UPLOAD = 20
 # A queued extraction that has not finished after this long is queued again.
@@ -107,6 +107,7 @@ async def upload_files(
             file_name=name,
             content_type=content_type,
             level_rank=item.level_rank,
+            purpose=AttachmentPurpose.MEMORY_FILE,
         )
         file = MemoryFile(
             item_id=item.id,

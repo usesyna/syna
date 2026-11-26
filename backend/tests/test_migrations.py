@@ -633,3 +633,46 @@ async def test_forms_migration_refuses_to_drop_feature_data(
     with pytest.raises(DBAPIError, match=f"Cannot downgrade database forms while {retained}"):
         await run_migration(FORMS_REVISION, downgrade=True)
     assert await db.scalar(text("SELECT to_regclass('database_forms')")) == "database_forms"
+
+
+ATTACHMENT_PURPOSE = "8e4dbf105a43"
+
+
+async def test_attachment_purpose_backfill_follows_what_points_at_each_attachment(
+    world: World, db: AsyncSession, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.config import get_settings
+
+    from .documents import PNG
+
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    client = world.editor.client
+    memory_file = await client.post(
+        f"/projects/{world.general}/files", files=[("files", ("notes.txt", b"notes", "text/plain"))]
+    )
+    assert memory_file.status_code == 201, memory_file.text
+    in_page = await client.post(
+        f"/projects/{world.general}/attachments", files={"file": ("a.txt", b"a", "text/plain")}
+    )
+    assert in_page.status_code == 201, in_page.text
+    doc = await page(world.editor, world.general, "Covered")
+    cover = await client.post(
+        f"/pages/{doc['id']}/cover", files={"file": ("cover.png", PNG, "image/png")}
+    )
+    assert cover.status_code == 200, cover.text
+    board = await create_whiteboard(world.editor, world.general, "Sketch")
+    image = await client.post(
+        f"/whiteboards/{board['id']}/images", files={"file": ("logo.png", PNG, "image/png")}
+    )
+    assert image.status_code == 201, image.text
+
+    await run_migration(ATTACHMENT_PURPOSE, downgrade=True)
+    await run_migration(ATTACHMENT_PURPOSE)
+
+    rows = await db.execute(text("SELECT id::text, purpose FROM attachments"))
+    purposes = {row.id: row.purpose for row in rows}
+    assert purposes[memory_file.json()[0]["attachment_id"]] == "memory_file"
+    assert purposes[in_page.json()["id"]] == "page"
+    assert sorted(purposes.values()) == ["cover", "memory_file", "page", "whiteboard"]
+    with pytest.raises(DBAPIError, match="ck_attachments_purpose"):
+        await db.execute(text("UPDATE attachments SET purpose = 'unknown'"))

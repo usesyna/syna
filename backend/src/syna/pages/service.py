@@ -86,7 +86,7 @@ from syna.pages.schemas import (
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
 from syna.storage.download import INLINE_TYPES
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import ContentMoveChange
@@ -994,6 +994,7 @@ async def set_cover_image(
         file_name=file_name,
         content_type=kind,
         level_rank=level_rank,
+        purpose=AttachmentPurpose.COVER,
     )
     before = _cover_kind(page)
     await _drop_cover_image(session, page)

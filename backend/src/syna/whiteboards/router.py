@@ -21,7 +21,7 @@ from syna.pages.move_history import MoveHistory
 from syna.pages.schemas import PageBacklink
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 from syna.storage.router import _reject_oversized_body
 from syna.whiteboards import cards, document, preview, realtime, service
 from syna.whiteboards.models import Whiteboard
@@ -431,6 +431,7 @@ async def upload_whiteboard_image(
         file_name=file.filename,
         content_type=content_type,
         level_rank=found.whiteboard.level_rank,
+        purpose=AttachmentPurpose.WHITEBOARD,
     )
     await service.add_image(session, found, attachment)
     await session.commit()

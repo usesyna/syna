@@ -14,7 +14,7 @@ from syna.config import get_settings
 from syna.storage import service, tasks
 from syna.storage.backend import BlobNotFound, LocalStorage
 from syna.storage.download import content_response
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 
 from .conftest import Actor, Api, World
 
@@ -170,6 +170,7 @@ async def test_attachment_owned_by_another_domain_is_out_of_reach_of_the_access_
     await db.commit()
 
     assert (owned.project_id, owned.level_rank, owned.size_bytes) == (None, None, 18)
+    assert owned.purpose is AttachmentPurpose.OWNED
     assert len(_files(storage_dir)) == 1
     # Not even its uploader or the owner of the workspace reaches it as project content.
     for actor in (world.editor, world.owner, world.admin):
@@ -284,6 +285,12 @@ async def test_a_blob_that_cannot_be_deleted_keeps_its_row_for_the_next_run(
     await tasks.purge_trash.func()
     assert (await db.scalars(select(Attachment))).all() == []
     assert _files(storage_dir) == []
+
+
+async def test_a_file_added_from_the_editor_is_a_page_file(world: World, db: AsyncSession) -> None:
+    attachment = (await upload(world.editor, world.general)).json()
+    stored = await db.get_one(Attachment, uuid.UUID(attachment["id"]))
+    assert stored.purpose is AttachmentPurpose.PAGE
 
 
 async def test_uploads_are_audited_without_their_name(api: Api, world: World) -> None:
