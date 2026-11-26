@@ -836,3 +836,18 @@ async def test_a_text_client_reads_a_page_found_by_search_with_the_page_id_of_it
     [line] = [line for line in item.text.splitlines() if line.startswith("Pump seals guide [")]
     assert line.endswith(f"syna://memory/{item_id} page_id={page_id}")
     assert "Replace the pump seals every spring." in read.text
+
+
+async def test_a_text_client_inserts_a_file_after_the_one_it_uploaded(
+    api: Api, world: World
+) -> None:
+    upload = {"content_base64": "UHVtcCBtYWludGVuYW5jZS4=", "filename": "pump-notes.txt"}
+    async with connect(await token(api, world.editor), structured=False) as client:
+        created = await ok(client, "create_page", project_id=world.general, title="Pumps")
+        page_id = re.search(r"syna://page/(\S+)", created.text)[1]
+        first = await ok(client, "upload_file", page_id=page_id, **upload)
+        block = re.search(r"block_id=(\S+) \(attachment_id=(\S+), memory_item_id=", first.text)
+        assert block is not None, first.text
+        second = await ok(client, "upload_file", page_id=page_id, after_block_id=block[1], **upload)
+    assert "block_id=" in second.text
+    assert f"/api/v1/attachments/{block[2]}/content" in first.text

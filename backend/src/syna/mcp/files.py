@@ -243,7 +243,9 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
                     "block_id": block_id,
                     "url": url,
                 },
-                "Uploaded the file to the page and queued text extraction for project memory.",
+                f"Uploaded the file to the page in block_id={block_id} (attachment_id="
+                f"{attachment.id}, memory_item_id={stored.item.id}, url {url}) and queued text "
+                "extraction for project memory.",
             )
 
         await _room_write(
