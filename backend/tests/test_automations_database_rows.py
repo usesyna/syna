@@ -129,6 +129,12 @@ async def test_transition_preview_write_audit_and_undo(world, api):
     async with connect(await token(api, world.editor, read_only=True)) as client:
         listed = await ok(client, "list_automations", database_id=database["id"])
         assert [item["id"] for item in listed.data["automations"]] == [rule["id"]]
+    async with connect(await token(api, world.editor, read_only=True), structured=False) as client:
+        text = (await ok(client, "list_automations", database_id=database["id"])).text
+    [line] = [line for line in text.splitlines() if line.startswith("- ")]
+    assert line.startswith(f"- {rule['name']} [")
+    assert f"id={rule['id']} " in line
+    assert line.endswith(f"database_id={database['id']}")
 
 
 @pytest.mark.parametrize("undo_automation", [False, True])

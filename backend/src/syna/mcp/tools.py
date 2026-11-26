@@ -2577,4 +2577,13 @@ async def list_automations(call: Call, args: ListAutomations) -> Outcome:
                     "state": rule.state,
                 }
             )
-    return Outcome({"automations": listed}, f"{len(listed)} automation rules.")
+    lines = [
+        f"- {rule['name']} [{rule['trigger']} -> {rule['action']}, {rule['state']}] "
+        f"id={rule['id']} project_id={rule['project_id']}"
+        + (f" database_id={rule['database_id']}" if rule["database_id"] else "")
+        for rule in listed
+    ]
+    return Outcome(
+        {"automations": listed},
+        _lines("Automation rules:", lines, "No automation rule you can read here."),
+    )
