@@ -965,13 +965,18 @@ class ReadTarget(Arguments):
         ge=0,
         description="With id: where to continue a cut text (the next_offset it returned).",
     )
+    fingerprint: str | None = Field(
+        default=None,
+        max_length=64,
+        description="With offset: the fp of the part before; a changed text restarts at 0.",
+    )
 
     @model_validator(mode="after")
     def _one_of_id_and_ids(self) -> "ReadTarget":
         if (self.id is None) == (self.ids is None):
             raise ValueError("Give either id or ids")
-        if self.ids is not None and self.offset:
-            raise ValueError("offset goes with id, not with ids")
+        if self.ids is not None and (self.offset or self.fingerprint):
+            raise ValueError("offset and fingerprint go with id, not with ids")
         return self
 
 
@@ -987,6 +992,7 @@ def _capped(
     offset: int = 0,
     note: str = "",
     target: uuid.UUID | None = None,
+    previous: str | None = None,
 ) -> Outcome:
     """The text of ``outcome`` from ``offset``, cut after ``max_chars`` characters. Only the
     text is cut: the data stays complete and says whether the text was and where it goes on.
@@ -994,24 +1000,26 @@ def _capped(
 
     Each part carries a fingerprint of the whole text: the text is rendered again for every
     part (a parent renamed changes its path), so a part whose fingerprint differs from the
-    previous one's does not continue it."""
+    previous one's does not continue it. A continuation whose ``previous`` fingerprint
+    differs, or whose offset is past a text grown shorter, starts again at 0 and says so."""
     text = outcome.text
     total = len(text)
-    if offset and offset >= total:
-        raise ToolError(
-            "request.invalid", f"offset is past the end: the text has {total} characters"
-        )
+    fingerprint = hashlib.sha256(text.encode()).hexdigest()[:8]
+    restarted = bool(offset) and (offset >= total or previous not in (None, fingerprint))
+    if restarted:
+        offset = 0
     end = total if max_chars is None else min(offset + max_chars, total)
-    if offset == 0 and end == total:
+    if offset == 0 and end == total and not restarted:
         return outcome
     cut = end < total
-    fingerprint = hashlib.sha256(text.encode()).hexdigest()[:8]
     shown = text[offset:end]
+    if restarted:
+        shown = f"(the text changed: restarted at offset 0, fp={fingerprint})\n\n{shown}"
     if cut:
         shown += (
             f"\n\n(truncated: chars {offset}-{end} of {total}, fp={fingerprint}; call again with "
             + (f"id={target} " if target is not None else "")
-            + f"offset={end}, and from offset 0 if fp changes)"
+            + f"offset={end} fingerprint={fingerprint})"
         )
         shown += f" {note}" if note else ""
     else:
@@ -1022,6 +1030,7 @@ def _capped(
         "total_chars": total,
         "next_offset": end if cut else None,
         "fingerprint": fingerprint,
+        **({"restarted": True} if restarted else {}),
     }
     return Outcome(data, shown)
 
@@ -1097,7 +1106,12 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     if args.ids is not None:
         return await _read_each(call, args.ids, read_memory_item, "items", _max_chars(call, args))
     assert args.id is not None
-    return _capped(await read_memory_item(call, args.id), _max_chars(call, args), args.offset)
+    return _capped(
+        await read_memory_item(call, args.id),
+        _max_chars(call, args),
+        args.offset,
+        previous=args.fingerprint,
+    )
 
 
 async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
@@ -1411,7 +1425,13 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             call, args.ids, read_page, "pages", _max_chars(call, args), _WHOLE_PAGE, readable
         )
     assert args.id is not None
-    return _capped(await read_page(call, args.id), _max_chars(call, args), args.offset, _WHOLE_PAGE)
+    return _capped(
+        await read_page(call, args.id),
+        _max_chars(call, args),
+        args.offset,
+        _WHOLE_PAGE,
+        previous=args.fingerprint,
+    )
 
 
 async def read_page(call: Call, page_id: uuid.UUID) -> Outcome:

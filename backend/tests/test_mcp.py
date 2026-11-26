@@ -793,7 +793,7 @@ async def test_a_long_memory_item_is_cut_in_the_text_only(
         assert first.data["next_offset"] == 500
         assert first.data["item"]["body"] == body
         assert f"(truncated: chars 0-500 of {first.data['total_chars']}, fp=" in (first.text)
-        assert "offset=500, and from offset 0 if fp changes)" in first.text
+        assert f"offset=500 fingerprint={first.data['fingerprint']})" in first.text
         pieces, offset = [], 0
         while offset is not None:
             part = await ok(
@@ -813,8 +813,12 @@ async def test_a_long_memory_item_is_cut_in_the_text_only(
     assert batch.data["items"][0]["truncated"] is True
     assert batch.data["items"][0]["item"]["body"] == body
     assert "truncated: chars 0-500" in batch.text
-    for refused in (late, both, small):
+    for refused in (both, small):
         assert refused.error["code"] == "request.invalid"
+    # Past the end of a text grown shorter: it starts again, and says so.
+    assert late.data["restarted"] is True
+    assert late.data["next_offset"] is None
+    assert "(the text changed: restarted at offset 0, fp=" in late.text
 
 
 async def test_everything_stored_is_labelled_untrusted(

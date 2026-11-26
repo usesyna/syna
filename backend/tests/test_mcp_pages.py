@@ -767,13 +767,13 @@ async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> No
     assert first.data["truncated"] is True
     assert first.data["next_offset"] == 500
     assert "(truncated: chars 0-500 of " in first.text
-    assert "call again with offset=500, and from offset 0 if fp changes)" in first.text
+    assert f"call again with offset=500 fingerprint={first.data['fingerprint']})" in first.text
     assert "Read the whole page before you replace it" in first.text
     assert second.data["next_offset"] == 1000
     assert "(truncated: chars 500-1000 of " in second.text
     assert batch.data["pages"][0]["truncated"] is True
     # One page among several is continued on its own.
-    assert f"call again with id={page_id} offset=500," in batch.text
+    assert f"call again with id={page_id} offset=500 fingerprint=" in batch.text
     assert batch.data["pages"][0]["page"]["version"] == first.data["page"]["version"]
     # Ten thousand characters is the default.
     assert default.data["next_offset"] == 10_000
@@ -807,13 +807,26 @@ async def test_a_part_of_a_long_page_tells_when_the_text_changed_since_the_previ
         )
         assert renaming.status_code == 200, renaming.text
         renamed = await ok(client, "get_page", id=page_id, max_chars=500, offset=1000)
-
-    def fingerprint(result) -> str:
-        return re.search(r"fp=([0-9a-f]{8})", result.text)[1]
+        continued = await ok(
+            client,
+            "get_page",
+            id=page_id,
+            max_chars=500,
+            offset=1000,
+            fingerprint=fingerprint(same),
+        )
 
     assert fingerprint(first) == fingerprint(same)
     # The path of the page is longer: the text moved, and the fingerprint says so.
     assert fingerprint(renamed) != fingerprint(first)
+    # Given the fingerprint of the part before, the next one starts the new text again.
+    assert "(the text changed: restarted at offset 0, fp=" in continued.text
+    assert "(truncated: chars 0-500 of " in continued.text
+    assert "Plans for the year" in continued.text
+
+
+def fingerprint(result) -> str:
+    return re.search(r"fp=([0-9a-f]{8})", result.text)[1]
 
 
 async def test_a_text_client_reads_a_page_found_by_search_with_the_page_id_of_its_hit(
