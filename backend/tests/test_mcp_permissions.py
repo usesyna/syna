@@ -337,6 +337,7 @@ INTERNAL_TOOLS = {
     # Syna's own whiteboards.
     "list_whiteboards",
     "get_whiteboard",
+    "list_files",
     "create_whiteboard",
     "rename_whiteboard",
     "set_whiteboard_icon",

@@ -1,0 +1,85 @@
+"""The files of a project through the MCP server: list them, trash and restore several."""
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .conftest import Actor, Api, World
+from .mcp_support import call, connect, ok
+from .test_project_files import paste, shows, storage_dir, upload  # noqa: F401
+from .test_whiteboards_embedding import paragraph, store
+from .test_whiteboards_nesting import page
+
+
+async def token(api: Api, actor: Actor, **fields) -> str:
+    _, created = await api.token(actor, **fields)
+    return created["token"]
+
+
+def line_of(text: str, name: str) -> str:
+    [line] = [line for line in text.splitlines() if line.startswith(f"- {name} [")]
+    return line
+
+
+async def test_list_files_answers_one_line_per_file_in_text(api: Api, world: World) -> None:
+    pixels = b"\x89PNG\r\n\x1a\nsame pixels"
+    pasted = await paste(world.editor, world.general, "shot.png", pixels, "image/png")
+    [copy] = await upload(world.editor.client, world.general, ("shot copy.png", pixels))
+    await upload(world.editor.client, world.general, ("notes.txt", b"notes"))
+    agent, _ = await api.token(world.editor)
+    await upload(agent, world.general, ("report.pdf", b"%PDF-1.4 report"))
+    host = await page(world.editor, world.general, "Release notes", level_rank=10)
+    await store(host["id"], paragraph("Screens"), shows(pasted["id"], "image"))
+
+    async with connect(await token(api, world.editor), structured=False) as client:
+        everything = await ok(client, "list_files", project_id=world.general)
+        assert everything.data == {}
+        text = everything.text
+        assert f"- shot.png [image, 19 B] {pasted['id']} · Editor · " in line_of(text, "shot.png")
+        assert line_of(text, "shot.png").endswith("· in 1 page")
+        assert line_of(text, "shot copy.png").endswith(f"· copy of {pasted['id']}")
+        assert copy["item"]["id"] in line_of(text, "shot copy.png")
+        assert line_of(text, "notes.txt").endswith("· in no page")
+        assert " · agent of Editor · " in line_of(text, "report.pdf")
+        assert "(More:" not in text
+
+        unused = await ok(client, "list_files", project_id=world.general, filter="unused")
+        assert "notes.txt" in unused.text
+        assert "shot.png" not in unused.text
+        pdfs = await ok(client, "list_files", project_id=world.general, type="pdf")
+        assert "report.pdf" in pdfs.text
+        assert "notes.txt" not in pdfs.text
+        agents = await ok(client, "list_files", project_id=world.general, agent=True)
+        assert "report.pdf" in agents.text
+        assert "notes.txt" not in agents.text
+        mine = await ok(
+            client, "list_files", project_id=world.general, uploader_id=str(world.editor.id)
+        )
+        assert "notes.txt" in mine.text
+        assert "report.pdf" not in mine.text
+        named = await ok(client, "list_files", project_id=world.general, query="COPY")
+        assert "shot copy.png" in named.text
+        assert "shot.png [" not in named.text
+
+        first = await ok(client, "list_files", project_id=world.general, limit=1)
+        cursor = first.text.rsplit("cursor=", 1)[1].split(".)")[0]
+        second = await ok(client, "list_files", project_id=world.general, limit=1, cursor=cursor)
+        assert line_of(first.text, "report.pdf")
+        assert "report.pdf" not in second.text
+        empty = await ok(client, "list_files", project_id=world.general, type="sheet")
+        assert "No file here that you can read." in empty.text
+
+
+async def test_list_files_leaves_out_what_the_token_cannot_read(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await upload(world.editor.client, world.general, ("plan.txt", b"the plan"))
+    await upload(world.admin.client, world.general, ("vault.txt", b"vault"), level_rank="20")
+    async with connect(await token(api, world.editor), structured=False) as client:
+        seen = await ok(client, "list_files", project_id=world.general)
+        assert "plan.txt" in seen.text
+        assert "vault" not in seen.text
+        # The trash is for editors only, and a project out of reach is not found.
+        async with connect(await token(api, world.viewer), structured=False) as reader:
+            refused = await call(reader, "list_files", project_id=world.general, trashed=True)
+            assert refused.error["code"] == "permission.role_required"
+            hidden = await call(reader, "list_files", project_id=world.secret)
+            assert hidden.error["code"] == "project.not_found"

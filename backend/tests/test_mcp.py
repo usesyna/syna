@@ -114,6 +114,7 @@ READ_TOOLS = {
     "calculate_database",
     "list_whiteboards",
     "get_whiteboard",
+    "list_files",
     "get_html_page",
     "list_review_items",
     "list_sources",
@@ -637,6 +638,7 @@ async def test_no_tool_reaches_a_privilege_path(
             "delete_view": {"database_id": database_id, "view_id": view_id},
             "import_csv": {"database_id": database_id, "csv": "Name\nPump C\n", "dry_run": False},
             "list_whiteboards": {"project_id": world.general},
+            "list_files": {"project_id": world.general},
             "get_whiteboard": {"whiteboard_id": board_id},
             "get_html_page": {"id": html_id},
             "create_html_page": {

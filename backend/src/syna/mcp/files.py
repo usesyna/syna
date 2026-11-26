@@ -24,7 +24,10 @@ from starlette.datastructures import Headers
 from syna import net, permissions
 from syna.config import get_settings
 from syna.errors import ApiError
+from syna.files import library
 from syna.files import service as files
+from syna.files.library import FileFilters, FileLens, FileState
+from syna.files.schemas import FileOrigin, ProjectFileOut, TypeGroup
 from syna.mcp.tools import (
     Arguments,
     Call,
@@ -33,6 +36,7 @@ from syna.mcp.tools import (
     Outcome,
     ToolError,
     _agent_label,
+    _lines,
     _room_write,
     revision_agent,
     tool,
@@ -354,4 +358,114 @@ async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
         {"upload_url": url, "method": "PUT", "expires_in_seconds": LINK_SECONDS},
         "Send the file with: curl -sS -X PUT --data-binary @<path> '" + url + "'. "
         "The link works once, for 15 minutes.",
+    )
+
+
+class ListFiles(Arguments):
+    project_id: Id
+    filter: FileLens | None = Field(
+        default=None,
+        description="used, unused, copies (unused duplicates), duplicates, old or large.",
+    )
+    type: TypeGroup | None = None
+    origin: FileOrigin | None = Field(
+        default=None, description="upload (in memory), page (added to a page) or import."
+    )
+    uploader_id: Id | None = Field(default=None, description="A person (ids: list_members).")
+    agent: bool | None = Field(default=None, description="Only agents' files, or only people's.")
+    query: str | None = Field(default=None, min_length=1, max_length=255, description="In names.")
+    trashed: bool = Field(default=False, description="List the trash instead (editor role).")
+    cursor: str | None = Field(
+        default=None, min_length=1, max_length=2000, description="next_cursor of the previous call."
+    )
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+def _size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB"):
+        if value < 1024 or unit == "MB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    raise AssertionError
+
+
+def _file_line(entry: ProjectFileOut) -> str:
+    uploader = entry.uploader
+    who = uploader.name or "unknown"
+    if uploader.kind == "agent":
+        owner = f"agent of {uploader.owner_name}" if uploader.owner_name else "agent"
+        who = f"{uploader.client_name} ({owner})" if uploader.client_name else owner
+    if entry.trash_with_page:
+        usage = "with its page (imported)"
+    elif entry.copy_of:
+        usage = f"copy of {entry.copy_of.id}"
+    elif entry.used_in.count:
+        usage = f"in {entry.used_in.count} page" + ("s" if entry.used_in.count > 1 else "")
+    else:
+        usage = "in no page"
+    parts = [who, f"{entry.created_at:%Y-%m-%d}", usage]
+    if entry.trashed_at:
+        parts.append(
+            f"trashed {entry.trashed_at:%Y-%m-%d}, deleted for good {entry.purge_at:%Y-%m-%d}"
+        )
+    return (
+        f"- {entry.name} [{entry.type_group}, {_size(entry.size_bytes)}] {entry.id} · "
+        + " · ".join(parts)
+    )
+
+
+@tool(
+    "list_files",
+    ListFiles,
+    target="project",
+    description=(
+        "List the files of a project that you can read, newest first, as the Files tab does: "
+        "filter by usage, type, origin, uploader or name; with trashed, the trash (editors). "
+        "The ids work with trash_files, restore_files and get_memory_item."
+    ),
+)
+async def list_files(call: Call, args: ListFiles) -> Outcome:
+    minimum = Role.EDITOR if args.trashed else Role.VIEWER
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, minimum
+    )
+    page = await library.list_files(
+        call.session,
+        call.principal,
+        access.project_id,
+        state=FileState.TRASH if args.trashed else FileState.LIVE,
+        filters=FileFilters(
+            query=args.query,
+            lens=args.filter,
+            types=[args.type] if args.type else (),
+            origins=[args.origin] if args.origin else (),
+            uploader=f"u:{args.uploader_id}" if args.uploader_id else None,
+            agent=args.agent,
+        ),
+        cursor=args.cursor,
+        limit=args.limit,
+    )
+    lines = [_file_line(entry) for entry in page.files]
+    if page.next_cursor:
+        lines.append(f"(More: call again with cursor={page.next_cursor}.)")
+    out = [
+        {
+            "id": entry.id,
+            "name": entry.name,
+            "kind": entry.kind,
+            "origin": entry.origin,
+            "type": entry.type_group,
+            "size_bytes": entry.size_bytes,
+            "created_at": entry.created_at,
+            "pages": entry.used_in.count,
+            "copy_of": entry.copy_of.id if entry.copy_of else None,
+            "imported": entry.trash_with_page,
+            "untrusted": True,
+        }
+        for entry in page.files
+    ]
+    return Outcome(
+        {"files": out, "project_id": access.project_id, "next_cursor": page.next_cursor},
+        _lines("Files:", lines, "No file here that you can read."),
     )
