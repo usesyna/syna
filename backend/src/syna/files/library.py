@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, permissions
 from syna.auth.models import User
+from syna.auth.principal import principal_of_session, principal_of_token, still_valid
 from syna.errors import ApiError
 from syna.feed_pagination import FeedCursor
 from syna.files.models import MemoryFile
@@ -1002,6 +1003,18 @@ async def restore_files(
 # --- Insert into a page -----------------------------------------------------
 
 
+async def _credential_holds(session: AsyncSession, principal: Principal) -> bool:
+    """Whether the caller's token or browser session still authenticates; its row stays
+    locked until the transaction ends, so a revocation either came first or waits."""
+    if principal.token_id is not None:
+        current = await principal_of_token(session, principal.token_id, lock=True)
+    elif principal.session_id is not None:
+        current = await principal_of_session(session, principal.session_id, lock=True)
+    else:
+        return await still_valid(session, principal)
+    return current is not None and await still_valid(session, principal)
+
+
 async def insert_into_page(
     session: AsyncSession,
     principal: Principal,
@@ -1015,37 +1028,68 @@ async def insert_into_page(
     otherwise) and is written through the page's room, so people who have the page open
     receive it as an ordinary edit. The name is left out when the file is more
     confidential than the page: its readers may not read it.
+
+    Everything is checked again under the room's lock, right before the change: the
+    caller's credential and grants, their right to edit the page and the file as they are
+    then, all locked until the change is committed. So a revocation, a move or a change
+    of level made while the write waited is seen.
     """
-    row = await _one(session, principal, project_id, file_id, FileState.LIVE)
+    await _one(session, principal, project_id, file_id, FileState.LIVE)
     found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     if found.page.project_id != project_id:
         raise ApiError(404, "page.not_found", "Page not found")
     if found.page.kind not in DOCUMENT_KINDS:
         raise ApiError(409, "page.not_a_document", "Files are inserted into doc pages only")
-    found = await pages.lock_for_content(session, found)
-    image = row.content_type in INLINE_TYPES
     block_id = str(uuid.uuid4())
-    block = {
-        "type": "blockContainer",
-        "attrs": {"id": block_id},
-        "content": [
+    blocks: list[dict[str, Any]] = []
+
+    async def authorize() -> None:
+        if not await _credential_holds(session, principal):
+            raise ApiError(401, "auth.required", "Not authenticated")
+        await permissions.lock_membership(session, principal, found.page.workspace_id)
+        fresh = await pages.lock_for_content(session, found)
+        if fresh.page.project_id != project_id:
+            raise ApiError(404, "page.not_found", "Page not found")
+        # A change of the file's level, project or trash also changes its attachment.
+        await session.execute(
+            select(Attachment.id)
+            .where(
+                or_(
+                    Attachment.id == file_id,
+                    Attachment.id.in_(
+                        select(MemoryFile.attachment_id).where(MemoryFile.item_id == file_id)
+                    ),
+                )
+            )
+            .with_for_update(read=True)
+        )
+        row = await _one(session, principal, project_id, file_id, FileState.LIVE)
+        image = row.content_type in INLINE_TYPES
+        blocks[:] = [
             {
-                "type": "image" if image else "file",
-                "attrs": {
-                    "url": f"/api/v1/attachments/{row.attachment_id}/content",
-                    "name": row.name if row.level_rank <= found.page.level_rank else "",
-                    "showPreview": image,
-                },
+                "type": "blockContainer",
+                "attrs": {"id": block_id},
+                "content": [
+                    {
+                        "type": "image" if image else "file",
+                        "attrs": {
+                            "url": f"/api/v1/attachments/{row.attachment_id}/content",
+                            "name": row.name if row.level_rank <= fresh.page.level_rank else "",
+                            "showPreview": image,
+                        },
+                    }
+                ],
             }
-        ],
-    }
+        ]
 
     def append(doc: Any) -> bool:
-        document.append_content(doc, page_content([block]))
+        document.append_content(doc, page_content(blocks))
         return True
 
     try:
-        version = await rooms.write(found.page.id, append, editor_id=found.access.user_id)
+        version = await rooms.write(
+            found.page.id, append, editor_id=found.access.user_id, authorize=authorize
+        )
     except DocumentTooLarge as exc:
         raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc
     except PageGone as exc:

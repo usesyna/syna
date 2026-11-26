@@ -15,7 +15,8 @@ from syna.errors import ApiError
 from syna.memory.models import MemoryItem
 from syna.pages import references
 from syna.pages import tasks as page_tasks
-from syna.pages.models import PageReference, ReferenceTarget
+from syna.pages.models import Page, PageReference, ReferenceTarget
+from syna.pages.realtime import rooms
 from syna.storage import service as storage
 from syna.storage.models import Attachment
 
@@ -756,3 +757,71 @@ async def test_an_editor_inserts_a_file_at_the_end_of_a_page(api: Api, world: Wo
         f"{url}/{uuid.uuid4()}/insert", json={"page_id": release["id"]}
     )
     assert (unknown.status_code, unknown.json()["code"]) == (404, "file.not_found")
+
+
+async def _insert_while_the_room_is_held(
+    actor: Actor, project_id: str, page_id: str, file_id: str, meanwhile
+):
+    """Insert a file while someone's edits hold the page's room, running ``meanwhile`` once
+    the insert waits for it."""
+    async with rooms.open(uuid.UUID(page_id)) as room, room.lock:
+        insert = asyncio.create_task(
+            actor.client.post(
+                f"/projects/{project_id}/files/{file_id}/insert", json={"page_id": page_id}
+            )
+        )
+        for _ in range(500):
+            if insert.done() or room.lock._waiters:
+                break
+            await asyncio.sleep(0.01)
+        assert not insert.done()
+        async with engine.begin() as other:
+            await meanwhile(other)
+    return await insert
+
+
+async def test_an_insert_waiting_for_the_room_is_checked_again_once_it_has_it(
+    world: World, db: AsyncSession
+) -> None:
+    release = await page(world.editor, world.general, "Release", level_rank=10)
+    await store(release["id"], paragraph("Intro"))
+    pasted = await paste(world.admin, world.general, "board-plan.png", b"b", "image/png")
+
+    async def raise_level(other) -> None:
+        await other.execute(
+            text("UPDATE attachments SET level_rank = 20 WHERE id = :id"), {"id": pasted["id"]}
+        )
+
+    # Raised above the page while the insert waited: the block leaves its name out.
+    raised = await _insert_while_the_room_is_held(
+        world.admin, world.general, release["id"], pasted["id"], raise_level
+    )
+    assert raised.status_code == 200, raised.text
+    content = (await world.admin.client.get(f"/pages/{release['id']}/content")).json()
+    last = content["content"]["content"][0]["content"][-1]["content"][0]
+    assert (last["type"], last["attrs"]["name"]) == ("image", "")
+    version = content["version"]
+
+    shot = await paste(world.editor, world.general, "shot.png", b"s", "image/png")
+
+    async def demote(other) -> None:
+        await other.execute(
+            text(
+                "UPDATE workspace_members SET role = 'viewer' "
+                "WHERE workspace_id = :workspace AND user_id = :user"
+            ),
+            {"workspace": world.acme, "user": world.editor.id},
+        )
+
+    # The editor became a viewer while the insert waited: nothing is written.
+    refused = await _insert_while_the_room_is_held(
+        world.editor, world.general, release["id"], shot["id"], demote
+    )
+    assert (refused.status_code, refused.json()["code"]) == (403, "permission.role_required")
+    await rooms.flush(uuid.UUID(release["id"]))
+    stored = await db.scalar(
+        select(Page.version)
+        .where(Page.id == uuid.UUID(release["id"]))
+        .execution_options(populate_existing=True)
+    )
+    assert stored == version
