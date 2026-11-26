@@ -124,6 +124,9 @@ function Picker({
           levelRank: node.level_rank,
         }))
   const loading = typed ? found.isFetching && !found.data : roots.isPending
+  // What is listed is not yet what was typed: the debounce, or the last search still on screen.
+  const settling =
+    query.trim() !== typed || (typed ? found.isPlaceholderData || !found.data : roots.isPending)
   const current = choices[Math.min(active, choices.length - 1)]
   const levelOf = (rank: number) => {
     const level = levels.find((item) => item.rank === rank)
@@ -170,6 +173,8 @@ function Picker({
       setActive((index) => Math.max(0, Math.min(choices.length - 1, index + step)))
     } else if (event.key === 'Enter') {
       event.preventDefault()
+      // Enter picks what the person sees for what they typed, never a page of an earlier list.
+      if (event.nativeEvent.isComposing || settling) return
       pick(current)
     }
   }

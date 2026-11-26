@@ -497,6 +497,34 @@ describe('the files ledger', () => {
     expect(asked?.searchParams.getAll('project_id')).toEqual(['p1'])
   })
 
+  it('inserts on Enter only once the pages found match what was typed', async () => {
+    stubApi()
+    showFiles('/w/acme/p/orders/files/fix-05-again')
+
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: fix-05.zip' })
+    fireEvent.click(within(look).getByRole('button', { name: /Insert into page/ }))
+    const picker = await screen.findByRole('dialog', { name: 'Insert «fix-05.zip» into a page' })
+    await within(picker).findByRole('option', { name: /QA release 2.4/ })
+    const field = within(picker).getByRole('combobox')
+    // Typed and sent at once: the root page still listed is not what was asked for.
+    fireEvent.change(field, { target: { value: 'Check' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    // Nor is anything picked while an input method is composing.
+    await within(picker).findByRole('option', { name: /Checkout redesign/ })
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
+    expect(posted).toEqual([])
+
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await vi.waitFor(() =>
+      expect(posted).toEqual([
+        {
+          path: '/api/v1/projects/p1/files/fix-05-again/insert',
+          body: { page_id: 'page-checkout' },
+        },
+      ]),
+    )
+  })
+
   it('leaves imported files to their page', async () => {
     stubApi()
     const imported = originals[0]!
