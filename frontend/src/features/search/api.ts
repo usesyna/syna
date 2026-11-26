@@ -74,6 +74,8 @@ export function suggestionPlace(
 export interface SuggestQuery {
   q: string
   workspaceId?: string
+  /** Only this project, before the limit applies. */
+  projectId?: string
   kinds?: MemoryKind[]
   limit?: number
 }
@@ -83,7 +85,7 @@ export interface SuggestQuery {
  * Every typeahead goes through here, so its source can change in one place.
  */
 export function suggest(
-  { q, workspaceId, kinds, limit = 8 }: SuggestQuery,
+  { q, workspaceId, projectId, kinds, limit = 8 }: SuggestQuery,
   signal?: AbortSignal,
 ): Promise<Suggestion[]> {
   return unwrap(
@@ -92,6 +94,7 @@ export function suggest(
         query: {
           q,
           workspace_id: workspaceId ? [workspaceId] : undefined,
+          project_id: projectId ? [projectId] : undefined,
           kind: kinds,
           limit,
         },

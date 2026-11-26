@@ -94,7 +94,14 @@ function Picker({
   const [active, setActive] = useState(0)
   const typed = useDebouncedValue(query.trim(), 120)
   const roots = usePageChildren(project.id, null)
-  const found = useSuggestions({ q: typed, workspaceId: workspace.id, kinds: ['page'], limit: 12 })
+  // Filtered on the project by the server: pages elsewhere never crowd out the ones here.
+  const found = useSuggestions({
+    q: typed,
+    workspaceId: workspace.id,
+    projectId: project.id,
+    kinds: ['page'],
+    limit: 12,
+  })
 
   // Before anything is typed: the pages at the top of the project, then what is found by title.
   const choices: Choice[] = typed

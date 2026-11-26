@@ -148,6 +148,23 @@ function stubApi({ empty = false } = {}) {
       }
       return Response.json({ ids: body.ids })
     }
+    if (url.pathname === '/api/v1/search/suggest') {
+      const q = url.searchParams.get('q') ?? ''
+      const items = [
+        { page_id: 'page-checkout', title: 'Checkout redesign' },
+        { page_id: qa.id, title: qa.title },
+      ]
+        .filter((item) => item.title.toLowerCase().startsWith(q.toLowerCase()))
+        .map((item) => ({
+          ...item,
+          item_id: `item-${item.page_id}`,
+          kind: 'page',
+          project_id: 'p1',
+          icon: null,
+          level_rank: 10,
+        }))
+      return Response.json({ items })
+    }
     if (url.pathname === '/api/v1/workspaces/w1/levels') {
       return Response.json([
         { rank: 0, name: 'Public', color: null },
@@ -464,6 +481,20 @@ describe('the files ledger', () => {
       }),
     )
     expect(await screen.findByText('Inserted into «QA release 2.4»')).toBeVisible()
+  })
+
+  it('looks for the page to insert into among the pages of the project only', async () => {
+    const requests = stubApi()
+    showFiles('/w/acme/p/orders/files/fix-05-again')
+
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: fix-05.zip' })
+    fireEvent.click(within(look).getByRole('button', { name: /Insert into page/ }))
+    const picker = await screen.findByRole('dialog', { name: 'Insert «fix-05.zip» into a page' })
+    fireEvent.change(within(picker).getByRole('combobox'), { target: { value: 'Check' } })
+
+    expect(await within(picker).findByRole('option', { name: /Checkout redesign/ })).toBeVisible()
+    const asked = requests.find((url) => url.pathname === '/api/v1/search/suggest')
+    expect(asked?.searchParams.getAll('project_id')).toEqual(['p1'])
   })
 
   it('leaves imported files to their page', async () => {
