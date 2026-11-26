@@ -164,8 +164,9 @@ class ToolSpec:
     feedback: bool = False
 
     def input_schema(self) -> Json:
-        """The JSON schema of the arguments, without the noise pydantic adds (titles, null
-        unions, null defaults). It is only advertised: calls are validated by the model."""
+        """The JSON schema of the arguments, without the noise pydantic adds (titles, the null
+        of optional properties, null defaults). It is only advertised: calls are validated by
+        the model."""
         return _slim_schema(self.arguments.model_json_schema())
 
 
@@ -177,7 +178,11 @@ _SCHEMA_DATA = {"default", "const", "enum", "examples", "required"}
 _NULL = {"type": "null"}
 
 
-def _slim_schema(node: Any) -> Any:
+def _slim_schema(node: Any, optional: bool = False) -> Any:
+    """``node`` without titles and null defaults. Null is dropped from the types of an
+    ``optional`` property only: one not required whose default is null, where leaving it out
+    means the same. Elsewhere (a required property, an item, a value of a map) null is a value
+    of its own."""
     if isinstance(node, list):
         return [_slim_schema(item) for item in node]
     if not isinstance(node, dict):
@@ -186,14 +191,26 @@ def _slim_schema(node: Any) -> Any:
     for key, value in node.items():
         if key == "title" or (key == "default" and value is None):
             continue
-        if key in _SCHEMA_MAPS and isinstance(value, dict):
+        if key == "properties" and isinstance(value, dict):
+            required = set(node.get("required") or ())
+            slim[key] = {
+                name: _slim_schema(
+                    schema,
+                    name not in required
+                    and isinstance(schema, dict)
+                    and "default" in schema
+                    and schema["default"] is None,
+                )
+                for name, schema in value.items()
+            }
+        elif key in _SCHEMA_MAPS and isinstance(value, dict):
             slim[key] = {name: _slim_schema(schema) for name, schema in value.items()}
         elif key in _SCHEMA_DATA:
             slim[key] = value
         else:
             slim[key] = _slim_schema(value)
     options = slim.get("anyOf")
-    if isinstance(options, list) and _NULL in options:
+    if optional and isinstance(options, list) and _NULL in options:
         rest = [option for option in options if option != _NULL]
         del slim["anyOf"]
         if len(rest) == 1 and isinstance(rest[0], dict):

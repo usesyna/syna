@@ -204,12 +204,18 @@ def _schema_noise(node, path: str = "") -> list[str]:
     return found
 
 
-async def test_tool_schemas_carry_no_titles_or_null_unions(api: Api, world: World) -> None:
+# Where null is a value of its own: a group without a value, a CSV column to skip.
+_MEANINGFUL_NULLS = {
+    "query_database.$defs.GroupKey.properties.key.anyOf[1]: null type",
+    "import_csv.properties.mapping.additionalProperties.anyOf[1]: null type",
+}
+
+
+async def test_tool_schemas_carry_no_titles_or_needless_null_unions(api: Api, world: World) -> None:
     async with connect(await token(api, world.editor, include_conversations=True)) as client:
         listed = (await client.list_tools()).tools
-    assert not [
-        f"{tool.name}{found}" for tool in listed for found in _schema_noise(tool.input_schema)
-    ]
+    noise = {f"{tool.name}{found}" for tool in listed for found in _schema_noise(tool.input_schema)}
+    assert noise == _MEANINGFUL_NULLS
     # A property called title is a field, not a schema title.
     create_page = next(tool for tool in listed if tool.name == "create_page")
     assert "title" in create_page.input_schema["properties"]
