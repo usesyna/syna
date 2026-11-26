@@ -233,7 +233,13 @@ async def read_resource(
         raise MCPError(RESOURCE_NOT_FOUND, "Resource not found")
     kind, target = address
     handler = tools.get_page if kind == "page" else tools.get_memory_item
-    arguments = tools.GetPage(id=target) if kind == "page" else tools.GetMemoryItem(id=target)
+    # A resource has no way to ask for the rest of a text: it carries as much as a read can.
+    longest = 100_000
+    arguments = (
+        tools.GetPage(id=target, max_chars=longest)
+        if kind == "page"
+        else tools.GetMemoryItem(id=target, max_chars=longest)
+    )
     async with SessionLocal() as session:
         call = tools.Call(session, principal, _client_name(ctx), f"read_resource:{kind}")
         try:

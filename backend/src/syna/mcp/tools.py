@@ -900,6 +900,7 @@ async def search(call: Call, args: Search) -> Outcome:
 
 
 MAX_READ_IDS = 10
+_WHOLE_PAGE = "Read the whole page before you replace it with update_page."
 _READ_SEPARATOR = "\n\n---\n\n"
 
 
@@ -913,12 +914,51 @@ class ReadTarget(Arguments):
         max_length=MAX_READ_IDS,
         description=f"Read these instead of id, up to {MAX_READ_IDS} in one call.",
     )
+    max_chars: int = Field(
+        default=10_000,
+        ge=500,
+        le=100_000,
+        description="The most characters of text returned for each; a longer one is cut.",
+    )
+    offset: int = Field(
+        default=0,
+        ge=0,
+        description="With id: where to continue a cut text (the next_offset it returned).",
+    )
 
     @model_validator(mode="after")
     def _one_of_id_and_ids(self) -> "ReadTarget":
         if (self.id is None) == (self.ids is None):
             raise ValueError("Give either id or ids")
+        if self.ids is not None and self.offset:
+            raise ValueError("offset goes with id, not with ids")
         return self
+
+
+def _capped(outcome: Outcome, max_chars: int, offset: int = 0, note: str = "") -> Outcome:
+    """The text of ``outcome`` from ``offset``, cut after ``max_chars`` characters. Only the
+    text is cut: the data stays complete and says whether the text was and where it goes on."""
+    text = outcome.text
+    total = len(text)
+    if offset and offset >= total:
+        raise ToolError(
+            "request.invalid", f"offset is past the end: the text has {total} characters"
+        )
+    end = min(offset + max_chars, total)
+    if offset == 0 and end == total:
+        return outcome
+    cut = end < total
+    shown = text[offset:end]
+    if cut:
+        shown += f"\n\n(truncated: chars {offset}-{end} of {total}; call again with offset={end})"
+        shown += f" {note}" if note else ""
+    data = {
+        **outcome.data,
+        "truncated": cut,
+        "total_chars": total,
+        "next_offset": end if cut else None,
+    }
+    return Outcome(data, shown)
 
 
 async def _read_each(
@@ -926,6 +966,8 @@ async def _read_each(
     ids: list[uuid.UUID],
     read: Callable[[Call, uuid.UUID], Awaitable[Outcome]],
     key: str,
+    max_chars: int,
+    note: str = "",
 ) -> Outcome:
     """Read several ids with ``read``. One that does not exist or cannot be read is reported
     in its place, in the same words whatever the cause."""
@@ -940,6 +982,7 @@ async def _read_each(
             found.append({"id": target, "found": False})
             texts.append(f"{target}: not found")
             continue
+        outcome = _capped(outcome, max_chars, note=note)
         found.append(outcome.data)
         texts.append(outcome.text)
     return Outcome({key: found}, _READ_SEPARATOR.join(texts))
@@ -974,9 +1017,9 @@ def _provenance(item: MemoryItem) -> Json:
 )
 async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     if args.ids is not None:
-        return await _read_each(call, args.ids, _one_item, "items")
+        return await _read_each(call, args.ids, _one_item, "items", args.max_chars)
     assert args.id is not None
-    return await _one_item(call, args.id)
+    return _capped(await _one_item(call, args.id), args.max_chars, args.offset)
 
 
 async def _one_item(call: Call, item_id: uuid.UUID) -> Outcome:
@@ -1250,9 +1293,9 @@ class GetPage(ReadTarget):
 )
 async def get_page(call: Call, args: GetPage) -> Outcome:
     if args.ids is not None:
-        return await _read_each(call, args.ids, _one_page, "pages")
+        return await _read_each(call, args.ids, _one_page, "pages", args.max_chars, _WHOLE_PAGE)
     assert args.id is not None
-    return await _one_page(call, args.id)
+    return _capped(await _one_page(call, args.id), args.max_chars, args.offset, _WHOLE_PAGE)
 
 
 async def _one_page(call: Call, page_id: uuid.UUID) -> Outcome:
@@ -2271,7 +2314,8 @@ class UpdatePage(Arguments):
     description=(
         "Change a page you can edit, from Markdown. 'replace' needs the base_version you read "
         "with get_page and fails with page.version_conflict when someone changed the page "
-        "since: read it again and retry. 'append' adds to the end, after the current content. "
+        "since: read it again and retry, and read the whole page first (get_page cuts long "
+        "ones). 'append' adds to the end, after the current content. "
         "People editing the page at the same time receive the change; its history records "
         "that an agent wrote it. On a database row it writes the row's body, never its "
         "values (see update_row)."

@@ -4,6 +4,7 @@ What the tools never reveal is in ``test_mcp_permissions``.
 """
 
 import asyncio
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -710,6 +711,50 @@ async def test_several_memory_items_are_read_in_one_call(
     assert parts[1] == f"{missing}: not found"
     assert "Pump maintenance" in parts[2]
     for refused in (both, neither, too_many):
+        assert refused.error["code"] == "request.invalid"
+
+
+def _without_cut_notice(text: str) -> str:
+    body = text.removeprefix(content.UNTRUSTED_PREFACE).removeprefix("\n\n")
+    return re.sub(r"\n\n\(truncated: chars [^)]*\).*\Z", "", body, flags=re.S)
+
+
+async def test_a_long_memory_item_is_cut_in_the_text_only(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    body = "".join(f"line {number:04d} of a long note\n" for number in range(200))
+    long = await note(db, world.owner, world.general, "Long note", body)
+    async with connect(await token(api, world.editor)) as client:
+        whole = await ok(client, "get_memory_item", id=str(long.id), max_chars=100_000)
+        first = await ok(client, "get_memory_item", id=str(long.id), max_chars=500)
+        assert first.data["truncated"] is True
+        assert first.data["total_chars"] == len(_without_cut_notice(whole.text))
+        assert first.data["next_offset"] == 500
+        assert first.data["item"]["body"] == body
+        assert f"(truncated: chars 0-500 of {first.data['total_chars']}; call again with" in (
+            first.text
+        )
+        assert "offset=500)" in first.text
+        pieces, offset = [], 0
+        while offset is not None:
+            part = await ok(
+                client, "get_memory_item", id=str(long.id), max_chars=500, offset=offset
+            )
+            pieces.append(_without_cut_notice(part.text))
+            offset = part.data["next_offset"]
+        default = await ok(client, "get_memory_item", id=str(long.id))
+        batch = await ok(client, "get_memory_item", ids=[str(long.id)], max_chars=500)
+        late = await call(client, "get_memory_item", id=str(long.id), offset=99_999)
+        both = await call(client, "get_memory_item", ids=[str(long.id)], offset=500)
+        small = await call(client, "get_memory_item", id=str(long.id), max_chars=10)
+
+    assert "".join(pieces) == _without_cut_notice(whole.text)
+    assert "truncated" not in whole.data
+    assert "truncated" not in default.data
+    assert batch.data["items"][0]["truncated"] is True
+    assert batch.data["items"][0]["item"]["body"] == body
+    assert "truncated: chars 0-500" in batch.text
+    for refused in (late, both, small):
         assert refused.error["code"] == "request.invalid"
 
 

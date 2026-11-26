@@ -743,3 +743,31 @@ async def test_several_pages_are_read_in_one_call(api: Api, world: World) -> Non
     assert parts[1] == f"{missing}: not found"
     assert parts[2].endswith("Text of Alpha plan.")
     assert neither.error["code"] == both.error["code"] == "request.invalid"
+
+
+async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> None:
+    markdown = "\n\n".join(f"Paragraph {number:03d} of a long page." for number in range(400))
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client, "create_page", project_id=world.general, title="Long", markdown=markdown
+        )
+        page_id = created.data["page"]["id"]
+        whole = await ok(client, "get_page", id=page_id, max_chars=100_000)
+        first = await ok(client, "get_page", id=page_id, max_chars=500)
+        second = await ok(client, "get_page", id=page_id, max_chars=500, offset=500)
+        batch = await ok(client, "get_page", ids=[page_id], max_chars=500)
+        default = await ok(client, "get_page", id=page_id)
+
+    assert first.data["markdown"] == whole.data["markdown"] == markdown
+    assert first.data["truncated"] is True
+    assert first.data["next_offset"] == 500
+    assert "(truncated: chars 0-500 of " in first.text
+    assert "call again with offset=500)" in first.text
+    assert "Read the whole page before you replace it" in first.text
+    assert second.data["next_offset"] == 1000
+    assert "(truncated: chars 500-1000 of " in second.text
+    assert batch.data["pages"][0]["truncated"] is True
+    assert batch.data["pages"][0]["page"]["version"] == first.data["page"]["version"]
+    # Ten thousand characters is the default.
+    assert default.data["next_offset"] == 10_000
+    assert "truncated" not in whole.data
