@@ -24,6 +24,8 @@ interface QuickLookProps {
   footer?: (file: ProjectFile) => ReactNode
   /** Keys of the file's own actions while Quick Look is open: c, d, i, ⌫. */
   onKey?: (event: KeyboardEvent, file: ProjectFile) => boolean
+  /** Where the keyboard goes back as Quick Look closes: it has no trigger of its own. */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /**
@@ -40,6 +42,7 @@ export function QuickLook({
   copyActions,
   footer,
   onKey,
+  onCloseAutoFocus,
 }: QuickLookProps) {
   const { t, i18n } = useTranslation('files')
   const index = file ? files.findIndex((item) => item.id === file.id) : -1
@@ -62,6 +65,7 @@ export function QuickLook({
             event.preventDefault()
             ;(event.currentTarget as HTMLElement | null)?.focus()
           }}
+          onCloseAutoFocus={onCloseAutoFocus}
           onKeyDown={(event) => {
             if (!file) return
             const typing = (event.target as HTMLElement).closest('input, textarea, [role="menu"]')

@@ -206,7 +206,21 @@ function ProjectFiles({ project }: { project: Project }) {
   const filesPath = paths.projectTab(workspace.slug, project.slug, 'files')
   const detail = useFileDetail(project.id, fileId, query.state)
   const looked = fileId ? (known.get(fileId) ?? detail.data) : undefined
+  // Quick Look and the insert picker open from no trigger: what had the keyboard gets it back,
+  // or the list when that is gone (a file moved to the trash, a peek closed).
+  const lookedFrom = useRef<HTMLElement | null>(null)
+  const insertedFrom = useRef<HTMLElement | null>(null)
+  const focused = () => {
+    const active = document.activeElement
+    return active instanceof HTMLElement && active !== document.body ? active : null
+  }
+  const giveBack = (target: HTMLElement | null, event: Event) => {
+    event.preventDefault()
+    if (target?.isConnected) target.focus()
+    else focusList()
+  }
   const openQuickLook = (file: ProjectFile) => {
+    if (!fileId) lookedFrom.current = focused()
     setFocus(fileNav(file.id))
     void navigate(
       { pathname: `${filesPath}/${file.id}`, search: params.toString() },
@@ -509,7 +523,9 @@ function ProjectFiles({ project }: { project: Project }) {
       anchor ??
       document.querySelector<HTMLElement>(`[data-insert-anchor="${file.id}"]`) ??
       document.getElementById(`files-${fileNav(file.id)}`)
-    if (at) setInserting({ file, anchor: at })
+    if (!at) return
+    insertedFrom.current = focused()
+    setInserting({ file, anchor: at })
   }
 
   // The files an action is about: the chosen ones, the focused file, or every file of the
@@ -1085,6 +1101,7 @@ function ProjectFiles({ project }: { project: Project }) {
         <UploadDialog open={uploading} onOpenChange={setUploading} projectId={project.id} />
       ) : null}
       <QuickLook
+        onCloseAutoFocus={(event) => giveBack(lookedFrom.current, event)}
         project={project}
         files={shown}
         file={looked}
@@ -1129,6 +1146,7 @@ function ProjectFiles({ project }: { project: Project }) {
         file={inserting?.file ?? null}
         anchor={inserting?.anchor ?? null}
         onClose={() => setInserting(null)}
+        onCloseAutoFocus={(event) => giveBack(insertedFrom.current, event)}
       />
       <ConfirmDialog
         open={Boolean(confirming)}

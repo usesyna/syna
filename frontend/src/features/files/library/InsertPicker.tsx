@@ -41,12 +41,15 @@ export function InsertPicker({
   file,
   anchor,
   onClose,
+  onCloseAutoFocus,
 }: {
   project: Project
   file: ProjectFile | null
   /** What the picker hangs from: the button, or the row the keyboard is on. */
   anchor: HTMLElement | null
   onClose: () => void
+  /** Where the keyboard goes back as the picker closes: it hangs from no trigger. */
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const { t } = useTranslation('files')
   return (
@@ -63,6 +66,7 @@ export function InsertPicker({
           align="end"
           sideOffset={6}
           collisionPadding={8}
+          onCloseAutoFocus={onCloseAutoFocus}
           aria-label={file ? t('library.insert.title', { name: file.name }) : undefined}
           className={cn(popoverSurfaceClasses, 'z-(--z-menu) w-86 max-w-[calc(100vw-1rem)] p-1.5')}
         >

@@ -584,6 +584,28 @@ describe('the files ledger', () => {
     expect(ledger.querySelector('[data-focused]')).toHaveAttribute('data-file', 'fix-01-again')
   })
 
+  it('gives the keyboard back to the list when Quick Look and the insert picker close', async () => {
+    stubApi()
+    showFiles()
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    await within(ledger).findAllByText('Copy of fix-01.zip')
+    ledger.focus()
+    fireEvent.keyDown(ledger, { key: 'j' })
+    fireEvent.keyDown(ledger, { key: 'j' })
+
+    fireEvent.keyDown(ledger, { key: ' ' })
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: fix-01.zip' })
+    fireEvent.keyDown(look, { key: 'Escape' })
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await vi.waitFor(() => expect(ledger).toHaveFocus())
+
+    fireEvent.keyDown(ledger, { key: 'i' })
+    const picker = await screen.findByRole('dialog', { name: 'Insert «fix-01.zip» into a page' })
+    fireEvent.keyDown(within(picker).getByRole('combobox'), { key: 'Escape' })
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await vi.waitFor(() => expect(ledger).toHaveFocus())
+  })
+
   it('opens a file from its own address', async () => {
     stubApi()
     showFiles('/w/acme/p/orders/files/fix-05')
