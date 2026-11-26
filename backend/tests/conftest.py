@@ -49,9 +49,22 @@ class _TestEnv(BaseSettings):
     test_database: str = "syna_test"
 
 
+# The only databases a run may wipe: every table is truncated after each test.
+TEST_DATABASE_PREFIXES = ("syna_test", "syna_e2e")
+
+
+def require_test_database(name: str | None, where: str) -> None:
+    """End the whole run, before anything touches it, unless ``name`` is a test database."""
+    if not (name or "").startswith(TEST_DATABASE_PREFIXES):
+        pytest.exit(
+            f"Refusing to run the tests: {where} uses the database {name!r}, which is not a test "
+            f"database (its name must start with {' or '.join(TEST_DATABASE_PREFIXES)})",
+            returncode=2,
+        )
+
+
 _env = _TestEnv()
-if "test" not in _env.test_database:
-    raise RuntimeError("SYNA_TEST_DATABASE must contain 'test': the database is wiped on every run")
+require_test_database(_env.test_database, "SYNA_TEST_DATABASE")
 TEST_DATABASE_URL = make_url(_env.database_url).set(database=_env.test_database)
 
 # The application reads its settings on import: point it at the test database
@@ -65,10 +78,31 @@ from syna import security  # noqa: E402
 from syna.auth import token_usage  # noqa: E402
 from syna.auth.principal import SESSION_COOKIE, Principal  # noqa: E402
 from syna.auth.throttle import login_throttle  # noqa: E402
+from syna.config import get_settings  # noqa: E402
 from syna.db import Base, SessionLocal, engine  # noqa: E402
 from syna.llm import config as llm_config  # noqa: E402
 from syna.main import app  # noqa: E402
 from syna.realtime.hub import cursor_of  # noqa: E402
+
+
+def require_app_on_test_database() -> None:
+    """The settings and the engine of the application point at the test database: they are
+    read once, so a module imported before this file would have kept the default one."""
+    for where, url in (
+        ("the app settings", get_settings().database_url),
+        ("the app engine", engine.url),
+    ):
+        name = make_url(url).database
+        require_test_database(name, where)
+        if name != TEST_DATABASE_URL.database:
+            pytest.exit(
+                f"Refusing to run the tests: {where} uses {name!r}, not "
+                f"{TEST_DATABASE_URL.database!r}",
+                returncode=2,
+            )
+
+
+require_app_on_test_database()
 
 # Model providers come from each test, never from the developer's environment.
 llm_config.get_environment = lambda: llm_config.ModelEnvironment.model_construct()
@@ -87,7 +121,9 @@ def _libpq_dsn(database: str) -> str:
 
 @pytest.fixture(scope="session", autouse=True)
 def _database() -> None:
+    require_app_on_test_database()
     name = TEST_DATABASE_URL.database
+    require_test_database(name, "the test database")
     with psycopg.connect(_libpq_dsn("postgres"), autocommit=True) as conn:
         if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone() is None:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
@@ -129,6 +165,7 @@ async def _clean_state() -> AsyncIterator[None]:
 
 async def clean_state() -> None:
     """Empty every table, for the next test."""
+    require_app_on_test_database()
     login_throttle.clear()
     token_usage._pending.clear()
     tables = ", ".join([table.name for table in Base.metadata.sorted_tables] + _JOB_TABLES)
