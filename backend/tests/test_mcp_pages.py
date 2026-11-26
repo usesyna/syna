@@ -258,6 +258,7 @@ async def test_a_page_is_duplicated_with_its_sub_pages_and_audited(api: Api, wor
         {"id": sketch["id"], "kind": "whiteboard", "reason": "whiteboard", "uri": None}
     ]
     assert "1 left out" in full.text
+    assert f"- whiteboard {sketch['id']}: whiteboard" in full.text
     assert read.data["page"]["title"] == "Copy of Handbook"
     assert [n["title"] for n in children.data["pages"]] == ["Intro"]
     assert await titles(world.editor, f"/projects/{world.general}/pages") == [

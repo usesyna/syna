@@ -230,6 +230,7 @@ async def duplicate_page(call: Call, args: DuplicatePage) -> Outcome:
         for item in done.skipped
     ]
     left_out = f", {len(skipped)} left out" if skipped else ""
+    lines = [f"- {item['kind']} {item['uri'] or item['id']}: {item['reason']}" for item in skipped]
     return Outcome(
         {
             "page": _page_summary(page, names),
@@ -237,8 +238,13 @@ async def duplicate_page(call: Call, args: DuplicatePage) -> Outcome:
             "copied_rows": done.rows,
             "skipped": skipped,
         },
-        f"Copied the page: {_page_line(page, names)} "
-        f"({done.pages} pages, {done.rows} rows{left_out})",
+        "\n".join(
+            [
+                f"Copied the page: {_page_line(page, names)} "
+                f"({done.pages} pages, {done.rows} rows{left_out})",
+                *(["Left out (not copied):", *lines] if lines else []),
+            ]
+        ),
     )
 
 
