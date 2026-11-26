@@ -980,7 +980,8 @@ class ReadTarget(Arguments):
         return self
 
 
-def _max_chars(call: Call, args: "ReadTarget") -> int | None:
+def _max_chars(call: Call, args: Any) -> int | None:
+    """The cut of a read whose arguments have ``max_chars``: a ReadTarget or get_html_page."""
     if args.max_chars is not None:
         return args.max_chars
     return None if isinstance(call.actor, AssistantActor) else DEFAULT_MAX_CHARS
@@ -993,6 +994,7 @@ def _capped(
     note: str = "",
     target: uuid.UUID | None = None,
     previous: str | None = None,
+    header: str = "",
 ) -> Outcome:
     """The text of ``outcome`` from ``offset``, cut after ``max_chars`` characters. Only the
     text is cut: the data stays complete and says whether the text was and where it goes on.
@@ -1001,16 +1003,17 @@ def _capped(
     Each part carries a fingerprint of the whole text: the text is rendered again for every
     part (a parent renamed changes its path), so a part whose fingerprint differs from the
     previous one's does not continue it. A continuation whose ``previous`` fingerprint
-    differs, or whose offset is past a text grown shorter, starts again at 0 and says so."""
+    differs, or whose offset is past a text grown shorter, starts again at 0 and says so.
+    A ``header`` (an id and a revision) leads every part, and counts in the fingerprint."""
     text = outcome.text
     total = len(text)
-    fingerprint = hashlib.sha256(text.encode()).hexdigest()[:8]
+    fingerprint = hashlib.sha256((header + text).encode()).hexdigest()[:8]
     restarted = bool(offset) and (offset >= total or previous not in (None, fingerprint))
     if restarted:
         offset = 0
     end = total if max_chars is None else min(offset + max_chars, total)
     if offset == 0 and end == total and not restarted:
-        return outcome
+        return Outcome(outcome.data, header + text) if header else outcome
     cut = end < total
     shown = text[offset:end]
     if restarted:
@@ -1032,7 +1035,7 @@ def _capped(
         "fingerprint": fingerprint,
         **({"restarted": True} if restarted else {}),
     }
-    return Outcome(data, shown)
+    return Outcome(data, header + shown)
 
 
 async def _read_each(

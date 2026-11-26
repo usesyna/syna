@@ -357,6 +357,56 @@ async def test_mcp_html_tools_use_permissions_and_agent_revisions(world: World, 
         assert (await call(client, "update_html_page", id=key, html="", base_revision=2)).is_error
 
 
+async def test_a_long_html_source_comes_in_parts_bound_to_its_revision(
+    world: World, api: Api
+) -> None:
+    source = (
+        "<!doctype html><main>" + "".join(f"<p>Row {n:04d}</p>" for n in range(800)) + "</main>"
+    )
+    async with connect(await token(api, world.editor), structured=False) as client:
+        created = await ok(
+            client, "create_html_page", project_id=world.general, title="Long", html=source
+        )
+        key = re.search(r"id=(\S+) revision=1\.", created.text)[1]
+        default = await ok(client, "get_html_page", id=key)
+        parts, offset, fingerprint = [], 0, None
+        while offset is not None:
+            part = await ok(
+                client,
+                "get_html_page",
+                id=key,
+                max_chars=5_000,
+                offset=offset,
+                fingerprint=fingerprint,
+            )
+            assert part.text.startswith(
+                f"{content.UNTRUSTED_PREFACE}\n\nHTML page id={key} revision=1, its source:\n\n"
+            )
+            body = part.text.split("its source:\n\n", 1)[1]
+            parts.append(re.sub(r"\n\n\((truncated|end): chars .*\Z", "", body, flags=re.S))
+            found = re.search(r"offset=(\d+) fingerprint=([0-9a-f]{8})\)", part.text)
+            offset, fingerprint = (int(found[1]), found[2]) if found else (None, None)
+        saved = await ok(client, "update_html_page", id=key, html=source, base_revision=1)
+        assert "revision=2" in saved.text
+        stale = await ok(
+            client,
+            "get_html_page",
+            id=key,
+            max_chars=5_000,
+            offset=5_000,
+            fingerprint=re.search(r"fp=([0-9a-f]{8})", default.text)[1],
+        )
+
+    assert "".join(parts) == source
+    # Ten thousand characters of the source by default, for an external client.
+    assert "(truncated: chars 0-10000 of " in default.text
+    assert "Read the whole source before you replace it" in default.text
+    # The same source at a new revision: the continuation starts again.
+    assert f"HTML page id={key} revision=2" in stale.text
+    assert "(the text changed: restarted at offset 0, fp=" in stale.text
+    assert "(truncated: chars 0-5000 of " in stale.text
+
+
 async def test_revision_retains_its_level_after_current_html_is_lowered(world: World) -> None:
     editor = world.editor.client
     page = await create(world.editor, world.general, kind="html", level_rank=10)

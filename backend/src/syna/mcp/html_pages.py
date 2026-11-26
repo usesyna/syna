@@ -5,6 +5,7 @@ from pydantic import Field
 from syna import permissions
 from syna.html_pages import service
 from syna.mcp.tools import (
+    DEFAULT_MAX_CHARS,
     Arguments,
     Call,
     Id,
@@ -14,6 +15,8 @@ from syna.mcp.tools import (
     ToolError,
     _agent_label,
     _audit_write,
+    _capped,
+    _max_chars,
     revision_agent,
     tool,
 )
@@ -32,9 +35,27 @@ class CreateHtmlPage(Arguments):
 
 class GetHtmlPage(Arguments):
     id: Id
+    max_chars: int | None = Field(
+        default=None,
+        ge=500,
+        le=100_000,
+        description=(
+            f"The most characters of the source returned (default {DEFAULT_MAX_CHARS}); a "
+            "longer one is cut."
+        ),
+    )
+    offset: int = Field(
+        default=0, ge=0, description="Where to continue a cut source (the next_offset it returned)."
+    )
+    fingerprint: str | None = Field(
+        default=None,
+        max_length=64,
+        description="With offset: the fp of the part before; a changed source restarts at 0.",
+    )
 
 
-class UpdateHtmlPage(GetHtmlPage):
+class UpdateHtmlPage(Arguments):
+    id: Id
     html: str
     base_revision: int | None = Field(
         default=None, ge=0, description="The revision returned by get_html_page."
@@ -80,14 +101,18 @@ async def create_html_page(call: Call, args: CreateHtmlPage) -> Outcome:
     "get_html_page",
     GetHtmlPage,
     target="page",
-    description="Read the source and revision of an HTML page you can open.",
+    description="Read the source and revision of an HTML page you can open, in parts when long.",
 )
 async def get_html_page(call: Call, args: GetHtmlPage) -> Outcome:
     found = await service.get_page(call.session, call.principal, args.id)
     source, revision = await service.read(call.session, found)
-    return Outcome(
-        {"id": args.id, "html": source, "revision": revision},
-        f"HTML page id={args.id} revision={revision}, its source:\n\n{source}",
+    return _capped(
+        Outcome({"id": args.id, "html": source, "revision": revision}, source),
+        _max_chars(call, args),
+        args.offset,
+        "Read the whole source before you replace it with update_html_page.",
+        previous=args.fingerprint,
+        header=f"HTML page id={args.id} revision={revision}, its source:\n\n",
     )
 
 
