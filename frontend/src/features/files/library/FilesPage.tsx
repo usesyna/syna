@@ -671,7 +671,14 @@ function ProjectFiles({ project }: { project: Project }) {
 
   let body: ReactNode
   if (empty) {
-    body = <FirstRun project={project} canEdit={canEdit} onUpload={() => setUploading(true)} />
+    body = (
+      <FirstRun
+        project={project}
+        canEdit={canEdit}
+        onUpload={() => setUploading(true)}
+        onTrash={() => setFilters({ ...filters, trash: true, lens: undefined })}
+      />
+    )
   } else if (current.isPending) {
     body = table ? <FileTableSkeleton /> : <LedgerSkeleton />
   } else if (current.isError) {
@@ -1012,10 +1019,13 @@ function FirstRun({
   project,
   canEdit,
   onUpload,
+  onTrash,
 }: {
   project: Project
   canEdit: boolean
   onUpload: () => void
+  /** The way to what was trashed, kept when nothing else is left. */
+  onTrash: () => void
 }) {
   const { t } = useTranslation('files')
   return (
@@ -1025,10 +1035,18 @@ function FirstRun({
         description={t('library.empty.body')}
         actions={
           canEdit ? (
-            <Button variant="primary" size="sm" onClick={onUpload}>
-              <Upload aria-hidden />
-              {t('library.empty.upload')}
-            </Button>
+            <>
+              <Button variant="primary" size="sm" onClick={onUpload}>
+                <Upload aria-hidden />
+                {t('library.empty.upload')}
+              </Button>
+              <Tooltip content={t('library.bar.trashHint')}>
+                <Button variant="ghost" size="sm" onClick={onTrash}>
+                  <Trash2 aria-hidden />
+                  {t('library.bar.trash')}
+                </Button>
+              </Tooltip>
+            </>
           ) : null
         }
       />

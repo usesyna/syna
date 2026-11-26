@@ -380,6 +380,10 @@ describe('the files ledger', () => {
     expect(await screen.findByText('No files in Orders portal yet')).toBeVisible()
     expect(screen.getByText('From an agent')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Upload files' })).toBeVisible()
+
+    // With the last file trashed, the way to the trash stays.
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }))
+    expect(await screen.findByText('The trash is empty')).toBeVisible()
   })
 
   it('lists every file in a table with a preview of the chosen one', async () => {
