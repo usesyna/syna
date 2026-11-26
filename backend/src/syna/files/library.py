@@ -681,49 +681,56 @@ async def list_batches(
         page = page.where(
             tuple_(w.started_at, w.batch_id) < tuple_(literal(after.started_at), literal(after.id))
         )
-    batches = (
-        await session.execute(
-            page.order_by(w.started_at.desc(), w.batch_id.desc()).limit(limit + 1)
-        )
-    ).all()
-    more, batches = len(batches) > limit, batches[:limit]
-    batch_ids = [batch.batch_id for batch in batches]
-
+    page = page.order_by(w.started_at.desc(), w.batch_id.desc()).limit(limit + 1).cte("batch_page")
+    b = page.c
+    # Headers and files in one statement: what is trashed meanwhile leaves no batch empty.
     numbered = (
         _rows(files)
         .add_columns(
+            b.started_at.label("batch_started_at"),
+            b.file_count.label("batch_files"),
+            b.total_bytes.label("batch_bytes"),
+            b.used_count.label("batch_used"),
+            b.original_id,
+            b.original_started_at,
             func.row_number()
             .over(partition_by=f.batch_id, order_by=(f.created_at, f.name, f.attachment_id))
-            .label("position")
+            .label("position"),
         )
-        .where(f.batch_id.in_(batch_ids), *where)
-        .subquery()
+        .join(page, b.batch_id == f.batch_id)
+        .where(*where)
+        .subquery("batch_files")
     )
+    n = numbered.c
     rows = (
         await session.execute(
             select(numbered)
-            .where(numbered.c.position <= MAX_BATCH_FILES)
-            .order_by(numbered.c.batch_id, numbered.c.position)
+            .where(n.position <= MAX_BATCH_FILES)
+            .order_by(n.batch_started_at.desc(), n.batch_id.desc(), n.position)
         )
     ).all()
-    first_pages = await _first_pages(session, principal, rows)
     in_batch: dict[uuid.UUID, list[Any]] = {}
     for row in rows:
         in_batch.setdefault(row.batch_id, []).append(row)
-
-    originals = {batch.original_id for batch in batches if batch.original_id}
-    summary = await _batch_pages(session, principal, files, list({*batch_ids, *originals}))
+    more = len(in_batch) > limit
+    batches = list(in_batch.values())[:limit]
+    rows = [row for listed in batches for row in listed]
+    first_pages = await _first_pages(session, principal, rows)
+    originals = {listed[0].original_id for listed in batches if listed[0].original_id}
+    summary = await _batch_pages(
+        session, principal, files, list({*(listed[0].batch_id for listed in batches), *originals})
+    )
     out = []
-    for batch in batches:
-        listed = in_batch.get(batch.batch_id, [])
+    for listed in batches:
+        batch = listed[0]
         out.append(
             FileBatchOut(
                 id=batch.batch_id,
-                uploader=_uploader(listed[0]),
-                started_at=batch.started_at,
-                file_count=batch.file_count,
-                total_bytes=batch.total_bytes,
-                used_count=batch.used_count,
+                uploader=_uploader(batch),
+                started_at=batch.batch_started_at,
+                file_count=batch.batch_files,
+                total_bytes=batch.batch_bytes,
+                used_count=batch.batch_used,
                 used_summary_page=summary.get(batch.batch_id),
                 duplicate_of=FileBatchCopyOf(
                     id=batch.original_id,
@@ -733,13 +740,13 @@ async def list_batches(
                 if batch.original_id is not None
                 else None,
                 files=[_out(row, first_pages) for row in listed],
-                more=batch.file_count > len(listed),
+                more=batch.batch_files > len(listed),
             )
         )
     next_cursor = None
     if more:
-        last = batches[-1]
-        next_cursor = _BatchesCursor(started_at=last.started_at, id=last.batch_id).encode()
+        last = batches[-1][0]
+        next_cursor = _BatchesCursor(started_at=last.batch_started_at, id=last.batch_id).encode()
     return FileBatchPage(batches=out, next_cursor=next_cursor)
 
 
