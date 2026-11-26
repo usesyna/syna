@@ -160,12 +160,16 @@ function stubApi({
   empty = false,
   large,
   many = 0,
+  failRestores = 0,
 }: {
   empty?: boolean
   /** An upload of 25 files: the newest one, open, or the oldest, closed and never listed. */
   large?: 'newest' | 'oldest'
   many?: number
+  /** How many restores fail before they work. */
+  failRestores?: number
 } = {}) {
+  let failing = failRestores
   const requests: URL[] = []
   posted.length = 0
   vi.stubGlobal('fetch', async (input: Request) => {
@@ -175,6 +179,10 @@ function stubApi({
     if (input.method === 'POST') {
       const body = (await input.json()) as { ids?: string[]; page_id?: string }
       posted.push({ path: url.pathname, body })
+      if (url.pathname.endsWith('/restore') && failing > 0) {
+        failing -= 1
+        return Response.json({ code: 'unavailable', message: 'Try later' }, { status: 503 })
+      }
       if (url.pathname.endsWith('/insert')) {
         return Response.json({ page_id: body.page_id, block_id: 'block-1', version: 4 })
       }
@@ -585,6 +593,44 @@ describe('the files ledger', () => {
       body: { ids: copies.map((file) => file.id) },
     })
     expect(await screen.findByText('The 9 files are back where they were')).toBeVisible()
+  })
+
+  it('keeps Undo until it works', async () => {
+    stubApi({ failRestores: 1 })
+    showFiles()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Move the 9 to the trash' }))
+    expect(await screen.findByText('9 files moved to the trash')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText("The files couldn't be brought back")).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('The 9 files are back where they were')).toBeVisible()
+    const ids = copies.map((file) => file.id)
+    expect(posted.map(({ path, body }) => [path.split('/').at(-1), body])).toEqual([
+      ['trash', { ids }],
+      ['restore', { ids }],
+      ['restore', { ids }],
+    ])
+  })
+
+  it('leaves out of Undo a file restored by hand', async () => {
+    stubApi()
+    showFiles()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Move the 9 to the trash' }))
+    expect(await screen.findByText('9 files moved to the trash')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }))
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    await vi.waitFor(() => expect(ledger.closest('[aria-busy]')).toBeNull())
+    fireEvent.click(within(ledger).getAllByRole('button', { name: 'Restore' })[0]!)
+
+    // Undo now asks only for the other 8: the server takes all or none.
+    expect(await screen.findByText('8 files moved to the trash')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await vi.waitFor(() => expect(posted).toHaveLength(3))
+    expect(posted[1]!.body).toEqual({ ids: [copies[0]!.id] })
+    expect(posted[2]!.body).toEqual({ ids: copies.slice(1).map((file) => file.id) })
   })
 
   it('chooses files with the keyboard and asks before trashing files shown in pages', async () => {

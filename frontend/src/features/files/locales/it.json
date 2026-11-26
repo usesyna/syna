@@ -405,6 +405,7 @@
       "kept_one": "1 file importato è rimasto: va con la sua pagina",
       "kept_other": "{{count}} file importati sono rimasti: vanno con la loro pagina",
       "undo": "Annulla",
+      "retry": "Riprova",
       "back_one": "Il file è tornato al suo posto",
       "back_other": "I {{count}} file sono tornati al loro posto",
       "failed": "Non ho spostato niente nel cestino",

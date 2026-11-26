@@ -405,6 +405,7 @@
       "kept_one": "1 imported file stayed: it goes with its page",
       "kept_other": "{{count}} imported files stayed: they go with their page",
       "undo": "Undo",
+      "retry": "Try again",
       "back_one": "The file is back where it was",
       "back_other": "The {{count}} files are back where they were",
       "failed": "Nothing was moved to the trash",

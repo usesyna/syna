@@ -72,6 +72,17 @@ const TYPING_MS = 150
 /** The files of each batch's own list, in the order of the batches; stable while none changes. */
 const listedFiles = (results: QueryObserverResult<ProjectFile[]>[]) =>
   results.map((result) => result.data)
+/** The last move to the trash: what Undo and ⌘Z bring back, until they do. */
+interface Trashed {
+  at: number
+  /** The files still in the trash; one restored by hand leaves the list. */
+  files: ProjectFile[]
+  /** Imported files that stayed with their page. */
+  kept: number
+  toast: number
+  restoring: boolean
+}
+
 /** Where the Files tab takes its phone layout: no side panel, no peek, rows as two lines. */
 const PHONE_FILES = '(max-width: 820px)'
 
@@ -110,7 +121,7 @@ function ProjectFiles({ project }: { project: Project }) {
     null,
   )
   // The last move to the trash, for Undo and ⌘Z.
-  const lastTrash = useRef<{ at: number; ids: string[]; toast: number } | null>(null)
+  const lastTrash = useRef<Trashed | null>(null)
   const share = useShareActions(project)
   const toast = useToast()
   const toasts = useToastHandle()
@@ -376,37 +387,66 @@ function ProjectFiles({ project }: { project: Project }) {
       setFocus(rest[Math.min(Math.max(0, at - ids.length + 1), rest.length - 1)] ?? null)
     }
     if (fileId && ids.includes(fileId)) closeQuickLook()
-    const size = bytes(movable.reduce((sum, file) => sum + file.size_bytes, 0))
-    const toastId = toasts.show({
-      title:
-        movable.length === 1 && movable[0]
-          ? t('library.trashing.doneOne', { name: movable[0].name })
-          : t('library.trashing.done', { count: movable.length }),
-      description: [
-        size,
-        kept ? t('library.trashing.kept', { count: kept }) : t('library.trashing.restoreHint'),
-      ].join(' · '),
-      action: { label: t('library.trashing.undo'), onClick: () => void undoTrash(ids) },
-    })
-    lastTrash.current = { at: historyOrder(), ids, toast: toastId }
+    const entry: Trashed = { at: historyOrder(), files: movable, kept, toast: 0, restoring: false }
+    entry.toast = showTrashed(entry)
+    lastTrash.current = entry
   }
-  const undoTrash = async (ids: string[]) => {
-    if (lastTrash.current?.ids === ids) {
-      toasts.dismiss(lastTrash.current.toast)
-      lastTrash.current = null
+  /** The toast of a move to the trash, with its Undo. */
+  const showTrashed = (entry: Trashed) => {
+    const [only] = entry.files
+    return toasts.show({
+      title:
+        entry.files.length === 1 && only
+          ? t('library.trashing.doneOne', { name: only.name })
+          : t('library.trashing.done', { count: entry.files.length }),
+      description: [
+        bytes(entry.files.reduce((sum, file) => sum + file.size_bytes, 0)),
+        entry.kept
+          ? t('library.trashing.kept', { count: entry.kept })
+          : t('library.trashing.restoreHint'),
+      ].join(' · '),
+      action: { label: t('library.trashing.undo'), onClick: () => void undoTrash(entry) },
+    })
+  }
+  /**
+   * Files of a move to the trash are back: Undo keeps only the others, and goes once none is
+   * left. `again` shows its toast anew, counting what is still in the trash.
+   */
+  const forget = (entry: Trashed, ids: readonly string[], again: boolean) => {
+    const back = new Set(ids)
+    const rest = entry.files.filter((file) => !back.has(file.id))
+    if (rest.length === entry.files.length) return
+    entry.files = rest
+    toasts.dismiss(entry.toast)
+    if (!rest.length) {
+      if (lastTrash.current === entry) lastTrash.current = null
+    } else if (again) {
+      entry.toast = showTrashed(entry)
     }
+  }
+  // Undo stays until it succeeds: a failure keeps it for ⌘Z and offers to try again.
+  const undoTrash = async (entry: Trashed) => {
+    if (entry.restoring || !entry.files.length) return
+    entry.restoring = true
+    const ids = entry.files.map((file) => file.id)
     try {
       await restore.mutateAsync(ids)
+      forget(entry, ids, false)
       toast({ title: t('library.trashing.back', { count: ids.length }) })
     } catch (error) {
       const { done, reason } = outcome(error)
+      forget(entry, done, false)
+      toasts.dismiss(entry.toast)
       toast({
         tone: 'error',
         title: done.length
           ? t('library.trashing.restoredPartly', { count: done.length })
           : t('library.trashing.undoFailed'),
         description: errorMessage(reason),
+        action: { label: t('library.trashing.retry'), onClick: () => void undoTrash(entry) },
       })
+    } finally {
+      entry.restoring = false
     }
   }
   /** Asks first when the files show in pages: those pages would show a missing file. */
@@ -444,6 +484,8 @@ function ProjectFiles({ project }: { project: Project }) {
     }
     setSelected((current) => without(current, ids))
     if (fileId && ids.includes(fileId)) closeQuickLook()
+    // Restored by hand: the Undo of their move to the trash no longer asks for them.
+    if (lastTrash.current) forget(lastTrash.current, ids, true)
     toast({ title: t('library.trashing.restored', { count: ids.length }) })
   }
 
@@ -454,7 +496,7 @@ function ProjectFiles({ project }: { project: Project }) {
   const historyAction = useCallback((direction: HistoryDirection) => {
     const last = lastTrash.current
     if (direction !== 'undo' || !last) return null
-    return { at: last.at, run: () => void undoRef.current(last.ids) }
+    return { at: last.at, run: () => void undoRef.current(last) }
   }, [])
   useHistoryShortcut('files', historyAction, { fallback: true })
 
