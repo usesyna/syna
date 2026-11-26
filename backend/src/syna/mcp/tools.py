@@ -47,6 +47,7 @@ from syna.databases.compute import Used
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import Schema
 from syna.db import SessionLocal
+from syna.files.models import MemoryFile
 from syna.icons import StandardIcon
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
@@ -1089,7 +1090,7 @@ def _provenance(item: MemoryItem) -> Json:
         "(provenance and source link), its confidentiality level and, among what you can "
         "read, the facts derived from it or, for a fact, the evidence it rests on. The "
         "mirror of a whiteboard also lists the readable pages, databases and whiteboards it "
-        "shows as cards."
+        "shows as cards. For a file, the pages that show it."
     ),
 )
 async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
@@ -1127,6 +1128,7 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
     )
     summary = _item_summary(item, names)
     key = "evidence" if item.kind is MemoryKind.FACT else "facts"
+    used_in = await _pages_using_file(call, item)
     data = {
         "item": {
             **summary,
@@ -1150,6 +1152,13 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
         + (f", link {item.url}" if item.url else "")
         + (f", written through {written}" if written else ""),
     ]
+    if used_in is not None:
+        data["used_in"] = [{"id": page.id, "title": page.title} for page in used_in]
+        lines.append(
+            "Used in: " + ", ".join(f"{page.id} {page.title or '(untitled)'}" for page in used_in)
+            if used_in
+            else "Used in no page you can open."
+        )
     if item.kind is MemoryKind.FACT:
         state = "verified by a person" if item.verified else f"{item.origin}, not verified"
         lines.append(f"Fact: {state}")
@@ -1166,6 +1175,16 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
             for entry in shown_cards
         ]
     return Outcome(data, "\n".join(lines))
+
+
+async def _pages_using_file(call: Call, item: MemoryItem) -> list[Page] | None:
+    """The pages the caller can open that show the file of a memory item; None for no file."""
+    is_file = await call.session.scalar(
+        select(MemoryFile.item_id).where(MemoryFile.item_id == item.id)
+    )
+    if is_file is None:
+        return None
+    return await page_references.backlinks_of(call.session, call.principal, item)
 
 
 def _card_uri(kind: str, target_id: uuid.UUID) -> str:

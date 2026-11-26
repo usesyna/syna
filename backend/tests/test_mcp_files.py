@@ -191,3 +191,34 @@ async def test_an_imported_file_is_listed_but_cannot_be_trashed_alone(
         refused = await call(client, "trash_files", project_id=world.general, ids=[pasted["id"]])
         assert refused.error["code"] == "file.not_found"
         assert "scan.png" in (await ok(client, "list_files", project_id=world.general)).text
+
+
+async def test_get_memory_item_says_which_readable_pages_use_a_file(api: Api, world: World) -> None:
+    [shown] = await upload(world.editor.client, world.general, ("shot.png", b"\x89PNG\r\n\x1a\nx"))
+    [unused] = await upload(world.editor.client, world.general, ("notes.txt", b"notes"))
+    [secret] = await upload(world.editor.client, world.general, ("plan.txt", b"plan"))
+    open_page = await page(world.editor, world.general, "Release", level_rank=10)
+    board = await page(world.admin, world.general, "Board minutes", level_rank=20)
+    await store(open_page["id"], shows(shown["attachment_id"], "image"))
+    await store(board["id"], shows(shown["attachment_id"]), shows(secret["attachment_id"]))
+
+    async with connect(await token(api, world.editor), structured=False) as client:
+        text = (await ok(client, "get_memory_item", id=shown["item"]["id"])).text
+        assert f"Used in: {open_page['id']} Release\n" in text
+        assert "Board minutes" not in text
+        assert (
+            "Used in no page you can open."
+            in (await ok(client, "get_memory_item", id=unused["item"]["id"])).text
+        )
+        # A page the reader cannot open leaves no trace: the file looks unused.
+        assert (
+            "Used in no page you can open."
+            in (await ok(client, "get_memory_item", id=secret["item"]["id"])).text
+        )
+        note = await ok(client, "create_note", project_id=world.general, text="Just a note")
+        note_id = note.text.rsplit("syna://memory/", 1)[1].split()[0].strip(").,]")
+        assert "Used in" not in (await ok(client, "get_memory_item", id=note_id)).text
+    async with connect(await token(api, world.admin), structured=False) as client:
+        text = (await ok(client, "get_memory_item", id=shown["item"]["id"])).text
+        assert "Release" in text
+        assert "Board minutes" in text
