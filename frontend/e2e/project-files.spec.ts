@@ -32,6 +32,17 @@ async function upload(
   return stored!.item.id
 }
 
+/** Every block of a stored page, in order, with the first node it holds. */
+interface Node {
+  type?: string
+  attrs?: Record<string, unknown>
+  content?: Node[]
+}
+function blocks(node: Node): Node[] {
+  const inner = (node.content ?? []).flatMap(blocks)
+  return node.type === 'blockContainer' ? [node, ...inner] : inner
+}
+
 const NAMES = [
   'filtro',
   'lista',
@@ -62,7 +73,9 @@ test('cleans up the nine screenshots an agent uploaded twice, and inserts a file
   const qa = await post<{ id: string }>(request, `projects/${project.id}/pages`, {
     title: 'QA release 2.4',
   })
-  await post(request, `projects/${project.id}/pages`, { title: 'Checkout redesign' })
+  const checkout = await post<{ id: string }>(request, `projects/${project.id}/pages`, {
+    title: 'Checkout redesign',
+  })
   const { token } = await post<{ token: string }>(request, 'auth/tokens', {
     name: 'Claude Code',
     read_only: false,
@@ -80,7 +93,8 @@ test('cleans up the nine screenshots an agent uploaded twice, and inserts a file
     await post(request, `projects/${project.id}/files/${id}/insert`, { page_id: qa.id })
   }
   const again = crypto.randomUUID()
-  for (const file of shots) await upload(request, project.id, file, again, token)
+  const copyIds: string[] = []
+  for (const file of shots) copyIds.push(await upload(request, project.id, file, again, token))
 
   await page.goto(`/w/${workspace.slug}/p/${project.slug}/files`)
   const lenses = page.getByRole('group', { name: 'Lenses' })
@@ -100,8 +114,9 @@ test('cleans up the nine screenshots an agent uploaded twice, and inserts a file
   await expect(page.getByText('Duplicate upload.')).toHaveCount(0)
   const trashed = (await (
     await request.get(`/api/v1/projects/${project.id}/files?state=trash`)
-  ).json()) as { files: { name: string }[] }
-  expect(trashed.files).toHaveLength(9)
+  ).json()) as { files: { id: string }[] }
+  // Exactly the agent's copies, none of the originals.
+  expect(trashed.files.map((file) => file.id).sort()).toEqual([...copyIds].sort())
   // The originals stay, in their page.
   await expect
     .poll(async () => {
@@ -111,9 +126,24 @@ test('cleans up the nine screenshots an agent uploaded twice, and inserts a file
       return used.files.length
     })
     .toBe(9)
+  // The page keeps showing its nine screenshots.
+  const qaPage = await page.context().newPage()
+  await qaPage.goto(`/w/${workspace.slug}/p/${project.slug}/pages/${qa.id}`)
+  await expect
+    .poll(() =>
+      qaPage.evaluate(
+        () =>
+          [...document.querySelectorAll<HTMLImageElement>('img[src*="/attachments/"]')].filter(
+            (image) => image.complete && image.naturalWidth > 0,
+          ).length,
+      ),
+    )
+    .toBe(9)
+  await qaPage.close()
 
-  // Undo brings them back where they were.
-  await page.getByRole('button', { name: 'Undo' }).click()
+  // Undo brings them back where they were; its toast may be gone by now, ⌘Z stays.
+  await page.bringToFront()
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(
     page.getByText('The 9 files are back where they were', { exact: true }),
   ).toBeVisible()
@@ -132,10 +162,85 @@ test('cleans up the nine screenshots an agent uploaded twice, and inserts a file
   await expect(
     page.getByRole('dialog', { name: 'Quick Look: fix-02-orders-lista.png' }),
   ).toBeVisible()
+  const looked = page.url().split('/').at(-1)!.split('?')[0]!
   await page.keyboard.press('i')
   const picker = page.getByRole('dialog', { name: 'Insert «fix-02-orders-lista.png» into a page' })
   await picker.getByRole('option', { name: /Checkout redesign/ }).click()
   await expect(page.getByText('Inserted into «Checkout redesign»', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: /^Quick Look:/ })).toHaveCount(0)
+
+  // The page ends with a block showing that very file.
+  const file = (await (
+    await request.get(`/api/v1/projects/${project.id}/files/${looked}`)
+  ).json()) as { attachment_id: string }
+  const content = (await (await request.get(`/api/v1/pages/${checkout.id}/content`)).json()) as {
+    content: Node
+  }
+  const last = blocks(content.content).at(-1)?.content?.[0]
+  expect(last?.type).toBe('image')
+  expect(last?.attrs?.url).toBe(`/api/v1/attachments/${file.attachment_id}/content`)
+})
+
+test('lists files past the first hundred, and opens one full screen on a phone', async ({
+  page,
+}, testInfo) => {
+  const { request } = page
+  await signInAdmin(request)
+  const workspace = await createWorkspace(
+    request,
+    'Files table',
+    `files-table${attemptSuffix(testInfo)}`,
+  )
+  const project = await post<{ id: string; slug: string }>(
+    request,
+    `workspaces/${workspace.id}/projects`,
+    { name: 'Field notes', default_level_rank: 10 },
+  )
+  // More than one page of the table: it asks for the next as its end comes into view.
+  const batch = crypto.randomUUID()
+  const names = Array.from(
+    { length: 104 },
+    (_, index) => `note-${String(index + 1).padStart(3, '0')}.txt`,
+  )
+  for (const name of names) {
+    await upload(
+      request,
+      project.id,
+      { name, mimeType: 'text/plain', buffer: Buffer.from(`Field note ${name}`) },
+      batch,
+    )
+  }
+
+  await page.goto(`/w/${workspace.slug}/p/${project.slug}/files?view=all&sort=name&order=asc`)
+  const table = page.getByRole('grid', { name: 'Files of the project' })
+  await expect(table.getByText('note-001.txt')).toBeVisible()
+  await expect(page.getByText(/The first 100 files/)).toBeVisible()
+  await table.getByText('note-001.txt').hover()
+  for (let turn = 0; turn < 20; turn += 1) {
+    if (await table.getByText('note-104.txt').isVisible()) break
+    await page.mouse.wheel(0, 2000)
+    await page.waitForTimeout(100)
+  }
+  await expect(table.getByText('note-104.txt')).toBeVisible()
+  await expect(table).toHaveAttribute('aria-rowcount', '105')
+  await expect(page.getByText('104 files', { exact: false }).last()).toBeVisible()
+
+  // A phone: a tapped file opens over the whole screen, and the keyboard is in it.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/w/${workspace.slug}/p/${project.slug}/files?view=all&sort=name&order=asc`)
+  await page.getByRole('grid', { name: 'Files of the project' }).getByText('note-002.txt').click()
+  const look = page.getByRole('dialog', { name: 'Quick Look: note-002.txt' })
+  await expect(look).toBeVisible()
+  await expect(look).toBeFocused()
+  // Once it has popped in, it covers the screen edge to edge.
+  await expect
+    .poll(async () => {
+      const box = (await look.boundingBox())!
+      return [box.x, box.y, box.width, box.height].map(Math.round)
+    })
+    .toEqual([0, 0, 390, 844])
+  await page.keyboard.press('Escape')
+  await expect(look).toHaveCount(0)
+  await expect(page.getByRole('grid', { name: 'Files of the project' })).toBeFocused()
 })
