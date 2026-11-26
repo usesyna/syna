@@ -1,5 +1,6 @@
 """Databases and rows through the MCP server: read through the database services, never broken."""
 
+import json
 import re
 import uuid
 
@@ -1151,6 +1152,41 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
     assert last.error["code"] == "database.conflict"
     [created] = await mcp_writes(api, world, "create_view")
     assert (created["target_type"], created["target_id"]) == ("database_view", view_id)
+
+
+async def test_a_text_client_reads_the_view_config_and_versions_it_needs_to_update_a_view(
+    api: Api, world: World, tasks: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    async with connect(await token(api, world.editor), structured=False) as client:
+        await ok(
+            client,
+            "create_view",
+            database_id=database_id,
+            name="Big ones",
+            layout="table",
+            config={"filter": {"property": "Points", "operator": "greater_than", "value": 4}},
+        )
+        found = await ok(client, "get_database", database_id=database_id)
+        [line] = [line for line in found.text.splitlines() if line.startswith("- Big ones ")]
+        view = re.search(r"id=(\S+) filter_revision=(\d+) config=(.+)$", line)
+        schema = re.search(r"schema_version=(\d+)", found.text)
+        assert view is not None, found.text
+        assert schema is not None, found.text
+        config = json.loads(view[3])
+        assert config == {
+            "filter": {"property": tasks["points"]["id"], "operator": "greater_than", "value": 4}
+        }
+        changed = await ok(
+            client,
+            "update_view",
+            database_id=database_id,
+            view_id=view[1],
+            config={"filter": {**config["filter"], "value": 5}},
+            filter_revision=int(view[2]),
+            schema_version=int(schema[1]),
+        )
+    assert f"filter_revision={int(view[2]) + 1}" in changed.text
 
 
 async def test_view_writes_refuse_like_the_api(api: Api, world: World, tasks: dict) -> None:

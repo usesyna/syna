@@ -21,6 +21,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from pydantic import AliasChoices, Field, StringConstraints
+from pydantic_core import to_json
 from sqlalchemy import Text, cast, func, literal_column, select, tuple_
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
@@ -357,18 +358,20 @@ async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> Json:
     }
 
 
-def _view_line(view: DatabaseView, schema: Schema) -> str:
-    config = view.active_config
-    parts = [str(view.layout)]
+def _view_line(view: Json, schema: Schema) -> str:
+    """A view as :func:`_view` reads it: its settings that differ from the defaults, as the
+    caller may see them, and the filter_revision update_view takes."""
+    config = view["config"]
+    parts = [str(view["layout"])]
     if config.get("group_by") and (prop := schema.get(config["group_by"])):
         parts.append(f"grouped by {prop.name}")
-    if config.get("filter"):
-        parts.append("filtered")
-    if config.get("sorts"):
-        parts.append("sorted")
-    if views.has_missing_properties(config, schema):
+    if view["has_missing_properties"]:
         parts.append("refers to missing properties")
-    return f"- {view.name} [{', '.join(parts)}] id={view.id}"
+    line = f"- {view['name']} [{', '.join(parts)}] id={view['id']}"
+    line += f" filter_revision={view['filter_revision']}"
+    defaults = views.default_config()
+    changed = {key: value for key, value in config.items() if value != defaults.get(key)}
+    return line + (f" config={to_json(changed).decode()}" if changed else "")
 
 
 def _groups(
@@ -527,15 +530,20 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         "views": [await _view(view, schema, computer) for view in saved],
     }
     description = (found.database.description or "").strip()
+    deleted = data["deleted_properties"]
     lines = [
         f"# {page.title or '(untitled)'}",
         f"[database, {names.place(page.workspace_id, page.project_id)}, {level}] "
-        f"{content.page_uri(page.id)}" + (" (in the trash)" if page.trashed_at else ""),
+        f"{content.page_uri(page.id)} schema_version={found.database.schema_version}"
+        + (" (in the trash)" if page.trashed_at else "")
+        + ("" if data["database"]["can_edit"] else " (read only)"),
         *([description] if description else []),
         "Properties:",
         *(_property_line(prop) for prop in schema.active),
+        *(["Deleted properties (restore_property):"] if deleted else []),
+        *(_property_line(prop) for prop in schema.all if prop.deleted_at),
         "Views (the first is the one the database opens with):",
-        *(_view_line(view, schema) for view in saved),
+        *(_view_line(view, schema) for view in data["views"]),
     ]
     return Outcome(data, "\n".join(lines))
 
@@ -1707,19 +1715,21 @@ async def _view_outcome(
     saved = await views.list_views(call.session, found.id)
     schema = Schema(found.database.properties)
     computer = Computer(call.session, Reader(call.principal))
+    shown = await _view(view, schema, computer)
+    listed = [await _view(v, schema, computer) for v in saved]
     return Outcome(
         {
             "database_id": found.id,
             "schema_version": found.database.schema_version,
-            "view": await _view(view, schema, computer),
-            "views": [await _view(v, schema, computer) for v in saved],
+            "view": shown,
+            "views": listed,
         },
         "\n".join(
             [
                 f"{verb} the view:",
-                _view_line(view, schema),
+                _view_line(shown, schema),
                 "Views of the database, the first opens by default:",
-                *(_view_line(v, schema) for v in saved),
+                *(_view_line(v, schema) for v in listed),
             ]
         ),
     )
@@ -1855,9 +1865,10 @@ async def delete_view(call: Call, args: DeleteView) -> Outcome:
     remaining = await views.list_views(call.session, found.id)
     schema = Schema(found.database.properties)
     computer = Computer(call.session, Reader(call.principal))
+    listed = [await _view(v, schema, computer) for v in remaining]
     return Outcome(
-        {"database_id": found.id, "views": [await _view(v, schema, computer) for v in remaining]},
-        "\n".join(["Deleted the view. Views left:", *(_view_line(v, schema) for v in remaining)]),
+        {"database_id": found.id, "views": listed},
+        "\n".join(["Deleted the view. Views left:", *(_view_line(v, schema) for v in listed)]),
     )
 
 
