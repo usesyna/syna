@@ -31,6 +31,7 @@ import { paths } from '@/lib/paths'
 import { useToast, useToastHandle } from '@/lib/toast'
 import {
   batchFilesQuery,
+  outcome,
   trashesWithPage,
   useFileBatches,
   useFileDetail,
@@ -297,19 +298,27 @@ function ProjectFiles({ project }: { project: Project }) {
   }
 
   const moveToTrash = async (files: ProjectFile[]) => {
-    const movable = files.filter((file) => !trashesWithPage(file))
-    const kept = files.length - movable.length
-    const ids = movable.map((file) => file.id)
+    const kept = files.filter(trashesWithPage).length
+    let ids: string[]
     try {
-      await trash.mutateAsync(ids)
+      ids = await trash.mutateAsync(
+        files.filter((file) => !trashesWithPage(file)).map((file) => file.id),
+      )
     } catch (error) {
+      // Past 200 files the trash goes in turns: what went before a turn failed stays there.
+      const { done, reason } = outcome(error)
       toast({
         tone: 'error',
-        title: t('library.trashing.failed'),
-        description: errorMessage(error),
+        title: done.length
+          ? t('library.trashing.trashedPartly', { count: done.length })
+          : t('library.trashing.failed'),
+        description: errorMessage(reason),
       })
-      return
+      if (!done.length) return
+      ids = done
     }
+    const gone = new Set(ids)
+    const movable = files.filter((file) => gone.has(file.id))
     setConfirming(null)
     setSelected((current) => without(current, ids))
     if (peek && ids.includes(peek)) setPeek(null)
@@ -343,10 +352,13 @@ function ProjectFiles({ project }: { project: Project }) {
       await restore.mutateAsync(ids)
       toast({ title: t('library.trashing.back', { count: ids.length }) })
     } catch (error) {
+      const { done, reason } = outcome(error)
       toast({
         tone: 'error',
-        title: t('library.trashing.undoFailed'),
-        description: errorMessage(error),
+        title: done.length
+          ? t('library.trashing.restoredPartly', { count: done.length })
+          : t('library.trashing.undoFailed'),
+        description: errorMessage(reason),
       })
     }
   }
@@ -368,16 +380,20 @@ function ProjectFiles({ project }: { project: Project }) {
     if (stale) return
     const movable = files.filter((file) => !trashesWithPage(file))
     if (!movable.length) return explainWithPage(files.length)
-    const ids = movable.map((file) => file.id)
+    let ids: string[]
     try {
-      await restore.mutateAsync(ids)
+      ids = await restore.mutateAsync(movable.map((file) => file.id))
     } catch (error) {
+      const { done, reason } = outcome(error)
       toast({
         tone: 'error',
-        title: t('library.trashing.restoreFailed'),
-        description: errorMessage(error),
+        title: done.length
+          ? t('library.trashing.restoredPartly', { count: done.length })
+          : t('library.trashing.restoreFailed'),
+        description: errorMessage(reason),
       })
-      return
+      if (!done.length) return
+      ids = done
     }
     setSelected((current) => without(current, ids))
     if (fileId && ids.includes(fileId)) closeQuickLook()

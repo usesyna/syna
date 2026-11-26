@@ -129,21 +129,34 @@ export function useFileBatches(projectId: string, query: FileQuery, enabled = tr
   })
 }
 
-/** Every file of one batch, for a batch with more than the 24 it came with. */
+/** Every file of one batch, for a batch with more than the 24 it came with: all its pages. */
 export function batchFilesQuery(projectId: string, batchId: string, query: FileQuery) {
   return queryOptions({
     queryKey: fileLibraryKeys.batch(projectId, batchId, query),
     queryFn: async ({ signal }) => {
-      const page = await unwrap(
-        api.GET('/api/v1/projects/{project_id}/files', {
-          params: {
-            path: { project_id: projectId },
-            query: { ...params(query), batch_id: batchId, sort: 'date', order: 'asc', limit: 200 },
-          },
-          signal,
-        }),
-      )
-      return page.files as ProjectFile[]
+      const files: ProjectFile[] = []
+      let cursor: string | null = null
+      do {
+        const page: Schemas['ProjectFilePage'] = await unwrap(
+          api.GET('/api/v1/projects/{project_id}/files', {
+            params: {
+              path: { project_id: projectId },
+              query: {
+                ...params(query),
+                batch_id: batchId,
+                sort: 'date',
+                order: 'asc',
+                cursor: cursor ?? undefined,
+                limit: 200,
+              },
+            },
+            signal,
+          }),
+        )
+        files.push(...(page.files as ProjectFile[]))
+        cursor = page.next_cursor
+      } while (cursor)
+      return files
     },
   })
 }
@@ -220,31 +233,70 @@ export function invalidateFiles(queryClient: QueryClient, projectId: string) {
   void queryClient.invalidateQueries({ queryKey: memoryKeys.all })
 }
 
-/** Moves files to the trash, all or none (editors). */
+/** The most files the server moves in one request, all or none. */
+export const MAX_FILE_IDS = 200
+
+/** Some turns went through before one failed: the ids done, and why the rest were not. */
+export class PartlyDone extends Error {
+  constructor(
+    readonly done: string[],
+    readonly reason: unknown,
+  ) {
+    super('Only some of the files were moved')
+  }
+}
+
+/** Sends the ids in turns the server takes; returns the ids done. */
+async function inTurns(ids: string[], send: (turn: string[]) => Promise<unknown>) {
+  const done: string[] = []
+  for (let start = 0; start < ids.length; start += MAX_FILE_IDS) {
+    const turn = ids.slice(start, start + MAX_FILE_IDS)
+    try {
+      await send(turn)
+    } catch (error) {
+      throw done.length ? new PartlyDone(done, error) : error
+    }
+    done.push(...turn)
+  }
+  return done
+}
+
+/** What went through, and the error that stopped the rest. */
+export function outcome(error: unknown): { done: string[]; reason: unknown } {
+  return error instanceof PartlyDone
+    ? { done: error.done, reason: error.reason }
+    : { done: [], reason: error }
+}
+
+/** Moves files to the trash (editors), 200 at a time, each turn all or none. */
 export function useTrashFiles(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (ids: string[]) =>
-      unwrap(
-        api.POST('/api/v1/projects/{project_id}/files/trash', {
-          params: { path: { project_id: projectId } },
-          body: { ids },
-        }),
+      inTurns(ids, (turn) =>
+        unwrap(
+          api.POST('/api/v1/projects/{project_id}/files/trash', {
+            params: { path: { project_id: projectId } },
+            body: { ids: turn },
+          }),
+        ),
       ),
     onSettled: () => invalidateFiles(queryClient, projectId),
   })
 }
 
-/** Takes files out of the trash, all or none (editors): undo, and the Restore of the trash. */
+/** Takes files out of the trash (editors), 200 at a time: undo, and the Restore of the trash. */
 export function useRestoreFiles(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (ids: string[]) =>
-      unwrap(
-        api.POST('/api/v1/projects/{project_id}/files/restore', {
-          params: { path: { project_id: projectId } },
-          body: { ids },
-        }),
+      inTurns(ids, (turn) =>
+        unwrap(
+          api.POST('/api/v1/projects/{project_id}/files/restore', {
+            params: { path: { project_id: projectId } },
+            body: { ids: turn },
+          }),
+        ),
       ),
     onSettled: () => invalidateFiles(queryClient, projectId),
   })

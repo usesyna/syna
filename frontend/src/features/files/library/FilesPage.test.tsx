@@ -156,7 +156,7 @@ const summary: FilesSummary = {
 
 const posted: { path: string; body: unknown }[] = []
 
-function stubApi({ empty = false, large = false } = {}) {
+function stubApi({ empty = false, large = false, many = 0 } = {}) {
   const requests: URL[] = []
   posted.length = 0
   vi.stubGlobal('fetch', async (input: Request) => {
@@ -255,7 +255,18 @@ function stubApi({ empty = false, large = false } = {}) {
       return Response.json({ batches: shown, next_cursor: null })
     }
     if (url.pathname === base && url.searchParams.get('batch_id') === bigBatch.id) {
-      return Response.json({ files: big, next_cursor: null })
+      // Two pages: the list of a batch follows its cursor to the end.
+      return Response.json(
+        url.searchParams.get('cursor')
+          ? { files: big.slice(20), next_cursor: null }
+          : { files: big.slice(0, 20), next_cursor: 'more' },
+      )
+    }
+    if (url.pathname === base && many) {
+      const files = Array.from({ length: many }, (_, index) =>
+        shot(`many-${index}`, { used_in: { count: 0, first: null }, twins: 1 }),
+      )
+      return Response.json({ files, next_cursor: null })
     }
     if (url.pathname === base) {
       const q = url.searchParams.get('q') ?? ''
@@ -585,6 +596,20 @@ describe('the files ledger', () => {
     expect(within(alert).getByText("This file can't be opened")).toBeVisible()
     fireEvent.click(within(alert).getByRole('button', { name: 'Back to the files' }))
     await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('moves more than 200 files to the trash in turns the server takes', async () => {
+    stubApi({ many: 205 })
+    showFiles('/w/acme/p/orders/files?view=all')
+    await screen.findByRole('grid', { name: 'Files of the project' })
+
+    fireEvent.keyDown(document.body, { key: 'a', metaKey: true })
+    const bar = await screen.findByRole('toolbar', { name: 'Actions on the chosen files' })
+    expect(within(bar).getByText('205 files chosen')).toBeVisible()
+    fireEvent.keyDown(document.body, { key: 'Backspace' })
+
+    expect(await screen.findByText('205 files moved to the trash')).toBeVisible()
+    expect(posted.map(({ body }) => (body as { ids: string[] }).ids.length)).toEqual([200, 5])
   })
 
   it('inserts a file at the end of a page picked by its title', async () => {
