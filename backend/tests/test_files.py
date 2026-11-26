@@ -122,7 +122,7 @@ async def test_an_editor_uploads_files_and_their_text_becomes_searchable_memory(
     download = await world.admin.client.get(f"/attachments/{first['attachment_id']}/content")
     assert download.content == b"Plain notes about the launch."
     listed = await world.editor.client.get(f"/projects/{world.general}/files")
-    assert {entry["file_name"] for entry in listed.json()} == {"notes.txt", "plan.md"}
+    assert {entry["name"] for entry in listed.json()["files"]} == {"notes.txt", "plan.md"}
 
 
 async def test_who_can_upload_and_at_which_level(world: World) -> None:
@@ -145,7 +145,7 @@ async def test_who_can_upload_and_at_which_level(world: World) -> None:
         content = await reader.client.get(f"/attachments/{restricted['attachment_id']}/content")
         assert content.status_code == 404
     listed = await world.editor.client.get(f"/projects/{world.general}/files")
-    assert listed.json() == []
+    assert listed.json() == {"files": [], "next_cursor": None}
 
 
 async def test_download_follows_the_level_of_the_item(world: World) -> None:

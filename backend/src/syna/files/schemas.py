@@ -1,0 +1,108 @@
+"""What the files of a project look like to a reader of the Files tab."""
+
+import enum
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+from syna.files.extract import ExtractionState
+
+
+class FileExtraction(BaseModel):
+    state: ExtractionState = Field(
+        description="queued, done, no_text (a scan or an empty file), unsupported, "
+        "too_large or failed."
+    )
+    detail: str | None = Field(description="Why there is no text, in plain language.")
+    requested_at: datetime
+    finished_at: datetime | None
+    page_count: int | None
+    truncated: bool = Field(description="The text was cut at the character limit.")
+
+
+class FileKind(enum.StrEnum):
+    # A file in memory: its id is the memory item's.
+    UPLOAD = "upload"
+    # A file shown in pages only: its id is the attachment's.
+    PAGE = "page"
+
+
+class FileOrigin(enum.StrEnum):
+    UPLOAD = "upload"
+    PAGE = "page"
+    IMPORT = "import"
+
+
+class TypeGroup(enum.StrEnum):
+    IMAGE = "image"
+    PDF = "pdf"
+    DOC = "doc"
+    HTML = "html"
+    SHEET = "sheet"
+    ARCHIVE = "archive"
+    OTHER = "other"
+
+
+class UploaderKind(enum.StrEnum):
+    PERSON = "person"
+    AGENT = "agent"
+
+
+class FileUploader(BaseModel):
+    key: str | None = Field(
+        description="`u:<user id>` for a person, `t:<token id>` for an access token: "
+        "the `uploader` filter."
+    )
+    kind: UploaderKind
+    user_id: uuid.UUID | None = Field(description="The person, or the owner of the agent.")
+    name: str | None = Field(description="The person's name, or the agent's client name.")
+    client_name: str | None
+    owner_name: str | None = Field(description="For an agent: the person it works for.")
+
+
+class FilePageRef(BaseModel):
+    id: uuid.UUID
+    title: str
+
+
+class FileUsage(BaseModel):
+    count: int = Field(description="Pages the caller can open that show the file.")
+    first: FilePageRef | None = Field(description="The most recently updated of them.")
+
+
+class FileCopyOf(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class ProjectFileOut(BaseModel):
+    id: uuid.UUID = Field(description="The memory item for an upload, the attachment otherwise.")
+    kind: FileKind
+    origin: FileOrigin
+    item_id: uuid.UUID | None
+    attachment_id: uuid.UUID = Field(description="Download at /attachments/{id}/content.")
+    name: str
+    content_type: str
+    file_type: str | None = Field(description="Recognized from the content, for uploads.")
+    type_group: TypeGroup
+    size_bytes: int
+    level_rank: int
+    created_at: datetime
+    uploader: FileUploader
+    batch_id: uuid.UUID
+    used_in: FileUsage
+    copy_of: FileCopyOf | None = Field(
+        description="The file kept among identical ones, when this one is an unused copy."
+    )
+    twins: int = Field(description="Files with the same content the caller can see, this included.")
+    old: bool = Field(description="Older than six months and in no page.")
+    large: bool = Field(description="Larger than 10 MiB.")
+    trashed_at: datetime | None
+    purge_at: datetime | None
+    extraction: FileExtraction | None
+
+
+class ProjectFilePage(BaseModel):
+    files: list[ProjectFileOut]
+    next_cursor: str | None

@@ -36,10 +36,12 @@ async def upload(
     return response.json()
 
 
-async def paste(actor: Actor, project_id: str, name: str, content: bytes, **data: str) -> dict:
+async def paste(
+    actor: Actor, project_id: str, name: str, content: bytes, kind: str = "text/plain", **data: str
+) -> dict:
     response = await actor.client.post(
         f"/projects/{project_id}/attachments",
-        files={"file": (name, content, "text/plain")},
+        files={"file": (name, content, kind)},
         data=data,
     )
     assert response.status_code == 201, response.text
@@ -144,3 +146,148 @@ async def test_pages_refer_to_the_files_they_show_and_link_back_per_reader(
         found = await references.backlinks_of(db, reader.principal, item)
         assert [p.title for p in found] == ["Release"]
     assert await references.backlinks_of(db, world.outsider.principal, attachment) == []
+
+
+# --- Listing ----------------------------------------------------------------
+
+
+async def files(actor: Actor, project_id: str, expect: int = 200, **params) -> dict:
+    response = await actor.client.get(f"/projects/{project_id}/files", params=params)
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+def by_name(listed: dict) -> dict[str, dict]:
+    return {entry["name"]: entry for entry in listed["files"]}
+
+
+async def test_files_are_listed_with_their_usage_twins_and_filters(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    pixels = b"\x89PNG\r\n\x1a\nsame pixels"
+    pasted = await paste(world.editor, world.general, "shot.png", pixels, "image/png")
+    await upload(world.editor.client, world.general, ("notes.txt", b"notes"))
+    [copy] = await upload(world.editor.client, world.general, ("shot copy.png", pixels))
+    agent, created = await api.token(world.editor)
+    [by_agent] = await upload(agent, world.general, ("report.pdf", b"%PDF-1.4 report"))
+    host = await page(world.editor, world.general, "Release notes", level_rank=10)
+    await store(host["id"], shows(pasted["id"], "image"))
+    # A cover is not a file of the project.
+    cover = await world.editor.client.post(
+        f"/pages/{host['id']}/cover", files={"file": ("c.png", b"\x89PNG\r\n\x1a\nc", "image/png")}
+    )
+    assert cover.status_code == 200, cover.text
+
+    listed = by_name(await files(world.editor, world.general))
+    assert set(listed) == {"shot.png", "notes.txt", "shot copy.png", "report.pdf"}
+    shot = listed["shot.png"]
+    assert (shot["id"], shot["kind"], shot["origin"], shot["item_id"]) == (
+        pasted["id"],
+        "page",
+        "page",
+        None,
+    )
+    assert shot["used_in"] == {"count": 1, "first": {"id": host["id"], "title": "Release notes"}}
+    assert (shot["twins"], shot["copy_of"], shot["type_group"]) == (2, None, "image")
+    duplicate = listed["shot copy.png"]
+    assert (duplicate["id"], duplicate["kind"], duplicate["origin"]) == (
+        copy["item"]["id"],
+        "upload",
+        "upload",
+    )
+    assert duplicate["copy_of"] == {"id": pasted["id"], "name": "shot.png"}
+    assert duplicate["used_in"] == {"count": 0, "first": None}
+    assert duplicate["extraction"]["state"] == "queued"
+    assert listed["notes.txt"]["uploader"] == {
+        "key": f"u:{world.editor.id}",
+        "kind": "person",
+        "user_id": str(world.editor.id),
+        "name": "Editor",
+        "client_name": None,
+        "owner_name": None,
+    }
+    assert listed["report.pdf"]["uploader"]["key"] == f"t:{created['id']}"
+    assert listed["report.pdf"]["uploader"]["kind"] == "agent"
+    assert listed["report.pdf"]["type_group"] == "pdf"
+
+    async def names(**params) -> set[str]:
+        return set(by_name(await files(world.editor, world.general, **params)))
+
+    assert await names(lens="used") == {"shot.png"}
+    assert await names(lens="copies") == {"shot copy.png"}
+    assert await names(lens="unused") == {"notes.txt", "report.pdf"}
+    assert await names(lens="duplicates") == {"shot.png", "shot copy.png"}
+    assert await names(type=["image"]) == {"shot.png", "shot copy.png"}
+    assert await names(type=["pdf", "doc"]) == {"report.pdf", "notes.txt"}
+    assert await names(origin="page") == {"shot.png"}
+    assert await names(q="SHOT") == {"shot.png", "shot copy.png"}
+    assert await names(agent="true") == {"report.pdf"}
+    assert await names(uploader=f"t:{created['id']}") == {"report.pdf"}
+    assert await names(uploader=f"u:{world.editor.id}") == {
+        "shot.png",
+        "notes.txt",
+        "shot copy.png",
+    }
+    assert await names(batch_id=duplicate["batch_id"]) == {"shot.png", "notes.txt", "shot copy.png"}
+    await db.execute(
+        text("UPDATE attachments SET purpose = 'import_asset' WHERE id = :id"), {"id": pasted["id"]}
+    )
+    await db.execute(
+        text("UPDATE attachments SET size_bytes = 11 * 1024 * 1024 WHERE id = :id"),
+        {"id": by_agent["attachment_id"]},
+    )
+    await db.commit()
+    assert await names(origin="import") == {"shot.png"}
+    assert await names(origin=["upload", "page"]) == {"notes.txt", "shot copy.png", "report.pdf"}
+    assert await names(lens="large") == {"report.pdf"}
+    assert by_name(await files(world.editor, world.general))["shot.png"]["origin"] == "import"
+
+
+async def test_a_reader_sees_no_twin_usage_or_file_beyond_their_clearance(
+    world: World, db: AsyncSession
+) -> None:
+    [mine] = await upload(world.editor.client, world.general, ("plan.txt", b"the plan"))
+    [hidden] = await upload(
+        world.admin.client, world.general, ("plan (2).txt", b"the plan"), level_rank=20
+    )
+    board = await page(world.admin, world.general, "Board", level_rank=20)
+    await store(board["id"], shows(mine["attachment_id"]))
+
+    seen = await files(world.editor, world.general)
+    assert [entry["name"] for entry in seen["files"]] == ["plan.txt"]
+    [entry] = seen["files"]
+    assert (entry["twins"], entry["copy_of"]) == (1, None)
+    assert entry["used_in"] == {"count": 0, "first": None}
+    assert (await files(world.editor, world.general, lens="copies"))["files"] == []
+    assert len((await files(world.editor, world.general, lens="unused"))["files"]) == 1
+
+    everything = by_name(await files(world.admin, world.general))
+    assert everything["plan.txt"]["twins"] == 2
+    assert everything["plan.txt"]["used_in"]["count"] == 1
+    assert everything["plan (2).txt"]["copy_of"] == {"id": mine["item"]["id"], "name": "plan.txt"}
+    assert hidden["item"]["id"] not in {e["id"] for e in seen["files"]}
+    assert (await files(world.outsider, world.general, expect=404))["code"]
+
+
+async def test_files_are_paged_by_the_sort_and_the_trash_is_for_editors(world: World) -> None:
+    for name in ("b.txt", "a.txt", "c.txt"):
+        await upload(world.editor.client, world.general, (name, name.encode()), level_rank="0")
+
+    params = {"sort": "name", "order": "asc", "limit": 2}
+    first = await files(world.viewer, world.general, **params)
+    cursor = first["next_cursor"]
+    rest = await files(world.viewer, world.general, **params, cursor=cursor)
+    assert [e["name"] for e in first["files"] + rest["files"]] == ["a.txt", "b.txt", "c.txt"]
+    assert rest["next_cursor"] is None
+    forged = await files(world.viewer, world.general, expect=422, sort="size", cursor=cursor)
+    assert forged["code"] == "feed.cursor"
+
+    refused = await files(world.viewer, world.general, expect=403, state="trash")
+    assert refused["code"] == "permission.role_required"
+    first = by_name(await files(world.editor, world.general))["a.txt"]
+    deleted = await world.editor.client.delete(f"/memory/items/{first['id']}")
+    assert deleted.status_code == 204
+    trashed = await files(world.editor, world.general, state="trash")
+    assert [entry["name"] for entry in trashed["files"]] == ["a.txt"]
+    assert trashed["files"][0]["purge_at"] is not None
+    assert "a.txt" not in by_name(await files(world.editor, world.general))

@@ -1,16 +1,17 @@
 """Files in memory: upload into a project, list, read the extraction state, retry."""
 
 import uuid
-from datetime import datetime
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, Form, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field
 
+from syna import permissions
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
-from syna.files import service
-from syna.files.extract import ExtractionState
+from syna.files import library, service
+from syna.files.library import FileFilters, FileLens, FileSort, FileState, SortOrder
+from syna.files.schemas import FileExtraction, FileOrigin, ProjectFilePage, TypeGroup
 from syna.memory.schemas import MemoryItemOut
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service as storage
@@ -19,18 +20,6 @@ router = APIRouter(tags=["files"])
 
 # Room for the multipart envelope around the files.
 _MULTIPART_OVERHEAD = 256 * 1024
-
-
-class FileExtraction(BaseModel):
-    state: ExtractionState = Field(
-        description="queued, done, no_text (a scan or an empty file), unsupported, "
-        "too_large or failed."
-    )
-    detail: str | None = Field(description="Why there is no text, in plain language.")
-    requested_at: datetime
-    finished_at: datetime | None
-    page_count: int | None
-    truncated: bool = Field(description="The text was cut at the character limit.")
 
 
 class MemoryFileOut(BaseModel):
@@ -114,16 +103,77 @@ async def upload_memory_files(
     return [MemoryFileOut.of(entry) for entry in stored]
 
 
+def _filters(
+    q: Annotated[str | None, Query(max_length=255, description="Part of the name.")] = None,
+    lens: FileLens | None = None,
+    types: Annotated[list[TypeGroup] | None, Query(alias="type")] = None,
+    origins: Annotated[
+        list[FileOrigin] | None,
+        Query(alias="origin", description="upload (in memory), page (added to a page), import."),
+    ] = None,
+    uploader: Annotated[
+        str | None,
+        Query(pattern=r"^[ut]:[0-9a-fA-F-]{36}$", description="The `key` of an uploader."),
+    ] = None,
+    agent: Annotated[
+        bool | None, Query(description="Only files uploaded by agents, or only by people.")
+    ] = None,
+    batch_id: uuid.UUID | None = None,
+) -> FileFilters:
+    return FileFilters(
+        query=q,
+        lens=lens,
+        types=types or (),
+        origins=origins or (),
+        uploader=uploader.lower() if uploader else None,
+        agent=agent,
+        batch_id=batch_id,
+    )
+
+
+Filters = Annotated[FileFilters, Depends(_filters)]
+
+
+def _state(access: ProjectAccess, state: FileState) -> FileState:
+    if state is FileState.TRASH:
+        permissions.ensure_role(access, Role.EDITOR)
+    return state
+
+
 @router.get("/projects/{project_id}/files")
-async def list_memory_files(
+async def list_project_files(
     access: Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))],
     principal: PrincipalDep,
     session: SessionDep,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
-) -> list[MemoryFileOut]:
-    """Files of the project the caller can read, newest first."""
-    stored = await service.list_files(session, principal, access.project_id, limit=limit)
-    return [MemoryFileOut.of(entry) for entry in stored]
+    filters: Filters,
+    state: Annotated[
+        FileState, Query(description="trash: the files in the trash (editors).")
+    ] = FileState.LIVE,
+    sort: FileSort = FileSort.DATE,
+    order: SortOrder = SortOrder.DESC,
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> ProjectFilePage:
+    """The files of the project the caller can read: in memory, added to pages or imported.
+
+    Nothing the caller cannot read is counted: twins (files with the same content),
+    copies and the pages a file is used in are computed over what they can read.
+    ``lens``: ``used`` in a page, ``unused`` (and not a copy), ``copies`` (unused
+    duplicates of a kept file), ``duplicates`` (all files that have a twin), ``old``
+    (over six months and unused), ``large`` (over 10 MiB). Pass ``next_cursor`` back
+    as ``cursor`` with the same sort for the next page.
+    """
+    return await library.list_files(
+        session,
+        principal,
+        access.project_id,
+        state=_state(access, state),
+        filters=filters,
+        sort=sort,
+        order=order,
+        cursor=cursor,
+        limit=limit,
+    )
 
 
 @router.get("/memory/items/{item_id}/file")

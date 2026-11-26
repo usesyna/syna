@@ -13424,6 +13424,25 @@
         "title": "FileAs",
         "type": "string"
       },
+      "FileCopyOf": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "FileCopyOf",
+        "type": "object"
+      },
       "FileExtraction": {
         "properties": {
           "detail": {
@@ -13485,6 +13504,176 @@
           "truncated"
         ],
         "title": "FileExtraction",
+        "type": "object"
+      },
+      "FileKind": {
+        "enum": [
+          "upload",
+          "page"
+        ],
+        "title": "FileKind",
+        "type": "string"
+      },
+      "FileLens": {
+        "enum": [
+          "used",
+          "unused",
+          "copies",
+          "duplicates",
+          "old",
+          "large"
+        ],
+        "title": "FileLens",
+        "type": "string"
+      },
+      "FileOrigin": {
+        "enum": [
+          "upload",
+          "page",
+          "import"
+        ],
+        "title": "FileOrigin",
+        "type": "string"
+      },
+      "FilePageRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "FilePageRef",
+        "type": "object"
+      },
+      "FileSort": {
+        "enum": [
+          "date",
+          "name",
+          "size",
+          "uploader",
+          "used"
+        ],
+        "title": "FileSort",
+        "type": "string"
+      },
+      "FileState": {
+        "enum": [
+          "live",
+          "trash"
+        ],
+        "title": "FileState",
+        "type": "string"
+      },
+      "FileUploader": {
+        "properties": {
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`u:<user id>` for a person, `t:<token id>` for an access token: the `uploader` filter.",
+            "title": "Key"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UploaderKind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's name, or the agent's client name.",
+            "title": "Name"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an agent: the person it works for.",
+            "title": "Owner Name"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person, or the owner of the agent.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "user_id",
+          "name",
+          "client_name",
+          "owner_name"
+        ],
+        "title": "FileUploader",
+        "type": "object"
+      },
+      "FileUsage": {
+        "properties": {
+          "count": {
+            "description": "Pages the caller can open that show the file.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilePageRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most recently updated of them."
+          }
+        },
+        "required": [
+          "count",
+          "first"
+        ],
+        "title": "FileUsage",
         "type": "object"
       },
       "FormAccepting": {
@@ -24675,6 +24864,201 @@
         "title": "ProjectCreate",
         "type": "object"
       },
+      "ProjectFileOut": {
+        "properties": {
+          "attachment_id": {
+            "description": "Download at /attachments/{id}/content.",
+            "format": "uuid",
+            "title": "Attachment Id",
+            "type": "string"
+          },
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "copy_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileCopyOf"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file kept among identical ones, when this one is an unused copy."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileExtraction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recognized from the content, for uploads.",
+            "title": "File Type"
+          },
+          "id": {
+            "description": "The memory item for an upload, the attachment otherwise.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FileKind"
+          },
+          "large": {
+            "description": "Larger than 10 MiB.",
+            "title": "Large",
+            "type": "boolean"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "old": {
+            "description": "Older than six months and in no page.",
+            "title": "Old",
+            "type": "boolean"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/FileOrigin"
+          },
+          "purge_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purge At"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "trashed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed At"
+          },
+          "twins": {
+            "description": "Files with the same content the caller can see, this included.",
+            "title": "Twins",
+            "type": "integer"
+          },
+          "type_group": {
+            "$ref": "#/components/schemas/TypeGroup"
+          },
+          "uploader": {
+            "$ref": "#/components/schemas/FileUploader"
+          },
+          "used_in": {
+            "$ref": "#/components/schemas/FileUsage"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "origin",
+          "item_id",
+          "attachment_id",
+          "name",
+          "content_type",
+          "file_type",
+          "type_group",
+          "size_bytes",
+          "level_rank",
+          "created_at",
+          "uploader",
+          "batch_id",
+          "used_in",
+          "copy_of",
+          "twins",
+          "old",
+          "large",
+          "trashed_at",
+          "purge_at",
+          "extraction"
+        ],
+        "title": "ProjectFileOut",
+        "type": "object"
+      },
+      "ProjectFilePage": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "files",
+          "next_cursor"
+        ],
+        "title": "ProjectFilePage",
+        "type": "object"
+      },
       "ProjectMemberAdd": {
         "properties": {
           "role": {
@@ -32411,6 +32795,14 @@
         "title": "SnippetPartOut",
         "type": "object"
       },
+      "SortOrder": {
+        "enum": [
+          "asc",
+          "desc"
+        ],
+        "title": "SortOrder",
+        "type": "string"
+      },
       "SpreadsheetCell": {
         "additionalProperties": false,
         "description": "Use the expected row version and cell value, or an append index for a new row.",
@@ -34532,6 +34924,19 @@
         "title": "TwoStepStatus",
         "type": "object"
       },
+      "TypeGroup": {
+        "enum": [
+          "image",
+          "pdf",
+          "doc",
+          "html",
+          "sheet",
+          "archive",
+          "other"
+        ],
+        "title": "TypeGroup",
+        "type": "string"
+      },
       "TypingIn": {
         "properties": {
           "thread_root_id": {
@@ -34622,6 +35027,14 @@
         ],
         "title": "UnrestrictedItemOut",
         "type": "object"
+      },
+      "UploaderKind": {
+        "enum": [
+          "person",
+          "agent"
+        ],
+        "title": "UploaderKind",
+        "type": "string"
       },
       "UpsertOutcome": {
         "enum": [
@@ -70668,8 +71081,8 @@
     },
     "/api/v1/projects/{project_id}/files": {
       "get": {
-        "description": "Files of the project the caller can read, newest first.",
-        "operationId": "list_memory_files",
+        "description": "The files of the project the caller can read: in memory, added to pages or imported.\n\nNothing the caller cannot read is counted: twins (files with the same content),\ncopies and the pages a file is used in are computed over what they can read.\n``lens``: ``used`` in a page, ``unused`` (and not a copy), ``copies`` (unused\nduplicates of a kept file), ``duplicates`` (all files that have a twin), ``old``\n(over six months and unused), ``large`` (over 10 MiB). Pass ``next_cursor`` back\nas ``cursor`` with the same sort for the next page.",
+        "operationId": "list_project_files",
         "parameters": [
           {
             "in": "path",
@@ -70682,15 +71095,189 @@
             }
           },
           {
+            "description": "trash: the files in the trash (editors).",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileState",
+              "default": "live",
+              "description": "trash: the files in the trash (editors)."
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileSort",
+              "default": "date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder",
+              "default": "desc"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 100,
-              "maximum": 500,
+              "default": 50,
+              "maximum": 200,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Part of the name.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of the name.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FileLens"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/TypeGroup"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "description": "upload (in memory), page (added to a page), import.",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/FileOrigin"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "upload (in memory), page (added to a page), import.",
+              "title": "Origin"
+            }
+          },
+          {
+            "description": "The `key` of an uploader.",
+            "in": "query",
+            "name": "uploader",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[ut]:[0-9a-fA-F-]{36}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `key` of an uploader.",
+              "title": "Uploader"
+            }
+          },
+          {
+            "description": "Only files uploaded by agents, or only by people.",
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only files uploaded by agents, or only by people.",
+              "title": "Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch Id"
             }
           }
         ],
@@ -70699,11 +71286,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MemoryFileOut"
-                  },
-                  "title": "Response List Memory Files",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ProjectFilePage"
                 }
               }
             },
@@ -70758,7 +71341,7 @@
             "APIKeyCookie": []
           }
         ],
-        "summary": "List Memory Files",
+        "summary": "List Project Files",
         "tags": [
           "files"
         ]

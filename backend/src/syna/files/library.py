@@ -1,0 +1,537 @@
+"""The files of a project as its Files tab shows them, for one reader.
+
+A file is an attachment of the project that is a file in memory, a file added to
+a page or a file imported into one (``syna.storage.models.LISTED_PURPOSES``).
+Every answer is built on :func:`_files`: the files the caller can read (a file in
+memory as the memory reads it), with what is derived from them computed over
+those rows only. So nothing the caller cannot read enters a count, a set of
+identical files (twins), the pages a file is used in, a batch or a summary:
+
+* ``used_count``: the pages the caller can open that show the file, outside the
+  trash and the rules hidden from them (``page_references``, as backlinks do);
+* ``twins``: the files with the same content; the first of them, used ones
+  first then the oldest, is kept and the other unused ones are its copies;
+* ``batch_id``: the upload batch, or the file itself when it has none.
+
+Used, unused and copies split the files: their counts add up to the total.
+"""
+
+import enum
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import (
+    CTE,
+    ColumnElement,
+    Select,
+    String,
+    and_,
+    case,
+    cast,
+    distinct,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import derived, permissions
+from syna.auth.models import User
+from syna.errors import ApiError
+from syna.feed_pagination import FeedCursor
+from syna.files.models import MemoryFile
+from syna.files.schemas import (
+    FileCopyOf,
+    FileExtraction,
+    FileKind,
+    FileOrigin,
+    FilePageRef,
+    FileUploader,
+    FileUsage,
+    ProjectFileOut,
+    ProjectFilePage,
+    TypeGroup,
+    UploaderKind,
+)
+from syna.memory import access as memory_access
+from syna.memory.models import MemoryItem
+from syna.pages.models import Page, PageReference, ReferenceTarget
+from syna.pages.service import visible_pages
+from syna.permissions import Principal
+from syna.storage import service as storage
+from syna.storage.models import (
+    LISTED_PURPOSES,
+    PAGE_FILE_PURPOSES,
+    Attachment,
+    AttachmentPurpose,
+)
+
+LARGE_BYTES = 10 * 2**20
+MAX_BATCH_FILES = 24
+MAX_DETAIL_PAGES = 50
+_RECENT = timedelta(days=7)
+_OLD = func.make_interval(0, 6)
+
+_ORIGINS = {
+    AttachmentPurpose.MEMORY_FILE: FileOrigin.UPLOAD,
+    AttachmentPurpose.PAGE: FileOrigin.PAGE,
+    AttachmentPurpose.IMPORT_ASSET: FileOrigin.IMPORT,
+}
+_PURPOSES = {origin: purpose for purpose, origin in _ORIGINS.items()}
+
+_DOC_TYPES = (
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.oasis.opendocument.text",
+    "application/rtf",
+    "text/plain",
+    "text/markdown",
+)
+_SHEET_TYPES = (
+    "text/csv",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.oasis.opendocument.spreadsheet",
+)
+_ARCHIVE_TYPES = (
+    "application/zip",
+    "application/x-tar",
+    "application/gzip",
+    "application/x-7z-compressed",
+    "application/vnd.rar",
+)
+
+
+class FileState(enum.StrEnum):
+    LIVE = "live"
+    TRASH = "trash"
+
+
+class FileLens(enum.StrEnum):
+    USED = "used"
+    UNUSED = "unused"
+    COPIES = "copies"
+    DUPLICATES = "duplicates"
+    OLD = "old"
+    LARGE = "large"
+
+
+class FileSort(enum.StrEnum):
+    DATE = "date"
+    NAME = "name"
+    SIZE = "size"
+    UPLOADER = "uploader"
+    USED = "used"
+
+
+class SortOrder(enum.StrEnum):
+    ASC = "asc"
+    DESC = "desc"
+
+
+def _not_found() -> ApiError:
+    return ApiError(404, "file.not_found", "File not found")
+
+
+def _type_group(file_type, content_type, name) -> ColumnElement[str]:
+    extension = func.lower(func.substring(name, r"\.([^.]+)$"))
+    return case(
+        (or_(file_type == "image", content_type.startswith("image/")), TypeGroup.IMAGE.value),
+        (
+            or_(file_type == "pdf", content_type == "application/pdf", extension == "pdf"),
+            TypeGroup.PDF.value,
+        ),
+        (
+            or_(file_type == "html", content_type == "text/html", extension.in_(("html", "htm"))),
+            TypeGroup.HTML.value,
+        ),
+        (
+            or_(
+                file_type == "csv",
+                content_type.in_(_SHEET_TYPES),
+                extension.in_(("csv", "xls", "xlsx", "ods", "numbers")),
+            ),
+            TypeGroup.SHEET.value,
+        ),
+        (
+            or_(
+                file_type.in_(("docx", "markdown", "text")),
+                content_type.in_(_DOC_TYPES),
+                extension.in_(("doc", "docx", "odt", "rtf", "txt", "md", "pages")),
+            ),
+            TypeGroup.DOC.value,
+        ),
+        (
+            or_(
+                file_type == "archive",
+                content_type.in_(_ARCHIVE_TYPES),
+                extension.in_(("zip", "tar", "gz", "tgz", "7z", "rar")),
+            ),
+            TypeGroup.ARCHIVE.value,
+        ),
+        else_=TypeGroup.OTHER.value,
+    )
+
+
+def _open_pages(principal: Principal) -> Select:
+    """``SELECT id`` of the pages the caller can open, outside the trash."""
+    return visible_pages(principal).with_only_columns(Page.id).where(Page.trashed_at.is_(None))
+
+
+def _showing(attachment_id, item_id) -> ColumnElement[bool]:
+    """The references of a page to a file: to its attachment, or citing its memory item."""
+    return or_(
+        and_(
+            PageReference.target_type == ReferenceTarget.ATTACHMENT,
+            PageReference.target_id == attachment_id,
+        ),
+        and_(
+            PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
+            PageReference.target_id == item_id,
+        ),
+    )
+
+
+def _readable_reference(principal: Principal) -> list[ColumnElement[bool]]:
+    return [
+        PageReference.page_id.in_(_open_pages(principal)),
+        ~derived.hidden_rules(PageReference.page_id).exists(),
+    ]
+
+
+def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE:
+    """The files of the project the caller can read, live or in the trash (editors)."""
+    scope = permissions.access_scope_cte(principal, project_id=project_id)
+    if state is FileState.LIVE:
+        visible = and_(
+            Attachment.trashed_at.is_(None),
+            or_(
+                and_(MemoryItem.id.is_(None), Attachment.purpose.in_(PAGE_FILE_PURPOSES)),
+                memory_access.readable(principal, scope),
+            ),
+        )
+    else:
+        visible = and_(
+            Attachment.trashed_at.is_not(None),
+            Attachment.trashed_at > func.now() - storage.TRASH_RETENTION,
+            or_(
+                and_(
+                    MemoryItem.id.is_(None),
+                    Attachment.purpose.in_(PAGE_FILE_PURPOSES),
+                    scope.c.role.in_(memory_access.EDITOR_ROLES),
+                ),
+                and_(
+                    MemoryItem.trashed_at.is_not(None), memory_access.manageable(principal, scope)
+                ),
+            ),
+        )
+    used_count = (
+        select(func.count(distinct(PageReference.page_id)))
+        .where(_showing(Attachment.id, MemoryItem.id), *_readable_reference(principal))
+        .correlate(Attachment, MemoryItem)
+        .scalar_subquery()
+    )
+    base = (
+        select(
+            Attachment.id.label("attachment_id"),
+            MemoryItem.id.label("item_id"),
+            func.coalesce(MemoryItem.id, Attachment.id).label("id"),
+            Attachment.purpose,
+            Attachment.file_name.label("name"),
+            Attachment.content_type,
+            MemoryFile.file_type,
+            _type_group(MemoryFile.file_type, Attachment.content_type, Attachment.file_name).label(
+                "type_group"
+            ),
+            Attachment.size_bytes,
+            Attachment.level_rank,
+            Attachment.created_at,
+            Attachment.created_by_id,
+            Attachment.created_by_token_id,
+            Attachment.client_name,
+            User.name.label("user_name"),
+            func.coalesce(Attachment.upload_batch_id, Attachment.id).label("batch_id"),
+            Attachment.sha256,
+            Attachment.trashed_at,
+            used_count.label("used_count"),
+            MemoryFile.extraction_state,
+            MemoryFile.extraction_detail,
+            MemoryFile.extraction_requested_at,
+            MemoryFile.extracted_at,
+            MemoryFile.page_count,
+            MemoryFile.truncated,
+        )
+        .select_from(Attachment)
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Attachment.project_id, Attachment.level_rank
+            ),
+        )
+        .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)
+        .outerjoin(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+        .outerjoin(User, User.id == Attachment.created_by_id)
+        .where(
+            Attachment.project_id == project_id,
+            Attachment.purpose.in_(LISTED_PURPOSES),
+            visible,
+        )
+        .cte("visible_files")
+    )
+    b = base.c
+    twins = {
+        "partition_by": b.sha256,
+        "order_by": ((b.used_count > 0).desc(), b.created_at, b.attachment_id),
+    }
+    return select(
+        base,
+        func.count().over(partition_by=b.sha256).label("twins"),
+        func.row_number().over(**twins).label("rank"),
+        func.first_value(b.id).over(**twins).label("keeper_id"),
+        func.first_value(b.name).over(**twins).label("keeper_name"),
+        func.first_value(b.batch_id).over(**twins).label("keeper_batch"),
+    ).cte("project_files")
+
+
+def _is_copy(f) -> ColumnElement[bool]:
+    return and_(f.twins > 1, f.rank > 1, f.used_count == 0)
+
+
+def _is_old(f) -> ColumnElement[bool]:
+    return and_(f.created_at < func.now() - _OLD, f.used_count == 0)
+
+
+def _is_agent(f) -> ColumnElement[bool]:
+    return or_(f.created_by_token_id.is_not(None), f.client_name.is_not(None))
+
+
+def _lens(f, lens: FileLens) -> ColumnElement[bool]:
+    match lens:
+        case FileLens.USED:
+            return f.used_count > 0
+        case FileLens.UNUSED:
+            return and_(f.used_count == 0, f.rank == 1)
+        case FileLens.COPIES:
+            return _is_copy(f)
+        case FileLens.DUPLICATES:
+            return f.twins > 1
+        case FileLens.OLD:
+            return _is_old(f)
+        case FileLens.LARGE:
+            return f.size_bytes > LARGE_BYTES
+
+
+def _uploader_key(f) -> ColumnElement[str | None]:
+    return case(
+        (f.created_by_token_id.is_not(None), "t:" + cast(f.created_by_token_id, String)),
+        (f.created_by_id.is_not(None), "u:" + cast(f.created_by_id, String)),
+        else_=None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FileFilters:
+    """What narrows the files of a project, on top of what the caller can read."""
+
+    query: str | None = None
+    lens: FileLens | None = None
+    types: Sequence[TypeGroup] = ()
+    origins: Sequence[FileOrigin] = ()
+    uploader: str | None = None
+    agent: bool | None = None
+    batch_id: uuid.UUID | None = None
+
+    def where(self, f) -> list[ColumnElement[bool]]:
+        found: list[ColumnElement[bool]] = []
+        if self.query and self.query.strip():
+            found.append(f.name.icontains(self.query.strip(), autoescape=True))
+        if self.lens is not None:
+            found.append(_lens(f, self.lens))
+        if self.types:
+            found.append(f.type_group.in_([value.value for value in self.types]))
+        if self.origins:
+            found.append(f.purpose.in_([_PURPOSES[origin] for origin in self.origins]))
+        if self.uploader is not None:
+            found.append(_uploader_key(f) == self.uploader)
+        if self.agent is not None:
+            found.append(_is_agent(f) if self.agent else ~_is_agent(f))
+        if self.batch_id is not None:
+            found.append(f.batch_id == self.batch_id)
+        return found
+
+
+# --- Output -----------------------------------------------------------------
+
+
+def _uploader(row: Any) -> FileUploader:
+    agent = row.created_by_token_id is not None or row.client_name is not None
+    if row.created_by_token_id is not None:
+        key = f"t:{row.created_by_token_id}"
+    elif row.created_by_id is not None:
+        key = f"u:{row.created_by_id}"
+    else:
+        key = None
+    return FileUploader(
+        key=key,
+        kind=UploaderKind.AGENT if agent else UploaderKind.PERSON,
+        user_id=row.created_by_id,
+        name=row.client_name if agent and row.client_name else row.user_name,
+        client_name=row.client_name,
+        owner_name=row.user_name if agent else None,
+    )
+
+
+def _out(row: Any, first_pages: dict[uuid.UUID, FilePageRef]) -> ProjectFileOut:
+    copy = row.twins > 1 and row.rank > 1 and row.used_count == 0
+    extraction = None
+    if row.extraction_state is not None:
+        extraction = FileExtraction(
+            state=row.extraction_state,
+            detail=row.extraction_detail,
+            requested_at=row.extraction_requested_at,
+            finished_at=row.extracted_at,
+            page_count=row.page_count,
+            truncated=row.truncated,
+        )
+    return ProjectFileOut(
+        id=row.id,
+        kind=FileKind.UPLOAD if row.item_id is not None else FileKind.PAGE,
+        origin=_ORIGINS[row.purpose],
+        item_id=row.item_id,
+        attachment_id=row.attachment_id,
+        name=row.name,
+        content_type=row.content_type,
+        file_type=row.file_type,
+        type_group=row.type_group,
+        size_bytes=row.size_bytes,
+        level_rank=row.level_rank,
+        created_at=row.created_at,
+        uploader=_uploader(row),
+        batch_id=row.batch_id,
+        used_in=FileUsage(count=row.used_count, first=first_pages.get(row.attachment_id)),
+        copy_of=FileCopyOf(id=row.keeper_id, name=row.keeper_name) if copy else None,
+        twins=row.twins,
+        old=row.used_count == 0 and row.is_old,
+        large=row.size_bytes > LARGE_BYTES,
+        trashed_at=row.trashed_at,
+        purge_at=row.trashed_at + storage.TRASH_RETENTION if row.trashed_at else None,
+        extraction=extraction,
+    )
+
+
+def _rows(files: CTE) -> Select:
+    f = files.c
+    return select(files, (f.created_at < func.now() - _OLD).label("is_old"))
+
+
+async def _first_pages(
+    session: AsyncSession, principal: Principal, rows: Sequence[Any]
+) -> dict[uuid.UUID, FilePageRef]:
+    """For each used file, by attachment id, the most recently updated page showing it."""
+    attachments = {row.attachment_id: row.attachment_id for row in rows if row.used_count}
+    items = {row.item_id: row.attachment_id for row in rows if row.used_count and row.item_id}
+    if not attachments:
+        return {}
+    shown = await session.execute(
+        visible_pages(principal)
+        .with_only_columns(Page.id, Page.title, PageReference.target_type, PageReference.target_id)
+        .join(PageReference, PageReference.page_id == Page.id)
+        .where(
+            Page.trashed_at.is_(None),
+            ~derived.hidden_rules(PageReference.page_id).exists(),
+            or_(
+                and_(
+                    PageReference.target_type == ReferenceTarget.ATTACHMENT,
+                    PageReference.target_id.in_(attachments),
+                ),
+                and_(
+                    PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
+                    PageReference.target_id.in_(items),
+                ),
+            ),
+        )
+        .order_by(Page.updated_at.desc(), Page.id)
+    )
+    found: dict[uuid.UUID, FilePageRef] = {}
+    for row in shown:
+        by = attachments if row.target_type is ReferenceTarget.ATTACHMENT else items
+        found.setdefault(by[row.target_id], FilePageRef(id=row.id, title=row.title))
+    return found
+
+
+# --- Listing ----------------------------------------------------------------
+
+
+class _FilesCursor(FeedCursor):
+    sort: FileSort
+    order: SortOrder
+    value: int | str
+    id: uuid.UUID
+
+
+def _invalid_cursor() -> ApiError:
+    return ApiError(422, "feed.cursor", "Invalid feed cursor")
+
+
+def _sort_column(f, sort: FileSort) -> ColumnElement[Any]:
+    match sort:
+        case FileSort.DATE:
+            return f.created_at
+        case FileSort.NAME:
+            return func.lower(f.name)
+        case FileSort.SIZE:
+            return f.size_bytes
+        case FileSort.UPLOADER:
+            return func.lower(func.coalesce(f.client_name, f.user_name, ""))
+        case FileSort.USED:
+            return f.used_count
+
+
+async def list_files(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    *,
+    state: FileState = FileState.LIVE,
+    filters: FileFilters = FileFilters(),
+    sort: FileSort = FileSort.DATE,
+    order: SortOrder = SortOrder.DESC,
+    cursor: str | None = None,
+    limit: int = 50,
+) -> ProjectFilePage:
+    """A page of the files of a project, keyset by the sort value and the attachment id."""
+    files = _files(principal, project_id, state)
+    f = files.c
+    column = _sort_column(f, sort)
+    descending = order is SortOrder.DESC
+    stmt = _rows(files).add_columns(column.label("sort_value")).where(*filters.where(f))
+    if cursor is not None:
+        after = _FilesCursor.decode(cursor)
+        if (after.sort, after.order) != (sort, order):
+            raise _invalid_cursor()
+        value: Any = after.value
+        if sort is FileSort.DATE:
+            try:
+                value = datetime.fromisoformat(str(value))
+            except ValueError:
+                raise _invalid_cursor() from None
+        key, bound = tuple_(column, f.attachment_id), tuple_(literal(value), literal(after.id))
+        stmt = stmt.where(key < bound if descending else key > bound)
+    ordering = (column, f.attachment_id)
+    stmt = stmt.order_by(*(c.desc() if descending else c.asc() for c in ordering))
+    rows = (await session.execute(stmt.limit(limit + 1))).all()
+    more, rows = len(rows) > limit, rows[:limit]
+    first_pages = await _first_pages(session, principal, rows)
+    next_cursor = None
+    if more:
+        last = rows[-1]
+        value = last.sort_value.isoformat() if sort is FileSort.DATE else last.sort_value
+        next_cursor = _FilesCursor(
+            sort=sort, order=order, value=value, id=last.attachment_id
+        ).encode()
+    return ProjectFilePage(files=[_out(row, first_pages) for row in rows], next_cursor=next_cursor)
