@@ -376,12 +376,12 @@ async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> No
 async def restore(session: AsyncSession, attachment: Attachment, role: Role) -> None:
     """Take a file of a page (from :func:`get_visible` with ``in_trash``) out of the trash.
 
-    Only a file added to a page: the others follow what owns them (a file in memory its
-    item, an imported file or a cover its page, an image its whiteboard).
+    Only a file added to a page, by an editor: the others follow what owns them (a file in
+    memory its item, an imported file or a cover its page, an image its whiteboard). Anything
+    else answers as an attachment that is not there, so the trash shows only to its editors.
     """
-    if attachment.purpose is not AttachmentPurpose.PAGE:
+    if attachment.purpose is not AttachmentPurpose.PAGE or not role.at_least(Role.EDITOR):
         raise _not_found()
-    _ensure_editor(role)
     attachment.trashed_at = None
     await session.flush()
     await events.emit(

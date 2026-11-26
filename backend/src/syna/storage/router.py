@@ -143,7 +143,7 @@ async def trash_attachment(
     await session.commit()
 
 
-@router.post("/attachments/{attachment_id}/restore", responses=responses(403, 404))
+@router.post("/attachments/{attachment_id}/restore", responses=responses(404))
 async def restore_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> AttachmentOut:

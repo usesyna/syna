@@ -265,9 +265,11 @@ async def test_an_editor_restores_a_trashed_page_file_within_the_retention(
     assert (await world.editor.client.post(restore)).status_code == 404  # not in the trash
     assert (await world.editor.client.delete(url)).status_code == 204
 
+    # To a viewer, a file in the trash answers like one that is not there.
     refused = await world.viewer.client.post(restore)
-    assert refused.status_code == 403, refused.text
-    assert refused.json()["code"] == "permission.role_required"
+    absent = await world.viewer.client.post(f"/attachments/{uuid.uuid4()}/restore")
+    assert (refused.status_code, refused.json()) == (absent.status_code, absent.json())
+    assert refused.json()["code"] == "attachment.not_found"
     assert (await world.outsider.client.post(restore)).status_code == 404
     restored = await world.editor.client.post(restore)
     assert restored.status_code == 200, restored.text
