@@ -424,3 +424,73 @@ async def test_a_file_shows_the_pages_its_reader_can_open(world: World) -> None:
     trashed = await world.editor.client.get(f"{url}/{pasted['id']}", params={"state": "trash"})
     assert trashed.status_code == 200, trashed.text
     assert (trashed.json()["pages"], trashed.json()["trashed_at"] is not None) == ([], True)
+
+
+# --- Trash and restore ------------------------------------------------------
+
+
+async def test_files_go_to_the_trash_and_back_together_or_not_at_all(world: World) -> None:
+    pasted = await paste(world.editor, world.general, "shot.png", b"s", "image/png", level_rank="0")
+    [uploaded] = await upload(world.editor.client, world.general, ("a.txt", b"a"), level_rank="0")
+    [hidden] = await upload(world.admin.client, world.general, ("h.txt", b"h"), level_rank="20")
+    ids = [pasted["id"], uploaded["item"]["id"]]
+    url = f"/projects/{world.general}/files"
+
+    refused = await world.viewer.client.post(f"{url}/trash", json={"ids": ids})
+    assert (refused.status_code, refused.json()["code"]) == (403, "permission.role_required")
+    for extra in (str(uuid.uuid4()), hidden["item"]["id"], uploaded["attachment_id"]):
+        partial = await world.editor.client.post(f"{url}/trash", json={"ids": [*ids, extra]})
+        assert (partial.status_code, partial.json()["code"]) == (404, "file.not_found")
+        assert partial.json()["params"]["ids"] == [extra]
+    assert len((await files(world.editor, world.general))["files"]) == 2
+
+    trashed = await world.editor.client.post(f"{url}/trash", json={"ids": ids})
+    assert trashed.status_code == 200, trashed.text
+    assert sorted(trashed.json()["ids"]) == sorted(ids)
+    assert (await files(world.editor, world.general))["files"] == []
+    in_trash = await files(world.editor, world.general, state="trash")
+    assert {entry["id"] for entry in in_trash["files"]} == set(ids)
+    memory_trash = await world.editor.client.get(
+        "/memory/trash", params={"project_id": world.general}
+    )
+    assert uploaded["item"]["id"] in memory_trash.text
+    assert (
+        await world.viewer.client.get(f"/attachments/{pasted['id']}/content")
+    ).status_code == 404
+
+    refused = await world.viewer.client.post(f"{url}/restore", json={"ids": ids})
+    assert (refused.status_code, refused.json()["code"]) == (403, "permission.role_required")
+    restored = await world.editor.client.post(f"{url}/restore", json={"ids": ids})
+    assert restored.status_code == 200, restored.text
+    assert len((await files(world.viewer, world.general))["files"]) == 2
+    assert (
+        await world.viewer.client.get(f"/attachments/{pasted['id']}/content")
+    ).status_code == 200
+    again = await world.editor.client.post(f"{url}/restore", json={"ids": ids})
+    assert again.status_code == 404
+
+
+async def test_moving_duplicate_copies_to_the_trash_keeps_the_page_files(
+    world: World, db: AsyncSession
+) -> None:
+    contents = [(f"screen-{n}.png", b"\x89PNG\r\n\x1a\n" + bytes([n])) for n in range(2)]
+    first = await upload(world.editor.client, world.general, *contents)
+    qa = await page(world.editor, world.general, "QA", level_rank=10)
+    await store(qa["id"], *(shows(entry["attachment_id"], "image") for entry in first))
+    await upload(world.editor.client, world.general, *contents)
+
+    copies = await files(world.editor, world.general, lens="copies")
+    assert len(copies["files"]) == 2
+    response = await world.editor.client.post(
+        f"/projects/{world.general}/files/trash", json={"ids": [f["id"] for f in copies["files"]]}
+    )
+    assert response.status_code == 200, response.text
+    summary = (await world.editor.client.get(f"/projects/{world.general}/files/summary")).json()
+    assert (summary["total"]["count"], summary["used"]["count"], summary["copies"]["count"]) == (
+        2,
+        2,
+        0,
+    )
+    for entry in first:
+        content = await world.editor.client.get(f"/attachments/{entry['attachment_id']}/content")
+        assert content.status_code == 200

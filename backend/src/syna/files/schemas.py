@@ -188,3 +188,11 @@ class FilesSummary(BaseModel):
     types: list[TypeFacet]
     origins: list[OriginFacet]
     uploaders: list[UploaderFacet]
+
+
+class FileIds(BaseModel):
+    ids: list[uuid.UUID] = Field(
+        min_length=1,
+        max_length=200,
+        description="Memory item ids for files in memory, attachment ids for files of pages.",
+    )

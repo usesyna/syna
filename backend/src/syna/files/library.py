@@ -71,6 +71,7 @@ from syna.files.schemas import (
     UploaderKind,
 )
 from syna.memory import access as memory_access
+from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.pages import references
 from syna.pages.models import Page, PageReference, ReferenceTarget
@@ -819,3 +820,69 @@ async def get_file(
         ],
         page_count=len(pages),
     )
+
+
+# --- Trash and restore ------------------------------------------------------
+
+
+async def _targets(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    file_ids: Sequence[uuid.UUID],
+    state: FileState,
+) -> list[Any]:
+    """The files by id, in id order; 404 ``file.not_found`` when one is out of reach."""
+    wanted = sorted(set(file_ids))
+    f = _files(principal, project_id, state).c
+    found = {
+        row.id: row
+        for row in await session.execute(
+            select(f.id, f.item_id, f.attachment_id).where(f.id.in_(wanted))
+        )
+    }
+    missing = [str(file_id) for file_id in wanted if file_id not in found]
+    if missing:
+        raise ApiError(404, "file.not_found", "File not found", params={"ids": missing})
+    return [found[file_id] for file_id in wanted]
+
+
+async def trash_files(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    file_ids: Sequence[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Move files to the trash, all or none, each as when it is trashed alone (editor role).
+
+    A file in memory goes with its memory item, a file of a page as an attachment.
+    """
+    targets = await _targets(session, principal, project_id, file_ids, FileState.LIVE)
+    for target in targets:
+        if target.item_id is not None:
+            await memory.trash_item(session, principal, target.item_id)
+        else:
+            attachment, role = await storage.get_visible(
+                session, principal, target.attachment_id, lock=True
+            )
+            await storage.trash(session, attachment, role)
+    return [target.id for target in targets]
+
+
+async def restore_files(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    file_ids: Sequence[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Take files out of the trash, all or none, each as when it is restored alone."""
+    targets = await _targets(session, principal, project_id, file_ids, FileState.TRASH)
+    for target in targets:
+        if target.item_id is not None:
+            await memory.restore_item(session, principal, target.item_id)
+        else:
+            attachment, role = await storage.get_visible(
+                session, principal, target.attachment_id, lock=True, in_trash=True
+            )
+            await storage.restore(session, attachment, role)
+    return [target.id for target in targets]

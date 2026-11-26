@@ -16,6 +16,7 @@ from syna.files.schemas import (
     FileBatchPage,
     FileDetailOut,
     FileExtraction,
+    FileIds,
     FileOrigin,
     FilesSummary,
     ProjectFilePage,
@@ -231,6 +232,35 @@ async def summarize_project_files(
     return await library.summarize(
         session, principal, access.project_id, state=_state(access, state), origins=origins or ()
     )
+
+
+@router.post("/projects/{project_id}/files/trash", responses=responses(403, 404))
+async def trash_project_files(
+    payload: FileIds,
+    access: Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))],
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> FileIds:
+    """Move files to the trash, all or none (editors): files in memory go with their item.
+
+    They can be restored until they are purged after the retention of the trash.
+    """
+    ids = await library.trash_files(session, principal, access.project_id, payload.ids)
+    await session.commit()
+    return FileIds(ids=ids)
+
+
+@router.post("/projects/{project_id}/files/restore", responses=responses(403, 404))
+async def restore_project_files(
+    payload: FileIds,
+    access: Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))],
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> FileIds:
+    """Take files out of the trash, all or none (editors)."""
+    ids = await library.restore_files(session, principal, access.project_id, payload.ids)
+    await session.commit()
+    return FileIds(ids=ids)
 
 
 @router.get("/projects/{project_id}/files/{file_id}", responses=responses(404))
