@@ -918,6 +918,9 @@ async def search(call: Call, args: Search) -> Outcome:
 
 
 MAX_READ_IDS = 10
+# How much of a text an MCP client gets by default. The assistant, whose budget is its own,
+# and a resource, which cannot ask for the rest, get all of it.
+DEFAULT_MAX_CHARS = 10_000
 _WHOLE_PAGE = "Read the whole page before you replace it with update_page."
 _READ_SEPARATOR = "\n\n---\n\n"
 
@@ -932,11 +935,14 @@ class ReadTarget(Arguments):
         max_length=MAX_READ_IDS,
         description=f"Read these instead of id, up to {MAX_READ_IDS} in one call.",
     )
-    max_chars: int = Field(
-        default=10_000,
+    max_chars: int | None = Field(
+        default=None,
         ge=500,
         le=100_000,
-        description="The most characters of text returned for each; a longer one is cut.",
+        description=(
+            f"The most characters of text returned for each (default {DEFAULT_MAX_CHARS}); "
+            "a longer one is cut."
+        ),
     )
     offset: int = Field(
         default=0,
@@ -953,7 +959,13 @@ class ReadTarget(Arguments):
         return self
 
 
-def _capped(outcome: Outcome, max_chars: int, offset: int = 0, note: str = "") -> Outcome:
+def _max_chars(call: Call, args: "ReadTarget") -> int | None:
+    if args.max_chars is not None:
+        return args.max_chars
+    return None if isinstance(call.actor, AssistantActor) else DEFAULT_MAX_CHARS
+
+
+def _capped(outcome: Outcome, max_chars: int | None, offset: int = 0, note: str = "") -> Outcome:
     """The text of ``outcome`` from ``offset``, cut after ``max_chars`` characters. Only the
     text is cut: the data stays complete and says whether the text was and where it goes on."""
     text = outcome.text
@@ -962,7 +974,7 @@ def _capped(outcome: Outcome, max_chars: int, offset: int = 0, note: str = "") -
         raise ToolError(
             "request.invalid", f"offset is past the end: the text has {total} characters"
         )
-    end = min(offset + max_chars, total)
+    end = total if max_chars is None else min(offset + max_chars, total)
     if offset == 0 and end == total:
         return outcome
     cut = end < total
@@ -984,7 +996,7 @@ async def _read_each(
     ids: list[uuid.UUID],
     read: Callable[[Call, uuid.UUID], Awaitable[Outcome]],
     key: str,
-    max_chars: int,
+    max_chars: int | None,
     note: str = "",
     readable: set[uuid.UUID] | None = None,
 ) -> Outcome:
@@ -1048,12 +1060,13 @@ def _provenance(item: MemoryItem) -> Json:
 )
 async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     if args.ids is not None:
-        return await _read_each(call, args.ids, _one_item, "items", args.max_chars)
+        return await _read_each(call, args.ids, read_memory_item, "items", _max_chars(call, args))
     assert args.id is not None
-    return _capped(await _one_item(call, args.id), args.max_chars, args.offset)
+    return _capped(await read_memory_item(call, args.id), _max_chars(call, args), args.offset)
 
 
-async def _one_item(call: Call, item_id: uuid.UUID) -> Outcome:
+async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
+    """A memory item, its text whole (see :func:`get_memory_item`)."""
     item = await memory_access.get_readable(call.session, call.principal, item_id)
     related: list[MemoryItem] = []
     if item.kind is MemoryKind.FACT:
@@ -1341,13 +1354,14 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             )
         )
         return await _read_each(
-            call, args.ids, _one_page, "pages", args.max_chars, _WHOLE_PAGE, readable
+            call, args.ids, read_page, "pages", _max_chars(call, args), _WHOLE_PAGE, readable
         )
     assert args.id is not None
-    return _capped(await _one_page(call, args.id), args.max_chars, args.offset, _WHOLE_PAGE)
+    return _capped(await read_page(call, args.id), _max_chars(call, args), args.offset, _WHOLE_PAGE)
 
 
-async def _one_page(call: Call, page_id: uuid.UUID) -> Outcome:
+async def read_page(call: Call, page_id: uuid.UUID) -> Outcome:
+    """A page, its text whole (see :func:`get_page`)."""
     found = await pages.get_page(call.session, call.principal, page_id, in_trash=False)
     await rooms.flush(found.page.id)
     page = found.page

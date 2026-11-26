@@ -746,7 +746,7 @@ async def test_several_pages_are_read_in_one_call(api: Api, world: World) -> Non
 
 
 async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> None:
-    markdown = "\n\n".join(f"Paragraph {number:03d} of a long page." for number in range(400))
+    markdown = "\n\n".join(f"Paragraph {number:04d} of a long page." for number in range(1000))
     async with connect(await token(api, world.editor)) as client:
         created = await ok(
             client, "create_page", project_id=world.general, title="Long", markdown=markdown
@@ -757,6 +757,7 @@ async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> No
         second = await ok(client, "get_page", id=page_id, max_chars=500, offset=500)
         batch = await ok(client, "get_page", ids=[page_id], max_chars=500)
         default = await ok(client, "get_page", id=page_id)
+        resource = await client.read_resource(f"syna://page/{page_id}")
 
     assert first.data["markdown"] == whole.data["markdown"] == markdown
     assert first.data["truncated"] is True
@@ -771,3 +772,7 @@ async def test_a_long_page_is_cut_in_the_text_only(api: Api, world: World) -> No
     # Ten thousand characters is the default.
     assert default.data["next_offset"] == 10_000
     assert "truncated" not in whole.data
+    # A resource cannot ask for the rest: it carries the whole page.
+    [attached] = resource.contents
+    assert attached.text.endswith("Paragraph 0999 of a long page.")
+    assert "(truncated" not in attached.text

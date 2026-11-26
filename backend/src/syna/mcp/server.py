@@ -200,19 +200,13 @@ async def read_resource(
     if address is None:
         raise MCPError(RESOURCE_NOT_FOUND, "Resource not found")
     kind, target = address
-    handler = tools.get_page if kind == "page" else tools.get_memory_item
-    # A resource has no way to ask for the rest of a text: it carries as much as a read can.
-    longest = 100_000
-    arguments = (
-        tools.GetPage(id=target, max_chars=longest)
-        if kind == "page"
-        else tools.GetMemoryItem(id=target, max_chars=longest)
-    )
+    # A resource has no way to ask for the rest of a text: it carries all of it.
+    read = tools.read_page if kind == "page" else tools.read_memory_item
     async with SessionLocal() as session:
         call = tools.Call(session, principal, _client_name(ctx), f"read_resource:{kind}")
         try:
             await tools.start(call)
-            outcome = await handler(call, arguments)
+            outcome = await read(call, target)
             # What a resource returns leaves, like a tool's result, only if the call is
             # still allowed it now.
             await tools.still_authorized(call)

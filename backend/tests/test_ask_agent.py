@@ -1557,6 +1557,25 @@ async def test_a_page_read_by_a_tool_is_a_source_of_the_saved_turn(
     assert turn["sources"] == []
 
 
+async def test_the_assistant_reads_a_long_page_whole(world: World, agent: ScriptedAgent) -> None:
+    page = await create_page(world.editor, world.general, "Long plan", level_rank=10)
+    await write_page(
+        world.editor, page, "\n\n".join(f"Step {number:04d} of the plan." for number in range(900))
+    )
+
+    def check(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Step 0899 of the plan." in result
+        assert "(truncated" not in result
+        return "The plan has many steps [1]."
+
+    agent.script = [("", [("get_page", {"id": page["id"]})]), check]
+    result = _result(
+        await ask_stream(world.editor.client, "How long is the plan?", workspace_id=world.acme)
+    )
+    assert result["outcome"] == "answered"
+
+
 async def test_a_page_in_the_trash_read_among_others_is_not_shown_to_the_model(
     world: World, agent: ScriptedAgent
 ) -> None:
