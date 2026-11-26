@@ -53,6 +53,12 @@ describe('kindOfName', () => {
     expect(kindOfName('README')).toBe('other')
   })
 
+  it('never takes a name for a property of an object', () => {
+    for (const name of ['a.constructor', 'b.__proto__', 'c.toString', 'd.hasOwnProperty']) {
+      expect(kindOfName(name)).toBe('other')
+    }
+  })
+
   it('knows which kinds have text to read', () => {
     expect(hasReadableText('docx')).toBe(true)
     expect(hasReadableText('image')).toBe(false)

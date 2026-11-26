@@ -50,28 +50,31 @@ export function checkFiles(
 export type FileKind =
   'pdf' | 'docx' | 'markdown' | 'html' | 'csv' | 'text' | 'image' | 'archive' | 'other'
 
-const BY_EXTENSION: Record<string, FileKind> = {
-  pdf: 'pdf',
-  docx: 'docx',
-  md: 'markdown',
-  markdown: 'markdown',
-  html: 'html',
-  htm: 'html',
-  csv: 'csv',
-  txt: 'text',
-  text: 'text',
-  png: 'image',
-  jpg: 'image',
-  jpeg: 'image',
-  gif: 'image',
-  webp: 'image',
-  zip: 'archive',
-}
+const BY_EXTENSION = new Map<string, FileKind>(
+  Object.entries({
+    pdf: 'pdf',
+    docx: 'docx',
+    md: 'markdown',
+    markdown: 'markdown',
+    html: 'html',
+    htm: 'html',
+    csv: 'csv',
+    txt: 'text',
+    text: 'text',
+    png: 'image',
+    jpg: 'image',
+    jpeg: 'image',
+    gif: 'image',
+    webp: 'image',
+    zip: 'archive',
+  } satisfies Record<string, FileKind>),
+)
 
 /** What a file looks like from its name, before the server has read it. */
 export function kindOfName(name: string): FileKind {
   const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
-  return BY_EXTENSION[extension] ?? 'other'
+  // A map, not an object: a name ending in `.constructor` is still just a file.
+  return BY_EXTENSION.get(extension) ?? 'other'
 }
 
 /** Whether the server reads text from this kind of file. */
