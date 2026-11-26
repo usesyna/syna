@@ -300,6 +300,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/attachments/{attachment_id}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Restore Attachment
+     * @description Take a file added to a page out of the trash, within the retention (editors).
+     */
+    post: operations['restore_attachment']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/invites/{token}': {
     parameters: {
       query?: never
@@ -6640,10 +6660,17 @@ export interface paths {
       cookie?: never
     }
     /**
-     * List Memory Files
-     * @description Files of the project the caller can read, newest first.
+     * List Project Files
+     * @description The files of the project the caller can read: in memory, added to pages or imported.
+     *
+     *     Nothing the caller cannot read is counted: twins (files with the same content),
+     *     copies and the pages a file is used in are computed over what they can read.
+     *     ``lens``: ``used`` in a page, ``unused`` (and not a copy), ``copies`` (unused
+     *     duplicates of a kept file), ``duplicates`` (all files that have a twin), ``old``
+     *     (over six months and unused), ``large`` (over 10 MiB). Pass ``next_cursor`` back
+     *     as ``cursor`` with the same sort for the next page.
      */
-    get: operations['list_memory_files']
+    get: operations['list_project_files']
     put?: never
     /**
      * Upload Memory Files
@@ -6654,6 +6681,137 @@ export interface paths {
      *     extracted from PDF, Word, Markdown, plain text, HTML and CSV.
      */
     post: operations['upload_memory_files']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/files/batches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Project File Batches
+     * @description The files of the project grouped by upload batch, newest first, with the same filters.
+     *
+     *     A batch lists its first 24 files. ``duplicate_of`` names an earlier batch when every
+     *     file of this one is an unused copy of a file of that batch.
+     */
+    get: operations['list_project_file_batches']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/files/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Restore Project Files
+     * @description Take files out of the trash, all or none (editors).
+     */
+    post: operations['restore_project_files']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/files/summary': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Summarize Project Files
+     * @description How many files the caller can read, how they are used, and the facets of the filters.
+     *
+     *     ``used``, ``unused`` and ``copies`` add up to the total. The ``origins`` facet counts
+     *     every origin whatever ``origin`` chooses.
+     */
+    get: operations['summarize_project_files']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/files/trash': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Trash Project Files
+     * @description Move files to the trash, all or none (editors): files in memory go with their item.
+     *
+     *     They can be restored until they are purged after the retention of the trash.
+     */
+    post: operations['trash_project_files']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/files/{file_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Project File
+     * @description A file of the project, by its id (the memory item, or the attachment of a file of a
+     *     page), with the pages the caller can open that show it (at most 50).
+     */
+    get: operations['get_project_file']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/files/{file_id}/insert': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Insert Project File
+     * @description Add a block showing the file at the end of a doc page of the project (its editors).
+     *
+     *     Written like any edit of the page: people who have it open see the block at once.
+     */
+    post: operations['insert_project_file']
     delete?: never
     options?: never
     head?: never
@@ -10860,6 +11018,11 @@ export interface components {
        * @description Defaults to the project's default level.
        */
       level_rank?: number | null
+      /**
+       * Upload Batch Id
+       * @description Groups uploads sent in several requests: the same new id with each. Without it, files join the caller's batch of the last 90 seconds.
+       */
+      upload_batch_id?: string | null
     }
     /** Body_upload_message_attachment */
     Body_upload_message_attachment: {
@@ -14452,6 +14615,142 @@ export interface components {
      * @enum {string}
      */
     FileAs: 'note' | 'page'
+    /** FileBatchCopyOf */
+    FileBatchCopyOf: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      page: components['schemas']['FilePageRef'] | null
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string
+    }
+    /** FileBatchOut */
+    FileBatchOut: {
+      /** @description An earlier batch every file of this one is an unused copy of. */
+      duplicate_of: components['schemas']['FileBatchCopyOf'] | null
+      /** File Count */
+      file_count: number
+      /**
+       * Files
+       * @description The first 24 files.
+       */
+      files: components['schemas']['ProjectFileOut'][]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** More */
+      more: boolean
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string
+      /** Total Bytes */
+      total_bytes: number
+      uploader: components['schemas']['FileUploader']
+      /** Used Count */
+      used_count: number
+      /** @description The page that shows most of the batch's files. */
+      used_summary_page: components['schemas']['FilePageRef'] | null
+    }
+    /** FileBatchPage */
+    FileBatchPage: {
+      /** Batches */
+      batches: components['schemas']['FileBatchOut'][]
+      /** Next Cursor */
+      next_cursor: string | null
+    }
+    /** FileCopyOf */
+    FileCopyOf: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** FileDetailOut */
+    FileDetailOut: {
+      /**
+       * Attachment Id
+       * Format: uuid
+       * @description Download at /attachments/{id}/content.
+       */
+      attachment_id: string
+      /**
+       * Batch Id
+       * Format: uuid
+       */
+      batch_id: string
+      /** Content Type */
+      content_type: string
+      /** @description The file kept among identical ones, when this one is an unused copy. */
+      copy_of: components['schemas']['FileCopyOf'] | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      extraction: components['schemas']['FileExtraction'] | null
+      /**
+       * File Type
+       * @description Recognized from the content, for uploads.
+       */
+      file_type: string | null
+      /**
+       * Id
+       * Format: uuid
+       * @description The memory item for an upload, the attachment otherwise.
+       */
+      id: string
+      /** Item Id */
+      item_id: string | null
+      kind: components['schemas']['FileKind']
+      /**
+       * Large
+       * @description Larger than 10 MiB.
+       */
+      large: boolean
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /**
+       * Old
+       * @description Older than six months and in no page.
+       */
+      old: boolean
+      origin: components['schemas']['FileOrigin']
+      /** Page Count */
+      page_count: number
+      /**
+       * Pages
+       * @description Pages that show the file, at most 50.
+       */
+      pages: components['schemas']['FilePageOut'][]
+      /** Purge At */
+      purge_at: string | null
+      /** Size Bytes */
+      size_bytes: number
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Twins
+       * @description Files with the same content the caller can see, this included.
+       */
+      twins: number
+      type_group: components['schemas']['TypeGroup']
+      uploader: components['schemas']['FileUploader']
+      used_in: components['schemas']['FileUsage']
+    }
     /** FileExtraction */
     FileExtraction: {
       /**
@@ -14475,6 +14774,154 @@ export interface components {
        * @description The text was cut at the character limit.
        */
       truncated: boolean
+    }
+    /** FileIds */
+    FileIds: {
+      /**
+       * Ids
+       * @description Memory item ids for files in memory, attachment ids for files of pages.
+       */
+      ids: string[]
+    }
+    /** FileInsert */
+    FileInsert: {
+      /**
+       * Page Id
+       * Format: uuid
+       * @description A doc page of the file's project the caller edits.
+       */
+      page_id: string
+    }
+    /** FileInsertOut */
+    FileInsertOut: {
+      /**
+       * Block Id
+       * @description The block added at the end of the page.
+       */
+      block_id: string
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Version
+       * @description The version of the page with the block.
+       */
+      version: number
+    }
+    /**
+     * FileKind
+     * @enum {string}
+     */
+    FileKind: 'upload' | 'page'
+    /**
+     * FileLens
+     * @enum {string}
+     */
+    FileLens: 'used' | 'unused' | 'copies' | 'duplicates' | 'old' | 'large'
+    /**
+     * FileOrigin
+     * @enum {string}
+     */
+    FileOrigin: 'upload' | 'page' | 'import'
+    /** FilePageOut */
+    FilePageOut: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
+    /** FilePageRef */
+    FilePageRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
+    }
+    /**
+     * FileSort
+     * @enum {string}
+     */
+    FileSort: 'date' | 'name' | 'size' | 'uploader' | 'used'
+    /**
+     * FileState
+     * @enum {string}
+     */
+    FileState: 'live' | 'trash'
+    /** FileTotal */
+    FileTotal: {
+      /** Bytes */
+      bytes: number
+      /** Count */
+      count: number
+    }
+    /** FileUploader */
+    FileUploader: {
+      /** Client Name */
+      client_name: string | null
+      /**
+       * Key
+       * @description `u:<user id>` for a person, `t:<token id>` for an access token: the `uploader` filter.
+       */
+      key: string | null
+      kind: components['schemas']['UploaderKind']
+      /**
+       * Name
+       * @description The person's name, or the agent's client name.
+       */
+      name: string | null
+      /**
+       * Owner Name
+       * @description For an agent: the person it works for.
+       */
+      owner_name: string | null
+      /**
+       * User Id
+       * @description The person, or the owner of the agent.
+       */
+      user_id: string | null
+    }
+    /** FileUsage */
+    FileUsage: {
+      /**
+       * Count
+       * @description Pages the caller can open that show the file.
+       */
+      count: number
+      /** @description The most recently updated of them. */
+      first: components['schemas']['FilePageRef'] | null
+    }
+    /** FilesSummary */
+    FilesSummary: {
+      copies: components['schemas']['FileTotal']
+      large: components['schemas']['FileTotal']
+      old: components['schemas']['FileTotal']
+      /** Origins */
+      origins: components['schemas']['OriginFacet'][]
+      recent_7d: components['schemas']['RecentFiles']
+      total: components['schemas']['FileTotal']
+      /** Types */
+      types: components['schemas']['TypeFacet'][]
+      unused: components['schemas']['FileTotal']
+      /** Uploaders */
+      uploaders: components['schemas']['UploaderFacet'][]
+      used: components['schemas']['FileTotal']
     }
     /** FormAccepting */
     FormAccepting: {
@@ -17753,6 +18200,12 @@ export interface components {
       /** Redirect Uri */
       redirect_uri: string
     }
+    /** OriginFacet */
+    OriginFacet: {
+      /** Count */
+      count: number
+      origin: components['schemas']['FileOrigin']
+    }
     /** PageAnswer */
     PageAnswer: {
       /**
@@ -19088,6 +19541,80 @@ export interface components {
       slug?: string | null
       visibility?: components['schemas']['ProjectVisibility']
     }
+    /** ProjectFileOut */
+    ProjectFileOut: {
+      /**
+       * Attachment Id
+       * Format: uuid
+       * @description Download at /attachments/{id}/content.
+       */
+      attachment_id: string
+      /**
+       * Batch Id
+       * Format: uuid
+       */
+      batch_id: string
+      /** Content Type */
+      content_type: string
+      /** @description The file kept among identical ones, when this one is an unused copy. */
+      copy_of: components['schemas']['FileCopyOf'] | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      extraction: components['schemas']['FileExtraction'] | null
+      /**
+       * File Type
+       * @description Recognized from the content, for uploads.
+       */
+      file_type: string | null
+      /**
+       * Id
+       * Format: uuid
+       * @description The memory item for an upload, the attachment otherwise.
+       */
+      id: string
+      /** Item Id */
+      item_id: string | null
+      kind: components['schemas']['FileKind']
+      /**
+       * Large
+       * @description Larger than 10 MiB.
+       */
+      large: boolean
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /**
+       * Old
+       * @description Older than six months and in no page.
+       */
+      old: boolean
+      origin: components['schemas']['FileOrigin']
+      /** Purge At */
+      purge_at: string | null
+      /** Size Bytes */
+      size_bytes: number
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Twins
+       * @description Files with the same content the caller can see, this included.
+       */
+      twins: number
+      type_group: components['schemas']['TypeGroup']
+      uploader: components['schemas']['FileUploader']
+      used_in: components['schemas']['FileUsage']
+    }
+    /** ProjectFilePage */
+    ProjectFilePage: {
+      /** Files */
+      files: components['schemas']['ProjectFileOut'][]
+      /** Next Cursor */
+      next_cursor: string | null
+    }
     /** ProjectMemberAdd */
     ProjectMemberAdd: {
       /** Role */
@@ -19905,6 +20432,13 @@ export interface components {
        */
       people: components['schemas']['ReaderOut'][]
     }
+    /** RecentFiles */
+    RecentFiles: {
+      /** By Agents */
+      by_agents: number
+      /** Count */
+      count: number
+    }
     /** RecoveryCodes */
     RecoveryCodes: {
       /**
@@ -20003,7 +20537,7 @@ export interface components {
      * ReferenceTarget
      * @enum {string}
      */
-    ReferenceTarget: 'memory_item' | 'page' | 'whiteboard'
+    ReferenceTarget: 'memory_item' | 'page' | 'whiteboard' | 'attachment'
     /** ReferencesLookup */
     ReferencesLookup: {
       /**
@@ -22216,6 +22750,11 @@ export interface components {
       text: string
     }
     /**
+     * SortOrder
+     * @enum {string}
+     */
+    SortOrder: 'asc' | 'desc'
+    /**
      * SpreadsheetCell
      * @description Use the expected row version and cell value, or an append index for a new row.
      */
@@ -23051,6 +23590,17 @@ export interface components {
       /** Recovery Codes Left */
       recovery_codes_left: number
     }
+    /** TypeFacet */
+    TypeFacet: {
+      /** Count */
+      count: number
+      type_group: components['schemas']['TypeGroup']
+    }
+    /**
+     * TypeGroup
+     * @enum {string}
+     */
+    TypeGroup: 'image' | 'pdf' | 'doc' | 'html' | 'sheet' | 'archive' | 'other'
     /** TypingIn */
     TypingIn: {
       /** Thread Root Id */
@@ -23087,6 +23637,23 @@ export interface components {
       /** Url */
       url: string | null
     }
+    /** UploaderFacet */
+    UploaderFacet: {
+      /** Count */
+      count: number
+      /** Key */
+      key: string
+      kind: components['schemas']['UploaderKind']
+      /** Name */
+      name: string | null
+      /** Owner Name */
+      owner_name: string | null
+    }
+    /**
+     * UploaderKind
+     * @enum {string}
+     */
+    UploaderKind: 'person' | 'agent'
     /**
      * UpsertOutcome
      * @enum {string}
@@ -25193,6 +25760,64 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_attachment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        attachment_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AttachmentOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -46081,10 +46706,26 @@ export interface operations {
       }
     }
   }
-  list_memory_files: {
+  list_project_files: {
     parameters: {
       query?: {
+        /** @description trash: the files in the trash (editors). */
+        state?: components['schemas']['FileState']
+        sort?: components['schemas']['FileSort']
+        order?: components['schemas']['SortOrder']
+        cursor?: string | null
         limit?: number
+        /** @description Part of the name. */
+        q?: string | null
+        lens?: components['schemas']['FileLens'] | null
+        type?: components['schemas']['TypeGroup'][] | null
+        /** @description upload (in memory), page (added to a page), import. */
+        origin?: components['schemas']['FileOrigin'][] | null
+        /** @description The `key` of an uploader. */
+        uploader?: string | null
+        /** @description Only files uploaded by agents, or only by people. */
+        agent?: boolean | null
+        batch_id?: string | null
       }
       header?: never
       path: {
@@ -46100,7 +46741,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['MemoryFileOut'][]
+          'application/json': components['schemas']['ProjectFilePage']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -46185,6 +46826,409 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_project_file_batches: {
+    parameters: {
+      query?: {
+        /** @description trash: the files in the trash (editors). */
+        state?: components['schemas']['FileState']
+        cursor?: string | null
+        limit?: number
+        /** @description Part of the name. */
+        q?: string | null
+        lens?: components['schemas']['FileLens'] | null
+        type?: components['schemas']['TypeGroup'][] | null
+        /** @description upload (in memory), page (added to a page), import. */
+        origin?: components['schemas']['FileOrigin'][] | null
+        /** @description The `key` of an uploader. */
+        uploader?: string | null
+        /** @description Only files uploaded by agents, or only by people. */
+        agent?: boolean | null
+        batch_id?: string | null
+      }
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FileBatchPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_project_files: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FileIds']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FileIds']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  summarize_project_files: {
+    parameters: {
+      query?: {
+        origin?: components['schemas']['FileOrigin'][] | null
+        /** @description trash: the files in the trash (editors). */
+        state?: components['schemas']['FileState']
+      }
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FilesSummary']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  trash_project_files: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FileIds']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FileIds']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_project_file: {
+    parameters: {
+      query?: {
+        /** @description trash: a file in the trash (editors). */
+        state?: components['schemas']['FileState']
+      }
+      header?: never
+      path: {
+        file_id: string
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FileDetailOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  insert_project_file: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        file_id: string
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FileInsert']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FileInsertOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
         headers: {
           [name: string]: unknown
         }
