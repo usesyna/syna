@@ -11,7 +11,11 @@ identical files (twins), the pages a file is used in, a batch or a summary:
   trash and the rules hidden from them (``page_references``, as backlinks do);
 * ``twins``: the files with the same content; the first of them, used ones
   first then the oldest, is kept and the other unused ones are its copies;
-* ``batch_id``: the upload batch, or the file itself when it has none.
+* ``batch_id``: the upload batch, as the caller sees it: an automatic batch (uploads
+  of one uploader less than 90 seconds apart) is cut where its readable files are
+  further apart, so a file the caller cannot read never joins two they can. The id
+  is made from the stored batch and the first readable file of the part, so it says
+  nothing of either.
 
 Used, unused and copies split the files: their counts add up to the total.
 """
@@ -29,6 +33,7 @@ from sqlalchemy import (
     Select,
     String,
     Text,
+    Uuid,
     and_,
     case,
     cast,
@@ -274,7 +279,8 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
             Attachment.created_by_token_id,
             Attachment.client_name,
             User.name.label("user_name"),
-            func.coalesce(Attachment.upload_batch_id, Attachment.id).label("batch_id"),
+            func.coalesce(Attachment.upload_batch_id, Attachment.id).label("stored_batch"),
+            Attachment.upload_batch_chosen.label("batch_chosen"),
             Attachment.sha256,
             Attachment.trashed_at,
             used_count.label("used_count"),
@@ -302,19 +308,40 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
         )
         .cte("visible_files")
     )
-    b = base.c
+    batched = _batched(base)
+    b = batched.c
     twins = {
         "partition_by": b.sha256,
         "order_by": ((b.used_count > 0).desc(), b.created_at, b.attachment_id),
     }
     return select(
-        base,
+        batched,
         func.count().over(partition_by=b.sha256).label("twins"),
         func.row_number().over(**twins).label("rank"),
         func.first_value(b.id).over(**twins).label("keeper_id"),
         func.first_value(b.name).over(**twins).label("keeper_name"),
         func.first_value(b.batch_id).over(**twins).label("keeper_batch"),
     ).cte("project_files")
+
+
+def _batched(files: CTE) -> CTE:
+    """The files with the id of their batch as the caller sees it (the module's ``batch_id``)."""
+    f = files.c
+    order = (f.created_at, f.attachment_id)
+    previous = func.lag(f.created_at).over(partition_by=f.stored_batch, order_by=order)
+    cut = and_(~f.batch_chosen, f.created_at - previous > storage.BATCH_WINDOW)
+    starts = select(files, case((cut, 1), else_=0).label("starts")).cte("batch_starts")
+    s = starts.c
+    part = func.sum(s.starts).over(
+        partition_by=s.stored_batch, order_by=(s.created_at, s.attachment_id)
+    )
+    parts = select(starts, part.label("part")).cte("batch_parts")
+    p = parts.c
+    first = func.first_value(cast(p.attachment_id, Text)).over(
+        partition_by=(p.stored_batch, p.part), order_by=(p.created_at, p.attachment_id)
+    )
+    batch_id = cast(func.md5(cast(p.stored_batch, Text) + "/" + first), Uuid)
+    return select(parts, batch_id.label("batch_id")).cte("batched_files")
 
 
 def _is_copy(f) -> ColumnElement[bool]:

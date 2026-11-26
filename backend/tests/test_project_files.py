@@ -124,6 +124,14 @@ async def test_a_client_batch_id_groups_requests_of_its_uploader_only(
     assert len(others) == 3
     assert batch not in others
 
+    listed = (await files(world.editor, world.general, sort="name", order="asc"))["files"]
+    shown = {entry["name"]: entry["batch_id"] for entry in listed}
+    assert shown["a.txt"] == shown["b.txt"] != shown["c.txt"]
+    ids = {str(i) for i in await db.scalars(select(Attachment.upload_batch_id))} | {
+        str(i) for i in await db.scalars(select(Attachment.id))
+    }
+    assert not ids & set(shown.values())
+
 
 async def test_concurrent_first_uploads_of_one_uploader_share_a_batch(
     world: World, db: AsyncSession
@@ -134,6 +142,34 @@ async def test_concurrent_first_uploads_of_one_uploader_share_a_batch(
     batches = {await batch_of(db, entry["attachment_id"]) for [entry] in created}
     assert len(batches) == 1
     assert None not in batches
+
+
+async def test_a_file_the_reader_cannot_read_never_joins_two_batches(
+    world: World, db: AsyncSession
+) -> None:
+    ids = {}
+    for name, level in (("first.txt", "10"), ("hidden.txt", "20"), ("last.txt", "10")):
+        [created] = await upload(world.admin.client, world.general, (name, b"x"), level_rank=level)
+        ids[name] = created["attachment_id"]
+    for name, seconds in (("first.txt", 140), ("hidden.txt", 70), ("last.txt", 0)):
+        await db.execute(
+            text(
+                "UPDATE attachments SET created_at = now() - make_interval(secs => :seconds) "
+                "WHERE id = :id"
+            ),
+            {"seconds": seconds, "id": ids[name]},
+        )
+    await db.commit()
+    assert len({await batch_of(db, attachment_id) for attachment_id in ids.values()}) == 1
+
+    async def batches(actor: Actor) -> list[list[str]]:
+        response = await actor.client.get(f"/projects/{world.general}/files/batches")
+        assert response.status_code == 200, response.text
+        return [[f["name"] for f in batch["files"]] for batch in response.json()["batches"]]
+
+    assert await batches(world.admin) == [["first.txt", "hidden.txt", "last.txt"]]
+    # As if the hidden file had never been uploaded: the two are 140 seconds apart.
+    assert await batches(world.editor) == [["last.txt"], ["first.txt"]]
 
 
 # --- Usage in pages ---------------------------------------------------------
@@ -345,13 +381,13 @@ async def test_a_second_upload_of_the_same_files_is_a_duplicate_batch(
     assert response.status_code == 200, response.text
     newest, oldest = response.json()["batches"]
     assert response.json()["next_cursor"] is None
-    original = await batch_of(db, first[0]["attachment_id"])
-    assert oldest["id"] == str(original)
+    original = oldest["id"]
+    assert {f["batch_id"] for f in oldest["files"]} == {original}
     assert (oldest["file_count"], oldest["used_count"], oldest["duplicate_of"]) == (3, 3, None)
     assert oldest["used_summary_page"] == {"id": qa["id"], "title": "QA release 2.4"}
-    assert newest["id"] == str(await batch_of(db, second[0]["attachment_id"]))
+    assert {f["attachment_id"] for f in newest["files"]} == {e["attachment_id"] for e in second}
     assert (newest["file_count"], newest["used_count"], newest["more"]) == (3, 0, False)
-    assert newest["duplicate_of"]["id"] == str(original)
+    assert newest["duplicate_of"]["id"] == original
     assert newest["duplicate_of"]["page"] == {"id": qa["id"], "title": "QA release 2.4"}
     assert newest["uploader"]["key"] == f"u:{world.editor.id}"
     assert [f["name"] for f in newest["files"]] == [name for name, _ in contents]

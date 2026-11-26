@@ -99,8 +99,8 @@ class Attachment(ChangeStamp, Base):
     # The access token it was uploaded with and the agent's client, as for memory items.
     created_by_token_id: Mapped[uuid.UUID | None] = mapped_column()
     client_name: Mapped[str | None] = mapped_column(String(120))
-    # The files of a project uploaded together by one uploader (``syna.files``):
-    # ``upload_batch_chosen`` when the uploader named the batch, else it groups uploads
+    # The files of a project uploaded together by one uploader (``syna.files``), never shown
+    # as is; ``upload_batch_chosen`` when the uploader named the batch, else it groups uploads
     # less than 90 seconds apart.
     upload_batch_id: Mapped[uuid.UUID | None] = mapped_column()
     upload_batch_chosen: Mapped[bool] = mapped_column(server_default=text("false"))

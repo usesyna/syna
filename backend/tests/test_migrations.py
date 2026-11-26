@@ -689,26 +689,31 @@ async def test_upload_batch_backfill_chains_uploads_within_ninety_seconds(
     monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
     agent, created = await api.token(world.editor)
     ids = {}
-    for name, client in (("a", world.editor.client), ("b", world.editor.client), ("c", agent)):
+    clients = {"a": world.editor.client, "b": world.editor.client, "c": agent, "e": agent}
+    for name, client in clients.items():
         uploaded = await client.post(
             f"/projects/{world.general}/files",
             files=[("files", (f"{name}.txt", b"x", "text/plain"))],
         )
         assert uploaded.status_code == 201, uploaded.text
         ids[name] = uploaded.json()[0]["attachment_id"]
-    pasted = await world.editor.client.post(
-        f"/projects/{world.general}/attachments", files={"file": ("d.txt", b"d", "text/plain")}
-    )
-    assert pasted.status_code == 201, pasted.text
-    ids["d"] = pasted.json()["id"]
-    # The second upload came two minutes after the first; the paste 60 seconds after it.
-    for name, seconds in (("a", 0), ("b", 120), ("c", 120), ("d", 180)):
+    for name in ("d", "f"):
+        pasted = await world.editor.client.post(
+            f"/projects/{world.general}/attachments",
+            files={"file": (f"{name}.txt", b"x", "text/plain")},
+        )
+        assert pasted.status_code == 201, pasted.text
+        ids[name] = pasted.json()["id"]
+    # The person's uploads at 0, 60, 120 and 240 seconds: each within 90 seconds of the
+    # previous one up to 120, so a chain and not a window from the first. The token's at 60.
+    seconds = {"a": 0, "b": 60, "d": 120, "f": 240, "c": 60, "e": 100}
+    for name, offset in seconds.items():
         await db.execute(
             text(
                 "UPDATE attachments SET created_at = now() - interval '1 day' "
                 "+ make_interval(secs => :seconds) WHERE id = :id"
             ),
-            {"seconds": seconds, "id": ids[name]},
+            {"seconds": offset, "id": ids[name]},
         )
     await db.commit()
 
@@ -719,10 +724,13 @@ async def test_upload_batch_backfill_chains_uploads_within_ninety_seconds(
         text("SELECT id::text, upload_batch_id::text, created_by_token_id::text FROM attachments")
     )
     stored = {row.id: (row.upload_batch_id, row.created_by_token_id) for row in rows}
-    assert stored[ids["a"]] == (ids["a"], None)
-    assert stored[ids["b"]] == (ids["b"], None)
-    assert stored[ids["d"]] == (ids["b"], None)
-    assert stored[ids["c"]] == (ids["c"], created["id"])
+    batch = {name: stored[ids[name]][0] for name in ids}
+    assert batch["a"] == batch["b"] == batch["d"]
+    assert len({batch["a"], batch["f"], batch["c"]}) == 3
+    assert batch["c"] == batch["e"]
+    assert stored[ids["c"]][1] == created["id"]
+    assert stored[ids["a"]][1] is None
+    assert not set(batch.values()) & set(ids.values())
 
 
 ATTACHMENT_REFERENCES = "e65ee18b7d27"

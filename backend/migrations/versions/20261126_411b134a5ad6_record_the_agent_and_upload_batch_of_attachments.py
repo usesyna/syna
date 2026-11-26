@@ -3,7 +3,7 @@
 The access token and client of a file in memory come from its memory item. The
 files of a project already stored are grouped into batches per uploader (the
 token, else the person): a file uploaded within 90 seconds of the previous one
-joins its batch, and a batch is named after its first file.
+joins its batch, which gets a new id of its own.
 
 Revision ID: 411b134a5ad6
 Revises: 8e4dbf105a43
@@ -58,11 +58,14 @@ def upgrade() -> None:
         ), batches AS (
             SELECT id, first_value(id) OVER (
                 PARTITION BY project_id, uploader, batch ORDER BY created_at, id
-            ) AS batch_id
+            ) AS first_id
             FROM numbered
+        ), ids AS (
+            SELECT first_id, gen_random_uuid() AS batch_id FROM batches GROUP BY first_id
         )
-        UPDATE attachments a SET upload_batch_id = batches.batch_id
-        FROM batches WHERE batches.id = a.id
+        UPDATE attachments a SET upload_batch_id = ids.batch_id
+        FROM batches JOIN ids USING (first_id)
+        WHERE batches.id = a.id
     """)
 
 
