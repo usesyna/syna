@@ -290,6 +290,11 @@
     "preview": {
       "textLabel": "The first lines of the file"
     },
+    "missing": {
+      "title": "This file can't be opened",
+      "body": "It may have gone for good, or be kept at a level you can't read.",
+      "back": "Back to the files"
+    },
     "trash": {
       "title": "Trash",
       "lead": "Files moved to the trash wait here, then go for good. Restoring one puts it back where it was, pages included."

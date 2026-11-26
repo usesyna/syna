@@ -11,7 +11,7 @@ export type ThumbnailSize = 'row' | 'film' | 'panel' | 'stage'
 
 type Previewed = Pick<
   ProjectFile,
-  'attachment_id' | 'name' | 'content_type' | 'type_group' | 'size_bytes'
+  'attachment_id' | 'name' | 'content_type' | 'type_group' | 'size_bytes' | 'trashed_at'
 >
 
 // The server shows these in the browser; anything else is a download.
@@ -58,8 +58,10 @@ export function Thumbnail({
   className?: string
 }) {
   const [failed, setFailed] = useState(false)
+  // The bytes of a file in the trash are not served: its kind shows until it is restored.
+  const drawn = !failed && !file.trashed_at
   let content
-  if (!failed && isImagePreview(file)) {
+  if (drawn && isImagePreview(file)) {
     content = (
       <img
         src={fileContentUrl(file)}
@@ -71,9 +73,9 @@ export function Thumbnail({
         className={cn('size-full', large(size) ? 'object-contain' : 'object-cover')}
       />
     )
-  } else if (!failed && isPdfPreview(file)) {
+  } else if (drawn && isPdfPreview(file)) {
     content = <PdfPage file={file} size={size} onFail={() => setFailed(true)} />
-  } else if (!failed && large(size) && isTextPreview(file)) {
+  } else if (drawn && large(size) && isTextPreview(file)) {
     content = <TextLines file={file} onFail={() => setFailed(true)} />
   } else {
     content = <KindGlyph file={file} size={size} />

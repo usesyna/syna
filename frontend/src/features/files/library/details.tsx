@@ -151,9 +151,12 @@ export function useShareActions(project: Project) {
   const toast = useToast()
   const copyLinks = (files: ProjectFile[]) => {
     if (!files.length) return
+    // A file in the trash is found only there: its link says so.
     const links = files.map(
       (file) =>
-        `${window.location.origin}${paths.projectFile(workspace.slug, project.slug, file.id)}`,
+        `${window.location.origin}${paths.projectFile(workspace.slug, project.slug, file.id)}${
+          file.trashed_at ? '?state=trash' : ''
+        }`,
     )
     void navigator.clipboard?.writeText(links.join('\n')).then(
       () =>
@@ -164,7 +167,10 @@ export function useShareActions(project: Project) {
       () => toast({ tone: 'error', title: t('library.actions.copyFailed') }),
     )
   }
+  // The bytes of a file in the trash are not served until it is restored.
+  const canDownload = (file: ProjectFile) => !file.trashed_at
   const download = (file: ProjectFile) => {
+    if (!canDownload(file)) return
     const anchor = document.createElement('a')
     anchor.href = fileContentUrl(file)
     anchor.download = file.name
@@ -173,5 +179,5 @@ export function useShareActions(project: Project) {
     anchor.click()
     anchor.remove()
   }
-  return { copyLinks, download }
+  return { copyLinks, download, canDownload }
 }

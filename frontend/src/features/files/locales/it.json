@@ -290,6 +290,11 @@
     "preview": {
       "textLabel": "Le prime righe del file"
     },
+    "missing": {
+      "title": "Questo file non si può aprire",
+      "body": "Potrebbe essere stato eliminato per sempre, o essere a un livello che non puoi leggere.",
+      "back": "Torna ai file"
+    },
     "trash": {
       "title": "Cestino",
       "lead": "I file spostati nel cestino aspettano qui, poi spariscono per sempre. Ripristinarne uno lo rimette dov’era, pagine comprese."

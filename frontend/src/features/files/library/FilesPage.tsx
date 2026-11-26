@@ -167,6 +167,21 @@ function ProjectFiles({ project }: { project: Project }) {
   }
   const closeQuickLook = () =>
     void navigate({ pathname: filesPath, search: params.toString() }, { replace: true })
+  // A link to a file that went for good, or that this reader cannot open: said, with a way back.
+  const missing =
+    fileId && !looked && detail.isError ? (
+      <div
+        role="alert"
+        className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning-text"
+      >
+        <p className="min-w-0 flex-1">
+          <b className="font-semibold">{t('library.missing.title')}</b> {t('library.missing.body')}
+        </p>
+        <Button size="sm" onClick={closeQuickLook}>
+          {t('library.missing.back')}
+        </Button>
+      </div>
+    ) : null
 
   // On a phone there is no room beside or under a row: a tapped file opens full screen.
   const phone = useMediaQuery(PHONE_FILES)
@@ -561,10 +576,12 @@ function ProjectFiles({ project }: { project: Project }) {
         {t('library.actions.copyLink')}
         <Kbd>C</Kbd>
       </Button>
-      <Button size="sm" onClick={() => share.download(file)}>
-        <Download aria-hidden />
-        {t('library.actions.download')}
-      </Button>
+      {share.canDownload(file) ? (
+        <Button size="sm" onClick={() => share.download(file)}>
+          <Download aria-hidden />
+          {t('library.actions.download')}
+        </Button>
+      ) : null}
       {trashAction(file)}
     </>
   )
@@ -576,13 +593,15 @@ function ProjectFiles({ project }: { project: Project }) {
         {t('library.actions.copyLink')}
         <Kbd>C</Kbd>
       </Button>
-      <IconButton
-        variant="secondary"
-        label={t('library.actions.download')}
-        shortcut="D"
-        icon={<Download aria-hidden />}
-        onClick={() => share.download(file)}
-      />
+      {share.canDownload(file) ? (
+        <IconButton
+          variant="secondary"
+          label={t('library.actions.download')}
+          shortcut="D"
+          icon={<Download aria-hidden />}
+          onClick={() => share.download(file)}
+        />
+      ) : null}
     </>
   )
   const rowActions = (file: ProjectFile) => (
@@ -828,6 +847,7 @@ function ProjectFiles({ project }: { project: Project }) {
               busy && 'opacity-60',
             )}
           >
+            {missing ? <div className="mr-4 ml-2">{missing}</div> : null}
             {lensLine ? <div className="mr-4 mb-2 ml-2">{lensLine}</div> : null}
             {body}
           </section>
@@ -859,6 +879,7 @@ function ProjectFiles({ project }: { project: Project }) {
             busy && 'opacity-60',
           )}
         >
+          {missing}
           {lensLine}
           {body}
         </div>
@@ -882,7 +903,7 @@ function ProjectFiles({ project }: { project: Project }) {
             {t('library.insert.short')}
           </Button>
         ) : null}
-        {chosenFiles.length === 1 && chosenFiles[0] ? (
+        {chosenFiles.length === 1 && chosenFiles[0] && share.canDownload(chosenFiles[0]) ? (
           <Button
             variant="ghost"
             size="sm"
@@ -929,11 +950,13 @@ function ProjectFiles({ project }: { project: Project }) {
               {t('library.actions.copyLink')}
               <Kbd className="ml-auto">C</Kbd>
             </Button>
-            <Button size="sm" onClick={() => share.download(file)}>
-              <Download aria-hidden />
-              {t('library.actions.download')}
-              <Kbd className="ml-auto">D</Kbd>
-            </Button>
+            {share.canDownload(file) ? (
+              <Button size="sm" onClick={() => share.download(file)}>
+                <Download aria-hidden />
+                {t('library.actions.download')}
+                <Kbd className="ml-auto">D</Kbd>
+              </Button>
+            ) : null}
           </>
         )}
         copyActions={copyActions}

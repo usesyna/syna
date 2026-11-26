@@ -496,6 +496,37 @@ describe('the files ledger', () => {
     expect(screen.queryByRole('toolbar', { name: 'Actions on the chosen files' })).toBeNull()
   })
 
+  it('links to a file in the trash there, and serves none of its bytes', async () => {
+    stubApi()
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const trashed = originals[4]!
+    trashed.trashed_at = '2026-11-26T12:00:00Z'
+    try {
+      showFiles(`/w/acme/p/orders/files/${trashed.id}?state=trash`)
+      const look = await screen.findByRole('dialog', { name: `Quick Look: ${trashed.name}` })
+      expect(within(look).queryByRole('button', { name: /Download/ })).toBeNull()
+      fireEvent.click(within(look).getByRole('button', { name: /Copy link/ }))
+      await vi.waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(
+          `${window.location.origin}/w/acme/p/orders/files/${trashed.id}?state=trash`,
+        ),
+      )
+    } finally {
+      trashed.trashed_at = null
+    }
+  })
+
+  it('says when a linked file cannot be opened, with a way back', async () => {
+    stubApi()
+    showFiles('/w/acme/p/orders/files/gone-for-good')
+
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText("This file can't be opened")).toBeVisible()
+    fireEvent.click(within(alert).getByRole('button', { name: 'Back to the files' }))
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
   it('inserts a file at the end of a page picked by its title', async () => {
     stubApi()
     showFiles('/w/acme/p/orders/files/fix-05-again')
