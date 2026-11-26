@@ -35,6 +35,7 @@ export interface LedgerProps {
   peekActions: (file: ProjectFile) => ReactNode
   /** The quiet buttons that show on a hovered or focused row. */
   rowActions: (file: ProjectFile) => ReactNode
+  onQuickLook: (file: ProjectFile) => void
 }
 
 /**
@@ -47,7 +48,13 @@ export function Ledger(props: LedgerProps) {
   const days = groupByDay(props.batches)
   let index = 0
   return (
-    <div role="tree" aria-label={t('library.ledger.label')}>
+    <div
+      role="tree"
+      tabIndex={0}
+      aria-label={t('library.ledger.label')}
+      aria-activedescendant={props.focus ? `files-${props.focus}` : undefined}
+      className="outline-none"
+    >
       {days.map((day) => {
         const heading = dayHeading(day.date, i18n.language)
         return (
@@ -126,6 +133,7 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
         style={{ animationDelay: `${Math.min(order, 16) * 14}ms` }}
         className={cn(
           'relative grid min-h-15 cursor-default grid-cols-[1.5rem_3.5rem_minmax(0,1fr)_auto_1.5rem] items-center gap-3 rounded-md py-2 pr-2.5 pl-3',
+          'scroll-mt-[calc(var(--files-bar,53px)+1rem)] scroll-mb-24',
           'anim-fade transition-colors duration-(--duration-fast) hover:bg-subtle',
           focused && cn('bg-subtle', focusBar),
           'max-[820px]:grid-cols-[1.5rem_minmax(0,1fr)_1.5rem] max-[820px]:gap-2.5 max-[820px]:pl-2',
@@ -259,6 +267,7 @@ function FileRow({ file, ...props }: LedgerProps & { file: ProjectFile }) {
         }}
         className={cn(
           'group/row relative grid h-10 cursor-default grid-cols-[1.5rem_2.5rem_minmax(0,1fr)_4.5rem_11.875rem_auto] items-center gap-2.5 rounded-sm pr-2 pl-2.5 text-sm',
+          'scroll-mt-[calc(var(--files-bar,53px)+1rem)] scroll-mb-24',
           'transition-colors duration-(--duration-fast) hover:bg-subtle',
           focused && cn('bg-subtle', focusBar),
           'max-[820px]:h-auto max-[820px]:grid-cols-[1.5rem_2.5rem_minmax(0,1fr)] max-[820px]:py-1.5',
@@ -289,7 +298,7 @@ function FileRow({ file, ...props }: LedgerProps & { file: ProjectFile }) {
   )
 }
 
-function Peek({ file, project, peekActions }: LedgerProps & { file: ProjectFile }) {
+function Peek({ file, project, peekActions, onQuickLook }: LedgerProps & { file: ProjectFile }) {
   const { t } = useTranslation('files')
   const meta = useFileMeta()
   const detail = useFileDetail(project.id, file.id, file.trashed_at ? 'trash' : 'live')
@@ -301,14 +310,19 @@ function Peek({ file, project, peekActions }: LedgerProps & { file: ProjectFile 
       onClick={(event) => event.stopPropagation()}
       className="anim-rise mt-1 mb-2.5 ml-8.5 grid grid-cols-[18.75rem_minmax(0,1fr)] gap-5 rounded-md bg-surface p-4 shadow-[inset_0_0_0_1px_var(--color-border)] max-[820px]:ml-0 max-[820px]:grid-cols-1"
     >
-      <div className="relative aspect-4/3 self-start overflow-hidden rounded-sm bg-subtle shadow-[inset_0_0_0_1px_var(--color-border)]">
+      <button
+        type="button"
+        aria-label={t('library.quickLook.open', { name: file.name })}
+        onClick={() => onQuickLook(file)}
+        className="relative aspect-4/3 cursor-zoom-in self-start overflow-hidden rounded-sm bg-subtle shadow-[inset_0_0_0_1px_var(--color-border)] focus-visible:shadow-focus focus-visible:outline-none"
+      >
         <Thumbnail file={file} size="panel" />
         {pageCount ? (
           <span className="absolute right-2 bottom-2 rounded-xs bg-inverse/72 px-1.75 py-0.5 text-2xs text-fg-inverse tabular-nums">
             1 / {pageCount}
           </span>
         ) : null}
-      </div>
+      </button>
       <div className="min-w-0">
         <h3 className="font-display text-xl leading-tight font-semibold tracking-heading break-words">
           {file.name}

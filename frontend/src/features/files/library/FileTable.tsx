@@ -44,6 +44,8 @@ interface FileTableProps {
   /** The choice box of a row, from the selection. */
   check?: (file: ProjectFile) => ReactNode
   onOpen?: (file: ProjectFile) => void
+  /** Changes each time the keyboard moves the focus: its row scrolls into view. */
+  moved?: number
 }
 
 /**
@@ -64,6 +66,7 @@ export function FileTable({
   footer,
   check,
   onOpen,
+  moved = 0,
 }: FileTableProps) {
   const { t, i18n } = useTranslation('files')
   const bytes = useBytes()
@@ -100,6 +103,18 @@ export function FileTable({
   const rows = virtualizer.getVirtualItems()
   const last = rows.at(-1)?.index ?? -1
   const reachedEnd = files.length > 0 && last >= files.length - 10
+
+  // Where the keyboard lands stays in view: a drawn row scrolls the least it can,
+  // one not drawn yet is brought to the middle first.
+  const focusIndex = files.findIndex((file) => fileNav(file.id) === focus)
+  useLayoutEffect(() => {
+    if (!moved || focusIndex < 0) return
+    const row = document.getElementById(`files-${focus}`)
+    if (row) row.scrollIntoView({ block: 'nearest' })
+    else virtualizer.scrollToIndex(focusIndex, { align: 'center' })
+    // Only a move of the keyboard scrolls; a click leaves the table where it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moved])
 
   useLayoutEffect(() => {
     if (reachedEnd) onEndReached?.()
@@ -138,7 +153,14 @@ export function FileTable({
   }
 
   return (
-    <div role="grid" aria-label={t('library.table.label')} aria-rowcount={files.length + 1}>
+    <div
+      role="grid"
+      tabIndex={0}
+      aria-label={t('library.table.label')}
+      aria-rowcount={files.length + 1}
+      aria-activedescendant={focus ? `files-${focus}` : undefined}
+      className="outline-none"
+    >
       <div
         role="row"
         className={cn(
@@ -183,6 +205,7 @@ export function FileTable({
               className={cn(
                 tableColumns,
                 'group/row absolute inset-x-0 top-0 h-11 cursor-default rounded-sm pr-4 pl-2 text-sm',
+                'scroll-mt-[calc(var(--files-bar,53px)+3rem)] scroll-mb-24',
                 'transition-colors duration-(--duration-fast) hover:bg-subtle',
                 focused &&
                   'bg-subtle before:absolute before:top-2.5 before:bottom-2.5 before:left-0 before:w-0.5 before:rounded-full before:bg-secondary',

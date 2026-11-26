@@ -199,8 +199,7 @@ function showFiles(path = '/w/acme/p/orders/files') {
           <ProjectScopeContext.Provider value={project}>
             <MemoryRouter initialEntries={[path]}>
               <Routes>
-                <Route path="/w/:workspace/p/:project/files" element={<FilesPage />} />
-                <Route path="/w/:workspace/p/:project/files/:fileId" element={<FilesPage />} />
+                <Route path="/w/:workspace/p/:project/files/:fileId?" element={<FilesPage />} />
               </Routes>
             </MemoryRouter>
           </ProjectScopeContext.Provider>
@@ -314,6 +313,41 @@ describe('the files ledger', () => {
         (url) => url.pathname.endsWith('/files') && url.searchParams.get('q') === 'fix-03',
       ),
     ).toBe(true)
+  })
+
+  it('walks the ledger with the keyboard and opens Quick Look on Space', async () => {
+    stubApi()
+    showFiles()
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    await within(ledger).findAllByText('Copy of fix-01.zip')
+
+    fireEvent.keyDown(document.body, { key: 'j' })
+    const [first] = within(ledger).getAllByRole('treeitem', { selected: true })
+    expect(first).toHaveAttribute('aria-level', '1')
+    // → on an open batch steps onto its first file; → again opens its peek.
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' })
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' })
+    expect(await screen.findByRole('region', { name: 'Details of fix-01.zip' })).toBeVisible()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('region', { name: 'Details of fix-01.zip' })).toBeNull()
+
+    fireEvent.keyDown(document.body, { key: ' ' })
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: fix-01.zip' })
+    expect(within(look).getByText('1 of 9')).toBeVisible()
+    fireEvent.keyDown(look, { key: 'ArrowRight' })
+    expect(await screen.findByRole('dialog', { name: 'Quick Look: fix-02.zip' })).toBeVisible()
+  })
+
+  it('opens a file from its own address', async () => {
+    stubApi()
+    showFiles('/w/acme/p/orders/files/fix-05')
+
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: fix-05.zip' })
+    expect(within(look).getByRole('heading', { name: 'fix-05.zip' })).toBeVisible()
+    expect(await within(look).findByRole('link', { name: 'QA release 2.4' })).toHaveAttribute(
+      'href',
+      '/w/acme/p/orders/pages/page-qa',
+    )
   })
 
   it('speaks Italian', async () => {

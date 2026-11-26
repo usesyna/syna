@@ -326,6 +326,31 @@
       "title": "Copia identica",
       "body": "di «{{name}}». Questa non è in nessuna pagina.",
       "showOriginal": "Mostra l’originale"
+    },
+    "quickLook": {
+      "title": "Anteprima di {{name}}",
+      "open": "Anteprima di {{name}}",
+      "stage": "Anteprima",
+      "info": "Il file",
+      "position_one": "{{index}} di {{total}}",
+      "position_other": "{{index}} di {{total}}",
+      "pages_one": "{{count}} pagina",
+      "pages_other": "{{count}} pagine",
+      "close": "Chiudi",
+      "previous": "Precedente",
+      "next": "Successivo"
+    },
+    "keys": {
+      "title": "Scorciatoie da tastiera",
+      "move": "Spostarsi",
+      "upDown": "Su e giù",
+      "open": "Apri un caricamento o un file",
+      "close": "Chiudilo",
+      "quickLook": "Anteprima",
+      "search": "Cerca",
+      "lenses": "Lenti: nessuna, in nessuna pagina, copie, ferme, oltre 10 MB",
+      "escape": "Chiudi, poi togli la lente e la ricerca",
+      "act": "Sui file"
     }
   }
 }

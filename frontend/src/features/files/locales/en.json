@@ -326,6 +326,31 @@
       "title": "Identical copy",
       "body": "of «{{name}}». This one is in no page.",
       "showOriginal": "Show the original"
+    },
+    "quickLook": {
+      "title": "Quick Look: {{name}}",
+      "open": "Quick Look: {{name}}",
+      "stage": "Preview",
+      "info": "About the file",
+      "position_one": "{{index}} of {{total}}",
+      "position_other": "{{index}} of {{total}}",
+      "pages_one": "{{count}} page",
+      "pages_other": "{{count}} pages",
+      "close": "Close",
+      "previous": "Previous",
+      "next": "Next"
+    },
+    "keys": {
+      "title": "Keyboard shortcuts",
+      "move": "Moving around",
+      "upDown": "Up and down",
+      "open": "Open an upload or a file",
+      "close": "Close it",
+      "quickLook": "Quick Look",
+      "search": "Search",
+      "lenses": "Lenses: none, in no page, copies, idle, over 10 MB",
+      "escape": "Close, then clear the lens and the search",
+      "act": "On files"
     }
   }
 }

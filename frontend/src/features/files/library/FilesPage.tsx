@@ -1,34 +1,50 @@
-import { Download, Link2, Upload } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Download, Keyboard, Link2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import type { Project } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Kbd } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { UploadDialog } from '@/features/files/UploadDialog'
+import { ShortcutsDialog } from '@/features/memories/ShortcutsDialog'
+import type { ShortcutGroup } from '@/features/memories/ShortcutsDialog'
 import { canEditIn } from '@/features/pages/roles'
 import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { useDebouncedValue } from '@/features/search/api'
 import { useShell } from '@/features/shell/ShellContext'
+import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { useFileBatches, useFileList, useFilesSummary } from './api'
-import type { ProjectFile } from './api'
+import { paths } from '@/lib/paths'
+import {
+  cachedFile,
+  fileLibraryKeys,
+  useFileBatches,
+  useFileDetail,
+  useFileList,
+  useFilesSummary,
+} from './api'
+import type { FileBatch, ProjectFile } from './api'
 import { useShareActions } from './details'
 import { FilterBar } from './FilterBar'
 import { FileTable, FileTableSkeleton } from './FileTable'
 import { hasFilters, readFilters, summaryOrigins, toQuery, writeFilters } from './filters'
+import { LENSES } from './filters'
 import type { FilesFilters, Lens } from './filters'
 import { initiallyOpen } from './grouping'
 import { HealthStrip, LensLine } from './HealthStrip'
-import { fileNav, Ledger, LedgerSkeleton } from './Ledger'
+import { batchNav, fileNav, Ledger, LedgerSkeleton } from './Ledger'
 import { useBytes } from './marks'
 import { PreviewPanel, ShowOriginal } from './PreviewPanel'
+import { QuickLook } from './QuickLook'
 import { Thumbnail } from './Thumbnail'
+import { useFileKeys } from './useFileKeys'
 
 const TYPING_MS = 150
 
@@ -57,7 +73,14 @@ function ProjectFiles({ project }: { project: Project }) {
   const [focus, setFocus] = useState<string | null>(null)
   const [peek, setPeek] = useState<string | null>(null)
   const [barHeight, setBarHeight] = useState(53)
+  const [showKeys, setShowKeys] = useState(false)
+  // Bumped when the keyboard moves, so that the row it lands on scrolls into view.
+  const [moved, setMoved] = useState(0)
   const share = useShareActions(project)
+  const navigate = useNavigate()
+  const workspace = useCurrentWorkspace()
+  const queryClient = useQueryClient()
+  const { fileId } = useParams()
   // A search lists matching files in the table, whatever the view.
   const table = filters.view === 'all' || q.trim().length > 0
 
@@ -71,9 +94,43 @@ function ProjectFiles({ project }: { project: Project }) {
   const current = table ? list : batches
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = batches
 
-  const focusedFile = table
-    ? (rows.find((file) => fileNav(file.id) === focus) ?? rows[0])
+  const forceOpen = Boolean(filters.lens || filters.type || filters.by || filters.origin)
+  const isOpen = (batch: FileBatch) => forceOpen || open.has(batch.id)
+  // A batch with more than 24 files lists them all once its own list has loaded.
+  const filesOf = (batch: FileBatch) =>
+    (batch.more
+      ? queryClient.getQueryData<ProjectFile[]>(fileLibraryKeys.batch(project.id, batch.id, query))
+      : undefined) ?? batch.files
+  // What the keyboard walks through and Quick Look pages through, in the order shown.
+  const navs = table
+    ? rows.map((file) => fileNav(file.id))
+    : loaded.flatMap((batch) => [
+        batchNav(batch.id),
+        ...(isOpen(batch) ? filesOf(batch).map((file) => fileNav(file.id)) : []),
+      ])
+  const shown: ProjectFile[] = table
+    ? rows
+    : loaded.flatMap((batch) => (isOpen(batch) ? filesOf(batch) : []))
+  const here = focus ?? (table ? (navs[0] ?? null) : null)
+  const focusedId = here?.startsWith('f:') ? here.slice(2) : null
+  const focusedFile = focusedId
+    ? (shown.find((file) => file.id === focusedId) ??
+      cachedFile(queryClient, project.id, focusedId))
     : undefined
+
+  // Quick Look is the file's own address: a copied link opens it here.
+  const filesPath = paths.projectTab(workspace.slug, project.slug, 'files')
+  const detail = useFileDetail(project.id, fileId, query.state)
+  const looked = fileId ? (shown.find((file) => file.id === fileId) ?? detail.data) : undefined
+  const openQuickLook = (file: ProjectFile) => {
+    setFocus(fileNav(file.id))
+    void navigate(
+      { pathname: `${filesPath}/${file.id}`, search: params.toString() },
+      { replace: true },
+    )
+  }
+  const closeQuickLook = () =>
+    void navigate({ pathname: filesPath, search: params.toString() }, { replace: true })
 
   const setFilters = (next: FilesFilters) => {
     setParams(writeFilters(params, next), { replace: true })
@@ -87,6 +144,129 @@ function ProjectFiles({ project }: { project: Project }) {
     else next.add(batchId)
     setOpened(next)
   }
+
+  const moveFocus = (step: number) => {
+    if (!navs.length) return
+    const at = here ? navs.indexOf(here) : -1
+    const next = at < 0 ? navs[0] : navs[Math.max(0, Math.min(navs.length - 1, at + step))]
+    if (!next) return
+    if (peek && next !== fileNav(peek)) setPeek(null)
+    setFocus(next)
+    setMoved((count) => count + 1)
+  }
+  const batchAt = (nav: string | null) => loaded.find((batch) => batchNav(batch.id) === nav)
+  const batchOfFile = (id: string) =>
+    loaded.find((batch) => filesOf(batch).some((file) => file.id === id))
+  // The files an action is about: the focused file, or every file of the focused batch.
+  const targets = (): ProjectFile[] => {
+    if (focusedFile) return [focusedFile]
+    const batch = batchAt(here)
+    return batch ? filesOf(batch) : []
+  }
+
+  useLayoutEffect(() => {
+    if (!moved || !here || table) return
+    document.getElementById(`files-${here}`)?.scrollIntoView({ block: 'nearest' })
+  }, [moved, here, table])
+
+  useFileKeys({
+    j: () => moveFocus(1),
+    ArrowDown: () => moveFocus(1),
+    k: () => moveFocus(-1),
+    ArrowUp: () => moveFocus(-1),
+    ArrowRight: () => {
+      if (!here || table) return false
+      const batch = batchAt(here)
+      if (batch) {
+        if (!isOpen(batch)) toggle(batch.id)
+        else moveFocus(1)
+      } else if (focusedId) setPeek(focusedId)
+    },
+    Enter: () => {
+      if (!here) return false
+      if (table) {
+        if (focusedFile) openQuickLook(focusedFile)
+        return
+      }
+      const batch = batchAt(here)
+      if (batch) {
+        if (!isOpen(batch)) toggle(batch.id)
+        else moveFocus(1)
+      } else if (focusedId) setPeek(peek === focusedId ? null : focusedId)
+    },
+    ArrowLeft: () => {
+      if (!here || table) return false
+      const batch = batchAt(here)
+      if (batch) {
+        if (open.has(batch.id) && !forceOpen) toggle(batch.id)
+      } else if (focusedId && peek === focusedId) setPeek(null)
+      else if (focusedId) {
+        const parent = batchOfFile(focusedId)
+        if (parent) {
+          setFocus(batchNav(parent.id))
+          setMoved((count) => count + 1)
+        }
+      }
+    },
+    ' ': () => {
+      if (focusedFile) return openQuickLook(focusedFile)
+      const batch = batchAt(here)
+      if (batch && !forceOpen) toggle(batch.id)
+    },
+    '/': () => searchRef.current?.focus(),
+    c: () => share.copyLinks(targets()),
+    d: () => {
+      if (focusedFile) share.download(focusedFile)
+    },
+    '?': () => setShowKeys(true),
+    '1': () => setLens(undefined),
+    '2': () => setLens(LENSES[1]),
+    '3': () => setLens(LENSES[2]),
+    '4': () => setLens(LENSES[3]),
+    '5': () => setLens(LENSES[4]),
+    Escape: () => {
+      if (peek) setPeek(null)
+      else if (filters.lens) setLens(undefined)
+      else if (filters.q) setFilters({ ...filters, q: '' })
+      else return false
+    },
+    'search:ArrowDown': () => {
+      searchRef.current?.blur()
+      moveFocus(0)
+      return true
+    },
+    'search:Enter': () => {
+      searchRef.current?.blur()
+      moveFocus(0)
+      return true
+    },
+    'search:Escape': () => {
+      searchRef.current?.blur()
+      return true
+    },
+  })
+
+  const shortcutGroups: ShortcutGroup[] = [
+    {
+      title: t('library.keys.move'),
+      keys: [
+        { keys: ['↑', '↓'], label: t('library.keys.upDown') },
+        { keys: ['→'], label: t('library.keys.open') },
+        { keys: ['←'], label: t('library.keys.close') },
+        { keys: ['Space'], label: t('library.keys.quickLook') },
+        { keys: ['/'], label: t('library.keys.search') },
+        { keys: ['1', '2', '3', '4', '5'], label: t('library.keys.lenses') },
+        { keys: ['Esc'], label: t('library.keys.escape') },
+      ],
+    },
+    {
+      title: t('library.keys.act'),
+      keys: [
+        { keys: ['C'], label: t('library.actions.copyLink') },
+        { keys: ['D'], label: t('library.actions.download') },
+      ],
+    },
+  ]
 
   const loadMoreRows = useCallback(() => {
     if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage()
@@ -184,8 +364,10 @@ function ProjectFiles({ project }: { project: Project }) {
         sort={filters.sort}
         order={filters.order}
         onSort={(sort, order) => setFilters({ ...filters, sort, order })}
-        focus={focus ?? (rows[0] ? fileNav(rows[0].id) : null)}
+        focus={here}
         onFocus={setFocus}
+        moved={moved}
+        onOpen={openQuickLook}
         scrollElement={scroller}
         onEndReached={loadMoreRows}
         footer={
@@ -208,7 +390,7 @@ function ProjectFiles({ project }: { project: Project }) {
           project={project}
           batches={loaded}
           query={query}
-          forceOpen={Boolean(filters.lens || filters.type || filters.by || filters.origin)}
+          forceOpen={forceOpen}
           open={open}
           onToggle={toggle}
           focus={focus}
@@ -217,6 +399,7 @@ function ProjectFiles({ project }: { project: Project }) {
           onPeek={setPeek}
           peekActions={peekActions}
           rowActions={rowActions}
+          onQuickLook={openQuickLook}
         />
         <div
           ref={sentinel}
@@ -290,6 +473,7 @@ function ProjectFiles({ project }: { project: Project }) {
             project={project}
             file={focusedFile}
             loading={list.isPending}
+            onPreview={openQuickLook}
             actions={panelActions}
             copyActions={copyActions}
             preview={(file) => <Thumbnail file={file} size="panel" />}
@@ -310,6 +494,47 @@ function ProjectFiles({ project }: { project: Project }) {
       {canEdit ? (
         <UploadDialog open={uploading} onOpenChange={setUploading} projectSlug={project.slug} />
       ) : null}
+      <QuickLook
+        project={project}
+        files={shown}
+        file={looked}
+        onShow={openQuickLook}
+        onClose={closeQuickLook}
+        actions={(file) => (
+          <>
+            <Button size="sm" onClick={() => share.copyLinks([file])}>
+              <Link2 aria-hidden />
+              {t('library.actions.copyLink')}
+              <Kbd className="ml-auto">C</Kbd>
+            </Button>
+            <Button size="sm" onClick={() => share.download(file)}>
+              <Download aria-hidden />
+              {t('library.actions.download')}
+              <Kbd className="ml-auto">D</Kbd>
+            </Button>
+          </>
+        )}
+        copyActions={copyActions}
+        onKey={(event, file) => {
+          if (event.metaKey || event.ctrlKey || event.altKey) return false
+          if (event.key === 'c') share.copyLinks([file])
+          else if (event.key === 'd') share.download(file)
+          else return false
+          return true
+        }}
+      />
+      <ShortcutsDialog open={showKeys} onOpenChange={setShowKeys} groups={shortcutGroups} />
+      <TopBarSlot slot="actions">
+        <Tooltip content={t('library.keys.title')} shortcut="?">
+          <IconButton
+            tooltip={false}
+            label={t('library.keys.title')}
+            icon={<Keyboard aria-hidden />}
+            onClick={() => setShowKeys(true)}
+            className="max-[820px]:hidden"
+          />
+        </Tooltip>
+      </TopBarSlot>
     </div>
   )
 }

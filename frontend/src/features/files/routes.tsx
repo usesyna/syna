@@ -11,10 +11,8 @@ const page = async () => ({
  */
 export const filesTool = {
   workspace: [],
-  project: [
-    { path: 'files', lazy: page },
-    { path: 'files/:fileId', lazy: page },
-  ],
+  // One route, so that opening a file keeps the tab as it was.
+  project: [{ path: 'files/:fileId?', lazy: page }],
 } satisfies { workspace: RouteObject[]; project: RouteObject[] }
 
 export default {} satisfies FeatureRoutes

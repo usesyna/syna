@@ -12,25 +12,35 @@ import { FileFacts, UsedIn, useFileMeta } from './details'
 export function PreviewHead({
   file,
   preview,
+  onPreview,
   className,
 }: {
   file: ProjectFile
   preview: ReactNode
+  /** Opens the preview large: Quick Look. */
+  onPreview?: () => void
   className?: string
 }) {
+  const { t } = useTranslation('files')
   const meta = useFileMeta()
   const pages = file.extraction?.page_count
   return (
     <div className={className}>
       {preview ? (
-        <div className="relative aspect-4/3 overflow-hidden rounded-md bg-subtle shadow-[inset_0_0_0_1px_var(--color-border)]">
+        <button
+          type="button"
+          disabled={!onPreview}
+          aria-label={t('library.quickLook.open', { name: file.name })}
+          onClick={onPreview}
+          className="relative block aspect-4/3 w-full overflow-hidden rounded-md bg-subtle shadow-[inset_0_0_0_1px_var(--color-border)] enabled:cursor-zoom-in focus-visible:shadow-focus focus-visible:outline-none"
+        >
           {preview}
           {pages ? (
             <span className="absolute right-2 bottom-2 rounded-xs bg-inverse/72 px-1.75 py-0.5 text-2xs text-fg-inverse tabular-nums">
               1 / {pages}
             </span>
           ) : null}
-        </div>
+        </button>
       ) : null}
       <h2 className="mt-3.5 font-display text-xl leading-tight font-semibold tracking-heading break-words">
         {file.name}
@@ -77,6 +87,7 @@ interface PreviewPanelProps {
   /** Several files chosen: the panel speaks of them instead. */
   multiple?: ReactNode
   preview: (file: ProjectFile) => ReactNode
+  onPreview: (file: ProjectFile) => void
 }
 
 /**
@@ -92,6 +103,7 @@ export function PreviewPanel({
   footer,
   multiple,
   preview,
+  onPreview,
 }: PreviewPanelProps) {
   const { t } = useTranslation('files')
   return (
@@ -113,7 +125,7 @@ export function PreviewPanel({
         </div>
       ) : file ? (
         <div key={file.id} className="anim-fade">
-          <PreviewHead file={file} preview={preview(file)} />
+          <PreviewHead file={file} preview={preview(file)} onPreview={() => onPreview(file)} />
           <div className="mt-3.5 flex flex-wrap gap-1.5">{actions(file)}</div>
           <CopyNote file={file} actions={copyActions(file)} />
           <FileSections project={project} file={file} />
