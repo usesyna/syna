@@ -51,19 +51,28 @@ from syna.files.schemas import (
     FileBatchOut,
     FileBatchPage,
     FileCopyOf,
+    FileDetailOut,
     FileExtraction,
     FileKind,
     FileOrigin,
+    FilePageOut,
     FilePageRef,
+    FilesSummary,
+    FileTotal,
     FileUploader,
     FileUsage,
+    OriginFacet,
     ProjectFileOut,
     ProjectFilePage,
+    RecentFiles,
+    TypeFacet,
     TypeGroup,
+    UploaderFacet,
     UploaderKind,
 )
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem
+from syna.pages import references
 from syna.pages.models import Page, PageReference, ReferenceTarget
 from syna.pages.service import visible_pages
 from syna.permissions import Principal
@@ -684,3 +693,129 @@ async def list_batches(
         last = batches[-1]
         next_cursor = _BatchesCursor(started_at=last.started_at, id=last.batch_id).encode()
     return FileBatchPage(batches=out, next_cursor=next_cursor)
+
+
+# --- Summary and detail -----------------------------------------------------
+
+
+async def summarize(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    *,
+    state: FileState = FileState.LIVE,
+    origins: Sequence[FileOrigin] = (),
+) -> FilesSummary:
+    """How many files the caller can read and how they are used, with the facets of filters.
+
+    The origins facet counts every origin, whatever ``origins`` chooses.
+    """
+    files = _files(principal, project_id, state)
+    f = files.c
+    where = FileFilters(origins=origins).where(f)
+    recent = f.created_at > func.now() - _RECENT
+    lenses = {
+        "used": f.used_count > 0,
+        "unused": _lens(f, FileLens.UNUSED),
+        "copies": _is_copy(f),
+        "old": _is_old(f),
+        "large": _lens(f, FileLens.LARGE),
+    }
+    columns = [func.count(), func.coalesce(func.sum(f.size_bytes), 0)]
+    columns += [func.count().filter(recent), func.count().filter(and_(recent, _is_agent(f)))]
+    for condition in lenses.values():
+        columns += [
+            func.count().filter(condition),
+            func.coalesce(func.sum(f.size_bytes).filter(condition), 0),
+        ]
+    totals = (await session.execute(select(*columns).where(*where))).one()
+    by_lens = {
+        name: FileTotal(count=totals[4 + 2 * index], bytes=totals[5 + 2 * index])
+        for index, name in enumerate(lenses)
+    }
+    types = await session.execute(
+        select(f.type_group, func.count())
+        .where(*where)
+        .group_by(f.type_group)
+        .order_by(func.count().desc(), f.type_group)
+    )
+    purposes = await session.execute(
+        select(f.purpose, func.count()).group_by(f.purpose).order_by(f.purpose)
+    )
+    key = _uploader_key(f)
+    uploaders = await session.execute(
+        select(
+            key.label("key"),
+            func.bool_or(_is_agent(f)).label("agent"),
+            func.max(f.client_name).label("client_name"),
+            func.max(f.user_name).label("user_name"),
+            func.count().label("count"),
+        )
+        .where(*where, key.is_not(None))
+        .group_by(key)
+        .order_by(func.count().desc(), key)
+    )
+    return FilesSummary(
+        total=FileTotal(count=totals[0], bytes=totals[1]),
+        recent_7d=RecentFiles(count=totals[2], by_agents=totals[3]),
+        **by_lens,
+        types=[TypeFacet(type_group=row[0], count=row[1]) for row in types],
+        origins=[OriginFacet(origin=_ORIGINS[row[0]], count=row[1]) for row in purposes],
+        uploaders=[
+            UploaderFacet(
+                key=row.key,
+                kind=UploaderKind.AGENT if row.agent else UploaderKind.PERSON,
+                name=(row.client_name or row.user_name) if row.agent else row.user_name,
+                owner_name=row.user_name if row.agent else None,
+                count=row.count,
+            )
+            for row in uploaders
+        ],
+    )
+
+
+async def _one(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    state: FileState,
+) -> Any:
+    files = _files(principal, project_id, state)
+    row = (await session.execute(_rows(files).where(files.c.id == file_id))).one_or_none()
+    if row is None:
+        raise _not_found()
+    return row
+
+
+async def get_file(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    *,
+    state: FileState = FileState.LIVE,
+) -> FileDetailOut:
+    """A file of the project with the pages the caller can open that show it."""
+    row = await _one(session, principal, project_id, file_id, state)
+    target: MemoryItem | Attachment
+    if row.item_id is not None:
+        target = await session.get_one(MemoryItem, row.item_id)
+    else:
+        target = await session.get_one(Attachment, row.attachment_id)
+    pages = await references.backlinks_of(session, principal, target)
+    first = {row.attachment_id: FilePageRef(id=pages[0].id, title=pages[0].title)} if pages else {}
+    return FileDetailOut(
+        **_out(row, first).model_dump(),
+        pages=[
+            FilePageOut(
+                id=page.id,
+                title=page.title,
+                icon=page.icon,
+                level_rank=page.level_rank,
+                updated_at=page.updated_at,
+            )
+            for page in pages[:MAX_DETAIL_PAGES]
+        ],
+        page_count=len(pages),
+    )

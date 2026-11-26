@@ -13579,6 +13579,187 @@
         "title": "FileCopyOf",
         "type": "object"
       },
+      "FileDetailOut": {
+        "properties": {
+          "attachment_id": {
+            "description": "Download at /attachments/{id}/content.",
+            "format": "uuid",
+            "title": "Attachment Id",
+            "type": "string"
+          },
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "copy_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileCopyOf"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file kept among identical ones, when this one is an unused copy."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileExtraction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recognized from the content, for uploads.",
+            "title": "File Type"
+          },
+          "id": {
+            "description": "The memory item for an upload, the attachment otherwise.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FileKind"
+          },
+          "large": {
+            "description": "Larger than 10 MiB.",
+            "title": "Large",
+            "type": "boolean"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "old": {
+            "description": "Older than six months and in no page.",
+            "title": "Old",
+            "type": "boolean"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/FileOrigin"
+          },
+          "page_count": {
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "pages": {
+            "description": "Pages that show the file, at most 50.",
+            "items": {
+              "$ref": "#/components/schemas/FilePageOut"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "purge_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purge At"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "trashed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed At"
+          },
+          "twins": {
+            "description": "Files with the same content the caller can see, this included.",
+            "title": "Twins",
+            "type": "integer"
+          },
+          "type_group": {
+            "$ref": "#/components/schemas/TypeGroup"
+          },
+          "uploader": {
+            "$ref": "#/components/schemas/FileUploader"
+          },
+          "used_in": {
+            "$ref": "#/components/schemas/FileUsage"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "origin",
+          "item_id",
+          "attachment_id",
+          "name",
+          "content_type",
+          "file_type",
+          "type_group",
+          "size_bytes",
+          "level_rank",
+          "created_at",
+          "uploader",
+          "batch_id",
+          "used_in",
+          "copy_of",
+          "twins",
+          "old",
+          "large",
+          "trashed_at",
+          "purge_at",
+          "extraction",
+          "pages",
+          "page_count"
+        ],
+        "title": "FileDetailOut",
+        "type": "object"
+      },
       "FileExtraction": {
         "properties": {
           "detail": {
@@ -13671,6 +13852,48 @@
         "title": "FileOrigin",
         "type": "string"
       },
+      "FilePageOut": {
+        "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "icon",
+          "level_rank",
+          "updated_at"
+        ],
+        "title": "FilePageOut",
+        "type": "object"
+      },
       "FilePageRef": {
         "properties": {
           "id": {
@@ -13708,6 +13931,24 @@
         ],
         "title": "FileState",
         "type": "string"
+      },
+      "FileTotal": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "bytes"
+        ],
+        "title": "FileTotal",
+        "type": "object"
       },
       "FileUploader": {
         "properties": {
@@ -13810,6 +14051,66 @@
           "first"
         ],
         "title": "FileUsage",
+        "type": "object"
+      },
+      "FilesSummary": {
+        "properties": {
+          "copies": {
+            "$ref": "#/components/schemas/FileTotal"
+          },
+          "large": {
+            "$ref": "#/components/schemas/FileTotal"
+          },
+          "old": {
+            "$ref": "#/components/schemas/FileTotal"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/OriginFacet"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "recent_7d": {
+            "$ref": "#/components/schemas/RecentFiles"
+          },
+          "total": {
+            "$ref": "#/components/schemas/FileTotal"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/TypeFacet"
+            },
+            "title": "Types",
+            "type": "array"
+          },
+          "unused": {
+            "$ref": "#/components/schemas/FileTotal"
+          },
+          "uploaders": {
+            "items": {
+              "$ref": "#/components/schemas/UploaderFacet"
+            },
+            "title": "Uploaders",
+            "type": "array"
+          },
+          "used": {
+            "$ref": "#/components/schemas/FileTotal"
+          }
+        },
+        "required": [
+          "total",
+          "recent_7d",
+          "used",
+          "unused",
+          "copies",
+          "old",
+          "large",
+          "types",
+          "origins",
+          "uploaders"
+        ],
+        "title": "FilesSummary",
         "type": "object"
       },
       "FormAccepting": {
@@ -21786,6 +22087,23 @@
         "title": "OAuthRequestOut",
         "type": "object"
       },
+      "OriginFacet": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/FileOrigin"
+          }
+        },
+        "required": [
+          "origin",
+          "count"
+        ],
+        "title": "OriginFacet",
+        "type": "object"
+      },
       "PageAnswer": {
         "properties": {
           "block_id": {
@@ -27107,6 +27425,24 @@
           "people"
         ],
         "title": "ReadersOut",
+        "type": "object"
+      },
+      "RecentFiles": {
+        "properties": {
+          "by_agents": {
+            "title": "By Agents",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "by_agents"
+        ],
+        "title": "RecentFiles",
         "type": "object"
       },
       "RecoveryCodes": {
@@ -35060,6 +35396,23 @@
         "title": "TwoStepStatus",
         "type": "object"
       },
+      "TypeFacet": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "type_group": {
+            "$ref": "#/components/schemas/TypeGroup"
+          }
+        },
+        "required": [
+          "type_group",
+          "count"
+        ],
+        "title": "TypeFacet",
+        "type": "object"
+      },
       "TypeGroup": {
         "enum": [
           "image",
@@ -35162,6 +35515,52 @@
           "lifted_at"
         ],
         "title": "UnrestrictedItemOut",
+        "type": "object"
+      },
+      "UploaderFacet": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UploaderKind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "name",
+          "owner_name",
+          "count"
+        ],
+        "title": "UploaderFacet",
         "type": "object"
       },
       "UploaderKind": {
@@ -71822,6 +72221,221 @@
           }
         ],
         "summary": "List Project File Batches",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/files/summary": {
+      "get": {
+        "description": "How many files the caller can read, how they are used, and the facets of the filters.\n\n``used``, ``unused`` and ``copies`` add up to the total. The ``origins`` facet counts\nevery origin whatever ``origin`` chooses.",
+        "operationId": "summarize_project_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/FileOrigin"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
+            "description": "trash: the files in the trash (editors).",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileState",
+              "default": "live",
+              "description": "trash: the files in the trash (editors)."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Summarize Project Files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/files/{file_id}": {
+      "get": {
+        "description": "A file of the project, by its id (the memory item, or the attachment of a file of a\npage), with the pages the caller can open that show it (at most 50).",
+        "operationId": "get_project_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "trash: a file in the trash (editors).",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileState",
+              "default": "live",
+              "description": "trash: a file in the trash (editors)."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Project File",
         "tags": [
           "files"
         ]

@@ -340,3 +340,87 @@ async def test_a_second_upload_of_the_same_files_is_a_duplicate_batch(
     assert len(everything.json()["batches"]) == 3
     viewer = await world.viewer.client.get(f"/projects/{world.general}/files/batches")
     assert viewer.json() == {"batches": [], "next_cursor": None}
+
+
+# --- Summary and detail -----------------------------------------------------
+
+
+async def test_the_summary_adds_up_and_counts_only_what_the_reader_can_read(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    pixels = b"\x89PNG\r\n\x1a\nsame"
+    pasted = await paste(world.editor, world.general, "shot.png", pixels, "image/png")
+    await upload(world.editor.client, world.general, ("shot copy.png", pixels), ("a.txt", b"a"))
+    agent, _ = await api.token(world.editor)
+    await upload(agent, world.general, ("agent.txt", b"by agent"))
+    await upload(world.admin.client, world.general, ("secret.png", pixels), level_rank="20")
+    host = await page(world.editor, world.general, "Release", level_rank=10)
+    await store(host["id"], shows(pasted["id"], "image"))
+    await db.execute(
+        text("UPDATE attachments SET created_at = now() - interval '7 months' WHERE id = :id"),
+        {"id": pasted["id"]},
+    )
+    await db.commit()
+
+    response = await world.editor.client.get(f"/projects/{world.general}/files/summary")
+    assert response.status_code == 200, response.text
+    summary = response.json()
+    assert summary["total"]["count"] == 4
+    assert [summary[lens]["count"] for lens in ("used", "unused", "copies")] == [1, 2, 1]
+    assert (
+        sum(summary[lens]["bytes"] for lens in ("used", "unused", "copies"))
+        == (summary["total"]["bytes"])
+    )
+    assert summary["recent_7d"] == {"count": 3, "by_agents": 1}
+    assert summary["old"]["count"] == 0  # the old file is used
+    assert {t["type_group"]: t["count"] for t in summary["types"]} == {"image": 2, "doc": 2}
+    assert {o["origin"]: o["count"] for o in summary["origins"]} == {"upload": 3, "page": 1}
+    assert {(u["kind"], u["count"]) for u in summary["uploaders"]} == {
+        ("person", 3),
+        ("agent", 1),
+    }
+    pages_only = await world.editor.client.get(
+        f"/projects/{world.general}/files/summary", params={"origin": "page"}
+    )
+    assert pages_only.json()["total"]["count"] == 1
+    assert len(pages_only.json()["origins"]) == 2
+
+    admin = (await world.admin.client.get(f"/projects/{world.general}/files/summary")).json()
+    assert (admin["total"]["count"], admin["copies"]["count"]) == (5, 2)
+
+
+async def test_a_file_shows_the_pages_its_reader_can_open(world: World) -> None:
+    pasted = await paste(world.editor, world.general, "diagram.png", b"d", "image/png")
+    [uploaded] = await upload(world.editor.client, world.general, ("spec.txt", b"spec"))
+    release = await page(world.editor, world.general, "Release", level_rank=10)
+    board = await page(world.admin, world.general, "Board", level_rank=20)
+    await store(release["id"], shows(pasted["id"]), shows(uploaded["attachment_id"]))
+    await store(board["id"], shows(pasted["id"]))
+
+    url = f"/projects/{world.general}/files"
+    seen = await world.editor.client.get(f"{url}/{pasted['id']}")
+    assert seen.status_code == 200, seen.text
+    assert ([p["title"] for p in seen.json()["pages"]], seen.json()["page_count"]) == (
+        ["Release"],
+        1,
+    )
+    assert seen.json()["used_in"]["count"] == 1
+    everything = (await world.admin.client.get(f"{url}/{pasted['id']}")).json()
+    assert sorted(p["title"] for p in everything["pages"]) == ["Board", "Release"]
+    item = (await world.editor.client.get(f"{url}/{uploaded['item']['id']}")).json()
+    assert (item["kind"], [p["title"] for p in item["pages"]]) == ("upload", ["Release"])
+    assert item["extraction"]["state"] == "queued"
+
+    for reader, file_id in (
+        (world.viewer, pasted["id"]),
+        (world.editor, str(uuid.uuid4())),
+        (world.editor, uploaded["attachment_id"]),
+    ):
+        missing = await reader.client.get(f"{url}/{file_id}")
+        assert (missing.status_code, missing.json()["code"]) == (404, "file.not_found")
+    assert (await world.outsider.client.get(f"{url}/{pasted['id']}")).status_code == 404
+
+    assert (await world.editor.client.delete(f"/attachments/{pasted['id']}")).status_code == 204
+    trashed = await world.editor.client.get(f"{url}/{pasted['id']}", params={"state": "trash"})
+    assert trashed.status_code == 200, trashed.text
+    assert (trashed.json()["pages"], trashed.json()["trashed_at"] is not None) == ([], True)

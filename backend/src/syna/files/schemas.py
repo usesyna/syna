@@ -134,3 +134,57 @@ class FileBatchOut(BaseModel):
 class FileBatchPage(BaseModel):
     batches: list[FileBatchOut]
     next_cursor: str | None
+
+
+class FilePageOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    icon: str | None
+    level_rank: int
+    updated_at: datetime
+
+
+class FileDetailOut(ProjectFileOut):
+    pages: list[FilePageOut] = Field(description="Pages that show the file, at most 50.")
+    page_count: int
+
+
+class FileTotal(BaseModel):
+    count: int
+    bytes: int
+
+
+class RecentFiles(BaseModel):
+    count: int
+    by_agents: int
+
+
+class TypeFacet(BaseModel):
+    type_group: TypeGroup
+    count: int
+
+
+class OriginFacet(BaseModel):
+    origin: FileOrigin
+    count: int
+
+
+class UploaderFacet(BaseModel):
+    key: str
+    kind: UploaderKind
+    name: str | None
+    owner_name: str | None
+    count: int
+
+
+class FilesSummary(BaseModel):
+    total: FileTotal
+    recent_7d: RecentFiles
+    used: FileTotal
+    unused: FileTotal
+    copies: FileTotal
+    old: FileTotal
+    large: FileTotal
+    types: list[TypeFacet]
+    origins: list[OriginFacet]
+    uploaders: list[UploaderFacet]

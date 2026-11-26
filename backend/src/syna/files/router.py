@@ -9,12 +9,15 @@ from pydantic import BaseModel, Field
 from syna import permissions
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.files import library, service
 from syna.files.library import FileFilters, FileLens, FileSort, FileState, SortOrder
 from syna.files.schemas import (
     FileBatchPage,
+    FileDetailOut,
     FileExtraction,
     FileOrigin,
+    FilesSummary,
     ProjectFilePage,
     TypeGroup,
 )
@@ -207,6 +210,43 @@ async def list_project_file_batches(
         filters=filters,
         cursor=cursor,
         limit=limit,
+    )
+
+
+@router.get("/projects/{project_id}/files/summary")
+async def summarize_project_files(
+    access: Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))],
+    principal: PrincipalDep,
+    session: SessionDep,
+    origins: Annotated[list[FileOrigin] | None, Query(alias="origin")] = None,
+    state: Annotated[
+        FileState, Query(description="trash: the files in the trash (editors).")
+    ] = FileState.LIVE,
+) -> FilesSummary:
+    """How many files the caller can read, how they are used, and the facets of the filters.
+
+    ``used``, ``unused`` and ``copies`` add up to the total. The ``origins`` facet counts
+    every origin whatever ``origin`` chooses.
+    """
+    return await library.summarize(
+        session, principal, access.project_id, state=_state(access, state), origins=origins or ()
+    )
+
+
+@router.get("/projects/{project_id}/files/{file_id}", responses=responses(404))
+async def get_project_file(
+    file_id: uuid.UUID,
+    access: Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))],
+    principal: PrincipalDep,
+    session: SessionDep,
+    state: Annotated[
+        FileState, Query(description="trash: a file in the trash (editors).")
+    ] = FileState.LIVE,
+) -> FileDetailOut:
+    """A file of the project, by its id (the memory item, or the attachment of a file of a
+    page), with the pages the caller can open that show it (at most 50)."""
+    return await library.get_file(
+        session, principal, access.project_id, file_id, state=_state(access, state)
     )
 
 
