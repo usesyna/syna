@@ -869,6 +869,9 @@ async def test_errors_are_tool_errors_with_stable_codes(api: Api, world: World) 
         assert extra.error["code"] == "request.invalid"
         neither = await call(client, "list_pages")
         assert neither.error["code"] == "request.invalid"
+        assert "project_id" in neither.error["message"]
+        assert "list_projects" in neither.error["message"]
+        assert "parent_id" in neither.error["message"]
         nope = await call(client, "drop_tables")
         assert nope.error["code"] == "tool.not_found"
 

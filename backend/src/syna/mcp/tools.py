@@ -1137,7 +1137,9 @@ async def _board_cards(call: Call, whiteboard_id: uuid.UUID | None) -> list[Json
 
 
 class ListPages(Arguments):
-    project_id: Id | None = Field(default=None, description="List the root pages of a project.")
+    project_id: Id | None = Field(
+        default=None, description="List the root pages of this project (ids: list_projects)."
+    )
     parent_id: Id | None = Field(
         default=None, description="List the sub-pages of this page, or the rows of a database."
     )
@@ -1149,11 +1151,11 @@ class ListPages(Arguments):
     target="page",
     description=(
         "List pages you can open, in the order of the tree ('order' counts from 0), with their "
-        "icon: the root pages of a project (project_id) or the sub-pages of "
-        "a page (parent_id). has_children tells whether a page has sub-pages to list. The rows "
-        "of a database are listed only with the database as parent_id. The whiteboards kept "
-        "under a page are listed among its sub-pages with node 'whiteboard': get_page does "
-        "not read them."
+        "icon. Pass project_id (from list_projects) for its root pages, or parent_id for the "
+        "sub-pages of a page; one of the two is required, there is no default. has_children "
+        "tells whether a page has sub-pages to list. The rows of a database are listed only "
+        "with the database as parent_id. The whiteboards kept under a page are listed among "
+        "its sub-pages with node 'whiteboard': get_page does not read them."
     ),
 )
 async def list_pages(call: Call, args: ListPages) -> Outcome:
@@ -1168,7 +1170,11 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
         )
         project_id, parent_id = access.project_id, None
     else:
-        raise ToolError("request.invalid", "Give project_id or parent_id")
+        raise ToolError(
+            "request.invalid",
+            "Give project_id (an id from list_projects) for the root pages of a project, "
+            "or parent_id for the sub-pages of a page or the rows of a database",
+        )
     nodes = await pages.list_children(
         call.session, call.principal, project_id=project_id, parent_id=parent_id, whiteboards=True
     )
