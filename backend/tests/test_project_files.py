@@ -281,6 +281,14 @@ async def test_files_are_paged_by_the_sort_and_the_trash_is_for_editors(world: W
     assert [e["name"] for e in first["files"] + rest["files"]] == ["a.txt", "b.txt", "c.txt"]
     assert rest["next_cursor"] is None
     forged = await files(world.viewer, world.general, expect=422, sort="size", cursor=cursor)
+    newest, after = [], None
+    for _ in range(3):
+        listed = await files(
+            world.viewer, world.general, limit=1, **({"cursor": after} if after else {})
+        )
+        newest += [entry["name"] for entry in listed["files"]]
+        after = listed["next_cursor"]
+    assert (newest, after) == (["c.txt", "a.txt", "b.txt"], None)
     assert forged["code"] == "feed.cursor"
 
     refused = await files(world.viewer, world.general, expect=403, state="trash")
