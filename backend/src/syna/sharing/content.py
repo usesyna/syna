@@ -60,6 +60,7 @@ from syna.databases.access import Reader
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.pages import dependencies, document
 from syna.pages.display import inherited_value
+from syna.pages.document import attachment_ids
 from syna.pages.markdown import CALLOUT, CALLOUT_TONES
 from syna.pages.models import Page, PageKind
 from syna.sharing.models import PublicLink, PublicLinkStatus
@@ -73,8 +74,6 @@ CITATION_PLACEHOLDER = "citationPlaceholder"
 MENTION_PLACEHOLDER = "mentionPlaceholder"
 PERSON_PLACEHOLDER = "personPlaceholder"
 PLACEHOLDERS = (CITATION_PLACEHOLDER, MENTION_PLACEHOLDER, PERSON_PLACEHOLDER)
-
-_ATTACHMENT_URL = re.compile(r"/api/v1/attachments/([0-9a-fA-F-]{36})/content")
 
 # The block an automation rule keeps up to date (see "Living blocks" in syna.pages.document).
 LIVING_BLOCK = "livingBlock"
@@ -175,16 +174,6 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return uuid.UUID(str(value))
     except ValueError:
         return None
-
-
-def attachment_ids(snapshot: Any) -> set[uuid.UUID]:
-    """The attachments a page shows (see "Attachments" in ``syna.pages.document``)."""
-    found = set()
-    for node in document.nodes(snapshot):
-        for value in (node.get("attrs") or {}).values():
-            if isinstance(value, str):
-                found.update(filter(None, map(_uuid, _ATTACHMENT_URL.findall(value))))
-    return found
 
 
 def living_blocks(snapshot: Any) -> int:
@@ -300,7 +289,7 @@ def site_attachment_id(value: Any) -> uuid.UUID | None:
         return None
     if parts.scheme and parts.scheme != base.scheme:
         return None
-    match = _ATTACHMENT_URL.fullmatch(parts.path)
+    match = document.ATTACHMENT_URL.fullmatch(parts.path)
     return _uuid(match[1]) if match else None
 
 
@@ -314,9 +303,9 @@ def _attr(value: Any, context: _Context) -> Any:
                 else ""
             )
         return value
-    if not isinstance(value, str) or not _ATTACHMENT_URL.search(value):
+    if not isinstance(value, str) or not document.ATTACHMENT_URL.search(value):
         return value
-    ids = [_uuid(found) for found in _ATTACHMENT_URL.findall(value)]
+    ids = [_uuid(found) for found in document.ATTACHMENT_URL.findall(value)]
     if len(ids) == 1 and ids[0] in context.attachments:
         return public_attachment_path(context.token, ids[0])
     return ""

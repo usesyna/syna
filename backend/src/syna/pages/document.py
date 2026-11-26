@@ -191,6 +191,7 @@ own; the server stores and synchronizes it without interpreting it.
 
 import hashlib
 import math
+import re
 import uuid
 from collections.abc import Iterator, Mapping
 from typing import Any
@@ -226,6 +227,8 @@ COLUMN_WIDTH_ATTRIBUTE = "width"
 # The mark of a passage a comment thread is anchored to (see "Comment anchors").
 COMMENT_ANCHOR = "commentAnchor"
 ANCHOR_ATTRIBUTE = "threadId"
+# The download path of an attachment in the attributes of a media block (see "Attachments").
+ATTACHMENT_URL = re.compile(r"/api/v1/attachments/([0-9a-fA-F-]{36})/content")
 
 # Attributes that hold text a reader sees, on nodes without text content (media blocks).
 _TEXT_ATTRIBUTES = ("caption",)
@@ -536,6 +539,21 @@ def block_targets(snapshot: Json | None, block_type: str, attribute: str) -> lis
 def embedded_whiteboards(snapshot: Json | None) -> list[uuid.UUID]:
     """The whiteboards a page shows, in document order (see "Embedded whiteboards")."""
     return block_targets(snapshot, WHITEBOARD_BLOCK, WHITEBOARD_ATTRIBUTE)
+
+
+def attachment_ids(snapshot: Any) -> set[uuid.UUID]:
+    """The attachments a page shows (see "Attachments"): their download paths in attribute
+    strings. A path whose id is not a UUID is ignored."""
+    found = set()
+    for node in nodes(snapshot):
+        for value in (node.get("attrs") or {}).values():
+            if isinstance(value, str):
+                for match in ATTACHMENT_URL.findall(value):
+                    try:
+                        found.add(uuid.UUID(match))
+                    except ValueError:
+                        continue
+    return found
 
 
 def from_text(text: str) -> Json:
