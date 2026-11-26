@@ -120,5 +120,185 @@
     "loadFailed": "The state of this file couldn't be loaded.",
     "retryLoad": "Try again",
     "retryFailed": "Couldn't start reading again"
+  },
+  "library": {
+    "you": "You",
+    "someone": "Someone",
+    "agent": "Agent",
+    "agentOf": "{{name}}, agent of {{owner}}",
+    "agentOfShort": "agent of {{owner}}",
+    "untitled": "Untitled",
+    "health": {
+      "label": "Files at a glance",
+      "lenses": "Lenses",
+      "total_one": "{{formatted}} file",
+      "total_other": "{{formatted}} files",
+      "size": "{{size}} in all",
+      "recent_one": "{{count}} arrived in the last 7 days, {{agents}} from agents",
+      "recent_other": "{{count}} arrived in the last 7 days, {{agents}} from agents",
+      "used": "in pages",
+      "unused": "in no page",
+      "copies_one": "identical copy",
+      "copies_other": "identical copies",
+      "old": "idle for over 6 months",
+      "large": "over 10 MB"
+    },
+    "lens": {
+      "clear": "Clear the lens",
+      "used": {
+        "title_one": "{{count}} file in at least one page.",
+        "title_other": "{{count}} files in at least one page.",
+        "body_one": "Taking it away would leave a gap in those pages.",
+        "body_other": "Taking them away would leave a gap in those pages."
+      },
+      "unused": {
+        "title_one": "{{count}} file in no page,",
+        "title_other": "{{count}} files in no page,",
+        "body_one": "{{size}}. Documents stay useful to Ask; images and archives outside a page are usually leftovers.",
+        "body_other": "{{size}}. Documents stay useful to Ask; images and archives outside a page are usually leftovers."
+      },
+      "copies": {
+        "title_one": "{{count}} identical copy,",
+        "title_other": "{{count}} identical copies,",
+        "body_one": "{{size}}. Of each group of identical files, the one a page uses stays.",
+        "body_other": "{{size}}. Of each group of identical files, the one a page uses stays."
+      },
+      "old": {
+        "title_one": "{{count}} file in no page for over 6 months,",
+        "title_other": "{{count}} files in no page for over 6 months,",
+        "body_one": "{{size}}.",
+        "body_other": "{{size}}."
+      },
+      "large": {
+        "title_one": "{{count}} file over 10 MB,",
+        "title_other": "{{count}} files over 10 MB,",
+        "body_one": "{{size}}.",
+        "body_other": "{{size}}."
+      }
+    },
+    "bar": {
+      "search": "Search by name",
+      "type": "Type",
+      "by": "Uploaded by",
+      "origin": "From",
+      "people": "People",
+      "agents": "Agents",
+      "clear": "Clear {{name}}",
+      "trash": "Trash",
+      "trashHint": "Files moved to the trash",
+      "upload": "Upload"
+    },
+    "types": {
+      "image": "Images",
+      "pdf": "PDFs",
+      "doc": "Documents",
+      "html": "HTML files",
+      "sheet": "Spreadsheets",
+      "archive": "Archives",
+      "other": "Other files"
+    },
+    "origins": {
+      "upload": "Uploaded to memory",
+      "page": "Added in a page",
+      "import": "Imported",
+      "noimport": "Everything but imported"
+    },
+    "ledger": {
+      "label": "Uploads",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "uploaded": "**{{who}}** uploaded {{what}}",
+      "uploadedYou": "**{{who}}** uploaded {{what}}",
+      "one": "«{{name}}»",
+      "kinds": {
+        "image_one": "{{count}} image",
+        "image_other": "{{count}} images",
+        "pdf_one": "{{count}} PDF",
+        "pdf_other": "{{count}} PDFs",
+        "doc_one": "{{count}} document",
+        "doc_other": "{{count}} documents",
+        "html_one": "{{count}} HTML file",
+        "html_other": "{{count}} HTML files",
+        "sheet_one": "{{count}} spreadsheet",
+        "sheet_other": "{{count}} spreadsheets",
+        "archive_one": "{{count}} archive",
+        "archive_other": "{{count}} archives",
+        "other_one": "{{count}} file",
+        "other_other": "{{count}} files",
+        "mixed_one": "{{count}} file",
+        "mixed_other": "{{count}} files"
+      },
+      "usage": {
+        "none": "in no page",
+        "onePage_one": "in «{{title}}»",
+        "onePage_other": "all in «{{title}}»",
+        "allPages": "all in pages",
+        "some": "{{used}} in pages, {{unused}} in none"
+      },
+      "atTime": "at {{time}}",
+      "onDay": "on {{date}} at {{time}}",
+      "duplicateTitle": "Duplicate upload.",
+      "duplicateBody_one": "The same file was already uploaded {{when}}. This one is in no page.",
+      "duplicateBody_other": "The same {{count}} files were already uploaded {{when}}. These are in no page.",
+      "duplicateBodyPage_one": "The same file was already uploaded {{when}} and is in «{{page}}». This one is in no page.",
+      "duplicateBodyPage_other": "The same {{count}} files were already uploaded {{when}} and are in «{{page}}». These are in no page.",
+      "loadMore": "Show earlier uploads",
+      "loadingMore": "Loading earlier uploads"
+    },
+    "row": {
+      "noPage": "In no page",
+      "copyOf": "Copy of {{name}}"
+    },
+    "peek": {
+      "label": "Details of {{name}}"
+    },
+    "detail": {
+      "usedIn": "Used in",
+      "details": "Details",
+      "noPage": "In no page.",
+      "noPageRead": "In no page. Syna still reads its text and can quote it in answers.",
+      "morePages_one": "and {{count}} more page",
+      "morePages_other": "and {{count}} more pages",
+      "uploadedBy": "Uploaded by",
+      "date": "Date",
+      "readers": "Who reads it",
+      "levelSame": "as the project",
+      "levelNarrower": "narrower than the project",
+      "levelWider": "wider than the project",
+      "purge": "Deleted for good"
+    },
+    "actions": {
+      "copyLink": "Copy link",
+      "download": "Download",
+      "linkCopied_one": "Link copied",
+      "linkCopied_other": "{{count}} links copied",
+      "linkHint": "It opens only for people who can read the file in {{project}}.",
+      "copyFailed": "The link couldn't be copied"
+    },
+    "preview": {
+      "textLabel": "The first lines of the file"
+    },
+    "trash": {
+      "title": "Trash",
+      "lead": "Files moved to the trash wait here, then go for good. Restoring one puts it back where it was, pages included."
+    },
+    "empty": {
+      "title": "No files in {{project}} yet",
+      "body": "Every time someone uploads files, a person or an agent, a row appears here: who, when, what, and which pages they ended up in.",
+      "upload": "Upload files",
+      "hereTitle": "From here",
+      "hereBody": "Up to 20 files at a time, 25 MB each.",
+      "pageTitle": "From a page",
+      "pageBody": "Dragged or pasted into the editor.",
+      "agentTitle": "From an agent",
+      "agentBody": "With `upload_file` over MCP, marked as an agent.",
+      "noMatch": "No file matches these filters",
+      "noMatchQuery": "No file name contains «{{q}}»",
+      "noMatchBody": "Search looks at file names. To find words inside documents, use the search of the workspace or Ask.",
+      "reset": "Clear search and filters",
+      "trashTitle": "The trash is empty",
+      "trashBody": "Files moved to the trash wait here until they go for good. Until then, Restore brings them back."
+    },
+    "ownerAgent": "{{owner}}'s agent"
   }
 }

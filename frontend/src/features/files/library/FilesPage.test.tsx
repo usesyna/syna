@@ -1,0 +1,271 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Project, Workspace } from '@/api/hooks'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import { ProjectScopeContext } from '@/features/projects/scope'
+import { ShellPageContext } from '@/features/shell/WorkspaceContext'
+import i18n from '@/i18n'
+import type { FileBatch, FilesSummary, ProjectFile } from './api'
+import { FilesPage } from './FilesPage'
+
+const workspace = {
+  id: 'w1',
+  slug: 'acme',
+  name: 'Acme',
+  kind: 'company',
+  role: 'editor',
+  clearance_rank: 30,
+} as Workspace
+
+const project = {
+  id: 'p1',
+  workspace_id: 'w1',
+  slug: 'orders',
+  name: 'Orders portal',
+  default_level_rank: 10,
+  role: 'editor',
+} as Project
+
+const qa = { id: 'page-qa', title: 'QA release 2.4' }
+const sara = {
+  key: 'u:00000000-0000-0000-0000-000000000001',
+  kind: 'person' as const,
+  user_id: '00000000-0000-0000-0000-000000000001',
+  name: 'Sara Bianchi',
+  client_name: null,
+  owner_name: null,
+}
+const claude = {
+  key: 't:00000000-0000-0000-0000-000000000002',
+  kind: 'agent' as const,
+  user_id: sara.user_id,
+  name: 'Claude Code',
+  client_name: 'Claude Code',
+  owner_name: 'Sara Bianchi',
+}
+
+function shot(id: string, change: Partial<ProjectFile> = {}): ProjectFile {
+  return {
+    id,
+    kind: 'upload',
+    origin: 'upload',
+    item_id: id,
+    attachment_id: `att-${id}`,
+    name: `${id}.zip`,
+    content_type: 'application/zip',
+    file_type: null,
+    type_group: 'archive',
+    size_bytes: 120_000,
+    level_rank: 10,
+    created_at: '2026-11-26T09:00:00Z',
+    uploader: sara,
+    batch_id: 'b-first',
+    used_in: { count: 1, first: qa },
+    copy_of: null,
+    twins: 2,
+    old: false,
+    large: false,
+    trash_with_page: false,
+    trashed_at: null,
+    purge_at: null,
+    extraction: null,
+    ...change,
+  }
+}
+
+const originals = Array.from({ length: 9 }, (_, index) => shot(`fix-0${index + 1}`))
+const copies = originals.map((file) =>
+  shot(`${file.id}-again`, {
+    name: file.name,
+    batch_id: 'b-again',
+    uploader: claude,
+    created_at: '2026-11-26T11:00:00Z',
+    used_in: { count: 0, first: null },
+    copy_of: { id: file.id, name: file.name },
+  }),
+)
+
+const batches: FileBatch[] = [
+  {
+    id: 'b-again',
+    uploader: claude,
+    started_at: '2026-11-26T11:00:00Z',
+    file_count: 9,
+    total_bytes: 9 * 120_000,
+    used_count: 0,
+    used_summary_page: null,
+    duplicate_of: { id: 'b-first', started_at: '2026-11-26T09:00:00Z', page: qa },
+    files: copies,
+    more: false,
+  },
+  {
+    id: 'b-first',
+    uploader: sara,
+    started_at: '2026-11-26T09:00:00Z',
+    file_count: 9,
+    total_bytes: 9 * 120_000,
+    used_count: 9,
+    used_summary_page: qa,
+    duplicate_of: null,
+    files: originals,
+    more: false,
+  },
+]
+
+const summary: FilesSummary = {
+  total: { count: 18, bytes: 18 * 120_000 },
+  recent_7d: { count: 18, by_agents: 9 },
+  used: { count: 9, bytes: 9 * 120_000 },
+  unused: { count: 0, bytes: 0 },
+  copies: { count: 9, bytes: 9 * 120_000 },
+  old: { count: 0, bytes: 0 },
+  large: { count: 0, bytes: 0 },
+  types: [{ type_group: 'archive', count: 18 }],
+  origins: [{ origin: 'upload', count: 18 }],
+  uploaders: [
+    { key: sara.key, kind: 'person', name: sara.name, owner_name: null, count: 9 },
+    { key: claude.key, kind: 'agent', name: claude.name, owner_name: sara.name, count: 9 },
+  ],
+}
+
+function stubApi({ empty = false } = {}) {
+  const requests: URL[] = []
+  vi.stubGlobal('fetch', async (input: Request) => {
+    const url = new URL(input.url)
+    requests.push(url)
+    const base = '/api/v1/projects/p1/files'
+    if (url.pathname === `${base}/summary`) {
+      return Response.json(
+        empty
+          ? {
+              ...summary,
+              total: { count: 0, bytes: 0 },
+              used: { count: 0, bytes: 0 },
+              copies: { count: 0, bytes: 0 },
+            }
+          : summary,
+      )
+    }
+    if (url.pathname === `${base}/batches`) {
+      const lens = url.searchParams.get('lens')
+      const shown = empty ? [] : lens === 'copies' ? batches.slice(0, 1) : batches
+      return Response.json({ batches: shown, next_cursor: null })
+    }
+    return Response.json({ code: 'not_found', message: 'Not found' }, { status: 404 })
+  })
+  return requests
+}
+
+function showFiles(path = '/w/acme/p/orders/files') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <ShellPageContext.Provider
+          value={{
+            workspace,
+            setTitle: () => {},
+            topBarSlots: { level: null, presence: null, actions: null },
+          }}
+        >
+          <ProjectScopeContext.Provider value={project}>
+            <MemoryRouter initialEntries={[path]}>
+              <Routes>
+                <Route path="/w/:workspace/p/:project/files" element={<FilesPage />} />
+                <Route path="/w/:workspace/p/:project/files/:fileId" element={<FilesPage />} />
+              </Routes>
+            </MemoryRouter>
+          </ProjectScopeContext.Provider>
+        </ShellPageContext.Provider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+}
+
+afterEach(async () => {
+  cleanup()
+  vi.unstubAllGlobals()
+  await i18n.changeLanguage('en')
+})
+
+describe('the files ledger', () => {
+  it('shows the health of the project and the uploads, with the duplicate one flagged', async () => {
+    stubApi()
+    showFiles()
+
+    expect(await screen.findByText('18 files')).toBeVisible()
+    expect(screen.getByText(/9 from agents/)).toBeVisible()
+    const lenses = screen.getByRole('group', { name: 'Lenses' })
+    expect(within(lenses).getByRole('button', { name: /9 identical copies/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    expect(within(ledger).getByText('Duplicate upload.')).toBeVisible()
+    expect(
+      within(ledger).getByText(
+        /The same 9 files were already uploaded at .* and are in «QA release 2.4»/,
+      ),
+    ).toBeVisible()
+    // The newest batch and the duplicate one are open on their files.
+    expect(within(ledger).getAllByText('Copy of fix-01.zip')[0]).toBeVisible()
+    expect(within(ledger).getByText(/agent of Sara Bianchi/)).toBeVisible()
+  })
+
+  it('narrows the ledger with a lens of the strip and says what it keeps', async () => {
+    const requests = stubApi()
+    showFiles()
+
+    fireEvent.click(await screen.findByRole('button', { name: /9 identical copies/ }))
+
+    expect(await screen.findByText('9 identical copies,')).toBeVisible()
+    expect(screen.getByRole('button', { name: /9 identical copies/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(
+      requests.some(
+        (url) => url.pathname.endsWith('/batches') && url.searchParams.get('lens') === 'copies',
+      ),
+    ).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the lens' }))
+    expect(screen.getByRole('button', { name: /9 identical copies/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  it('opens a file in place with where it is used', async () => {
+    stubApi()
+    showFiles()
+
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    fireEvent.click(within(ledger).getAllByText('fix-01.zip')[0]!)
+    const peek = await screen.findByRole('region', { name: 'Details of fix-01.zip' })
+    expect(within(peek).getByRole('button', { name: /Copy link/ })).toBeVisible()
+    expect(within(peek).getByText('Used in')).toBeVisible()
+  })
+
+  it('explains where files come from in an empty project', async () => {
+    stubApi({ empty: true })
+    showFiles()
+
+    expect(await screen.findByText('No files in Orders portal yet')).toBeVisible()
+    expect(screen.getByText('From an agent')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Upload files' })).toBeVisible()
+  })
+
+  it('speaks Italian', async () => {
+    await i18n.changeLanguage('it')
+    stubApi()
+    showFiles()
+
+    expect(await screen.findByText('18 file')).toBeVisible()
+    expect(await screen.findByText('Caricamento doppio.')).toBeVisible()
+    expect(screen.getByRole('searchbox', { name: 'Cerca per nome' })).toBeVisible()
+  })
+})

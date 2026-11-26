@@ -120,5 +120,185 @@
     "loadFailed": "Non è stato possibile caricare lo stato di questo file.",
     "retryLoad": "Riprova",
     "retryFailed": "Non è stato possibile avviare di nuovo la lettura"
+  },
+  "library": {
+    "you": "Tu",
+    "someone": "Qualcuno",
+    "agent": "Agente",
+    "agentOf": "{{name}}, agente di {{owner}}",
+    "agentOfShort": "agente di {{owner}}",
+    "untitled": "Senza titolo",
+    "health": {
+      "label": "I file in breve",
+      "lenses": "Lenti",
+      "total_one": "{{formatted}} file",
+      "total_other": "{{formatted}} file",
+      "size": "{{size}} in tutto",
+      "recent_one": "{{count}} arrivato negli ultimi 7 giorni, {{agents}} da agenti",
+      "recent_other": "{{count}} arrivati negli ultimi 7 giorni, {{agents}} da agenti",
+      "used": "in pagine",
+      "unused": "in nessuna pagina",
+      "copies_one": "copia identica",
+      "copies_other": "copie identiche",
+      "old": "fermi da più di 6 mesi",
+      "large": "oltre 10 MB"
+    },
+    "lens": {
+      "clear": "Togli la lente",
+      "used": {
+        "title_one": "{{count}} file in almeno una pagina.",
+        "title_other": "{{count}} file in almeno una pagina.",
+        "body_one": "Toglierlo lascerebbe un buco in quelle pagine.",
+        "body_other": "Toglierli lascerebbe un buco in quelle pagine."
+      },
+      "unused": {
+        "title_one": "{{count}} file in nessuna pagina,",
+        "title_other": "{{count}} file in nessuna pagina,",
+        "body_one": "{{size}}. I documenti restano utili a Chiedi; immagini e archivi fuori da una pagina di solito sono avanzi.",
+        "body_other": "{{size}}. I documenti restano utili a Chiedi; immagini e archivi fuori da una pagina di solito sono avanzi."
+      },
+      "copies": {
+        "title_one": "{{count}} copia identica,",
+        "title_other": "{{count}} copie identiche,",
+        "body_one": "{{size}}. Di ogni gruppo di file identici resta quello che una pagina usa.",
+        "body_other": "{{size}}. Di ogni gruppo di file identici resta quello che una pagina usa."
+      },
+      "old": {
+        "title_one": "{{count}} file in nessuna pagina da più di 6 mesi,",
+        "title_other": "{{count}} file in nessuna pagina da più di 6 mesi,",
+        "body_one": "{{size}}.",
+        "body_other": "{{size}}."
+      },
+      "large": {
+        "title_one": "{{count}} file oltre 10 MB,",
+        "title_other": "{{count}} file oltre 10 MB,",
+        "body_one": "{{size}}.",
+        "body_other": "{{size}}."
+      }
+    },
+    "bar": {
+      "search": "Cerca per nome",
+      "type": "Tipo",
+      "by": "Caricato da",
+      "origin": "Provenienza",
+      "people": "Persone",
+      "agents": "Agenti",
+      "clear": "Togli il filtro {{name}}",
+      "trash": "Cestino",
+      "trashHint": "I file spostati nel cestino",
+      "upload": "Carica"
+    },
+    "types": {
+      "image": "Immagini",
+      "pdf": "PDF",
+      "doc": "Documenti",
+      "html": "File HTML",
+      "sheet": "Fogli di calcolo",
+      "archive": "Archivi",
+      "other": "Altri file"
+    },
+    "origins": {
+      "upload": "Caricati nei ricordi",
+      "page": "Aggiunti in una pagina",
+      "import": "Importati",
+      "noimport": "Tutto tranne gli importati"
+    },
+    "ledger": {
+      "label": "Caricamenti",
+      "today": "Oggi",
+      "yesterday": "Ieri",
+      "uploaded": "**{{who}}** ha caricato {{what}}",
+      "uploadedYou": "**{{who}}** hai caricato {{what}}",
+      "one": "«{{name}}»",
+      "kinds": {
+        "image_one": "{{count}} immagine",
+        "image_other": "{{count}} immagini",
+        "pdf_one": "{{count}} PDF",
+        "pdf_other": "{{count}} PDF",
+        "doc_one": "{{count}} documento",
+        "doc_other": "{{count}} documenti",
+        "html_one": "{{count}} file HTML",
+        "html_other": "{{count}} file HTML",
+        "sheet_one": "{{count}} foglio di calcolo",
+        "sheet_other": "{{count}} fogli di calcolo",
+        "archive_one": "{{count}} archivio",
+        "archive_other": "{{count}} archivi",
+        "other_one": "{{count}} file",
+        "other_other": "{{count}} file",
+        "mixed_one": "{{count}} file",
+        "mixed_other": "{{count}} file"
+      },
+      "usage": {
+        "none": "in nessuna pagina",
+        "onePage_one": "in «{{title}}»",
+        "onePage_other": "tutti in «{{title}}»",
+        "allPages": "tutti in pagine",
+        "some": "{{used}} in pagine, {{unused}} in nessuna"
+      },
+      "atTime": "alle {{time}}",
+      "onDay": "il {{date}} alle {{time}}",
+      "duplicateTitle": "Caricamento doppio.",
+      "duplicateBody_one": "Lo stesso file era già stato caricato {{when}}. Questo non è in nessuna pagina.",
+      "duplicateBody_other": "Gli stessi {{count}} file erano già stati caricati {{when}}. Questi non sono in nessuna pagina.",
+      "duplicateBodyPage_one": "Lo stesso file era già stato caricato {{when}} ed è in «{{page}}». Questo non è in nessuna pagina.",
+      "duplicateBodyPage_other": "Gli stessi {{count}} file erano già stati caricati {{when}} e sono in «{{page}}». Questi non sono in nessuna pagina.",
+      "loadMore": "Mostra i caricamenti precedenti",
+      "loadingMore": "Carico i caricamenti precedenti"
+    },
+    "row": {
+      "noPage": "In nessuna pagina",
+      "copyOf": "Copia di {{name}}"
+    },
+    "peek": {
+      "label": "Dettaglio di {{name}}"
+    },
+    "detail": {
+      "usedIn": "Usato in",
+      "details": "Dettagli",
+      "noPage": "In nessuna pagina.",
+      "noPageRead": "In nessuna pagina. Syna ne legge comunque il testo e può citarlo nelle risposte.",
+      "morePages_one": "e un’altra pagina",
+      "morePages_other": "e altre {{count}} pagine",
+      "uploadedBy": "Caricato da",
+      "date": "Data",
+      "readers": "Chi lo legge",
+      "levelSame": "come il progetto",
+      "levelNarrower": "più ristretto del progetto",
+      "levelWider": "più aperto del progetto",
+      "purge": "Eliminato per sempre"
+    },
+    "actions": {
+      "copyLink": "Copia link",
+      "download": "Scarica",
+      "linkCopied_one": "Link copiato",
+      "linkCopied_other": "{{count}} link copiati",
+      "linkHint": "Si apre solo per chi può leggere il file in {{project}}.",
+      "copyFailed": "Non sono riuscito a copiare il link"
+    },
+    "preview": {
+      "textLabel": "Le prime righe del file"
+    },
+    "trash": {
+      "title": "Cestino",
+      "lead": "I file spostati nel cestino aspettano qui, poi spariscono per sempre. Ripristinarne uno lo rimette dov’era, pagine comprese."
+    },
+    "empty": {
+      "title": "Ancora nessun file in {{project}}",
+      "body": "Ogni volta che qualcuno carica dei file, una persona o un agente, qui compare una riga: chi, quando, cosa e in quali pagine sono finiti.",
+      "upload": "Carica file",
+      "hereTitle": "Da qui",
+      "hereBody": "Fino a 20 file alla volta, 25 MB ciascuno.",
+      "pageTitle": "Da una pagina",
+      "pageBody": "Trascinandoli o incollandoli nell’editor.",
+      "agentTitle": "Da un agente",
+      "agentBody": "Con `upload_file` via MCP, segnato come agente.",
+      "noMatch": "Nessun file corrisponde a questi filtri",
+      "noMatchQuery": "Nessun nome di file contiene «{{q}}»",
+      "noMatchBody": "La ricerca guarda i nomi dei file. Per trovare parole dentro i documenti usa la ricerca dello spazio o Chiedi.",
+      "reset": "Azzera ricerca e filtri",
+      "trashTitle": "Il cestino è vuoto",
+      "trashBody": "I file spostati nel cestino aspettano qui finché non spariscono per sempre. Fino ad allora, Ripristina li riporta indietro."
+    },
+    "ownerAgent": "Agente di {{owner}}"
   }
 }
