@@ -1543,6 +1543,17 @@ async def test_a_saved_filter_hides_the_rows_the_reader_cannot_read(api: Api, wo
     assert related["secret"]["id"] in json.dumps(config["filter"])
 
 
+async def test_the_web_views_hide_the_rows_the_reader_cannot_read(world: World) -> None:
+    related = await _related_view(world)
+    listed = await world.editor.client.get(f"/databases/{related['tasks']['id']}/views")
+    assert listed.status_code == 200, listed.text
+    [config] = [v["config"] for v in listed.json() if v["id"] == related["view"]["id"]]
+
+    assert related["secret"]["id"] not in listed.text
+    assert config["filter"]["or"][0]["value"] == "(hidden row)"
+    assert config["filter"]["or"][1]["value"] == related["internal"]["id"]
+
+
 async def test_the_related_rows_a_view_names_are_held_and_checked_again(
     api: Api, world: World
 ) -> None:

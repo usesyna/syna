@@ -226,20 +226,26 @@ async def _readable_relation_group_keys(
 async def visible_config(
     computer: Computer, schema: Schema, config: dict[str, Any]
 ) -> dict[str, Any]:
-    """Hide unreadable relation keys from the saved group order and hidden groups."""
+    """The configuration of a view as a reader is shown it: the unreadable relation keys
+    left out of the saved group order and hidden groups, and the filter as
+    :func:`visible_filter` shows it."""
     prop = schema.get(config.get("group_by") or "")
-    if prop is None or prop.type is not T.RELATION:
-        return config
-    readable = await _readable_relation_group_keys(
-        computer, prop, [key for option in _GROUP_KEY_OPTIONS for key in config.get(option, [])]
-    )
-    return {
-        **config,
-        **{
-            option: [key for key in config.get(option, []) if key in readable]
-            for option in _GROUP_KEY_OPTIONS
-        },
-    }
+    if prop is not None and prop.type is T.RELATION:
+        readable = await _readable_relation_group_keys(
+            computer,
+            prop,
+            [key for option in _GROUP_KEY_OPTIONS for key in config.get(option, [])],
+        )
+        config = {
+            **config,
+            **{
+                option: [key for key in config.get(option, []) if key in readable]
+                for option in _GROUP_KEY_OPTIONS
+            },
+        }
+    if config.get("filter"):
+        config = {**config, "filter": await visible_filter(computer, schema, config["filter"])}
+    return config
 
 
 # What a shown filter holds in place of a related row the reader cannot read.
