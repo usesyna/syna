@@ -1557,6 +1557,32 @@ async def test_a_page_read_by_a_tool_is_a_source_of_the_saved_turn(
     assert turn["sources"] == []
 
 
+async def test_a_page_in_the_trash_read_among_others_is_not_shown_to_the_model(
+    world: World, agent: ScriptedAgent
+) -> None:
+    kept = await create_page(world.editor, world.general, "Kept plan", level_rank=10)
+    trashed = await create_page(world.editor, world.general, "Binned secret", level_rank=10)
+    response = await world.editor.client.delete(f"/pages/{trashed['id']}")
+    assert response.status_code == 204, response.text
+
+    def check(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Binned secret" not in result
+        assert f"{trashed['id']}: not found" in result
+        legend = result.split("cite them by number:", 1)[1].split("\n\n", 1)[0]
+        assert "Kept plan" in legend
+        assert trashed["id"] not in legend
+        return "There is a plan [1]."
+
+    agent.script = [("", [("get_page", {"ids": [kept["id"], trashed["id"]]})]), check]
+    result = _result(
+        await ask_stream(world.editor.client, "Is there a plan?", workspace_id=world.acme)
+    )
+
+    assert result["outcome"] == "answered"
+    assert [source["page_id"] for source in result["sources"]] == [kept["id"]]
+
+
 # --- Actions on a saved answer -------------------------------------------------------------------
 
 

@@ -969,16 +969,20 @@ async def _read_each(
     key: str,
     max_chars: int,
     note: str = "",
+    readable: set[uuid.UUID] | None = None,
 ) -> Outcome:
     """Read several ids with ``read``. One that does not exist or cannot be read is reported
-    in its place, in the same words whatever the cause."""
+    in its place, in the same words whatever the cause. An id outside ``readable``, when
+    given, is not loaded at all: what a read loads counts as shown (``invoke.Invocation``)."""
     found: list[Json] = []
     texts = []
     for target in ids:
         try:
+            if readable is not None and target not in readable:
+                raise ToolError(f"{key}.not_found", "Not found")
             outcome = await read(call, target)
         except (ToolError, HTTPException) as exc:
-            if isinstance(exc, ToolError) and exc.code.startswith("auth."):
+            if not _not_found(exc):
                 raise
             found.append({"id": target, "found": False})
             texts.append(f"{target}: not found")
@@ -987,6 +991,13 @@ async def _read_each(
         found.append(outcome.data)
         texts.append(outcome.text)
     return Outcome({key: found}, _READ_SEPARATOR.join(texts))
+
+
+def _not_found(exc: ToolError | HTTPException) -> bool:
+    """A target that does not exist or that the caller cannot read: nothing else."""
+    if isinstance(exc, ToolError):
+        return exc.code.endswith(".not_found")
+    return exc.status_code == 404
 
 
 class GetMemoryItem(ReadTarget):
@@ -1304,7 +1315,17 @@ class GetPage(ReadTarget):
 )
 async def get_page(call: Call, args: GetPage) -> Outcome:
     if args.ids is not None:
-        return await _read_each(call, args.ids, _one_page, "pages", args.max_chars, _WHOLE_PAGE)
+        # A page in the trash is not read, nor loaded: only those the caller can open now.
+        readable = set(
+            await call.session.scalars(
+                pages.visible_pages(call.principal)
+                .with_only_columns(Page.id)
+                .where(Page.id.in_(args.ids), Page.trashed_at.is_(None))
+            )
+        )
+        return await _read_each(
+            call, args.ids, _one_page, "pages", args.max_chars, _WHOLE_PAGE, readable
+        )
     assert args.id is not None
     return _capped(await _one_page(call, args.id), args.max_chars, args.offset, _WHOLE_PAGE)
 
