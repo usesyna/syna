@@ -36,7 +36,14 @@ from syna.config import get_settings
 from syna.db import engine
 from syna.storage.backend import LocalStorage
 
-from .conftest import TEST_DATABASE_URL, Api, World
+from .conftest import (
+    TEST_DATABASE_URL,
+    TEST_DATABASES,
+    Api,
+    World,
+    require_connected_to_test_database,
+    require_test_database,
+)
 from .connection_fakes import TOKEN, Scenario, install
 from .mcp_support import call, connect, ok
 from .test_connections_api import create as create_connection
@@ -47,6 +54,8 @@ RESTORE_DATABASE = os.environ.get(
 )
 if "restore" not in RESTORE_DATABASE:
     raise RuntimeError("SYNA_TEST_RESTORE_DATABASE must contain 'restore': the tests wipe it")
+require_test_database(RESTORE_DATABASE, "SYNA_TEST_RESTORE_DATABASE")
+TEST_DATABASES.add(RESTORE_DATABASE)
 CONTAINER = os.environ.get("SYNA_TEST_BACKUP_CONTAINER", "syna-db-1")
 
 
@@ -115,6 +124,8 @@ def restored(tmp_path: Path) -> backup.Target:
         if exists is None:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(RESTORE_DATABASE)))
     with psycopg.connect(_libpq(RESTORE_DATABASE), autocommit=True) as conn:
+        current = conn.execute("SELECT current_database()").fetchone()[0]
+        require_connected_to_test_database(current, "the restore target", RESTORE_DATABASE)
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
     url = make_url(TEST_DATABASE_URL).set(database=RESTORE_DATABASE)

@@ -36,3 +36,61 @@ def test_an_app_engine_created_before_the_harness_ends_the_run(
 
 def test_the_harness_points_the_app_at_the_test_database() -> None:
     harness.require_app_on_test_database()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql+psycopg://syna:syna@localhost:5440/syna_test?dbname=syna",
+        "postgresql://syna:syna@localhost:5440/syna_test?DBNAME=syna",
+        "postgresql+psycopg://syna:syna@localhost:5440/syna_test?database=syna",
+        "postgresql+psycopg://syna:syna@localhost:5440/syna_test?service=prod",
+    ],
+)
+def test_a_url_that_chooses_its_database_in_the_query_ends_the_run(url: str) -> None:
+    """The path names a test database, yet the driver would connect to another one."""
+    with pytest.raises(pytest.exit.Exception, match="chooses its database with"):
+        harness.database_of(url, "SYNA_DATABASE_URL")
+
+
+def test_an_app_engine_with_a_database_in_its_query_ends_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = harness.TEST_DATABASE_URL.update_query_dict({"dbname": "syna"})
+    monkeypatch.setattr(harness, "engine", SimpleNamespace(url=url))
+    with pytest.raises(pytest.exit.Exception, match="the app engine chooses its database"):
+        harness.require_app_on_test_database()
+
+
+class _Cursor:
+    """Answers ``SELECT current_database()`` without any server."""
+
+    def __init__(self, current: str) -> None:
+        self.current = current
+
+    def execute(self, query: str) -> None:
+        assert query == "SELECT current_database()"
+
+    def fetchone(self) -> tuple[str]:
+        return (self.current,)
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("current", ["syna", "syna_test_other"])
+def test_a_connection_to_another_database_ends_the_run(current: str) -> None:
+    """Whatever its URL says, a connection is checked against the database it reached."""
+    connection = SimpleNamespace(cursor=lambda: _Cursor(current))
+    with pytest.raises(pytest.exit.Exception, match=f"'{current}'"):
+        harness._check_new_connection(connection, None)
+    with pytest.raises(pytest.exit.Exception, match="Refusing to run the tests"):
+        harness.require_connected_to_test_database(
+            current, "the cleanup", harness.TEST_DATABASE_URL.database
+        )
+
+
+async def test_the_connections_of_the_run_are_on_the_test_database(db) -> None:
+    connection = SimpleNamespace(cursor=lambda: _Cursor(harness.TEST_DATABASE_URL.database))
+    harness._check_new_connection(connection, None)
+    await harness._require_on_test_database(await db.connection())

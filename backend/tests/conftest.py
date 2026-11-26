@@ -32,8 +32,9 @@ from httpx import ASGITransport, AsyncClient, Response
 from procrastinate.worker import Worker
 from psycopg import sql
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import make_url, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import event, make_url, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
+from sqlalchemy.pool import Pool
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
@@ -63,9 +64,57 @@ def require_test_database(name: str | None, where: str) -> None:
         )
 
 
+# Connection parameters that would choose a database other than the one of the URL path.
+_DATABASE_SELECTORS = {"dbname", "database", "service", "servicefile"}
+
+
+def database_of(url: object, where: str) -> str | None:
+    """The database of ``url``, ending the run when its query could select another one."""
+    url = make_url(url)
+    selectors = sorted(_DATABASE_SELECTORS & {key.lower() for key in url.query})
+    if selectors:
+        pytest.exit(
+            f"Refusing to run the tests: {where} chooses its database with {', '.join(selectors)} "
+            "besides its path",
+            returncode=2,
+        )
+    return url.database
+
+
 _env = _TestEnv()
 require_test_database(_env.test_database, "SYNA_TEST_DATABASE")
+database_of(_env.database_url, "SYNA_DATABASE_URL")
 TEST_DATABASE_URL = make_url(_env.database_url).set(database=_env.test_database)
+# The databases a connection of the run may be on; the backup tests add their restore target.
+TEST_DATABASES = {TEST_DATABASE_URL.database}
+
+
+def require_connected_to_test_database(
+    current: str | None, where: str, expected: str | None = None
+) -> None:
+    """End the run unless ``current``, read on the connection itself, is ``expected`` (or,
+    without it, one of the test databases)."""
+    require_test_database(current, where)
+    allowed = {expected} if expected else TEST_DATABASES
+    if current not in allowed:
+        pytest.exit(
+            f"Refusing to run the tests: {where} is connected to {current!r}, not one of "
+            f"{sorted(allowed)}",
+            returncode=2,
+        )
+
+
+@event.listens_for(Pool, "connect")
+def _check_new_connection(dbapi_connection: object, _record: object) -> None:
+    """Every connection the run opens through SQLAlchemy (the app, workers, migrations)."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("SELECT current_database()")
+        current = cursor.fetchone()[0]
+    finally:
+        cursor.close()
+    require_connected_to_test_database(current, "a connection")
+
 
 # The application reads its settings on import: point it at the test database
 # and make it independent from the developer's .env.
@@ -92,7 +141,7 @@ def require_app_on_test_database() -> None:
         ("the app settings", get_settings().database_url),
         ("the app engine", engine.url),
     ):
-        name = make_url(url).database
+        name = database_of(url, where)
         require_test_database(name, where)
         if name != TEST_DATABASE_URL.database:
             pytest.exit(
@@ -128,6 +177,8 @@ def _database() -> None:
         if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone() is None:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     with psycopg.connect(_libpq_dsn(name), autocommit=True) as conn:
+        current = conn.execute("SELECT current_database()").fetchone()[0]
+        require_connected_to_test_database(current, "the schema reset", name)
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
     command.upgrade(Config(BACKEND_DIR / "alembic.ini"), "head")
@@ -158,9 +209,15 @@ def _no_periodic_tasks(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 @pytest.fixture(autouse=True)
 async def _clean_state() -> AsyncIterator[None]:
     async with engine.begin() as conn:
+        await _require_on_test_database(conn)
         await conn.execute(text(f"TRUNCATE {', '.join(_JOB_TABLES)} CASCADE"))
     yield
     await clean_state()
+
+
+async def _require_on_test_database(conn: AsyncConnection) -> None:
+    current = await conn.scalar(text("SELECT current_database()"))
+    require_connected_to_test_database(current, "the cleanup", TEST_DATABASE_URL.database)
 
 
 async def clean_state() -> None:
@@ -170,6 +227,7 @@ async def clean_state() -> None:
     token_usage._pending.clear()
     tables = ", ".join([table.name for table in Base.metadata.sorted_tables] + _JOB_TABLES)
     async with engine.begin() as conn:
+        await _require_on_test_database(conn)
         # The audit log rejects TRUNCATE; only the test cleanup lifts that, in its transaction.
         await conn.execute(
             text("ALTER TABLE audit_events DISABLE TRIGGER audit_events_no_truncate")
