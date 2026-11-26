@@ -262,7 +262,7 @@ function stubApi({ empty = false } = {}) {
   return requests
 }
 
-function showFiles(path = '/w/acme/p/orders/files') {
+function showFiles(path = '/w/acme/p/orders/files', scope: Project = project) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
@@ -276,7 +276,7 @@ function showFiles(path = '/w/acme/p/orders/files') {
                 topBarSlots: { level: null, presence: null, actions: null },
               }}
             >
-              <ProjectScopeContext.Provider value={project}>
+              <ProjectScopeContext.Provider value={scope}>
                 <MemoryRouter initialEntries={[path]}>
                   <Routes>
                     <Route path="/w/:workspace/p/:project/files/:fileId?" element={<FilesPage />} />
@@ -571,6 +571,55 @@ describe('the files ledger', () => {
     } finally {
       imported.origin = 'upload'
       imported.trash_with_page = false
+    }
+  })
+
+  it('tells readers too why an imported file has no trash', async () => {
+    stubApi()
+    const imported = originals[0]!
+    imported.origin = 'import'
+    imported.trash_with_page = true
+    try {
+      showFiles(`/w/acme/p/orders/files/${imported.id}`, { ...project, role: 'viewer' })
+      const look = await screen.findByRole('dialog', { name: `Quick Look: ${imported.name}` })
+      expect(within(look).getByText('Goes to the trash with its page.')).toBeVisible()
+    } finally {
+      imported.origin = 'upload'
+      imported.trash_with_page = false
+    }
+  })
+
+  it('offers no trash for a choice of imported files only, and counts only what moves', async () => {
+    stubApi()
+    const imported = [copies[0]!, copies[1]!, originals[0]!, originals[1]!]
+    for (const file of imported) {
+      file.origin = 'import'
+      file.trash_with_page = true
+    }
+    try {
+      showFiles()
+      const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+      for (const file of imported.slice(0, 2)) {
+        fireEvent.click(within(ledger).getByText(file.name), { metaKey: true })
+      }
+      const bar = await screen.findByRole('toolbar', { name: 'Actions on the chosen files' })
+      expect(within(bar).getByText('2 files chosen')).toBeVisible()
+      expect(within(bar).getByText('Goes to the trash with its page.')).toBeVisible()
+      expect(within(bar).queryByRole('button', { name: /Move to trash/ })).toBeNull()
+      cleanup()
+
+      // Every file chosen: the question counts the 14 that go, 7 of them in pages.
+      showFiles('/w/acme/p/orders/files?view=all&sort=name&order=asc')
+      await screen.findByRole('grid', { name: 'Files of the project' })
+      fireEvent.keyDown(document.body, { key: 'a', metaKey: true })
+      fireEvent.keyDown(document.body, { key: 'Backspace' })
+      const confirm = await screen.findByRole('dialog', { name: 'Move 14 files to the trash?' })
+      expect(within(confirm).getByText(/7 of them show in pages/)).toBeVisible()
+    } finally {
+      for (const file of imported) {
+        file.origin = 'upload'
+        file.trash_with_page = false
+      }
     }
   })
 

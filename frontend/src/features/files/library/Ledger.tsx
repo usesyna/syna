@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { useBatchFiles, useFileDetail } from './api'
+import { trashesWithPage, useBatchFiles, useFileDetail } from './api'
 import type { FileBatch, FileQuery, ProjectFile } from './api'
 import { FileFacts, FileLevel, UsedIn, useFileMeta } from './details'
 import { batchUsage, dayHeading, groupByDay, middleTruncate, sharedType } from './grouping'
@@ -253,6 +253,10 @@ function DuplicateFlag({
   const { t, i18n } = useTranslation('files')
   const earlier = batch.duplicate_of
   if (!earlier) return null
+  // Imported files go only with their page: the button counts what will move.
+  const movable = batch.more
+    ? batch.file_count
+    : batch.files.filter((file) => !trashesWithPage(file)).length
   const sameDay =
     new Date(earlier.started_at).toDateString() === new Date(batch.started_at).toDateString()
   const when = sameDay
@@ -276,14 +280,14 @@ function DuplicateFlag({
             })
           : t('library.ledger.duplicateBody', { count: batch.file_count, when })}
       </p>
-      {onTrash ? (
+      {onTrash && movable ? (
         <Button
           size="sm"
           onClick={() => onTrash(batch)}
           className="text-danger-text hover:not-disabled:text-danger-text max-[820px]:ml-4"
         >
           <Trash2 aria-hidden />
-          {t('library.ledger.trashCopies', { count: batch.file_count })}
+          {t('library.ledger.trashCopies', { count: movable })}
         </Button>
       ) : null}
     </div>

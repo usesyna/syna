@@ -212,6 +212,8 @@ function ProjectFiles({ project }: { project: Project }) {
     .map((id) => shown.find((file) => file.id === id) ?? cachedFile(queryClient, project.id, id))
     .filter((file): file is ProjectFile => Boolean(file))
   const chosenBytes = chosenFiles.reduce((sum, file) => sum + file.size_bytes, 0)
+  // What the trash and Restore act on: imported files go only with their page.
+  const chosenMovable = chosenFiles.filter((file) => !trashesWithPage(file))
 
   const check = (file: ProjectFile, range: boolean) => {
     setSelected(range ? extend(selected, order, anchor, file.id) : toggleOne(selected, file.id))
@@ -302,19 +304,19 @@ function ProjectFiles({ project }: { project: Project }) {
   const requestTrash = (files: ProjectFile[]) => {
     if (!canEdit || filters.trash || !files.length) return
     const movable = files.filter((file) => !trashesWithPage(file))
-    if (!movable.length) {
-      toast({
-        title: t('library.trashing.withPageTitle', { count: files.length }),
-        description: t('library.trashing.withPageBody'),
-      })
-      return
-    }
+    if (!movable.length) return explainWithPage(files.length)
     if (movable.some((file) => file.used_in.count > 0)) setConfirming(files)
     else void moveToTrash(files)
   }
+  /** Imported files stay with their page: said, rather than doing nothing. */
+  const explainWithPage = (count: number) =>
+    toast({
+      title: t('library.trashing.withPageTitle', { count }),
+      description: t('library.trashing.withPageBody'),
+    })
   const restoreFiles = async (files: ProjectFile[]) => {
     const movable = files.filter((file) => !trashesWithPage(file))
-    if (!movable.length) return
+    if (!movable.length) return explainWithPage(files.length)
     const ids = movable.map((file) => file.id)
     try {
       await restore.mutateAsync(ids)
@@ -511,12 +513,12 @@ function ProjectFiles({ project }: { project: Project }) {
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, fetchNextPage])
 
-  /** Trash, restore, or why neither: what an editor can do about one file. */
+  /** Trash or restore for an editor; for anyone, why an imported file has neither. */
   const trashAction = (file: ProjectFile, size: 'sm' | 'xs' = 'sm') => {
-    if (!canEdit) return null
     if (trashesWithPage(file)) {
       return <p className="text-xs text-fg-subtle">{t('library.actions.withPage')}</p>
     }
+    if (!canEdit) return null
     return filters.trash ? (
       <Button size={size} variant="primary" onClick={() => void restoreFiles([file])}>
         <RotateCcw aria-hidden />
@@ -790,6 +792,8 @@ function ProjectFiles({ project }: { project: Project }) {
       />
     ) : null
   const busy = current.isPlaceholderData
+  // The dialog counts what will go: imported files stay with their page.
+  const confirmingMovable = confirming?.filter((file) => !trashesWithPage(file)) ?? []
 
   return (
     <div
@@ -885,10 +889,12 @@ function ProjectFiles({ project }: { project: Project }) {
             {t('library.actions.download')}
           </Button>
         ) : null}
-        {canEdit ? (
+        {canEdit && chosenFiles.length ? (
           <>
             <BulkDivider />
-            {filters.trash ? (
+            {!chosenMovable.length ? (
+              <span className="px-2 text-xs text-fg-subtle">{t('library.actions.withPage')}</span>
+            ) : filters.trash ? (
               <Button variant="primary" size="sm" onClick={() => void restoreFiles(chosenFiles)}>
                 <RotateCcw aria-hidden />
                 {t('library.actions.restore')}
@@ -955,7 +961,7 @@ function ProjectFiles({ project }: { project: Project }) {
         onOpenChange={(open) => {
           if (!open) setConfirming(null)
         }}
-        title={t('library.trashing.confirmTitle', { count: confirming?.length ?? 0 })}
+        title={t('library.trashing.confirmTitle', { count: confirmingMovable.length })}
         confirmLabel={t('library.trashing.confirm')}
         destructive
         pending={trash.isPending}
@@ -965,7 +971,7 @@ function ProjectFiles({ project }: { project: Project }) {
       >
         <p>
           {t('library.trashing.confirmBody', {
-            count: confirming?.filter((file) => file.used_in.count > 0).length ?? 0,
+            count: confirmingMovable.filter((file) => file.used_in.count > 0).length,
           })}
         </p>
       </ConfirmDialog>
