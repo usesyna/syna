@@ -20,7 +20,6 @@ from syna.permissions import Principal, ProjectAccess, Role
 from syna.storage.backend import CHUNK_SIZE, get_storage
 from syna.storage.models import (
     LISTED_PURPOSES,
-    PAGE_FILE_PURPOSES,
     Attachment,
     AttachmentPurpose,
 )
@@ -353,7 +352,14 @@ def _ensure_editor(role: Role) -> None:
         )
 
 
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "attachment.not_found", "Attachment not found")
+
+
 async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> None:
+    """Move to the trash; a file imported into a page only goes there with its page."""
+    if attachment.purpose is AttachmentPurpose.IMPORT_ASSET:
+        raise _not_found()
     _ensure_editor(role)
     attachment.trashed_at = func.now()
     await session.flush()
@@ -370,11 +376,11 @@ async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> No
 async def restore(session: AsyncSession, attachment: Attachment, role: Role) -> None:
     """Take a file of a page (from :func:`get_visible` with ``in_trash``) out of the trash.
 
-    Only a file added to a page or imported into one: the others follow what owns them
-    (a file in memory its item, a cover its page, an image its whiteboard).
+    Only a file added to a page: the others follow what owns them (a file in memory its
+    item, an imported file or a cover its page, an image its whiteboard).
     """
-    if attachment.purpose not in PAGE_FILE_PURPOSES:
-        raise ApiError(status.HTTP_404_NOT_FOUND, "attachment.not_found", "Attachment not found")
+    if attachment.purpose is not AttachmentPurpose.PAGE:
+        raise _not_found()
     _ensure_editor(role)
     attachment.trashed_at = None
     await session.flush()

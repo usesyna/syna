@@ -128,7 +128,8 @@ async def download_attachment(
 async def trash_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> None:
-    """Move to the trash; purged after 30 days."""
+    """Move to the trash; purged after 30 days. A file imported into a page goes there only
+    with its page: it is not found here."""
     from syna.pages.realtime import announce_stored
     from syna.whiteboards import service as whiteboards
 

@@ -275,7 +275,8 @@ export interface paths {
     post?: never
     /**
      * Trash Attachment
-     * @description Move to the trash; purged after 30 days.
+     * @description Move to the trash; purged after 30 days. A file imported into a page goes there only
+     *     with its page: it is not found here.
      */
     delete: operations['trash_attachment']
     options?: never
@@ -6721,7 +6722,7 @@ export interface paths {
     put?: never
     /**
      * Restore Project Files
-     * @description Take files out of the trash, all or none (editors).
+     * @description Take files out of the trash, all or none (editors); not a file imported into a page.
      */
     post: operations['restore_project_files']
     delete?: never
@@ -6766,7 +6767,8 @@ export interface paths {
      * Trash Project Files
      * @description Move files to the trash, all or none (editors): files in memory go with their item.
      *
-     *     They can be restored until they are purged after the retention of the trash.
+     *     They can be restored until they are purged after the retention of the trash. A file
+     *     imported into a page (``trash_with_page``) goes there only with its page: it is not found.
      */
     post: operations['trash_project_files']
     delete?: never
@@ -14740,6 +14742,11 @@ export interface components {
       purge_at: string | null
       /** Size Bytes */
       size_bytes: number
+      /**
+       * Trash With Page
+       * @description An imported file: it goes to the trash and comes back with its page only, never on its own.
+       */
+      trash_with_page: boolean
       /** Trashed At */
       trashed_at: string | null
       /**
@@ -19597,6 +19604,11 @@ export interface components {
       purge_at: string | null
       /** Size Bytes */
       size_bytes: number
+      /**
+       * Trash With Page
+       * @description An imported file: it goes to the trash and comes back with its page only, never on its own.
+       */
+      trash_with_page: boolean
       /** Trashed At */
       trashed_at: string | null
       /**

@@ -578,6 +578,49 @@ async def test_files_go_to_the_trash_and_back_together_or_not_at_all(world: Worl
     assert again.status_code == 404
 
 
+async def test_an_imported_file_goes_to_the_trash_and_back_only_with_its_page(
+    world: World, db: AsyncSession
+) -> None:
+    await paste(world.editor, world.general, "photo.png", b"p", "image/png")
+    imported = await paste(world.editor, world.general, "scan.png", b"s", "image/png")
+    await db.execute(
+        text("UPDATE attachments SET purpose = 'import_asset' WHERE id = :id"),
+        {"id": imported["id"]},
+    )
+    await db.commit()
+    url = f"/projects/{world.general}/files"
+
+    listed = by_name(await files(world.editor, world.general))
+    assert (listed["scan.png"]["origin"], listed["scan.png"]["trash_with_page"]) == ("import", True)
+    assert listed["photo.png"]["trash_with_page"] is False
+    shown = await files(world.editor, world.general, origin="import")
+    assert [entry["name"] for entry in shown["files"]] == ["scan.png"]
+
+    absent = str(uuid.uuid4())
+    for target in (imported["id"], absent):
+        refused = await world.editor.client.post(f"{url}/trash", json={"ids": [target]})
+        assert (refused.status_code, refused.json()) == (
+            404,
+            {**refused.json(), "code": "file.not_found", "params": {"ids": [target]}},
+        )
+    for target in (imported["id"], absent):
+        alone = await world.editor.client.delete(f"/attachments/{target}")
+        assert (alone.status_code, alone.json()["code"]) == (404, "attachment.not_found")
+
+    # In the trash with its page: neither restore takes it out.
+    await db.execute(
+        text("UPDATE attachments SET trashed_at = now() WHERE id = :id"), {"id": imported["id"]}
+    )
+    await db.commit()
+    trash = by_name(await files(world.editor, world.general, state="trash"))
+    assert trash["scan.png"]["trash_with_page"] is True
+    refused = await world.editor.client.post(f"{url}/restore", json={"ids": [imported["id"]]})
+    assert (refused.status_code, refused.json()["code"]) == (404, "file.not_found")
+    alone = await world.editor.client.post(f"/attachments/{imported['id']}/restore")
+    assert (alone.status_code, alone.json()["code"]) == (404, "attachment.not_found")
+    assert (await world.editor.client.get(f"/attachments/{imported['id']}")).status_code == 404
+
+
 async def test_a_failure_after_the_first_file_moved_to_the_trash_undoes_it(
     api: Api, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

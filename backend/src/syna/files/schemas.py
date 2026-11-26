@@ -98,6 +98,10 @@ class ProjectFileOut(BaseModel):
     twins: int = Field(description="Files with the same content the caller can see, this included.")
     old: bool = Field(description="Older than six months and in no page.")
     large: bool = Field(description="Larger than 10 MiB.")
+    trash_with_page: bool = Field(
+        description="An imported file: it goes to the trash and comes back with its page only, "
+        "never on its own."
+    )
     trashed_at: datetime | None
     purge_at: datetime | None
     extraction: FileExtraction | None

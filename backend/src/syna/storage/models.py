@@ -47,7 +47,8 @@ LISTED_PURPOSES = (
     AttachmentPurpose.PAGE,
     AttachmentPurpose.IMPORT_ASSET,
 )
-# The ones that are not a memory item: trashed and restored as attachments.
+# The ones that are not a memory item. Only a file added to a page is trashed and restored
+# on its own: an imported one goes to the trash and comes back with its page.
 PAGE_FILE_PURPOSES = (AttachmentPurpose.PAGE, AttachmentPurpose.IMPORT_ASSET)
 _LISTED = ", ".join(f"'{purpose}'" for purpose in LISTED_PURPOSES)
 

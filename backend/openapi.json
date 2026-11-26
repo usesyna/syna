@@ -13704,6 +13704,11 @@
             "title": "Size Bytes",
             "type": "integer"
           },
+          "trash_with_page": {
+            "description": "An imported file: it goes to the trash and comes back with its page only, never on its own.",
+            "title": "Trash With Page",
+            "type": "boolean"
+          },
           "trashed_at": {
             "anyOf": [
               {
@@ -13751,6 +13756,7 @@
           "twins",
           "old",
           "large",
+          "trash_with_page",
           "trashed_at",
           "purge_at",
           "extraction",
@@ -25492,6 +25498,11 @@
             "title": "Size Bytes",
             "type": "integer"
           },
+          "trash_with_page": {
+            "description": "An imported file: it goes to the trash and comes back with its page only, never on its own.",
+            "title": "Trash With Page",
+            "type": "boolean"
+          },
           "trashed_at": {
             "anyOf": [
               {
@@ -25539,6 +25550,7 @@
           "twins",
           "old",
           "large",
+          "trash_with_page",
           "trashed_at",
           "purge_at",
           "extraction"
@@ -39252,7 +39264,7 @@
     },
     "/api/v1/attachments/{attachment_id}": {
       "delete": {
-        "description": "Move to the trash; purged after 30 days.",
+        "description": "Move to the trash; purged after 30 days. A file imported into a page goes there only\nwith its page: it is not found here.",
         "operationId": "trash_attachment",
         "parameters": [
           {
@@ -72289,7 +72301,7 @@
     },
     "/api/v1/projects/{project_id}/files/restore": {
       "post": {
-        "description": "Take files out of the trash, all or none (editors).",
+        "description": "Take files out of the trash, all or none (editors); not a file imported into a page.",
         "operationId": "restore_project_files",
         "parameters": [
           {
@@ -72493,7 +72505,7 @@
     },
     "/api/v1/projects/{project_id}/files/trash": {
       "post": {
-        "description": "Move files to the trash, all or none (editors): files in memory go with their item.\n\nThey can be restored until they are purged after the retention of the trash.",
+        "description": "Move files to the trash, all or none (editors): files in memory go with their item.\n\nThey can be restored until they are purged after the retention of the trash. A file\nimported into a page (``trash_with_page``) goes there only with its page: it is not found.",
         "operationId": "trash_project_files",
         "parameters": [
           {

@@ -466,6 +466,7 @@ def _out(row: Any, first_pages: dict[uuid.UUID, FilePageRef]) -> ProjectFileOut:
         twins=row.twins,
         old=row.used_count == 0 and row.is_old,
         large=row.size_bytes > LARGE_BYTES,
+        trash_with_page=row.purpose == AttachmentPurpose.IMPORT_ASSET,
         trashed_at=row.trashed_at,
         purge_at=row.trashed_at + storage.TRASH_RETENTION if row.trashed_at else None,
         extraction=extraction,
@@ -902,7 +903,9 @@ async def _targets(
         found = {
             row.id: row
             for row in await session.execute(
-                select(f.id, f.item_id, f.attachment_id).where(f.id.in_(wanted))
+                select(f.id, f.item_id, f.attachment_id).where(
+                    f.id.in_(wanted), f.purpose != AttachmentPurpose.IMPORT_ASSET
+                )
             )
         }
         missing = [str(file_id) for file_id in wanted if file_id not in found]
@@ -953,7 +956,8 @@ async def trash_files(
 ) -> list[uuid.UUID]:
     """Move files to the trash, all or none, each as when it is trashed alone (editor role).
 
-    A file in memory goes with its memory item, a file of a page as an attachment.
+    A file in memory goes with its memory item, a file added to a page as an attachment.
+    An imported file goes to the trash only with its page: it is not found here.
     """
 
     async def trash(target: Any) -> None:
@@ -976,7 +980,10 @@ async def restore_files(
     project_id: uuid.UUID,
     file_ids: Sequence[uuid.UUID],
 ) -> list[uuid.UUID]:
-    """Take files out of the trash, all or none, each as when it is restored alone."""
+    """Take files out of the trash, all or none, each as when it is restored alone.
+
+    An imported file comes back only with its page: it is not found here.
+    """
 
     async def restore(target: Any) -> None:
         if target.item_id is not None:

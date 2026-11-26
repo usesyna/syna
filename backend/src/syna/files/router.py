@@ -245,7 +245,8 @@ async def trash_project_files(
 ) -> FileIds:
     """Move files to the trash, all or none (editors): files in memory go with their item.
 
-    They can be restored until they are purged after the retention of the trash.
+    They can be restored until they are purged after the retention of the trash. A file
+    imported into a page (``trash_with_page``) goes there only with its page: it is not found.
     """
     ids = await library.trash_files(session, principal, access.project_id, payload.ids)
     await session.commit()
@@ -259,7 +260,7 @@ async def restore_project_files(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> FileIds:
-    """Take files out of the trash, all or none (editors)."""
+    """Take files out of the trash, all or none (editors); not a file imported into a page."""
     ids = await library.restore_files(session, principal, access.project_id, payload.ids)
     await session.commit()
     return FileIds(ids=ids)
