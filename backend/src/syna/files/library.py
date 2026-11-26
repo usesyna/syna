@@ -28,6 +28,7 @@ from sqlalchemy import (
     ColumnElement,
     Select,
     String,
+    Text,
     and_,
     case,
     cast,
@@ -46,6 +47,9 @@ from syna.errors import ApiError
 from syna.feed_pagination import FeedCursor
 from syna.files.models import MemoryFile
 from syna.files.schemas import (
+    FileBatchCopyOf,
+    FileBatchOut,
+    FileBatchPage,
     FileCopyOf,
     FileExtraction,
     FileKind,
@@ -474,6 +478,11 @@ class _FilesCursor(FeedCursor):
     id: uuid.UUID
 
 
+class _BatchesCursor(FeedCursor):
+    started_at: datetime
+    id: uuid.UUID
+
+
 def _invalid_cursor() -> ApiError:
     return ApiError(422, "feed.cursor", "Invalid feed cursor")
 
@@ -535,3 +544,143 @@ async def list_files(
             sort=sort, order=order, value=value, id=last.attachment_id
         ).encode()
     return ProjectFilePage(files=[_out(row, first_pages) for row in rows], next_cursor=next_cursor)
+
+
+async def _batch_pages(
+    session: AsyncSession, principal: Principal, files: CTE, batch_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, FilePageRef]:
+    """For each batch, the page that shows most of its files, the latest updated first."""
+    if not batch_ids:
+        return {}
+    f = files.c
+    pages = visible_pages(principal).where(Page.trashed_at.is_(None)).subquery("open_pages")
+    shown = func.count(distinct(f.attachment_id))
+    rows = await session.execute(
+        select(f.batch_id, pages.c.id, pages.c.title)
+        .select_from(files)
+        .join(PageReference, _showing(f.attachment_id, f.item_id))
+        .join(pages, pages.c.id == PageReference.page_id)
+        .where(f.batch_id.in_(batch_ids), ~derived.hidden_rules(PageReference.page_id).exists())
+        .group_by(f.batch_id, pages.c.id, pages.c.title, pages.c.updated_at)
+        .order_by(f.batch_id, shown.desc(), pages.c.updated_at.desc(), pages.c.id)
+    )
+    found: dict[uuid.UUID, FilePageRef] = {}
+    for row in rows:
+        found.setdefault(row.batch_id, FilePageRef(id=row.id, title=row.title))
+    return found
+
+
+async def list_batches(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    *,
+    state: FileState = FileState.LIVE,
+    filters: FileFilters = FileFilters(),
+    cursor: str | None = None,
+    limit: int = 20,
+) -> FileBatchPage:
+    """The upload batches of the files that pass the filters, newest first.
+
+    A batch whose files are all unused copies of the files of one other batch is
+    a duplicate of that batch.
+    """
+    files = _files(principal, project_id, state)
+    f = files.c
+    where = filters.where(f)
+    grouped = (
+        select(
+            f.batch_id,
+            func.min(f.created_at).label("started_at"),
+            func.count().label("file_count"),
+            func.sum(f.size_bytes).label("total_bytes"),
+            func.count().filter(f.used_count > 0).label("used_count"),
+            func.bool_and(_is_copy(f)).label("all_copies"),
+            func.count(distinct(f.keeper_batch)).label("keepers"),
+            func.min(cast(f.keeper_batch, Text)).label("keeper_batch"),
+        )
+        .where(*where)
+        .group_by(f.batch_id)
+        .subquery("batches")
+    )
+    g = grouped.c
+    stmt = select(grouped)
+    if cursor is not None:
+        after = _BatchesCursor.decode(cursor)
+        stmt = stmt.where(
+            tuple_(g.started_at, g.batch_id) < tuple_(literal(after.started_at), literal(after.id))
+        )
+    batches = (
+        await session.execute(
+            stmt.order_by(g.started_at.desc(), g.batch_id.desc()).limit(limit + 1)
+        )
+    ).all()
+    more, batches = len(batches) > limit, batches[:limit]
+    batch_ids = [batch.batch_id for batch in batches]
+
+    numbered = (
+        _rows(files)
+        .add_columns(
+            func.row_number()
+            .over(partition_by=f.batch_id, order_by=(f.created_at, f.name, f.attachment_id))
+            .label("position")
+        )
+        .where(f.batch_id.in_(batch_ids), *where)
+        .subquery()
+    )
+    rows = (
+        await session.execute(
+            select(numbered)
+            .where(numbered.c.position <= MAX_BATCH_FILES)
+            .order_by(numbered.c.batch_id, numbered.c.position)
+        )
+    ).all()
+    first_pages = await _first_pages(session, principal, rows)
+    in_batch: dict[uuid.UUID, list[Any]] = {}
+    for row in rows:
+        in_batch.setdefault(row.batch_id, []).append(row)
+
+    originals = {
+        batch.batch_id: uuid.UUID(batch.keeper_batch)
+        for batch in batches
+        if batch.all_copies and batch.keepers == 1 and batch.keeper_batch != str(batch.batch_id)
+    }
+    started = {}
+    if originals:
+        started = dict(
+            (
+                await session.execute(
+                    select(f.batch_id, func.min(f.created_at))
+                    .where(f.batch_id.in_(set(originals.values())))
+                    .group_by(f.batch_id)
+                )
+            ).all()
+        )
+    summary = await _batch_pages(session, principal, files, list({*batch_ids, *originals.values()}))
+    out = []
+    for batch in batches:
+        listed = in_batch.get(batch.batch_id, [])
+        original = originals.get(batch.batch_id)
+        out.append(
+            FileBatchOut(
+                id=batch.batch_id,
+                uploader=_uploader(listed[0]),
+                started_at=batch.started_at,
+                file_count=batch.file_count,
+                total_bytes=batch.total_bytes,
+                used_count=batch.used_count,
+                used_summary_page=summary.get(batch.batch_id),
+                duplicate_of=FileBatchCopyOf(
+                    id=original, started_at=started[original], page=summary.get(original)
+                )
+                if original is not None and original in started
+                else None,
+                files=[_out(row, first_pages) for row in listed],
+                more=batch.file_count > len(listed),
+            )
+        )
+    next_cursor = None
+    if more:
+        last = batches[-1]
+        next_cursor = _BatchesCursor(started_at=last.started_at, id=last.batch_id).encode()
+    return FileBatchPage(batches=out, next_cursor=next_cursor)

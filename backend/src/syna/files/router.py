@@ -11,7 +11,13 @@ from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.files import library, service
 from syna.files.library import FileFilters, FileLens, FileSort, FileState, SortOrder
-from syna.files.schemas import FileExtraction, FileOrigin, ProjectFilePage, TypeGroup
+from syna.files.schemas import (
+    FileBatchPage,
+    FileExtraction,
+    FileOrigin,
+    ProjectFilePage,
+    TypeGroup,
+)
 from syna.memory.schemas import MemoryItemOut
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service as storage
@@ -171,6 +177,34 @@ async def list_project_files(
         filters=filters,
         sort=sort,
         order=order,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.get("/projects/{project_id}/files/batches")
+async def list_project_file_batches(
+    access: Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))],
+    principal: PrincipalDep,
+    session: SessionDep,
+    filters: Filters,
+    state: Annotated[
+        FileState, Query(description="trash: the files in the trash (editors).")
+    ] = FileState.LIVE,
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> FileBatchPage:
+    """The files of the project grouped by upload batch, newest first, with the same filters.
+
+    A batch lists its first 24 files. ``duplicate_of`` names an earlier batch when every
+    file of this one is an unused copy of a file of that batch.
+    """
+    return await library.list_batches(
+        session,
+        principal,
+        access.project_id,
+        state=_state(access, state),
+        filters=filters,
         cursor=cursor,
         limit=limit,
     )

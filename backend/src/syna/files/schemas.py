@@ -106,3 +106,31 @@ class ProjectFileOut(BaseModel):
 class ProjectFilePage(BaseModel):
     files: list[ProjectFileOut]
     next_cursor: str | None
+
+
+class FileBatchCopyOf(BaseModel):
+    id: uuid.UUID
+    started_at: datetime
+    page: FilePageRef | None
+
+
+class FileBatchOut(BaseModel):
+    id: uuid.UUID
+    uploader: FileUploader
+    started_at: datetime
+    file_count: int
+    total_bytes: int
+    used_count: int
+    used_summary_page: FilePageRef | None = Field(
+        description="The page that shows most of the batch's files."
+    )
+    duplicate_of: FileBatchCopyOf | None = Field(
+        description="An earlier batch every file of this one is an unused copy of."
+    )
+    files: list[ProjectFileOut] = Field(description="The first 24 files.")
+    more: bool
+
+
+class FileBatchPage(BaseModel):
+    batches: list[FileBatchOut]
+    next_cursor: str | None

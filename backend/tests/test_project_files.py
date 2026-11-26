@@ -291,3 +291,52 @@ async def test_files_are_paged_by_the_sort_and_the_trash_is_for_editors(world: W
     assert [entry["name"] for entry in trashed["files"]] == ["a.txt"]
     assert trashed["files"][0]["purge_at"] is not None
     assert "a.txt" not in by_name(await files(world.editor, world.general))
+
+
+async def test_a_second_upload_of_the_same_files_is_a_duplicate_batch(
+    world: World, db: AsyncSession
+) -> None:
+    contents = [(f"screen-{n}.png", b"\x89PNG\r\n\x1a\n" + bytes([n])) for n in range(3)]
+    first = await upload(world.editor.client, world.general, *contents)
+    qa = await page(world.editor, world.general, "QA release 2.4", level_rank=10)
+    await store(qa["id"], *(shows(entry["attachment_id"], "image") for entry in first))
+    await db.execute(text("UPDATE attachments SET created_at = created_at - interval '2 minutes'"))
+    await db.commit()
+    second = await upload(world.editor.client, world.general, *contents)
+    # A confidential copy by someone else changes nothing for the editor.
+    await upload(world.admin.client, world.general, contents[0], level_rank="20")
+
+    response = await world.editor.client.get(f"/projects/{world.general}/files/batches")
+    assert response.status_code == 200, response.text
+    newest, oldest = response.json()["batches"]
+    assert response.json()["next_cursor"] is None
+    original = await batch_of(db, first[0]["attachment_id"])
+    assert oldest["id"] == str(original)
+    assert (oldest["file_count"], oldest["used_count"], oldest["duplicate_of"]) == (3, 3, None)
+    assert oldest["used_summary_page"] == {"id": qa["id"], "title": "QA release 2.4"}
+    assert newest["id"] == str(await batch_of(db, second[0]["attachment_id"]))
+    assert (newest["file_count"], newest["used_count"], newest["more"]) == (3, 0, False)
+    assert newest["duplicate_of"]["id"] == str(original)
+    assert newest["duplicate_of"]["page"] == {"id": qa["id"], "title": "QA release 2.4"}
+    assert newest["uploader"]["key"] == f"u:{world.editor.id}"
+    assert [f["name"] for f in newest["files"]] == [name for name, _ in contents]
+    assert all(f["copy_of"] for f in newest["files"])
+
+    copies = await world.editor.client.get(
+        f"/projects/{world.general}/files/batches", params={"lens": "copies"}
+    )
+    assert [b["id"] for b in copies.json()["batches"]] == [newest["id"]]
+    paged = await world.editor.client.get(
+        f"/projects/{world.general}/files/batches", params={"limit": 1}
+    )
+    assert [b["id"] for b in paged.json()["batches"]] == [newest["id"]]
+    rest = await world.editor.client.get(
+        f"/projects/{world.general}/files/batches",
+        params={"limit": 1, "cursor": paged.json()["next_cursor"]},
+    )
+    assert [b["id"] for b in rest.json()["batches"]] == [oldest["id"]]
+
+    everything = await world.admin.client.get(f"/projects/{world.general}/files/batches")
+    assert len(everything.json()["batches"]) == 3
+    viewer = await world.viewer.client.get(f"/projects/{world.general}/files/batches")
+    assert viewer.json() == {"batches": [], "next_cursor": None}

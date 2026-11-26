@@ -13424,6 +13424,142 @@
         "title": "FileAs",
         "type": "string"
       },
+      "FileBatchCopyOf": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilePageRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "page"
+        ],
+        "title": "FileBatchCopyOf",
+        "type": "object"
+      },
+      "FileBatchOut": {
+        "properties": {
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileBatchCopyOf"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An earlier batch every file of this one is an unused copy of."
+          },
+          "file_count": {
+            "title": "File Count",
+            "type": "integer"
+          },
+          "files": {
+            "description": "The first 24 files.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "uploader": {
+            "$ref": "#/components/schemas/FileUploader"
+          },
+          "used_count": {
+            "title": "Used Count",
+            "type": "integer"
+          },
+          "used_summary_page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilePageRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page that shows most of the batch's files."
+          }
+        },
+        "required": [
+          "id",
+          "uploader",
+          "started_at",
+          "file_count",
+          "total_bytes",
+          "used_count",
+          "used_summary_page",
+          "duplicate_of",
+          "files",
+          "more"
+        ],
+        "title": "FileBatchOut",
+        "type": "object"
+      },
+      "FileBatchPage": {
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/FileBatchOut"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "batches",
+          "next_cursor"
+        ],
+        "title": "FileBatchPage",
+        "type": "object"
+      },
       "FileCopyOf": {
         "properties": {
           "id": {
@@ -71436,6 +71572,256 @@
           }
         ],
         "summary": "Upload Memory Files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/files/batches": {
+      "get": {
+        "description": "The files of the project grouped by upload batch, newest first, with the same filters.\n\nA batch lists its first 24 files. ``duplicate_of`` names an earlier batch when every\nfile of this one is an unused copy of a file of that batch.",
+        "operationId": "list_project_file_batches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "trash: the files in the trash (editors).",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileState",
+              "default": "live",
+              "description": "trash: the files in the trash (editors)."
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Part of the name.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of the name.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FileLens"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/TypeGroup"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "description": "upload (in memory), page (added to a page), import.",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/FileOrigin"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "upload (in memory), page (added to a page), import.",
+              "title": "Origin"
+            }
+          },
+          {
+            "description": "The `key` of an uploader.",
+            "in": "query",
+            "name": "uploader",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[ut]:[0-9a-fA-F-]{36}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `key` of an uploader.",
+              "title": "Uploader"
+            }
+          },
+          {
+            "description": "Only files uploaded by agents, or only by people.",
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only files uploaded by agents, or only by people.",
+              "title": "Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileBatchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Project File Batches",
         "tags": [
           "files"
         ]
