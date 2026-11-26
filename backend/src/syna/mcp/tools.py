@@ -1506,6 +1506,9 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
 
 _COMPACT_CHANGES_LIMIT = 100
 _COMPACT_CHANGES_BUDGET = 14_000
+# What the SDK adds to a result when it sends it (_meta with the server info, isError,
+# resultType), with room to spare.
+_WIRE_ENVELOPE = 256
 _CHANGES_CONTINUATION = (
     "More changes match. Pass 'next_cursor' as 'cursor' with the same starting point and filters."
 )
@@ -1677,7 +1680,7 @@ def _compact_changes(
                 by_alias=True, exclude_unset=True, exclude={"structured_content"}
             ).encode()
         )
-        if size > _COMPACT_CHANGES_BUDGET:
+        if size + _WIRE_ENVELOPE > _COMPACT_CHANGES_BUDGET:
             changes.pop()
             if new_workspace:
                 places["workspaces"].pop()

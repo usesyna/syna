@@ -5,14 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
-from pydantic_core import to_json
 from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto
 from syna.backup import alembic_config
 from syna.db import SessionLocal, engine
-from syna.mcp import tools
+from syna.mcp import content, tools
 from syna.mcp.tools import Call, Outcome, RecentChanges, recent_changes
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
@@ -173,7 +172,9 @@ def _compact_text(result: Result) -> dict:
 
 
 def _compact_size(result: Result) -> int:
-    return len(to_json({"content": [{"type": "text", "text": result.text}]}))
+    """What the client receives, serialized: the result is sent as text only."""
+    assert result.raw.structured_content is None
+    return result.wire_size
 
 
 async def test_recent_changes_compact_response_fits_client_budget(
@@ -193,16 +194,18 @@ async def test_recent_changes_compact_response_fits_client_budget(
         )
     await db.commit()
     _, credential = await api.token(world.editor)
-    async with connect(credential["token"]) as client:
-        options = {"since": since.isoformat(), "project_id": world.general, "limit": 100}
+    options = {"since": since.isoformat(), "project_id": world.general, "limit": 100}
+    async with connect(credential["token"], structured=False) as client:
         compact = await ok(client, "recent_changes", **options)
+    async with connect(credential["token"]) as client:
         detailed = await ok(client, "recent_changes", **options, compact=False)
         last = await ok(
             client, "recent_changes", **options, compact=False, cursor=detailed.data["next_cursor"]
         )
 
     assert _compact_size(compact) < 14_000
-    assert compact.data["columns"] == [
+    text = _compact_text(compact)
+    assert text["columns"] == [
         "id",
         "kind",
         "title",
@@ -211,12 +214,10 @@ async def test_recent_changes_compact_response_fits_client_budget(
         "workspace",
         "project",
     ]
-    assert compact.data["places"] == {
+    assert text["places"] == {
         "workspaces": [[world.acme, "Acme"]],
         "projects": [[world.general, "General"]],
     }
-    text = _compact_text(compact)
-    assert text == {key: value for key, value in compact.data.items() if key != "untrusted_content"}
     rows = text["changes"]
     assert rows
     assert [row[0] for row in rows] == [
@@ -233,7 +234,7 @@ async def test_recent_changes_compact_response_fits_client_budget(
     assert rows[1][4] == "created"
     assert detailed.data["more"] is True
     assert "uri" in detailed.data["changes"][0]
-    assert compact.data["untrusted_content"] is True
+    assert compact.text.startswith(content.UNTRUSTED_PREFACE)
     assert len(last.data["changes"]) == 1
     assert last.data["changes"][0]["title"] == "Release planning item 000"
     assert last.data["more"] is False
@@ -272,22 +273,21 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
         "limit": count - 1,
         "compact": True,
     }
-    async with connect(credential["token"]) as client:
+    async with connect(credential["token"], structured=False) as client:
         first = await ok(client, "recent_changes", **options)
         assert _compact_size(first) <= 14_000
         payload = _compact_text(first)
-        assert payload["changes"] == first.data["changes"]
         assert len(payload["changes"]) == 10
         assert payload["more"] is True
         cursor = payload["next_cursor"]
-        assert cursor == first.data["next_cursor"]
         assert cursor.split("|")[1] == payload["changes"][-1][0]
         last = await ok(client, "recent_changes", **options, cursor=cursor)
 
     assert _compact_size(last) <= 14_000
-    assert _compact_text(last)["more"] is False
-    assert "next_cursor" not in last.data
-    assert [row[0] for row in payload["changes"] + last.data["changes"]] == [
+    rest = _compact_text(last)
+    assert rest["more"] is False
+    assert "next_cursor" not in rest
+    assert [row[0] for row in payload["changes"] + rest["changes"]] == [
         str(page.id) for page in pages
     ]
 
@@ -320,13 +320,12 @@ async def test_recent_changes_drains_truncated_pages_with_tied_timestamps(
     options = {"since": since.isoformat(), "project_id": world.general, "limit": 100}
     seen: list[str] = []
     cursor = None
-    async with connect(credential["token"]) as client:
+    async with connect(credential["token"], structured=False) as client:
         while True:
             result = await ok(client, "recent_changes", **options, cursor=cursor)
             assert _compact_size(result) < 14_000
             payload = _compact_text(result)
             rows = payload["changes"]
-            assert rows == result.data["changes"]
             assert rows
             assert all(row[2] == title for row in rows)
             if not seen:
@@ -337,9 +336,8 @@ async def test_recent_changes_drains_truncated_pages_with_tied_timestamps(
                 assert "next_cursor" not in payload
                 break
             assert "same starting point and filters" in result.text
-            assert "checkpoint" not in result.data
+            assert "checkpoint" not in payload
             cursor = payload["next_cursor"]
-            assert cursor == result.data["next_cursor"]
 
         invalid = await call(client, "recent_changes", **options, cursor="invalid")
 
