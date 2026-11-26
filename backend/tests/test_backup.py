@@ -104,6 +104,28 @@ def container() -> str | None:
     return name
 
 
+@pytest.fixture(autouse=True)
+def _guard_backup_connections(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The connections the backup opens itself, with psycopg outside the pool the run guards
+    (a forced restore drops the schema on one): each must be on the database its target
+    names, a test database, before anything runs on it."""
+    opened = backup._connect
+
+    def checked(target: backup.Target) -> psycopg.Connection:
+        conn = opened(target)
+        try:
+            current = conn.execute("SELECT current_database()").fetchone()[0]
+            require_connected_to_test_database(
+                current, "a backup connection", make_url(target.database_url).database
+            )
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+
+    monkeypatch.setattr(backup, "_connect", checked)
+
+
 @pytest.fixture
 def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> backup.Target:
     """The test database, with a blob store of its own where uploads go."""
