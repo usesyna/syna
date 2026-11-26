@@ -648,16 +648,19 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
         dict(task.model_dump(mode="json"), uri=content.page_uri(task.id), untrusted=True)
         for task in page
     ]
+    more = len(tasks) > args.limit
+    lines = [
+        f"- {task.title} [{task.project_name} / {task.database_title}"
+        + (f", {task.status_name}" if task.status_name else "")
+        + (f", due {task.due}" if task.due else "")
+        + f"] id={task.id} version={task.version} database_id={task.database_id}"
+        for task in page
+    ]
+    if more:
+        lines.append(f"(More: call again with offset={args.offset + args.limit}.)")
     return Outcome(
-        {"tasks": out, "has_more": len(tasks) > args.limit},
-        _lines(
-            "Your assigned rows:",
-            [
-                f"- {task.title} [{task.project_name} / {task.database_title}] id={task.id}"
-                for task in page
-            ],
-            "No assigned rows.",
-        ),
+        {"tasks": out, "has_more": more},
+        _lines("Your assigned rows:", lines, "No assigned rows."),
     )
 
 

@@ -36,6 +36,16 @@ async def test_task_scope_applies_to_rows_databases_and_mcp(api: Api, world: Wor
         assert "Hidden" not in result.dump()
         assert "Above clearance" not in result.dump()
         assert not (await ok(client, "list_my_tasks", project_id=world.secret)).data["tasks"]
+    # On the wire, as text: the version update_row takes and the next page.
+    _, token = await api.token(world.editor, read_only=True)
+    async with connect(token["token"], structured=False) as client:
+        first = await ok(client, "list_my_tasks", limit=1)
+        rest = await ok(client, "list_my_tasks", limit=1, offset=1)
+    [line] = [line for line in first.text.splitlines() if line.startswith("- ")]
+    assert " version=" in line
+    assert " database_id=" in line
+    assert "call again with offset=1" in first.text
+    assert "call again with offset" not in rest.text
 
 
 async def test_assignment_completion_and_schema_conflict(world: World) -> None:
