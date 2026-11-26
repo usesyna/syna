@@ -1,6 +1,7 @@
 """HTML pages use the page scope; only sandboxed responses serve executable source."""
 
 import asyncio
+import re
 import uuid
 
 import pytest
@@ -325,7 +326,8 @@ async def test_legacy_site_must_confirm_html_source(
 
 
 async def test_mcp_html_tools_use_permissions_and_agent_revisions(world: World, api: Api) -> None:
-    async with connect(await token(api, world.editor)) as client:
+    # What a client gets on the wire: text only.
+    async with connect(await token(api, world.editor), structured=False) as client:
         created = await ok(
             client,
             "create_html_page",
@@ -334,17 +336,19 @@ async def test_mcp_html_tools_use_permissions_and_agent_revisions(world: World, 
             html=SOURCE,
             level_rank=10,
         )
-        key = created.data["id"]
+        match = re.search(r"Created the HTML page id=(\S+) revision=1\.", created.text)
+        assert match is not None, created.text
+        key = match[1]
         read = await ok(client, "get_html_page", id=key)
-        assert read.data["html"] == SOURCE
-        assert read.data["revision"] == 1
+        assert f"id={key} revision=1" in read.text
+        assert read.text.endswith(f"\n\n{SOURCE}")
         for base, code in [(None, "request.invalid"), (0, "page.version_conflict")]:
             refused = await call(
                 client, "update_html_page", id=key, html=NEXT_SOURCE, base_revision=base
             )
             assert refused.error["code"] == code
         saved = await ok(client, "update_html_page", id=key, html=NEXT_SOURCE, base_revision=1)
-        assert saved.data["revision"] == 2
+        assert f"id={key} revision=2" in saved.text
 
     versions = (await world.editor.client.get(f"/pages/{key}/revisions")).json()
     assert [row["agent"] for row in versions] == ["mcp", "mcp"]

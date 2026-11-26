@@ -70,7 +70,10 @@ async def create_html_page(call: Call, args: CreateHtmlPage) -> Outcome:
         agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
     )
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
-    return Outcome({"id": page.id, "revision": revision}, "Created the HTML page.")
+    return Outcome(
+        {"id": page.id, "revision": revision},
+        f"Created the HTML page id={page.id} revision={revision}.",
+    )
 
 
 @tool(
@@ -82,7 +85,10 @@ async def create_html_page(call: Call, args: CreateHtmlPage) -> Outcome:
 async def get_html_page(call: Call, args: GetHtmlPage) -> Outcome:
     found = await service.get_page(call.session, call.principal, args.id)
     source, revision = await service.read(call.session, found)
-    return Outcome({"id": args.id, "html": source, "revision": revision}, "Read the HTML page.")
+    return Outcome(
+        {"id": args.id, "html": source, "revision": revision},
+        f"HTML page id={args.id} revision={revision}, its source:\n\n{source}",
+    )
 
 
 @tool(
@@ -109,4 +115,7 @@ async def update_html_page(call: Call, args: UpdateHtmlPage) -> Outcome:
     await _audit_write(
         call, workspace_id=found.page.workspace_id, target_type="page", target_id=args.id
     )
-    return Outcome({"id": args.id, "revision": revision}, "Updated the HTML page.")
+    return Outcome(
+        {"id": args.id, "revision": revision},
+        f"Updated the HTML page id={args.id} revision={revision}.",
+    )
