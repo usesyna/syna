@@ -824,6 +824,7 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
         lines.append(
             "Groups: "
             + ", ".join(f"{_group_label(g)} ({g['count']}) key={g['key']}" for g in groups)
+            + (f" (only the first {MAX_GROUPS} groups)" if more_groups else "")
         )
     if result.next_cursor:
         lines.append(f"More rows: call query_database again with cursor={result.next_cursor}")
@@ -966,6 +967,8 @@ async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
             f"Group {_group_label(group)} ({group['count']} rows): "
             + "; ".join(line(entry) for entry in group["results"])
         )
+    if more_groups:
+        lines.append(f"(Only the first {MAX_GROUPS} groups.)")
     return Outcome(
         {
             "database_id": found.id,
