@@ -41,11 +41,18 @@ _HTML_ADDRESS = re.compile(r"syna://html-page/([0-9a-fA-F-]{36})(?:/height/([0-9
 _DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0-9a-fA-F-]{36}))?")
 
 
+# Results travel as text only: a structured copy of the data would double what the client
+# reads. Tests switch it on to read the data of a call.
+STRUCTURED_RESULTS = False
+
+
 def tool_result(data: Json, text: str) -> CallToolResult:
-    return CallToolResult(
-        content=[TextContent(type="text", text=f"{UNTRUSTED_PREFACE}\n\n{text}")],
-        structured_content={**data, "untrusted_content": True},
+    result = CallToolResult(
+        content=[TextContent(type="text", text=f"{UNTRUSTED_PREFACE}\n\n{text}")]
     )
+    if STRUCTURED_RESULTS:
+        result.structured_content = {**data, "untrusted_content": True}
+    return result
 
 
 def memory_uri(item_id: uuid.UUID) -> str:

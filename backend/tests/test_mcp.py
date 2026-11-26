@@ -683,6 +683,21 @@ async def test_everything_stored_is_labelled_untrusted(
     }
 
 
+async def test_results_are_text_only_unless_structured_results_are_on(
+    api: Api, world: World
+) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        # connect() switches structured results on for the other tests and restores them.
+        content.STRUCTURED_RESULTS = False
+        listed = await client.call_tool("list_workspaces", {})
+        failed = await client.call_tool("get_page", {"id": str(uuid.uuid4())})
+    assert listed.structured_content is None
+    assert failed.is_error
+    assert failed.structured_content is None
+    assert content.UNTRUSTED_PREFACE in listed.content[0].text
+    assert "page.not_found" in failed.content[0].text
+
+
 async def test_errors_are_tool_errors_with_stable_codes(api: Api, world: World) -> None:
     async with connect(await token(api, world.editor)) as client:
         missing = await call(client, "get_memory_item", id=str(uuid.uuid4()))

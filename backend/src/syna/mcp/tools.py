@@ -1519,8 +1519,12 @@ def _compact_changes(
         changes.append(row)
         candidate = page_outcome(more or len(changes) < len(entries))
         result = content.tool_result(candidate.data, candidate.text)
-        # Match the SDK's HTTP serialization of the tool result.
-        size = len(result.model_dump_json(by_alias=True, exclude_unset=True).encode())
+        # Match the SDK's HTTP serialization of the tool result: the text is what is sent.
+        size = len(
+            result.model_dump_json(
+                by_alias=True, exclude_unset=True, exclude={"structured_content"}
+            ).encode()
+        )
         if size > _COMPACT_CHANGES_BUDGET:
             changes.pop()
             if new_workspace:

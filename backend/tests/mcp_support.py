@@ -10,6 +10,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from syna.main import app
+from syna.mcp import content
 from syna.mcp.server import endpoint
 
 # The public URL of the test instance (see conftest): the Host the server accepts.
@@ -30,11 +31,20 @@ def http_client(token: str | None = None, **headers: str) -> httpx2.AsyncClient:
 
 @contextlib.asynccontextmanager
 async def connect(token: str, *, mode: str = "auto") -> AsyncIterator[Client]:
-    """An MCP client authenticated with a personal access token."""
-    async with endpoint.running(), http_client(token) as http:
-        transport = streamable_http_client(MCP_URL, http_client=http)
-        async with Client(transport, mode=mode) as client:
-            yield client
+    """An MCP client authenticated with a personal access token.
+
+    The server sends text only; the tests read the data of a call, so structured results are
+    switched on while the client is connected.
+    """
+    before = content.STRUCTURED_RESULTS
+    content.STRUCTURED_RESULTS = True
+    try:
+        async with endpoint.running(), http_client(token) as http:
+            transport = streamable_http_client(MCP_URL, http_client=http)
+            async with Client(transport, mode=mode) as client:
+                yield client
+    finally:
+        content.STRUCTURED_RESULTS = before
 
 
 class Result:

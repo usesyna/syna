@@ -173,14 +173,7 @@ def _compact_text(result: Result) -> dict:
 
 
 def _compact_size(result: Result) -> int:
-    return len(
-        to_json(
-            {
-                "content": [{"type": "text", "text": result.text}],
-                "structuredContent": result.data,
-            }
-        )
-    )
+    return len(to_json({"content": [{"type": "text", "text": result.text}]}))
 
 
 async def test_recent_changes_compact_response_fits_client_budget(
@@ -249,6 +242,7 @@ async def test_recent_changes_compact_response_fits_client_budget(
 async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
     api: Api, world: World, db: AsyncSession
 ) -> None:
+    count = 14
     since = datetime.now(UTC).replace(microsecond=1) - timedelta(seconds=1)
     workspace_id, project_id = uuid.UUID(world.acme), uuid.UUID(world.general)
     workspace = await db.get(Workspace, workspace_id)
@@ -258,7 +252,7 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
     workspace.name = project.name = '"' * 120
     pages = [
         Page(
-            id=uuid.UUID(int=8 - index),
+            id=uuid.UUID(int=count - index),
             workspace_id=workspace_id,
             project_id=project_id,
             kind=PageKind.DOC,
@@ -266,19 +260,24 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
             title='"' * length,
             created_at=since,
         )
-        for index, length in enumerate([255] * 6 + [121, 255])
+        for index, length in enumerate([255] * (count - 2) + [121, 255])
     ]
     db.add_all(reversed(pages))
     await db.commit()
 
     _, credential = await api.token(world.editor)
-    options = {"since": since.isoformat(), "project_id": world.general, "limit": 7, "compact": True}
+    options = {
+        "since": since.isoformat(),
+        "project_id": world.general,
+        "limit": count - 1,
+        "compact": True,
+    }
     async with connect(credential["token"]) as client:
         first = await ok(client, "recent_changes", **options)
         assert _compact_size(first) <= 14_000
         payload = _compact_text(first)
         assert payload["changes"] == first.data["changes"]
-        assert len(payload["changes"]) == 6
+        assert len(payload["changes"]) == 10
         assert payload["more"] is True
         cursor = payload["next_cursor"]
         assert cursor == first.data["next_cursor"]
