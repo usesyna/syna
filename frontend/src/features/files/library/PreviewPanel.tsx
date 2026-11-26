@@ -139,7 +139,7 @@ export function PreviewPanel({
   )
 }
 
-/** "Show the original": find both twins by the name they share. */
+/** "Show the original": opens the file a copy repeats, at its own address. */
 export function ShowOriginal({ onShow }: { onShow: () => void }) {
   const { t } = useTranslation('files')
   return (
