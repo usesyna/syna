@@ -83,6 +83,7 @@ async def upload_attachment(
         content_type=file.content_type,
         level_rank=level_rank,
         purpose=AttachmentPurpose.PAGE,
+        token_id=principal.token_id,
     )
     await session.commit()
     return AttachmentOut.model_validate(attachment)

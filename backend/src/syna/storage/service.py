@@ -85,6 +85,8 @@ async def _store(
     file_name: str | None,
     content_type: str | None,
     purpose: AttachmentPurpose,
+    token_id: uuid.UUID | None = None,
+    client_name: str | None = None,
     limit_bytes: int | None = None,
 ) -> Attachment:
     """Stream an upload into the blob store, within the size limit, and add its row."""
@@ -114,6 +116,8 @@ async def _store(
         storage_key=storage_key,
         purpose=purpose,
         created_by_id=user_id,
+        created_by_token_id=token_id,
+        client_name=client_name,
     )
     session.add(attachment)
     await session.flush()
@@ -129,11 +133,15 @@ async def create_attachment(
     content_type: str | None,
     level_rank: int | None,
     purpose: AttachmentPurpose,
+    token_id: uuid.UUID | None = None,
+    client_name: str | None = None,
     limit_bytes: int | None = None,
 ) -> Attachment:
     """Store an upload. ``limit_bytes`` replaces the upload limit for larger files (imports).
 
     ``purpose`` says what the file is for: the files of a project list only some.
+    ``token_id`` and ``client_name`` record an upload made with an access token or by an
+    agent.
     """
     project = await session.get_one(Project, access.project_id)
     level = project.default_level_rank if level_rank is None else level_rank
@@ -149,6 +157,8 @@ async def create_attachment(
         file_name=file_name,
         content_type=content_type,
         purpose=purpose,
+        token_id=token_id,
+        client_name=client_name,
         limit_bytes=limit_bytes,
     )
     await events.emit(

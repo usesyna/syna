@@ -23,7 +23,7 @@ from syna.db import Base, engine
 from syna.models import include_name
 
 from .automation_support import create_rule, only_defaults, waiting_jobs
-from .conftest import BACKEND_DIR, World, wait_for_waiters
+from .conftest import BACKEND_DIR, Api, World, wait_for_waiters
 from .database_support import add_property, create_database, create_row
 from .messaging import create_channel, post
 from .migration_support import (
@@ -676,3 +676,50 @@ async def test_attachment_purpose_backfill_follows_what_points_at_each_attachmen
     assert sorted(purposes.values()) == ["cover", "memory_file", "page", "whiteboard"]
     with pytest.raises(DBAPIError, match="ck_attachments_purpose"):
         await db.execute(text("UPDATE attachments SET purpose = 'unknown'"))
+
+
+ATTACHMENT_BATCHES = "411b134a5ad6"
+
+
+async def test_upload_batch_backfill_chains_uploads_within_ninety_seconds(
+    api: Api, world: World, db: AsyncSession, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    agent, created = await api.token(world.editor)
+    ids = {}
+    for name, client in (("a", world.editor.client), ("b", world.editor.client), ("c", agent)):
+        uploaded = await client.post(
+            f"/projects/{world.general}/files",
+            files=[("files", (f"{name}.txt", b"x", "text/plain"))],
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        ids[name] = uploaded.json()[0]["attachment_id"]
+    pasted = await world.editor.client.post(
+        f"/projects/{world.general}/attachments", files={"file": ("d.txt", b"d", "text/plain")}
+    )
+    assert pasted.status_code == 201, pasted.text
+    ids["d"] = pasted.json()["id"]
+    # The second upload came two minutes after the first; the paste 60 seconds after it.
+    for name, seconds in (("a", 0), ("b", 120), ("c", 120), ("d", 180)):
+        await db.execute(
+            text(
+                "UPDATE attachments SET created_at = now() - interval '1 day' "
+                "+ make_interval(secs => :seconds) WHERE id = :id"
+            ),
+            {"seconds": seconds, "id": ids[name]},
+        )
+    await db.commit()
+
+    await run_migration(ATTACHMENT_BATCHES, downgrade=True)
+    await run_migration(ATTACHMENT_BATCHES)
+
+    rows = await db.execute(
+        text("SELECT id::text, upload_batch_id::text, created_by_token_id::text FROM attachments")
+    )
+    stored = {row.id: (row.upload_batch_id, row.created_by_token_id) for row in rows}
+    assert stored[ids["a"]] == (ids["a"], None)
+    assert stored[ids["b"]] == (ids["b"], None)
+    assert stored[ids["d"]] == (ids["b"], None)
+    assert stored[ids["c"]] == (ids["c"], created["id"])

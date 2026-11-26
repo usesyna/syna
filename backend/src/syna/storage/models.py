@@ -80,6 +80,7 @@ class Attachment(ChangeStamp, Base):
             "sha256",
             postgresql_where=text(f"trashed_at IS NULL AND purpose IN ({_LISTED})"),
         ),
+        Index(None, "upload_batch_id", postgresql_where=text("upload_batch_id IS NOT NULL")),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column()
@@ -96,4 +97,9 @@ class Attachment(ChangeStamp, Base):
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # The access token it was uploaded with and the agent's client, as for memory items.
+    created_by_token_id: Mapped[uuid.UUID | None] = mapped_column()
+    client_name: Mapped[str | None] = mapped_column(String(120))
+    # The files of a project uploaded together by one uploader (``syna.files``).
+    upload_batch_id: Mapped[uuid.UUID | None] = mapped_column()
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

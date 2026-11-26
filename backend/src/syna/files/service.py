@@ -108,6 +108,8 @@ async def upload_files(
             content_type=content_type,
             level_rank=item.level_rank,
             purpose=AttachmentPurpose.MEMORY_FILE,
+            token_id=principal.token_id,
+            client_name=client_name,
         )
         file = MemoryFile(
             item_id=item.id,
