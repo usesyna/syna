@@ -11,6 +11,7 @@ never set up, run, pause or change a source: external systems are never modified
 """
 
 from pydantic import Field
+from pydantic_core import to_json
 
 from syna import permissions
 from syna.connections import registry, service
@@ -81,6 +82,10 @@ def _line(source: dict, names: Names, connection: Connection) -> str:
         parts.append(f"last success {source['last_success_at'].isoformat()}")
     if source["next_run_at"]:
         parts.append(f"next run {source['next_run_at'].isoformat()}")
+    if source["running"]:
+        parts.append("running now")
+    if source["consecutive_failures"]:
+        parts.append(f"{source['consecutive_failures']} failures in a row")
     error = source["last_error"]
     if error:
         parts.append(
@@ -165,4 +170,10 @@ async def get_source(call: Call, args: GetSource) -> Outcome:
     names = await Names.load(call.session, [connection.workspace_id], [connection.project_id])
     source = _source(ConnectionOut.of(connection, counts.get(connection.id, 0)), connection, names)
     source["settings"] = _settings(connection)
-    return Outcome({"source": source}, _line(source, names, connection))
+    text = (
+        f"{_line(source, names, connection)}\n"
+        f"Items you can read: {source['item_count']}; runs every "
+        f"{source['sync_interval_minutes']} minutes\n"
+        f"Settings: {to_json(source['settings']).decode()}"
+    )
+    return Outcome({"source": source}, text)

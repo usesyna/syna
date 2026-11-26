@@ -685,6 +685,11 @@ async def test_a_source_is_read_with_its_settings(api: Api, world: World, source
     assert tracker.data["source"]["settings"] == {"collections": ["alpha"]}
     assert tracker.data["source"]["sync_interval_minutes"] == 60
     assert "Broken" in read.text
+    # A client gets the settings and the count on the wire, as text.
+    async with connect(await token(api, world.editor), structured=False) as client:
+        text = (await ok(client, "get_source", id=sources.tracker["id"])).text
+    assert 'Settings: {"collections":["alpha"]}' in text
+    assert "Items you can read: 0; runs every 60 minutes" in text
 
 
 async def test_no_secret_comes_with_a_source(
