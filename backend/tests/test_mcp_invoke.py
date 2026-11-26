@@ -95,6 +95,16 @@ async def test_an_unknown_argument_is_answered_with_the_allowed_ones(
     missing = await invoke(principal, tools.MCP, "search", {})
     assert missing.error is not None
     assert "allowed" not in missing.error.message
+    # Nor does an unknown field inside an argument: the tool's parameters would not fix it.
+    nested = await invoke(
+        principal,
+        tools.MCP,
+        "create_rows",
+        {"database_id": str(uuid.uuid4()), "rows": [{"titel": "Pump"}]},
+    )
+    assert nested.error is not None
+    assert "rows.0.titel" in nested.error.message
+    assert "allowed" not in nested.error.message
 
 
 async def test_invoke_returns_the_content_rows_the_call_loaded(api: Api, world: World) -> None:

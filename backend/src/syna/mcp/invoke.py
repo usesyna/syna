@@ -114,7 +114,9 @@ def _invalid_arguments(exc: ValidationError, spec: tools.ToolSpec) -> tools.Tool
         for error in exc.errors()
     ]
     summary = "; ".join(f"{error['loc'] or 'arguments'}: {error['message']}" for error in errors)
-    if any(error["type"] == "extra_forbidden" for error in exc.errors()):
+    # The parameters of the tool, for an unknown one among them: a nested one is located by
+    # its path already, and the tool's parameters would not fix it.
+    if any(error["type"] == "extra_forbidden" and len(error["loc"]) == 1 for error in exc.errors()):
         allowed = ", ".join(spec.input_schema().get("properties", {})) or "none"
         summary += f"; allowed: {allowed}"
     return _tool_error(
