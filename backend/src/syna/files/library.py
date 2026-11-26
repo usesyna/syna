@@ -81,7 +81,7 @@ from syna.files.schemas import (
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
-from syna.pages import document, references
+from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.markdown import page_content
 from syna.pages.models import DOCUMENT_KINDS, Page, PageReference, ReferenceTarget
@@ -857,12 +857,18 @@ async def get_file(
 ) -> FileDetailOut:
     """A file of the project with the pages the caller can open that show it."""
     row = await _one(session, principal, project_id, file_id, state)
-    target: MemoryItem | Attachment
-    if row.item_id is not None:
-        target = await session.get_one(MemoryItem, row.item_id)
-    else:
-        target = await session.get_one(Attachment, row.attachment_id)
-    pages = await references.backlinks_of(session, principal, target)
+    # The pages ``used_count`` counts, in the trash as well.
+    showing = select(PageReference.page_id).where(
+        _showing(row.attachment_id, row.item_id), *_readable_reference(principal)
+    )
+    pages = (
+        await session.scalars(
+            visible_pages(principal)
+            .where(Page.id.in_(showing), Page.trashed_at.is_(None))
+            .order_by(Page.updated_at.desc(), Page.id)
+            .limit(MAX_DETAIL_PAGES)
+        )
+    ).all()
     first = {row.attachment_id: FilePageRef(id=pages[0].id, title=pages[0].title)} if pages else {}
     return FileDetailOut(
         **_out(row, first).model_dump(),
@@ -874,9 +880,9 @@ async def get_file(
                 level_rank=page.level_rank,
                 updated_at=page.updated_at,
             )
-            for page in pages[:MAX_DETAIL_PAGES]
+            for page in pages
         ],
-        page_count=len(pages),
+        page_count=row.used_count,
     )
 
 

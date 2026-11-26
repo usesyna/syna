@@ -530,10 +530,14 @@ async def test_a_file_shows_the_pages_its_reader_can_open(world: World) -> None:
         assert (missing.status_code, missing.json()["code"]) == (404, "file.not_found")
     assert (await world.outsider.client.get(f"{url}/{pasted['id']}")).status_code == 404
 
+    # In the trash, still shown by a page: the pages listed are the ones counted.
     assert (await world.editor.client.delete(f"/attachments/{pasted['id']}")).status_code == 204
     trashed = await world.editor.client.get(f"{url}/{pasted['id']}", params={"state": "trash"})
     assert trashed.status_code == 200, trashed.text
-    assert (trashed.json()["pages"], trashed.json()["trashed_at"] is not None) == ([], True)
+    detail = trashed.json()
+    assert detail["trashed_at"] is not None
+    assert [p["title"] for p in detail["pages"]] == ["Release"]
+    assert detail["page_count"] == detail["used_in"]["count"] == 1
 
 
 # --- Trash and restore ------------------------------------------------------
