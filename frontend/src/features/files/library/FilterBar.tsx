@@ -1,4 +1,5 @@
 import { ChevronDown, Trash2, Upload, X } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
@@ -13,6 +14,7 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { SearchField } from '@/components/ui/Input'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Tooltip } from '@/components/ui/Tooltip'
 import type { Schemas } from '@/api/client'
 import { cn } from '@/lib/cn'
@@ -20,7 +22,7 @@ import { formatNumber } from '@/lib/format'
 import type { FilesSummary } from './api'
 import { agentName } from './marks'
 import { ORIGINS, TYPE_GROUPS } from './filters'
-import type { FilesFilters } from './filters'
+import type { FilesFilters, FilesView } from './filters'
 
 type UploaderFacet = Schemas['UploaderFacet']
 
@@ -81,6 +83,8 @@ interface FilterBarProps {
   searchRef: Ref<HTMLInputElement>
   canEdit: boolean
   onUpload: () => void
+  /** The bar's height as it wraps, for what sticks below it. */
+  onHeight: (height: number) => void
 }
 
 /**
@@ -94,8 +98,24 @@ export function FilterBar({
   searchRef,
   canEdit,
   onUpload,
+  onHeight,
 }: FilterBarProps) {
   const { t, i18n } = useTranslation('files')
+  const bar = useRef<HTMLDivElement>(null)
+  const report = useRef(onHeight)
+  useLayoutEffect(() => {
+    report.current = onHeight
+  })
+  useLayoutEffect(() => {
+    const element = bar.current
+    if (!element) return
+    const observer = new ResizeObserver(() => report.current(element.offsetHeight))
+    observer.observe(element)
+    report.current(element.offsetHeight)
+    return () => observer.disconnect()
+  }, [])
+  const searching = filters.q.trim().length > 0
+  const view: FilesView = searching ? 'all' : filters.view
   const count = (value: number | undefined) =>
     value === undefined ? undefined : formatNumber(value, i18n.language)
   const typeCount = new Map(summary?.types.map((item) => [item.type_group, item.count]))
@@ -117,6 +137,7 @@ export function FilterBar({
 
   return (
     <div
+      ref={bar}
       className={cn(
         'glass-bar sticky top-(--topbar-height) z-(--z-bar) flex flex-wrap items-center gap-1.5 border-y border-border px-4 py-2.5 sm:px-8',
       )}
@@ -203,6 +224,15 @@ export function FilterBar({
         </FilterChip>
       </div>
       <span className="flex-1 max-[820px]:hidden" />
+      <SegmentedControl<FilesView>
+        label={t('library.bar.view')}
+        value={view}
+        onValueChange={(next) => set({ view: next, q: next === 'batches' ? '' : filters.q })}
+        options={[
+          { value: 'batches', label: t('library.bar.byUpload') },
+          { value: 'all', label: t('library.bar.allFiles') },
+        ]}
+      />
       {canEdit ? (
         <>
           <Tooltip content={t('library.bar.trashHint')}>

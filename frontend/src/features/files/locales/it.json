@@ -186,7 +186,10 @@
       "clear": "Togli il filtro {{name}}",
       "trash": "Cestino",
       "trashHint": "I file spostati nel cestino",
-      "upload": "Carica"
+      "upload": "Carica",
+      "view": "Vista",
+      "byUpload": "Per caricamento",
+      "allFiles": "Tutti i file"
     },
     "types": {
       "image": "Immagini",
@@ -299,6 +302,30 @@
       "trashTitle": "Il cestino è vuoto",
       "trashBody": "I file spostati nel cestino aspettano qui finché non spariscono per sempre. Fino ad allora, Ripristina li riporta indietro."
     },
-    "ownerAgent": "Agente di {{owner}}"
+    "ownerAgent": "Agente di {{owner}}",
+    "table": {
+      "label": "File del progetto",
+      "choose": "Scegli",
+      "name": "Nome",
+      "size": "Dimensione",
+      "uploader": "Caricato da",
+      "date": "Data",
+      "used": "Usato in",
+      "all_one": "{{count}} file · {{size}}",
+      "all_other": "{{count}} file · {{size}}",
+      "matches_one": "{{count}} di {{total}} file · {{size}}",
+      "matches_other": "{{count}} di {{total}} file · {{size}}",
+      "someShown_one": "Il primo file · {{size}}. Scorri per vederne altri.",
+      "someShown_other": "I primi {{count}} file · {{size}}. Scorri per vederne altri."
+    },
+    "panel": {
+      "label": "Anteprima",
+      "none": "Scegli un file per vederne l’anteprima."
+    },
+    "copy": {
+      "title": "Copia identica",
+      "body": "di «{{name}}». Questa non è in nessuna pagina.",
+      "showOriginal": "Mostra l’originale"
+    }
   }
 }

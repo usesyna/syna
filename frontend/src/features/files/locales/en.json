@@ -186,7 +186,10 @@
       "clear": "Clear {{name}}",
       "trash": "Trash",
       "trashHint": "Files moved to the trash",
-      "upload": "Upload"
+      "upload": "Upload",
+      "view": "View",
+      "byUpload": "By upload",
+      "allFiles": "All files"
     },
     "types": {
       "image": "Images",
@@ -299,6 +302,30 @@
       "trashTitle": "The trash is empty",
       "trashBody": "Files moved to the trash wait here until they go for good. Until then, Restore brings them back."
     },
-    "ownerAgent": "{{owner}}'s agent"
+    "ownerAgent": "{{owner}}'s agent",
+    "table": {
+      "label": "Files of the project",
+      "choose": "Choose",
+      "name": "Name",
+      "size": "Size",
+      "uploader": "Uploaded by",
+      "date": "Date",
+      "used": "Used in",
+      "all_one": "{{count}} file · {{size}}",
+      "all_other": "{{count}} files · {{size}}",
+      "matches_one": "{{count}} of {{total}} files · {{size}}",
+      "matches_other": "{{count}} of {{total}} files · {{size}}",
+      "someShown_one": "The first {{count}} file · {{size}}. Scroll for more.",
+      "someShown_other": "The first {{count}} files · {{size}}. Scroll for more."
+    },
+    "panel": {
+      "label": "Preview",
+      "none": "Choose a file to see its preview."
+    },
+    "copy": {
+      "title": "Identical copy",
+      "body": "of «{{name}}». This one is in no page.",
+      "showOriginal": "Show the original"
+    }
   }
 }

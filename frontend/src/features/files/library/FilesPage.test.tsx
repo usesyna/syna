@@ -153,6 +153,32 @@ function stubApi({ empty = false } = {}) {
       const shown = empty ? [] : lens === 'copies' ? batches.slice(0, 1) : batches
       return Response.json({ batches: shown, next_cursor: null })
     }
+    if (url.pathname === base) {
+      const q = url.searchParams.get('q') ?? ''
+      const all = [...copies, ...originals].filter((file) => file.name.includes(q))
+      return Response.json({ files: all, next_cursor: null })
+    }
+    if (url.pathname.startsWith(`${base}/`)) {
+      const id = url.pathname.slice(base.length + 1)
+      const file = [...copies, ...originals].find((item) => item.id === id)
+      if (file) {
+        return Response.json({
+          ...file,
+          pages: file.used_in.count
+            ? [
+                {
+                  id: qa.id,
+                  title: qa.title,
+                  icon: null,
+                  level_rank: 10,
+                  updated_at: file.created_at,
+                },
+              ]
+            : [],
+          page_count: file.used_in.count,
+        })
+      }
+    }
     return Response.json({ code: 'not_found', message: 'Not found' }, { status: 404 })
   })
   return requests
@@ -257,6 +283,37 @@ describe('the files ledger', () => {
     expect(await screen.findByText('No files in Orders portal yet')).toBeVisible()
     expect(screen.getByText('From an agent')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Upload files' })).toBeVisible()
+  })
+
+  it('lists every file in a table with a preview of the chosen one', async () => {
+    stubApi()
+    showFiles()
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'All files' }))
+    const table = await screen.findByRole('grid', { name: 'Files of the project' })
+    expect(within(table).getByRole('columnheader', { name: 'Date' })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    )
+    const panel = screen.getByRole('complementary', { name: 'Preview' })
+    // The first row is chosen at first: a copy, with a way to its original.
+    expect(await within(panel).findByText('Identical copy')).toBeVisible()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show the original' }))
+    expect(screen.getByRole('searchbox', { name: 'Search by name' })).toHaveValue('fix-01.zip')
+  })
+
+  it('searches by name in the table', async () => {
+    const requests = stubApi()
+    showFiles('/w/acme/p/orders/files?q=fix-03')
+
+    expect(await screen.findByRole('grid', { name: 'Files of the project' })).toBeVisible()
+    const panel = screen.getByRole('complementary', { name: 'Preview' })
+    expect(await within(panel).findByRole('heading', { name: 'fix-03.zip' })).toBeVisible()
+    expect(
+      requests.some(
+        (url) => url.pathname.endsWith('/files') && url.searchParams.get('q') === 'fix-03',
+      ),
+    ).toBe(true)
   })
 
   it('speaks Italian', async () => {
