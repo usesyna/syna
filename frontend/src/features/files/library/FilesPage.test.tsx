@@ -116,6 +116,28 @@ const batches: FileBatch[] = [
   },
 ]
 
+// An upload larger than the 24 files a batch comes with.
+const big = Array.from({ length: 25 }, (_, index) =>
+  shot(`big-${String(index + 1).padStart(2, '0')}`, {
+    batch_id: 'b-big',
+    created_at: '2026-11-26T12:00:00Z',
+    used_in: { count: 0, first: null },
+    twins: 1,
+  }),
+)
+const bigBatch: FileBatch = {
+  id: 'b-big',
+  uploader: sara,
+  started_at: '2026-11-26T12:00:00Z',
+  file_count: big.length,
+  total_bytes: big.length * 120_000,
+  used_count: 0,
+  used_summary_page: null,
+  duplicate_of: null,
+  files: big.slice(0, 24),
+  more: true,
+}
+
 const summary: FilesSummary = {
   total: { count: 18, bytes: 18 * 120_000 },
   recent_7d: { count: 18, by_agents: 9 },
@@ -134,7 +156,7 @@ const summary: FilesSummary = {
 
 const posted: { path: string; body: unknown }[] = []
 
-function stubApi({ empty = false } = {}) {
+function stubApi({ empty = false, large = false } = {}) {
   const requests: URL[] = []
   posted.length = 0
   vi.stubGlobal('fetch', async (input: Request) => {
@@ -228,8 +250,12 @@ function stubApi({ empty = false } = {}) {
     }
     if (url.pathname === `${base}/batches`) {
       const lens = url.searchParams.get('lens')
-      const shown = empty ? [] : lens === 'copies' ? batches.slice(0, 1) : batches
+      const all = large ? [bigBatch, ...batches] : batches
+      const shown = empty ? [] : lens === 'copies' ? batches.slice(0, 1) : all
       return Response.json({ batches: shown, next_cursor: null })
+    }
+    if (url.pathname === base && url.searchParams.get('batch_id') === bigBatch.id) {
+      return Response.json({ files: big, next_cursor: null })
     }
     if (url.pathname === base) {
       const q = url.searchParams.get('q') ?? ''
@@ -440,6 +466,19 @@ describe('the files ledger', () => {
     expect(within(look).getByText('1 of 9')).toBeVisible()
     fireEvent.keyDown(look, { key: 'ArrowRight' })
     expect(await screen.findByRole('dialog', { name: 'Quick Look: fix-02.zip' })).toBeVisible()
+  })
+
+  it('walks every file of a large upload once its own list has loaded', async () => {
+    stubApi({ large: true })
+    showFiles()
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    expect(await within(ledger).findByText('big-25.zip')).toBeVisible()
+
+    // The upload, then its 25 files: the last one is reached, and Quick Look walks it too.
+    for (let step = 0; step < 26; step += 1) fireEvent.keyDown(document.body, { key: 'j' })
+    fireEvent.keyDown(document.body, { key: ' ' })
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: big-25.zip' })
+    expect(within(look).getByText('25 of 34')).toBeVisible()
   })
 
   it('opens a file from its own address', async () => {

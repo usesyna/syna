@@ -1,6 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
+import type { QueryObserverResult } from '@tanstack/react-query'
 import { CornerDownRight, Download, Keyboard, Link2, RotateCcw, Trash2, Upload } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
@@ -30,8 +31,6 @@ import { paths } from '@/lib/paths'
 import { useToast, useToastHandle } from '@/lib/toast'
 import {
   batchFilesQuery,
-  cachedFile,
-  fileLibraryKeys,
   trashesWithPage,
   useFileBatches,
   useFileDetail,
@@ -69,6 +68,9 @@ import { SelectionSummary } from './SelectionSummary'
 import { useFileKeys } from './useFileKeys'
 
 const TYPING_MS = 150
+/** The files of each batch's own list, in the order of the batches; stable while none changes. */
+const listedFiles = (results: QueryObserverResult<ProjectFile[]>[]) =>
+  results.map((result) => result.data)
 /** Where the Files tab takes its phone layout: no side panel, no peek, rows as two lines. */
 const PHONE_FILES = '(max-width: 820px)'
 
@@ -132,11 +134,34 @@ function ProjectFiles({ project }: { project: Project }) {
 
   const forceOpen = Boolean(filters.lens || filters.type || filters.by || filters.origin)
   const isOpen = (batch: FileBatch) => forceOpen || open.has(batch.id)
-  // A batch with more than 24 files lists them all once its own list has loaded.
-  const filesOf = (batch: FileBatch) =>
-    (batch.more
-      ? queryClient.getQueryData<ProjectFile[]>(fileLibraryKeys.batch(project.id, batch.id, query))
-      : undefined) ?? batch.files
+  // A batch with more than 24 files lists them all once its own list has loaded: the ledger
+  // draws them and the keyboard walks them from the same lists, loaded when the batch is open.
+  const longBatches = table ? [] : loaded.filter((batch) => batch.more)
+  const longLists = useQueries({
+    queries: longBatches.map((batch) => ({
+      ...batchFilesQuery(project.id, batch.id, query),
+      enabled: isOpen(batch),
+    })),
+    combine: listedFiles,
+  })
+  const listOf = new Map(longBatches.map((batch, index) => [batch.id, longLists[index]]))
+  const filesOf = (batch: FileBatch) => listOf.get(batch.id) ?? batch.files
+  // Every file of the current results by id, built once per change of the results.
+  const batchPages = batches.data?.pages
+  const listPages = list.data?.pages
+  const known = useMemo(() => {
+    const files = new Map<string, ProjectFile>()
+    const add = (items: readonly ProjectFile[] | undefined) => {
+      for (const file of items ?? []) files.set(file.id, file)
+    }
+    if (table) {
+      for (const page of listPages ?? []) add(page.files)
+    } else {
+      for (const page of batchPages ?? []) for (const batch of page.batches) add(batch.files)
+      for (const items of longLists) add(items)
+    }
+    return files
+  }, [table, listPages, batchPages, longLists])
   // What the keyboard walks through and Quick Look pages through, in the order shown.
   const navs = table
     ? rows.map((file) => fileNav(file.id))
@@ -149,15 +174,12 @@ function ProjectFiles({ project }: { project: Project }) {
     : loaded.flatMap((batch) => (isOpen(batch) ? filesOf(batch) : []))
   const here = focus ?? (table ? (navs[0] ?? null) : null)
   const focusedId = here?.startsWith('f:') ? here.slice(2) : null
-  const focusedFile = focusedId
-    ? (shown.find((file) => file.id === focusedId) ??
-      cachedFile(queryClient, project.id, focusedId))
-    : undefined
+  const focusedFile = focusedId ? known.get(focusedId) : undefined
 
   // Quick Look is the file's own address: a copied link opens it here.
   const filesPath = paths.projectTab(workspace.slug, project.slug, 'files')
   const detail = useFileDetail(project.id, fileId, query.state)
-  const looked = fileId ? (shown.find((file) => file.id === fileId) ?? detail.data) : undefined
+  const looked = fileId ? (known.get(fileId) ?? detail.data) : undefined
   const openQuickLook = (file: ProjectFile) => {
     setFocus(fileNav(file.id))
     void navigate(
@@ -224,7 +246,7 @@ function ProjectFiles({ project }: { project: Project }) {
     loaded.find((batch) => filesOf(batch).some((file) => file.id === id))
   const order = shown.map((file) => file.id)
   const chosenFiles = [...selected]
-    .map((id) => shown.find((file) => file.id === id) ?? cachedFile(queryClient, project.id, id))
+    .map((id) => known.get(id))
     .filter((file): file is ProjectFile => Boolean(file))
   const chosenBytes = chosenFiles.reduce((sum, file) => sum + file.size_bytes, 0)
   // What the trash and Restore act on: imported files go only with their page.

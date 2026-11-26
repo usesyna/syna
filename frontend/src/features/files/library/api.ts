@@ -60,44 +60,6 @@ export const fileLibraryKeys = {
     ['files', 'library', projectId, 'detail', fileId, state] as const,
 }
 
-/**
- * A file the tab has already loaded, by its id: in a batch, a batch's own list,
- * the table or a detail. Actions on a selection read the files from here.
- */
-export function cachedFile(
-  queryClient: QueryClient,
-  projectId: string,
-  id: string,
-): ProjectFile | undefined {
-  for (const [, data] of queryClient.getQueriesData<unknown>({
-    queryKey: fileLibraryKeys.project(projectId),
-  })) {
-    const found = findFile(data, id)
-    if (found) return found
-  }
-  return undefined
-}
-
-function findFile(data: unknown, id: string): ProjectFile | undefined {
-  if (!data || typeof data !== 'object') return undefined
-  if (Array.isArray(data)) {
-    for (const item of data) {
-      const found = findFile(item, id)
-      if (found) return found
-    }
-    return undefined
-  }
-  const record = data as Record<string, unknown>
-  if (record.id === id && typeof record.attachment_id === 'string') return record as ProjectFile
-  for (const key of ['pages', 'batches', 'files']) {
-    if (Array.isArray(record[key])) {
-      const found = findFile(record[key], id)
-      if (found) return found
-    }
-  }
-  return undefined
-}
-
 /** Whether a file goes to the trash and comes back only with the page it was imported into. */
 export function trashesWithPage(file: Pick<ProjectFile, 'trash_with_page' | 'origin'>): boolean {
   return file.trash_with_page ?? file.origin === 'import'
