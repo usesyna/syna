@@ -8,7 +8,9 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
 from syna.config import get_settings
+from syna.db import engine
 from syna.errors import ApiError
 from syna.memory.models import MemoryItem
 from syna.pages import references
@@ -600,6 +602,30 @@ async def test_a_failure_after_the_first_file_moved_to_the_trash_undoes_it(
     assert len(calls) == 2
     assert len((await files(world.editor, world.general))["files"]) == 2
     assert await api.audit(world.owner, world.acme, action="attachment.trash") == []
+
+
+async def test_a_file_moved_while_the_bulk_trash_waits_is_not_changed_where_it_went(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pasted = await paste(world.editor, world.general, "a.txt", b"a", level_rank="0")
+    ops = (await api.create_project(world.owner, world.acme, "Ops"))["id"]
+    lock_membership = permissions.lock_membership
+
+    async def moved_meanwhile(*args, **kwargs) -> None:
+        async with engine.begin() as other:
+            await other.execute(
+                text("UPDATE attachments SET project_id = :ops WHERE id = :id"),
+                {"ops": ops, "id": pasted["id"]},
+            )
+        await lock_membership(*args, **kwargs)
+
+    monkeypatch.setattr(permissions, "lock_membership", moved_meanwhile)
+    refused = await world.editor.client.post(
+        f"/projects/{world.general}/files/trash", json={"ids": [pasted["id"]]}
+    )
+    assert (refused.status_code, refused.json()["code"]) == (404, "file.not_found")
+    monkeypatch.undo()
+    assert [f["id"] for f in (await files(world.editor, ops))["files"]] == [pasted["id"]]
 
 
 async def test_moving_duplicate_copies_to_the_trash_keeps_the_page_files(

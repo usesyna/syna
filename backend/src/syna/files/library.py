@@ -22,11 +22,12 @@ Used, unused and copies split the files: their counts add up to the total.
 
 import enum
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import (
     CTE,
     ColumnElement,
@@ -94,6 +95,7 @@ from syna.storage.models import (
     Attachment,
     AttachmentPurpose,
 )
+from syna.workspaces.models import Project
 
 LARGE_BYTES = 10 * 2**20
 MAX_BATCH_FILES = 24
@@ -886,19 +888,61 @@ async def _targets(
     file_ids: Sequence[uuid.UUID],
     state: FileState,
 ) -> list[Any]:
-    """The files by id, in id order; 404 ``file.not_found`` when one is out of reach."""
+    """The files by id, in id order; 404 ``file.not_found`` when one is out of reach.
+
+    Their rows (the memory item of a file in memory, else the attachment) and the caller's
+    grants stay locked until the transaction ends, and the files are looked up again under
+    the locks: a file moved, raised or trashed meanwhile is out of reach, not changed where
+    it went.
+    """
     wanted = sorted(set(file_ids))
-    f = _files(principal, project_id, state).c
-    found = {
-        row.id: row
-        for row in await session.execute(
-            select(f.id, f.item_id, f.attachment_id).where(f.id.in_(wanted))
-        )
-    }
-    missing = [str(file_id) for file_id in wanted if file_id not in found]
-    if missing:
-        raise ApiError(404, "file.not_found", "File not found", params={"ids": missing})
+
+    async def lookup() -> dict[uuid.UUID, Any]:
+        f = _files(principal, project_id, state).c
+        found = {
+            row.id: row
+            for row in await session.execute(
+                select(f.id, f.item_id, f.attachment_id).where(f.id.in_(wanted))
+            )
+        }
+        missing = [str(file_id) for file_id in wanted if file_id not in found]
+        if missing:
+            raise _not_found_ids(missing)
+        return found
+
+    found = await lookup()
+    item_ids = sorted(row.item_id for row in found.values() if row.item_id is not None)
+    attachment_ids = sorted(row.attachment_id for row in found.values() if row.item_id is None)
+    workspace_id = await session.scalar(
+        select(Project.workspace_id).where(Project.id == project_id)
+    )
+    assert workspace_id is not None
+    await permissions.lock_membership(session, principal, workspace_id)
+    for model, ids in ((MemoryItem, item_ids), (Attachment, attachment_ids)):
+        if ids:
+            await session.execute(
+                select(model.id).where(model.id.in_(ids)).order_by(model.id).with_for_update()
+            )
+    found = await lookup()
     return [found[file_id] for file_id in wanted]
+
+
+def _not_found_ids(ids: Sequence[str]) -> ApiError:
+    return ApiError(404, "file.not_found", "File not found", params={"ids": list(ids)})
+
+
+async def _each(
+    targets: Sequence[Any], change: Callable[[Any], Awaitable[None]]
+) -> list[uuid.UUID]:
+    """Change each locked target; one that turns out out of reach answers ``file.not_found``."""
+    for target in targets:
+        try:
+            await change(target)
+        except HTTPException as exc:
+            if exc.status_code not in (404, 409):
+                raise
+            raise _not_found_ids([str(target.id)]) from exc
+    return [target.id for target in targets]
 
 
 async def trash_files(
@@ -911,8 +955,8 @@ async def trash_files(
 
     A file in memory goes with its memory item, a file of a page as an attachment.
     """
-    targets = await _targets(session, principal, project_id, file_ids, FileState.LIVE)
-    for target in targets:
+
+    async def trash(target: Any) -> None:
         if target.item_id is not None:
             await memory.trash_item(session, principal, target.item_id)
         else:
@@ -920,7 +964,10 @@ async def trash_files(
                 session, principal, target.attachment_id, lock=True
             )
             await storage.trash(session, attachment, role)
-    return [target.id for target in targets]
+
+    return await _each(
+        await _targets(session, principal, project_id, file_ids, FileState.LIVE), trash
+    )
 
 
 async def restore_files(
@@ -930,8 +977,8 @@ async def restore_files(
     file_ids: Sequence[uuid.UUID],
 ) -> list[uuid.UUID]:
     """Take files out of the trash, all or none, each as when it is restored alone."""
-    targets = await _targets(session, principal, project_id, file_ids, FileState.TRASH)
-    for target in targets:
+
+    async def restore(target: Any) -> None:
         if target.item_id is not None:
             await memory.restore_item(session, principal, target.item_id)
         else:
@@ -939,7 +986,10 @@ async def restore_files(
                 session, principal, target.attachment_id, lock=True, in_trash=True
             )
             await storage.restore(session, attachment, role)
-    return [target.id for target in targets]
+
+    return await _each(
+        await _targets(session, principal, project_id, file_ids, FileState.TRASH), restore
+    )
 
 
 # --- Insert into a page -----------------------------------------------------
