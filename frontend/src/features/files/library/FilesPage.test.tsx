@@ -561,6 +561,29 @@ describe('the files ledger', () => {
     expect(requests.some((url) => url.searchParams.get('batch_id') === 'b-big')).toBe(true)
   })
 
+  it('goes from the search to the files with ↓, and keeps file keys off other controls', async () => {
+    stubApi()
+    showFiles()
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    await within(ledger).findAllByText('Copy of fix-01.zip')
+
+    // A key pressed on a button of the bar is that button's, not the files'.
+    const upload = screen.getByRole('button', { name: 'Upload' })
+    upload.focus()
+    fireEvent.keyDown(upload, { key: 'j' })
+    fireEvent.keyDown(upload, { key: 'x' })
+    expect(ledger.querySelector('[data-focused]')).toBeNull()
+    expect(screen.queryByRole('toolbar', { name: 'Actions on the chosen files' })).toBeNull()
+
+    const search = screen.getByRole('searchbox', { name: 'Search by name' })
+    search.focus()
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    expect(ledger).toHaveFocus()
+    expect(ledger.querySelector('[data-focused]')).toHaveAttribute('data-nav', 'b:b-again')
+    fireEvent.keyDown(ledger, { key: 'j' })
+    expect(ledger.querySelector('[data-focused]')).toHaveAttribute('data-file', 'fix-01-again')
+  })
+
   it('opens a file from its own address', async () => {
     stubApi()
     showFiles('/w/acme/p/orders/files/fix-05')

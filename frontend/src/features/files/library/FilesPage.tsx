@@ -2,7 +2,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query'
 import type { QueryObserverResult } from '@tanstack/react-query'
 import { CornerDownRight, Download, Keyboard, Link2, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import type { Project } from '@/api/hooks'
@@ -105,6 +105,7 @@ function ProjectFiles({ project }: { project: Project }) {
   const scroller = useShell().scrollElement
   const bytes = useBytes()
   const searchRef = useRef<HTMLInputElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   const sentinel = useRef<HTMLDivElement>(null)
   const [uploading, setUploading] = useState(false)
   const [opened, setOpened] = useState<Set<string> | null>(null)
@@ -601,21 +602,21 @@ function ProjectFiles({ project }: { project: Project }) {
       else if (filters.q) setFilters({ ...filters, q: '' })
       else return false
     },
-    'search:ArrowDown': () => {
-      searchRef.current?.blur()
-      moveFocus(0)
-      return true
-    },
-    'search:Enter': () => {
-      searchRef.current?.blur()
-      moveFocus(0)
-      return true
-    },
-    'search:Escape': () => {
-      searchRef.current?.blur()
-      return true
-    },
   })
+  /** The tree or the grid takes the keyboard, as a click on a row gives it. */
+  const focusList = () => rootRef.current?.querySelector<HTMLElement>('[data-files-list]')?.focus()
+  // From the search field: ↓ and Enter go to the files, Escape leaves it.
+  const leaveSearch = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'ArrowDown' || event.key === 'Enter') {
+      event.preventDefault()
+      focusList()
+      moveFocus(0)
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      event.currentTarget.blur()
+    }
+  }
 
   const shortcutGroups: ShortcutGroup[] = [
     {
@@ -964,6 +965,7 @@ function ProjectFiles({ project }: { project: Project }) {
 
   return (
     <div
+      ref={rootRef}
       className="relative min-w-0 pb-36"
       style={{ '--files-bar': `${barHeight}px` } as CSSProperties}
     >
@@ -978,6 +980,7 @@ function ProjectFiles({ project }: { project: Project }) {
           onChange={setFilters}
           summary={summary.data}
           searchRef={searchRef}
+          onSearchKey={leaveSearch}
           canEdit={canEdit}
           onUpload={() => setUploading(true)}
           onHeight={setBarHeight}

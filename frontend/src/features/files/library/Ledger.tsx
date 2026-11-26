@@ -67,6 +67,8 @@ export function Ledger(props: LedgerProps) {
     <div
       role="tree"
       tabIndex={0}
+      data-files-list
+      data-files-surface
       aria-label={t('library.ledger.label')}
       aria-activedescendant={props.focus ? `files-${props.focus}` : undefined}
       className="outline-none"

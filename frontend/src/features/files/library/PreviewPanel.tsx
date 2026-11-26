@@ -109,6 +109,7 @@ export function PreviewPanel({
   return (
     <aside
       aria-label={t('library.panel.label')}
+      data-files-surface
       className={cn(
         'sticky top-[calc(var(--topbar-height)+var(--files-bar,53px))] h-[calc(100dvh-var(--topbar-height)-var(--files-bar,53px)-2*var(--shell-gap))]',
         'overflow-y-auto overscroll-contain border-l border-border bg-surface px-5 pt-5 pb-30',

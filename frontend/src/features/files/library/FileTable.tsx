@@ -164,6 +164,8 @@ export function FileTable({
     <div
       role="grid"
       tabIndex={0}
+      data-files-list
+      data-files-surface
       aria-label={t('library.table.label')}
       aria-rowcount={files.length + 1}
       aria-activedescendant={focus ? `files-${focus}` : undefined}

@@ -1,6 +1,6 @@
 import { ChevronDown, Trash2, Upload, X } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
-import type { ReactNode, Ref } from 'react'
+import type { KeyboardEvent, ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import {
@@ -81,6 +81,8 @@ interface FilterBarProps {
   onChange: (next: FilesFilters) => void
   summary: FilesSummary | undefined
   searchRef: Ref<HTMLInputElement>
+  /** Keys of the search field once Escape has cleared it: ↓ and Enter go to the files. */
+  onSearchKey?: (event: KeyboardEvent<HTMLInputElement>) => void
   canEdit: boolean
   onUpload: () => void
   /** The bar's height as it wraps, for what sticks below it. */
@@ -96,6 +98,7 @@ export function FilterBar({
   onChange,
   summary,
   searchRef,
+  onSearchKey,
   canEdit,
   onUpload,
   onHeight,
@@ -146,6 +149,14 @@ export function FilterBar({
         ref={searchRef}
         value={filters.q}
         onValueChange={(q) => set({ q })}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && filters.q) {
+            event.preventDefault()
+            set({ q: '' })
+          } else {
+            onSearchKey?.(event)
+          }
+        }}
         label={t('library.bar.search')}
         placeholder={t('library.bar.search')}
         shortcut="/"
