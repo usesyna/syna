@@ -1023,6 +1023,17 @@ class NewRow(Arguments):
     )
 
 
+# The most created row ids a text lists; the data has them all.
+MAX_LISTED_IDS = 100
+
+
+def _created_ids(row_ids: list[uuid.UUID]) -> str:
+    """The ids of created rows, in order, on one line."""
+    line = "ids in order: " + ", ".join(str(row_id) for row_id in row_ids[:MAX_LISTED_IDS])
+    more = len(row_ids) - MAX_LISTED_IDS
+    return line + (f" (and {more} more, not listed)" if more > 0 else "")
+
+
 class CreateRows(Arguments):
     database_id: Id
     rows: list[NewRow] = Field(min_length=1, max_length=MAX_BATCH)
@@ -1078,12 +1089,7 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
     ]
     return Outcome(
         {"database_id": found.id, "rows": created},
-        "\n".join(
-            [
-                f"Created {len(created)} rows:",
-                *(f"- {row['title'] or '(untitled)'} id={row['id']}" for row in created),
-            ]
-        ),
+        f"Created {len(created)} rows, {_created_ids(row_ids)}",
     )
 
 
@@ -1985,7 +1991,8 @@ async def import_csv(call: Call, args: ImportCsv) -> Outcome:
             line += f" ({column['reason']})"
         lines.append(line)
     head = (
-        f"Imported {len(outcome.created)} rows."
+        f"Imported {len(outcome.created)} rows"
+        + (f", {_created_ids(outcome.created)}" if outcome.created else ".")
         if outcome.applied
         else f"Nothing written yet: {outcome.rows} rows would be imported."
     )
@@ -1995,6 +2002,7 @@ async def import_csv(call: Call, args: ImportCsv) -> Outcome:
             "applied": outcome.applied,
             "rows": outcome.rows,
             "created": len(outcome.created),
+            "row_ids": outcome.created,
             "columns": columns,
         },
         "\n".join([head, "Columns:", *lines]),

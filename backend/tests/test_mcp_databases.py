@@ -13,6 +13,7 @@ from syna.databases import calculations, compute, rows
 from syna.databases.models import DatabaseView
 from syna.db import SessionLocal
 from syna.mcp import content, tools
+from syna.mcp import databases as mcp_databases
 from syna.mcp.invoke import invoke
 from syna.mcp.server import rate_limit
 from syna.pages.models import Page
@@ -1286,6 +1287,35 @@ async def test_import_csv_reports_then_creates_rows(api: Api, world: World, task
     [event] = await mcp_writes(api, world, "import_csv")
     assert (event["target_type"], event["target_id"]) == ("database", database_id)
     assert event["metadata"]["rows"] == 2
+
+
+async def test_a_text_client_gets_the_ids_of_the_rows_it_creates_in_order(
+    api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mcp_databases, "MAX_LISTED_IDS", 2)
+    database_id = tasks["database"]["id"]
+    async with connect(await token(api, world.editor), structured=False) as client:
+        added = await ok(
+            client,
+            "create_rows",
+            database_id=database_id,
+            rows=[{"title": "One"}, {"title": "Two"}],
+        )
+        imported = await ok(
+            client,
+            "import_csv",
+            database_id=database_id,
+            csv="Name\nThree\nFour\nFive\n",
+            dry_run=False,
+        )
+        listed = await ok(client, "query_database", database_id=database_id, limit=100)
+
+    ids = dict(re.findall(r"- (\w+) \[.*?\] id=(\S+)", listed.text))
+    assert added.text.endswith(f"Created 2 rows, ids in order: {ids['One']}, {ids['Two']}")
+    assert (
+        f"Imported 3 rows, ids in order: {ids['Three']}, {ids['Four']} (and 1 more, not listed)"
+        in imported.text
+    )
 
 
 async def test_database_tools_stay_within_the_token(
