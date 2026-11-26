@@ -2331,7 +2331,16 @@ async def list_page_templates(call: Call, args: ListPageTemplates) -> Outcome:
     call.authorization.guard(check)
     return Outcome(
         {"templates": [item.model_dump(mode="json", exclude={"preview"}) for item in templates]},
-        "\n".join(f"{item.name}: {item.id}" for item in templates),
+        _lines(
+            "Page templates:",
+            [
+                f"- {item.name} [{item.scope}] id={item.id}"
+                + (f" project_id={item.project_id}" if item.project_id else "")
+                + (f": {_one_line(item.description)}" if item.description else "")
+                for item in templates
+            ],
+            "No page template you can use.",
+        ),
     )
 
 
@@ -2373,7 +2382,7 @@ async def create_page_from_template(call: Call, args: CreatePageFromTemplate) ->
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     return Outcome(
         {"page": {**_page_summary(page, names), "version": revision.page_version}},
-        f"Created the page: {_page_line(page, names)}",
+        f"Created the page: {_page_line(page, names)} (version {revision.page_version})",
     )
 
 

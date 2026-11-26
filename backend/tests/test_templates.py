@@ -1,6 +1,7 @@
 """Page templates and database presets through REST and MCP."""
 
 import asyncio
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -616,6 +617,27 @@ async def test_mcp_creates_pages_and_databases_from_catalog(api: Api, world: Wor
             parent_id=page.data["page"]["id"],
         )
         assert any(view["layout"] == "calendar" for view in database.data["views"])
+
+
+async def test_a_text_client_creates_a_page_from_a_template_and_writes_it_back(
+    api: Api, world: World
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"], structured=False) as client:
+        catalog = await ok(client, "list_page_templates", workspace_id=world.acme)
+        assert re.search(r"^- .+ \[built_in\] id=decision", catalog.text, re.M), catalog.text
+        page = await ok(
+            client, "create_page_from_template", project_id=world.general, template_id="decision"
+        )
+        created = re.search(r"syna://page/(\S+) \(version (\d+)\)", page.text)
+        assert created is not None, page.text
+        await ok(
+            client,
+            "update_page",
+            id=created[1],
+            markdown="Decided.",
+            base_version=int(created[2]),
+        )
 
 
 async def test_existing_preset_rules_survive_migration(world: World, db: AsyncSession):
