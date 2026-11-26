@@ -100,14 +100,28 @@ async def test_a_client_batch_id_groups_requests_of_its_uploader_only(
     await db.execute(text("UPDATE attachments SET created_at = now() - interval '1 hour'"))
     await db.commit()
     two = await upload(world.editor.client, world.general, ("b.txt", b"b"), upload_batch_id=chosen)
-    for created in (one, two):
-        assert str(await batch_of(db, created[0]["attachment_id"])) == chosen
+    batch = await batch_of(db, one[0]["attachment_id"])
+    assert batch is not None
+    assert str(batch) != chosen
+    assert await batch_of(db, two[0]["attachment_id"]) == batch
+    # Not joined by the next upload without the key, even within 90 seconds.
+    [later] = await upload(world.editor.client, world.general, ("c.txt", b"c"))
+    assert await batch_of(db, later["attachment_id"]) != batch
 
+    # The same key is another batch for another uploader or project, and is never refused:
+    # whether it was used in a project out of reach shows nowhere.
     ops = (await api.create_project(world.owner, world.acme, "Ops"))["id"]
-    for client, project in ((world.admin.client, world.general), (world.editor.client, ops)):
-        refused = await upload(client, project, ("c.txt", b"c"), expect=422, upload_batch_id=chosen)
-        assert refused["code"] == "file.batch_invalid"
-    assert await db.scalar(select(text("count(*)")).select_from(Attachment)) == 2
+    agent, _ = await api.token(world.editor)
+    others = set()
+    for client, project in (
+        (world.admin.client, world.general),
+        (world.editor.client, ops),
+        (agent, world.general),
+    ):
+        [created] = await upload(client, project, ("d.txt", b"d"), upload_batch_id=chosen)
+        others.add(await batch_of(db, created["attachment_id"]))
+    assert len(others) == 3
+    assert batch not in others
 
 
 # --- Usage in pages ---------------------------------------------------------

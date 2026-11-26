@@ -26,6 +26,12 @@ def upgrade() -> None:
     op.add_column("attachments", sa.Column("created_by_token_id", sa.Uuid(), nullable=True))
     op.add_column("attachments", sa.Column("client_name", sa.String(length=120), nullable=True))
     op.add_column("attachments", sa.Column("upload_batch_id", sa.Uuid(), nullable=True))
+    op.add_column(
+        "attachments",
+        sa.Column(
+            "upload_batch_chosen", sa.Boolean(), server_default=sa.text("false"), nullable=False
+        ),
+    )
     op.execute("""
         UPDATE attachments a
         SET created_by_token_id = mi.created_by_token_id, client_name = mi.client_name
@@ -58,21 +64,10 @@ def upgrade() -> None:
         UPDATE attachments a SET upload_batch_id = batches.batch_id
         FROM batches WHERE batches.id = a.id
     """)
-    op.create_index(
-        op.f("ix_attachments_upload_batch_id"),
-        "attachments",
-        ["upload_batch_id"],
-        unique=False,
-        postgresql_where=sa.text("upload_batch_id IS NOT NULL"),
-    )
 
 
 def downgrade() -> None:
-    op.drop_index(
-        op.f("ix_attachments_upload_batch_id"),
-        table_name="attachments",
-        postgresql_where=sa.text("upload_batch_id IS NOT NULL"),
-    )
+    op.drop_column("attachments", "upload_batch_chosen")
     op.drop_column("attachments", "upload_batch_id")
     op.drop_column("attachments", "client_name")
     op.drop_column("attachments", "created_by_token_id")

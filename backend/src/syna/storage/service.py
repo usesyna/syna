@@ -10,7 +10,7 @@ from typing import Protocol
 
 from fastapi import status
 from pydantic import BaseModel
-from sqlalchemy import and_, delete, func, not_, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -30,6 +30,8 @@ from syna.workspaces.models import Project
 TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 # A file uploaded within this time of the uploader's previous one joins its batch.
 BATCH_WINDOW = timedelta(seconds=90)
+# Names the batches clients choose, per project and uploader.
+_BATCH_KEYS = uuid.UUID("5d6f1f4e-8a43-4b8e-9c2e-1f0a7b3c6d21")
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
 _CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
@@ -95,6 +97,7 @@ async def _store(
     token_id: uuid.UUID | None = None,
     client_name: str | None = None,
     upload_batch_id: uuid.UUID | None = None,
+    upload_batch_chosen: bool = False,
     limit_bytes: int | None = None,
 ) -> Attachment:
     """Stream an upload into the blob store, within the size limit, and add its row."""
@@ -127,16 +130,16 @@ async def _store(
         created_by_token_id=token_id,
         client_name=client_name,
         upload_batch_id=upload_batch_id,
+        upload_batch_chosen=upload_batch_chosen,
     )
     session.add(attachment)
     await session.flush()
     return attachment
 
 
-def _same_uploader(user_id: uuid.UUID, token_id: uuid.UUID | None):
-    if token_id is not None:
-        return Attachment.created_by_token_id == token_id
-    return and_(Attachment.created_by_id == user_id, Attachment.created_by_token_id.is_(None))
+def _uploader_key(user_id: uuid.UUID, token_id: uuid.UUID | None) -> str:
+    """Who uploads: the access token, else the person (as the files of a project show it)."""
+    return f"t:{token_id}" if token_id is not None else f"u:{user_id}"
 
 
 async def _upload_batch(
@@ -146,43 +149,35 @@ async def _upload_batch(
     user_id: uuid.UUID,
     token_id: uuid.UUID | None,
     requested: uuid.UUID | None,
-) -> uuid.UUID:
-    """The batch of a new file of a project.
+) -> tuple[uuid.UUID, bool]:
+    """The batch of a new file of a project, and whether the uploader chose it.
 
-    The one the client chose, when no other project or uploader (a person, or an access
-    token) has used it; otherwise the uploader's batch whose newest file is under
-    :data:`BATCH_WINDOW` old, or a new one.
+    A key the client chose names a batch of its own for each project and uploader (a
+    person, or an access token): the same key elsewhere is another batch. Without one,
+    the uploader's batch whose newest file is under :data:`BATCH_WINDOW` old, or a new one.
     """
-    uploader = _same_uploader(user_id, token_id)
+    uploader = _uploader_key(user_id, token_id)
     if requested is not None:
-        taken = await session.scalar(
-            select(Attachment.id)
-            .where(
-                Attachment.upload_batch_id == requested,
-                not_(and_(Attachment.project_id == project_id, uploader)),
-            )
-            .limit(1)
-        )
-        if taken is not None:
-            raise ApiError(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "file.batch_invalid",
-                "This upload batch belongs to other uploads",
-            )
-        return requested
+        return uuid.uuid5(_BATCH_KEYS, f"{project_id}/{uploader}/{requested}"), True
+    same_uploader = (
+        Attachment.created_by_token_id == token_id
+        if token_id is not None
+        else and_(Attachment.created_by_id == user_id, Attachment.created_by_token_id.is_(None))
+    )
     recent = await session.scalar(
         select(Attachment.upload_batch_id)
         .where(
             Attachment.project_id == project_id,
             Attachment.purpose.in_(LISTED_PURPOSES),
             Attachment.upload_batch_id.is_not(None),
-            Attachment.created_at > func.now() - BATCH_WINDOW,
-            uploader,
+            ~Attachment.upload_batch_chosen,
+            Attachment.created_at >= func.now() - BATCH_WINDOW,
+            same_uploader,
         )
         .order_by(Attachment.created_at.desc(), Attachment.id.desc())
         .limit(1)
     )
-    return recent or uuid.uuid4()
+    return recent or uuid.uuid4(), False
 
 
 async def create_attachment(
@@ -203,15 +198,16 @@ async def create_attachment(
 
     ``purpose`` says what the file is for: the files of a project list only some.
     ``token_id`` and ``client_name`` record an upload made with an access token or by an
-    agent. A listed file joins an upload batch: ``upload_batch_id`` when the client chose
-    one (422 ``file.batch_invalid`` when other uploads use it), else the uploader's recent one.
+    agent. A listed file joins an upload batch: the one ``upload_batch_id`` names for this
+    project and uploader when the client chose one, else the uploader's recent one.
     """
     project = await session.get_one(Project, access.project_id)
     level = project.default_level_rank if level_rank is None else level_rank
     permissions.ensure_can_assign_level(access, level)
     await workspaces.ensure_level_exists(session, access.workspace_id, level)
+    chosen = False
     if purpose in LISTED_PURPOSES:
-        upload_batch_id = await _upload_batch(
+        upload_batch_id, chosen = await _upload_batch(
             session,
             project_id=access.project_id,
             user_id=access.user_id,
@@ -233,6 +229,7 @@ async def create_attachment(
         token_id=token_id,
         client_name=client_name,
         upload_batch_id=upload_batch_id,
+        upload_batch_chosen=chosen,
         limit_bytes=limit_bytes,
     )
     await events.emit(
