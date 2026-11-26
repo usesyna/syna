@@ -316,6 +316,10 @@ async def get_whiteboard(call: Call, args: GetWhiteboard) -> Outcome:
         lines.append(f"(More elements: call again with offset={next_offset}.)")
     if text:
         lines += ["", "Text, top to bottom:", data["text"]]
+        if data["text_truncated"]:
+            lines.append(
+                f"(Text cut at {READ_TEXT_MAX_CHARS} characters: the elements hold it all.)"
+            )
     return Outcome(data, "\n".join(lines))
 
 
