@@ -296,6 +296,7 @@ async def test_the_inbox_lists_the_facts_that_wait_with_their_sources(
     ]
     assert entry["sources"][0]["excerpt"] == "Body of Pumps need seals"
     assert "Pumps need seals" in listed.text
+    assert f"syna://memory/{source.id}\n    Body of Pumps need seals" in listed.text
     assert one_project.data["items"] == items
     assert in_workspace.data["items"] == items
     assert elsewhere.data["items"] == []

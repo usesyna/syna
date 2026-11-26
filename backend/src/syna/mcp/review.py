@@ -10,6 +10,8 @@ rejected by a person is overturned. An approval through MCP never verifies: ``ve
 stays false, since only a person at a browser confirms a fact.
 """
 
+from typing import Any
+
 from pydantic import Field
 
 from syna import permissions
@@ -35,6 +37,18 @@ from syna.memory.router import _page, _review_inbox
 from syna.memory.service import ReviewDecision
 
 # --- Reading ---------------------------------------------------------------------
+
+
+def _source_line(entry: Any, names: Names) -> str:
+    """A source of a fact: what it says and whether it changed since, or why it is not shown."""
+    reference = entry.reference
+    if reference.state is not ReferenceState.AVAILABLE or reference.item is None:
+        return f"\n  source: {reference.state}"
+    changed = " (changed since)" if entry.changed else ""
+    quote = " ".join(excerpt(reference.item.body).split())
+    return f"\n  source: {_item_line(reference.item, names)}{changed}" + (
+        f"\n    {quote}" if quote else ""
+    )
 
 
 class ListReviewItems(Arguments):
@@ -106,11 +120,7 @@ async def list_review_items(call: Call, args: ListReviewItems) -> Outcome:
         )
         lines.append(
             f"- {_item_line(fact, names)}\n  Review revision: {fact.review_revision}\n  {fact.body}"
-            + "".join(
-                f"\n  source: {_item_line(entry.reference.item, names)}"
-                for entry in evidence[fact.id]
-                if entry.reference.state is ReferenceState.AVAILABLE and entry.reference.item
-            )
+            + "".join(_source_line(entry, names) for entry in evidence[fact.id])
         )
     if next_cursor:
         lines.append(f"More: call list_review_items again with cursor={next_cursor}")
