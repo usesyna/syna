@@ -62,6 +62,17 @@ async def suppliers(db: AsyncSession, world: World) -> dict:
     return {"database": database, "row_id": str(row_id), "gold": gold}
 
 
+async def test_a_text_client_reads_the_ids_of_the_rows_a_row_relates_to(
+    api: Api, world: World, suppliers: dict
+) -> None:
+    async with connect(await token(api, world.owner), structured=False) as client:
+        row = await ok(client, "get_row", row_id=suppliers["row_id"])
+        listed = await ok(client, "query_database", database_id=suppliers["database"]["id"])
+    # The id is what update_row takes to keep or change a relation.
+    assert f"Gold bars ({suppliers['gold']['id']})" in row.text
+    assert f"Gold bars ({suppliers['gold']['id']})" in listed.text
+
+
 async def test_a_row_reads_as_its_values_above_its_body(
     api: Api, world: World, suppliers: dict
 ) -> None:

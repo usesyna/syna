@@ -229,7 +229,9 @@ def _text(value: Any) -> str:
             return _text(value["name"] or value.get("id"))
         for key in ("title", "file_name", "value"):
             if key in value:
-                return _text(value[key])
+                # A related row, a sub-page or a file: its id is what a write or a read takes.
+                shown = _text(value[key])
+                return f"{shown} ({value['id']})" if key != "value" and "id" in value else shown
         return ""
     return " ".join(str(value).split())
 
