@@ -307,7 +307,13 @@ async def test_get_database_reads_its_properties_and_views(
     assert [view["layout"] for view in found.data["views"]] == ["table"]
     assert found.data["database"]["can_edit"] is False
     assert found.data["database"]["untrusted"] is True
-    assert f"- Status (select: Todo, Done) id={tasks['status']['id']}" in found.text
+    # Options with their ids: update_property keeps an option by its id.
+    [status] = [line for line in found.text.splitlines() if line.startswith("- Status (")]
+    assert status.startswith(f"- Status (select) id={tasks['status']['id']} config=")
+    options = json.loads(status.split(" config=", 1)[1])["options"]
+    assert [(option["id"], option["name"]) for option in options] == [
+        (option["id"], option["name"]) for option in tasks["status"]["config"]["options"]
+    ]
     assert "Write spec" not in found.dump()
     assert missing.error["code"] == "database.not_found"
     same_refusal(hidden, missing)
@@ -1027,7 +1033,7 @@ async def test_update_property_maps_values_through_preview_apply_and_undo(
         assert undo is not None, applied.text
         restored = await ok(client, "update_property", **target, undo_id=undo[1])
     assert "Restored the property:" in restored.text
-    assert "(select:" in restored.text
+    assert "(select) id=" in restored.text
     assert (await get_row(world.editor, row))["values"][prop["id"]] == option_id(prop, "Pair")
 
 

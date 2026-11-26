@@ -335,16 +335,9 @@ def _property(prop: Property) -> Json:
 
 
 def _property_line(prop: Property) -> str:
-    detail = ""
-    if prop.type in OPTION_TYPES:
-        detail = ": " + ", ".join(option["name"] for option in prop.options)
-    elif prop.type is T.FORMULA:
-        detail = f": {prop.config.get('expression', '')}"
-    elif prop.type is T.RELATION:
-        detail = f" to database {prop.config.get('database_id')}"
-    elif prop.type is T.ROLLUP:
-        detail = f": {prop.config.get('function')}"
-    return f"- {prop.name} ({prop.type}{detail}) id={prop.id}"
+    """A property with its whole configuration: update_property keeps an option by its id."""
+    config = f" config={to_json(prop.config).decode()}" if prop.config else ""
+    return f"- {prop.name} ({prop.type}) id={prop.id}{config}"
 
 
 async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> Json:
