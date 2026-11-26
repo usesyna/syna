@@ -78,6 +78,25 @@ async def test_invoke_for_an_agent_answers_as_the_server_does(api: Api, world: W
                 )
 
 
+async def test_an_unknown_argument_is_answered_with_the_allowed_ones(
+    api: Api, world: World
+) -> None:
+    _, principal = await _token(api, world.editor)
+    wrong = await invoke(principal, tools.MCP, "search", {"query": "pump", "text": "pump"})
+    assert wrong.error is not None
+    assert wrong.error.code == "request.invalid"
+    assert wrong.error.message.endswith(
+        "allowed: query, workspace_id, project_id, kinds, since, until, limit, cursor)"
+    )
+    none = await invoke(principal, tools.MCP, "list_workspaces", {"surprise": True})
+    assert none.error is not None
+    assert none.error.message.endswith("allowed: none)")
+    # Another kind of mistake does not list them.
+    missing = await invoke(principal, tools.MCP, "search", {})
+    assert missing.error is not None
+    assert "allowed" not in missing.error.message
+
+
 async def test_invoke_returns_the_content_rows_the_call_loaded(api: Api, world: World) -> None:
     token, principal = await _token(api, world.editor)
     async with connect(token) as client:

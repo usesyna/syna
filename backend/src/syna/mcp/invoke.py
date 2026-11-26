@@ -108,12 +108,15 @@ def _from_http_error(exc: HTTPException, spec: tools.ToolSpec) -> tools.ToolErro
     return _tool_error(code, str(exc.detail), getattr(exc, "params", None))
 
 
-def _invalid_arguments(exc: ValidationError) -> tools.ToolError:
+def _invalid_arguments(exc: ValidationError, spec: tools.ToolSpec) -> tools.ToolError:
     errors = [
         {"loc": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
         for error in exc.errors()
     ]
     summary = "; ".join(f"{error['loc'] or 'arguments'}: {error['message']}" for error in errors)
+    if any(error["type"] == "extra_forbidden" for error in exc.errors()):
+        allowed = ", ".join(spec.input_schema().get("properties", {})) or "none"
+        summary += f"; allowed: {allowed}"
     return _tool_error(
         "request.invalid", f"The arguments are not valid ({summary})", {"errors": errors}
     )
@@ -171,7 +174,7 @@ async def invoke(
     try:
         args = spec.arguments.model_validate(arguments or {})
     except ValidationError as exc:
-        return Invocation(None, _invalid_arguments(exc))
+        return Invocation(None, _invalid_arguments(exc, spec))
     if isinstance(actor, tools.AssistantActor):
         client_name = tools.ASSISTANT_CLIENT_NAME
     outcome: tools.Outcome | None = None
