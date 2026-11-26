@@ -268,6 +268,8 @@ class ReferenceTarget(enum.StrEnum):
     PAGE = "page"
     # A whiteboard embedded in the page as a block (see ``syna.pages.document``).
     WHITEBOARD = "whiteboard"
+    # An attachment the page shows in a media block (see "Attachments" there).
+    ATTACHMENT = "attachment"
 
 
 class PageReference(Base):

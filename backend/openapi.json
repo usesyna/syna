@@ -26821,7 +26821,8 @@
         "enum": [
           "memory_item",
           "page",
-          "whiteboard"
+          "whiteboard",
+          "attachment"
         ],
         "title": "ReferenceTarget",
         "type": "string"

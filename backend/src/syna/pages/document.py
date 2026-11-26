@@ -81,7 +81,9 @@ Attachments
 A media block (``image``, ``file``, ``video``, ``audio``) that shows an
 attachment of ``syna.storage`` has the attachment's download path in its
 ``url`` attribute: ``/api/v1/attachments/<attachment id>/content``, relative or
-prefixed with the public base URL.
+prefixed with the public base URL. The server finds them in any attribute string
+(:func:`attachment_ids`) and keeps them in ``page_references`` as targets of kind
+``attachment``: what tells which pages use a file.
 
 Living blocks
 -------------

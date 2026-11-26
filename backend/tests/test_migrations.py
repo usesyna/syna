@@ -723,3 +723,36 @@ async def test_upload_batch_backfill_chains_uploads_within_ninety_seconds(
     assert stored[ids["b"]] == (ids["b"], None)
     assert stored[ids["d"]] == (ids["b"], None)
     assert stored[ids["c"]] == (ids["c"], created["id"])
+
+
+ATTACHMENT_REFERENCES = "e65ee18b7d27"
+
+
+async def test_attachment_references_backfill_from_the_stored_content(
+    world: World, db: AsyncSession
+) -> None:
+    from .test_whiteboards_embedding import page as create_page
+    from .test_whiteboards_embedding import store
+
+    shown = str(uuid.uuid4())
+    host = await create_page(world.editor, world.general, "Host")
+    await store(
+        host["id"],
+        {
+            "type": "blockContainer",
+            "attrs": {"id": str(uuid.uuid4())},
+            "content": [
+                {"type": "image", "attrs": {"url": f"/api/v1/attachments/{shown}/content"}}
+            ],
+        },
+    )
+    query = text(
+        "SELECT target_id::text FROM page_references "
+        "WHERE page_id = :page AND target_type = 'attachment'"
+    )
+
+    await run_migration(ATTACHMENT_REFERENCES, downgrade=True)
+    assert (await db.scalars(query, {"page": host["id"]})).all() == []
+    await db.rollback()
+    await run_migration(ATTACHMENT_REFERENCES)
+    assert (await db.scalars(query, {"page": host["id"]})).all() == [shown]

@@ -19,6 +19,7 @@ from sqlalchemy.orm import undefer
 from syna import derived, permissions
 from syna.audiences.models import AudienceMember
 from syna.errors import ApiError
+from syna.files.models import MemoryFile
 from syna.memory import access
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
@@ -34,6 +35,8 @@ from syna.pages.schemas import (
 )
 from syna.pages.service import PageAccess, find_page, visible_pages
 from syna.permissions import Principal
+from syna.storage import service as storage
+from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Role
 
@@ -67,6 +70,10 @@ async def replace(
     wanted += [
         (ReferenceTarget.WHITEBOARD, board_id)
         for board_id in sorted(document.embedded_whiteboards(snapshot))
+    ]
+    wanted += [
+        (ReferenceTarget.ATTACHMENT, attachment_id)
+        for attachment_id in sorted(document.attachment_ids(snapshot))
     ]
     wanted = wanted[:MAX_REFERENCES]
     kept = set(wanted)
@@ -395,20 +402,35 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
 
 
 async def backlinks_of(
-    session: AsyncSession, principal: Principal, target: MemoryItem | Page | Whiteboard
+    session: AsyncSession,
+    principal: Principal,
+    target: MemoryItem | Page | Whiteboard | Attachment,
 ) -> list[Page]:
-    """The pages that cite a memory item, link to a page or embed a whiteboard, among the
-    ones the caller can open.
+    """The pages that cite a memory item, link to a page, embed a whiteboard or show an
+    attachment, among the ones the caller can open.
 
     Nothing is returned for a target the caller cannot read or that is in the
     trash, and pages the caller cannot open are left out without a trace: there
     is no count of them. The mirror of a page (or of a whiteboard) and the page
-    itself are one target: citing one is linking the other.
+    itself are one target: citing one is linking the other. So are a file in
+    memory and its attachment: citing the item is showing the file.
     """
     item_ids: list[uuid.UUID] = []
     page_ids: list[uuid.UUID] = []
     board_ids: list[uuid.UUID] = []
-    if isinstance(target, Whiteboard):
+    attachment_ids: list[uuid.UUID] = []
+    if isinstance(target, Attachment):
+        try:
+            await storage.get_visible(session, principal, target.id)
+        except ApiError:
+            return []
+        attachment_ids.append(target.id)
+        item_ids.extend(
+            await session.scalars(
+                select(MemoryFile.item_id).where(MemoryFile.attachment_id == target.id)
+            )
+        )
+    elif isinstance(target, Whiteboard):
         readable = await readable_whiteboards(session, principal, [target.id])
         if target.id not in readable or readable[target.id].trashed_at is not None:
             return []
@@ -425,6 +447,13 @@ async def backlinks_of(
         if reference.state is not ReferenceState.AVAILABLE:
             return []
         item_ids.append(target.id)
+        attachment_ids.extend(
+            await session.scalars(
+                select(MemoryFile.attachment_id).where(
+                    MemoryFile.item_id == target.id, MemoryFile.attachment_id.is_not(None)
+                )
+            )
+        )
         source = mirrored(target)
         if source.page_id is not None:
             page_ids.append(source.page_id)
@@ -456,6 +485,10 @@ async def backlinks_of(
             and_(
                 PageReference.target_type == ReferenceTarget.WHITEBOARD,
                 PageReference.target_id.in_(board_ids),
+            ),
+            and_(
+                PageReference.target_type == ReferenceTarget.ATTACHMENT,
+                PageReference.target_id.in_(attachment_ids),
             ),
         ),
     )
