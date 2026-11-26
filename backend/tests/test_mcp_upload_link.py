@@ -20,9 +20,7 @@ async def test_upload_link_adds_the_file_once(
     page = await create(world.editor, world.general, "Photos")
     _, created = await api.token(world.editor)
     async with connect(created["token"]) as client:
-        link = await ok(
-            client, "create_upload_link", page_id=page["id"], filename="photo.png"
-        )
+        link = await ok(client, "create_upload_link", page_id=page["id"], filename="photo.png")
     path = _path(link.data["upload_url"])
     body = b"\x89PNG\r\n\x1a\n" + b"0" * 2048
 
