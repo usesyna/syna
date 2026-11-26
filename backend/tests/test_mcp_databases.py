@@ -1523,24 +1523,37 @@ async def test_a_saved_filter_hides_the_rows_the_reader_cannot_read(api: Api, wo
     async with connect(await token(api, world.editor), structured=False) as client:
         shown = await ok(client, "get_database", id=tasks["id"])
         sent_back = json.loads(re.search(r'"filter":(\{.*?\]\})', shown.text)[1])
+        schema_version = int(re.search(r"schema_version=(\d+)", shown.text)[1])
+        # Left out, the hidden condition is refused rather than lost.
         refused = await call(
             client,
             "update_view",
             database_id=tasks["id"],
             view_id=view["id"],
             filter_revision=view["filter_revision"],
-            schema_version=int(re.search(r"schema_version=(\d+)", shown.text)[1]),
-            config={"filter": sent_back},
+            schema_version=schema_version,
+            config={"filter": {"or": sent_back["or"][1:]}},
+        )
+        # Sent back, moved after the others, it is kept as it was saved.
+        kept = await call(
+            client,
+            "update_view",
+            database_id=tasks["id"],
+            view_id=view["id"],
+            filter_revision=view["filter_revision"],
+            schema_version=schema_version,
+            config={"filter": {"or": [*sent_back["or"][1:], sent_back["or"][0]]}},
         )
 
     assert related["secret"]["id"] not in shown.text
     assert '"value":"(hidden row)"' in shown.text
     assert related["internal"]["id"] in shown.text
-    # Sent back, the hidden condition is refused rather than lost.
-    assert refused.error["message"] == "Expected the id of a row"
+    assert refused.error["code"] == "database_view.hidden_filter_conditions"
+    assert not kept.is_error, kept.text
+    assert related["secret"]["id"] not in kept.text
     saved = await world.owner.client.get(f"/databases/{tasks['id']}/views")
     [config] = [v["config"] for v in saved.json() if v["id"] == view["id"]]
-    assert related["secret"]["id"] in json.dumps(config["filter"])
+    assert config["filter"]["or"][2]["value"] == related["secret"]["id"]
 
 
 async def test_the_web_views_hide_the_rows_the_reader_cannot_read(world: World) -> None:

@@ -325,6 +325,46 @@ async def visible_filter(computer: Computer, schema: Schema, node: Any) -> Any:
     return redact(node) if hidden else node
 
 
+async def keep_hidden_conditions(
+    computer: Computer, schema: Schema, saved: Any, edited: Any
+) -> Any:
+    """``edited``, a filter replacing ``saved``, with each condition the reader was shown as
+    :data:`HIDDEN_ROW` put back as saved. Every condition naming a row the reader cannot
+    read must come back so (they may move it, not drop or change it): a filter that leaves
+    one out is refused, so a hidden condition is never lost."""
+    hidden = await _hidden_conditions(computer, schema, saved) if saved else []
+    if not hidden:
+        return edited
+    waiting: dict[tuple[Any, Any, bool], list[dict[str, Any]]] = {}
+    for leaf in hidden:
+        key = (leaf.get("property"), leaf.get("operator"), leaf.get("needs_repair") is True)
+        waiting.setdefault(key, []).append(leaf)
+
+    def restore(current: Any) -> Any:
+        if not isinstance(current, Mapping):
+            return current
+        for join in ("and", "or"):
+            if join in current and isinstance(current[join], list):
+                return {**current, join: [restore(child) for child in current[join]]}
+        key = (
+            current.get("property"),
+            current.get("operator"),
+            current.get("needs_repair") is True,
+        )
+        if current.get("value") == HIDDEN_ROW and waiting.get(key):
+            return dict(waiting[key].pop(0))
+        return current
+
+    restored = restore(edited)
+    if any(waiting.values()):
+        raise ApiError(
+            422,
+            "database_view.hidden_filter_conditions",
+            "The filter has conditions on rows you cannot read: keep them to save it.",
+        )
+    return restored
+
+
 MAX_GROUP_KEYS = 500
 
 
@@ -714,6 +754,15 @@ async def update_view(
                 "The saved filter or schema has changed. Reload the view and try again.",
             )
         view.filter_revision += 1
+        patch = {
+            **patch,
+            "filter": await keep_hidden_conditions(
+                Computer(session, Reader(found.principal)),
+                Schema(database.properties),
+                view.active_config.get("filter"),
+                patch["filter"],
+            ),
+        }
     if changes.get("name") is not None:
         view.name = _name(changes["name"])
     if changes.get("layout") is not None:
