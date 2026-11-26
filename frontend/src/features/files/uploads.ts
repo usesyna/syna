@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { isAbort, postForm } from '@/api/upload'
 import { memoryKeys } from '@/features/memories/api'
 import { fileKeys } from './api'
+import { fileLibraryKeys } from './library/api'
 import type { MemoryFile } from './extraction'
 import { kindOfName } from './limits'
 import type { FileKind } from './limits'
@@ -28,6 +29,11 @@ export interface UploadTarget {
 export interface UploadEntry {
   id: string
   batchId: string
+  /**
+   * Sent with every file of the batch, so that the server groups what was chosen
+   * together into one upload of the Files tab, however many requests it takes.
+   */
+  uploadBatchId: string
   file: File
   kind: FileKind
   target: UploadTarget
@@ -93,9 +99,11 @@ export class UploadManager {
   /** Queues files for a project. Returns the id of the batch they belong to. */
   add(target: UploadTarget, files: readonly File[]): string {
     const batchId = nextId()
+    const uploadBatchId = crypto.randomUUID()
     const added = files.map<UploadEntry>((file) => ({
       id: nextId(),
       batchId,
+      uploadBatchId,
       file,
       kind: kindOfName(file.name),
       target,
@@ -167,6 +175,7 @@ export class UploadManager {
     const body = new FormData()
     body.append('files', entry.file, entry.file.name)
     if (entry.target.levelRank !== null) body.append('level_rank', String(entry.target.levelRank))
+    body.append('upload_batch_id', entry.uploadBatchId)
 
     try {
       const stored = await this.send<MemoryFile[]>(
@@ -187,8 +196,9 @@ export class UploadManager {
         this.queryClient.setQueryData(fileKeys.file(file.item.id), file)
       }
       this.update(entry.id, { phase: 'stored', progress: 1, itemId: file?.item.id })
-      // The file is in the memory list at once, before its text is read.
+      // The file is in the memory list and the Files tab at once, before its text is read.
       void this.queryClient.invalidateQueries({ queryKey: memoryKeys.all })
+      void this.queryClient.invalidateQueries({ queryKey: fileLibraryKeys.all })
     } catch (error) {
       this.update(entry.id, isAbort(error) ? { phase: 'cancelled' } : { phase: 'failed', error })
     } finally {

@@ -47,6 +47,23 @@ const phases = (manager: UploadManager) => manager.getSnapshot().map((entry) => 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('UploadManager', () => {
+  it('sends one upload batch id with every file chosen together, and a new one per batch', async () => {
+    const { manager, sent } = setup()
+    manager.add(target, files('a', 'b'))
+    manager.add(target, files('c'))
+    const ids = sent.map((request) => request.body.get('upload_batch_id'))
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(ids[1]).toBe(ids[0])
+    expect(ids[2]).not.toBe(ids[0])
+
+    // A file sent again keeps the batch it was chosen with.
+    sent[1]!.reject(new Error('offline'))
+    await flush()
+    const failed = manager.getSnapshot()[1]!
+    manager.retry(failed.id)
+    expect(sent.at(-1)!.body.get('upload_batch_id')).toBe(ids[0])
+  })
+
   it('sends one request per file, three at a time, with the level', async () => {
     const { manager, sent, send } = setup()
     manager.add(target, files('a', 'b', 'c', 'd'))
