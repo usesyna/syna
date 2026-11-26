@@ -358,6 +358,23 @@ async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> Json:
     }
 
 
+def _depend_on_related(call: Call, computer: Computer, workspace_id: uuid.UUID) -> None:
+    """The related rows views name by id (group keys, filter operands): what the answer is
+    held at, and still readable when it leaves, or ``server.busy``."""
+    used = Used()
+    used.take(computer)
+    depend_on(call, used, workspace_id)
+    if used.rows:
+        visible = Reader(call.principal).page_visible(
+            Page.id, Page.project_id, Page.level_rank, Page.audience_id
+        )
+        call.authorization.recheck(
+            select(Page.id).where(Page.id.in_(used.rows), Page.trashed_at.is_(None), visible),
+            [(row_id,) for row_id in used.rows],
+            "busy",
+        )
+
+
 def _view_line(view: Json, schema: Schema) -> str:
     """A view as :func:`_view` reads it: its settings that differ from the defaults, as the
     caller may see them, and the filter_revision update_view takes."""
@@ -529,6 +546,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         "deleted_properties": [_property(prop) for prop in schema.all if prop.deleted_at],
         "views": [await _view(view, schema, computer) for view in saved],
     }
+    _depend_on_related(call, computer, page.workspace_id)
     description = (found.database.description or "").strip()
     deleted = data["deleted_properties"]
     lines = [
@@ -1723,6 +1741,7 @@ async def _view_outcome(
     computer = Computer(call.session, Reader(call.principal))
     shown = await _view(view, schema, computer)
     listed = [await _view(v, schema, computer) for v in saved]
+    _depend_on_related(call, computer, found.page.workspace_id)
     return Outcome(
         {
             "database_id": found.id,

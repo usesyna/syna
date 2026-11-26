@@ -7,11 +7,15 @@ import uuid
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.auth.principal import principal_of_token
 from syna.databases import access as database_access
 from syna.databases import calculations, compute, rows
 from syna.databases.models import DatabaseView
-from syna.mcp import content
+from syna.db import SessionLocal
+from syna.mcp import content, tools
+from syna.mcp.invoke import invoke
 from syna.mcp.server import rate_limit
+from syna.pages.models import Page
 from syna.pages.realtime import CLOSE_FORBIDDEN
 
 from .ask_support import FakeChat, install_models
@@ -1507,3 +1511,30 @@ async def test_a_saved_filter_hides_the_rows_the_reader_cannot_read(api: Api, wo
     saved = await world.owner.client.get(f"/databases/{tasks['id']}/views")
     [config] = [v["config"] for v in saved.json() if v["id"] == view["id"]]
     assert related["secret"]["id"] in json.dumps(config["filter"])
+
+
+async def test_the_related_rows_a_view_names_are_held_and_checked_again(
+    api: Api, world: World
+) -> None:
+    """The id of a related row in a view's group order or filter is held at the row's level
+    (not the database's), and a row raised before the answer leaves stops it."""
+    related = await _related_view(world)
+    _, created = await api.token(world.editor)
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(created["id"]))
+    assert principal is not None
+    internal = uuid.UUID(related["internal"]["id"])
+    arguments = {"id": related["tasks"]["id"]}
+
+    read = await invoke(principal, tools.AssistantActor(uuid.uuid4()), "get_database", arguments)
+    assert read.error is None, read.error and read.error.message
+    assert read.computed[(Page, (internal,))]["level_rank"] == 10
+
+    async def raise_row(call: tools.Call, outcome: tools.Outcome) -> None:
+        raised = await world.owner.client.put(f"/pages/{internal}/level", json={"level_rank": 20})
+        assert raised.status_code == 200, raised.text
+
+    refused = await invoke(principal, tools.MCP, "get_database", arguments, after=raise_row)
+    assert refused.outcome is None
+    assert refused.error is not None
+    assert refused.error.code == "server.busy"
