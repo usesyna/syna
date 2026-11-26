@@ -832,6 +832,37 @@ async def test_an_insert_waiting_for_the_room_is_checked_again_once_it_has_it(
     assert stored == version
 
 
+async def test_an_insert_waiting_for_the_room_stops_when_the_credential_changed(
+    world: World, db: AsyncSession
+) -> None:
+    release = await page(world.editor, world.general, "Release", level_rank=10)
+    await store(release["id"], paragraph("Intro"))
+    shot = await paste(world.editor, world.general, "shot.png", b"s", "image/png")
+    turn_on = text("UPDATE users SET two_step_enabled_at = now() WHERE id = :user")
+    await db.execute(turn_on, {"user": world.editor.id})
+    await db.commit()
+    version = (await world.editor.client.get(f"/pages/{release['id']}/content")).json()["version"]
+
+    async def turn_off_two_step(other) -> None:
+        await other.execute(
+            text("UPDATE users SET two_step_enabled_at = NULL WHERE id = :user"),
+            {"user": world.editor.id},
+        )
+
+    # The session was verified in two steps when the insert was asked, no longer once it runs.
+    refused = await _insert_while_the_room_is_held(
+        world.editor, world.general, release["id"], shot["id"], turn_off_two_step
+    )
+    assert (refused.status_code, refused.json()["code"]) == (401, "auth.required")
+    await rooms.flush(uuid.UUID(release["id"]))
+    stored = await db.scalar(
+        select(Page.version)
+        .where(Page.id == uuid.UUID(release["id"]))
+        .execution_options(populate_existing=True)
+    )
+    assert stored == version
+
+
 async def test_a_file_is_not_inserted_into_a_private_page(world: World) -> None:
     note = await create(world.editor, world.general, "Private note", private=True)
     pasted = await paste(world.editor, world.general, "shot.png", b"s", "image/png")

@@ -20,6 +20,7 @@ identical files (twins), the pages a file is used in, a batch or a summary:
 Used, unused and copies split the files: their counts add up to the total.
 """
 
+import dataclasses
 import enum
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
@@ -1010,15 +1011,25 @@ async def restore_files(
 
 
 async def _credential_holds(session: AsyncSession, principal: Principal) -> bool:
-    """Whether the caller's token or browser session still authenticates; its row stays
-    locked until the transaction ends, so a revocation either came first or waits."""
+    """Whether the caller's token or browser session still authenticates with the same
+    restrictions (two-step verification, clearance, workspace). The account and the
+    credential stay locked until the transaction ends, so a revocation or a change of them
+    either came first and is seen, or waits."""
+    await session.execute(
+        select(User.id).where(User.id == principal.user_id).with_for_update(read=True)
+    )
     if principal.token_id is not None:
         current = await principal_of_token(session, principal.token_id, lock=True)
     elif principal.session_id is not None:
         current = await principal_of_session(session, principal.session_id, lock=True)
     else:
         return await still_valid(session, principal)
-    return current is not None and await still_valid(session, principal)
+    if current is None:
+        return False
+    if current.workspace_id is None and principal.workspace_id is not None:
+        # Narrowed to one workspace after it was resolved: compare it narrowed the same way.
+        current = dataclasses.replace(current, workspace_id=principal.workspace_id)
+    return current == principal and await still_valid(session, principal)
 
 
 async def insert_into_page(
