@@ -1,5 +1,6 @@
 """The files of a project: upload batches, usage in pages, lenses, trash and restore."""
 
+import asyncio
 import uuid
 from pathlib import Path
 
@@ -122,6 +123,17 @@ async def test_a_client_batch_id_groups_requests_of_its_uploader_only(
         others.add(await batch_of(db, created["attachment_id"]))
     assert len(others) == 3
     assert batch not in others
+
+
+async def test_concurrent_first_uploads_of_one_uploader_share_a_batch(
+    world: World, db: AsyncSession
+) -> None:
+    created = await asyncio.gather(
+        *(upload(world.editor.client, world.general, (f"{n}.txt", b"x")) for n in range(4))
+    )
+    batches = {await batch_of(db, entry["attachment_id"]) for [entry] in created}
+    assert len(batches) == 1
+    assert None not in batches
 
 
 # --- Usage in pages ---------------------------------------------------------

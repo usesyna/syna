@@ -154,11 +154,15 @@ async def _upload_batch(
 
     A key the client chose names a batch of its own for each project and uploader (a
     person, or an access token): the same key elsewhere is another batch. Without one,
-    the uploader's batch whose newest file is under :data:`BATCH_WINDOW` old, or a new one.
+    the uploader's batch whose newest file is under :data:`BATCH_WINDOW` old, or a new
+    one; the choice is made once at a time per project and uploader, until commit.
     """
     uploader = _uploader_key(user_id, token_id)
     if requested is not None:
         return uuid.uuid5(_BATCH_KEYS, f"{project_id}/{uploader}/{requested}"), True
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"{project_id}/{uploader}", 0)))
+    )
     same_uploader = (
         Attachment.created_by_token_id == token_id
         if token_id is not None
