@@ -825,6 +825,8 @@ ATTACHMENT_REFERENCES = "e65ee18b7d27"
 async def test_attachment_references_backfill_from_the_stored_content(
     world: World, db: AsyncSession
 ) -> None:
+    from syna.pages import tasks as page_tasks
+
     from .test_whiteboards_embedding import page as create_page
     from .test_whiteboards_embedding import store
 
@@ -850,6 +852,29 @@ async def test_attachment_references_backfill_from_the_stored_content(
     await db.rollback()
     await run_migration(ATTACHMENT_REFERENCES)
     assert (await db.scalars(query, {"page": host["id"]})).all() == [shown]
+
+    # A writer older than the revision, still running, synced the page: its references
+    # lack the file. Once the upgrade is rolled out, the worker marks the page for sync.
+    await db.execute(text("DELETE FROM page_references WHERE target_type = 'attachment'"))
+    await db.commit()
+    assert await page_tasks.reconcile_attachment_references() == 0
+    await db.execute(
+        text(
+            "UPDATE instance_settings SET updated_at = now() - interval '10 minutes' "
+            "WHERE key = :key"
+        ),
+        {"key": page_tasks.RECONCILE_KEY},
+    )
+    await db.commit()
+    assert await page_tasks.reconcile_attachment_references() == 1
+    marked = text("SELECT memory_sync_requested_at IS NOT NULL FROM pages WHERE id = :page")
+    assert await db.scalar(marked, {"page": host["id"]})
+    await page_tasks.sync_memory.func(page_id=host["id"])
+    assert (await db.scalars(query, {"page": host["id"]})).all() == [shown]
+    # Once only.
+    assert await page_tasks.reconcile_attachment_references() == 0
+    gate = text("SELECT count(*) FROM instance_settings WHERE key = :key")
+    assert await db.scalar(gate, {"key": page_tasks.RECONCILE_KEY}) == 0
 
 
 @pytest.mark.parametrize("table", ["page_references", "whiteboard_references"])

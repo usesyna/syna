@@ -3,7 +3,10 @@
 A page refers to every attachment its content shows, like the whiteboards it
 embeds. The references of the pages already stored are added from their
 content, within the cap of references a page keeps, a committed batch of pages
-at a time.
+at a time. Writers older than this revision, still running while the upgrade rolls
+out, neither add those references nor keep them when they sync a page: the worker
+marks for sync, once the upgrade is rolled out, the pages that lack some
+(``pages.reconcile_attachment_references``, asked for here).
 
 Revision ID: e65ee18b7d27
 Revises: 411b134a5ad6
@@ -31,6 +34,8 @@ _MAX_REFERENCES = 1000
 
 
 _PAGES_PER_BATCH = 64
+# syna.pages.tasks.RECONCILE_KEY.
+_RECONCILE = "pages.reconcile_attachment_references"
 
 
 def _reference_targets(values: tuple[str, ...], *, validate: bool = True) -> None:
@@ -60,7 +65,8 @@ def upgrade() -> None:
             FROM pages p WHERE p.content_json IS NOT NULL AND p.id > :after
             ORDER BY p.id LIMIT :limit
         """)
-        # Not when the page changed since it was read: its own write keeps its references.
+        # Not when the page changed since it was read: its sync adds them, or the
+        # reconciliation once the upgrade is rolled out.
         insert = sa.text("""
             INSERT INTO page_references (page_id, target_type, target_id)
             SELECT :page_id, 'attachment', :target_id
@@ -79,8 +85,13 @@ def upgrade() -> None:
             if values:
                 connection.execute(insert, values)
             after = batch[-1].id
+    op.execute(f"""
+        INSERT INTO instance_settings (key, value) VALUES ('{_RECONCILE}', 'true')
+        ON CONFLICT (key) DO UPDATE SET updated_at = now()
+    """)
 
 
 def downgrade() -> None:
+    op.execute(f"DELETE FROM instance_settings WHERE key = '{_RECONCILE}'")
     op.execute("DELETE FROM page_references WHERE target_type = 'attachment'")
     _reference_targets(_TARGETS_BEFORE)
