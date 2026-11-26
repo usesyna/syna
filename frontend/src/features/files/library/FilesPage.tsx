@@ -631,14 +631,17 @@ function ProjectFiles({ project }: { project: Project }) {
       ) : null}
     </>
   )
-  // Both twins share the name: searching for it shows the original beside its copy.
+  // The original opens at its own address, whatever lens or trash hides it from this view.
   const copyActions = (file: ProjectFile) =>
     file.copy_of ? (
       <>
         <ShowOriginal
           onShow={() => {
-            if (fileId) closeQuickLook()
-            setFilters({ ...filters, view: 'all', q: file.copy_of?.name ?? '' })
+            const original = file.copy_of
+            if (!original) return
+            setPeek(null)
+            setSelected(emptySelection)
+            void navigate(paths.projectFile(workspace.slug, project.slug, original.id))
           }}
         />
         {canEdit && !filters.trash && !trashesWithPage(file) ? (

@@ -400,7 +400,10 @@ describe('the files ledger', () => {
     // The first row is chosen at first: a copy, with a way to its original.
     expect(await within(panel).findByText('Identical copy')).toBeVisible()
     fireEvent.click(within(panel).getByRole('button', { name: 'Show the original' }))
-    expect(screen.getByRole('searchbox', { name: 'Search by name' })).toHaveValue('fix-01.zip')
+    // The original itself opens, with the page that keeps it.
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: fix-01.zip' })
+    expect(await within(look).findByRole('link', { name: 'QA release 2.4' })).toBeVisible()
+    expect(within(look).queryByText('Identical copy')).toBeNull()
   })
 
   it('searches by name in the table', async () => {
