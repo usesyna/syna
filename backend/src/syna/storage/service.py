@@ -18,7 +18,12 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.storage.backend import CHUNK_SIZE, get_storage
-from syna.storage.models import LISTED_PURPOSES, Attachment, AttachmentPurpose
+from syna.storage.models import (
+    LISTED_PURPOSES,
+    PAGE_FILE_PURPOSES,
+    Attachment,
+    AttachmentPurpose,
+)
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project
 
@@ -275,13 +280,18 @@ async def create_owned_attachment(
 
 
 async def get_visible(
-    session: AsyncSession, principal: Principal, attachment_id: uuid.UUID, *, lock: bool = False
+    session: AsyncSession,
+    principal: Principal,
+    attachment_id: uuid.UUID,
+    *,
+    lock: bool = False,
+    in_trash: bool = False,
 ) -> tuple[Attachment, Role]:
     """The attachment and the caller's role in its project; 404 when it is out of reach.
 
     ``lock``, to change it: the row is locked until the transaction ends before
     the access is checked, so a change of its level or project made meanwhile
-    is seen.
+    is seen. ``in_trash`` looks for it in the trash instead, within the retention.
     """
     if lock:
         await session.execute(
@@ -297,7 +307,15 @@ async def get_visible(
                     principal, scope, Attachment.project_id, Attachment.level_rank
                 ),
             )
-            .where(Attachment.id == attachment_id, Attachment.trashed_at.is_(None))
+            .where(
+                Attachment.id == attachment_id,
+                and_(
+                    Attachment.trashed_at.is_not(None),
+                    Attachment.trashed_at > func.now() - TRASH_RETENTION,
+                )
+                if in_trash
+                else Attachment.trashed_at.is_(None),
+            )
             .execution_options(populate_existing=True)
         )
     ).one_or_none()
@@ -324,7 +342,7 @@ async def list_visible(
     return list(rows)
 
 
-async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> None:
+def _ensure_editor(role: Role) -> None:
     if not role.at_least(Role.EDITOR):
         raise ApiError(
             status.HTTP_403_FORBIDDEN,
@@ -332,11 +350,36 @@ async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> No
             "This action requires the editor role",
             params={"role": Role.EDITOR.value},
         )
+
+
+async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> None:
+    _ensure_editor(role)
     attachment.trashed_at = func.now()
     await session.flush()
     await events.emit(
         session,
         "attachment.trash",
+        workspace_id=attachment.workspace_id,
+        target_type="attachment",
+        target_id=attachment.id,
+        metadata={"project_id": attachment.project_id},
+    )
+
+
+async def restore(session: AsyncSession, attachment: Attachment, role: Role) -> None:
+    """Take a file of a page (from :func:`get_visible` with ``in_trash``) out of the trash.
+
+    Only a file added to a page or imported into one: the others follow what owns them
+    (a file in memory its item, a cover its page, an image its whiteboard).
+    """
+    if attachment.purpose not in PAGE_FILE_PURPOSES:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "attachment.not_found", "Attachment not found")
+    _ensure_editor(role)
+    attachment.trashed_at = None
+    await session.flush()
+    await events.emit(
+        session,
+        "attachment.restore",
         workspace_id=attachment.workspace_id,
         target_type="attachment",
         target_id=attachment.id,

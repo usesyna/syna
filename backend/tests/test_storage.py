@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
@@ -254,6 +254,38 @@ async def test_trash_requires_edit_rights_and_purge_removes_rows_and_blobs(
 
     assert (await db.scalars(select(Attachment))).all() == []
     assert _files(storage_dir) == []
+
+
+async def test_an_editor_restores_a_trashed_page_file_within_the_retention(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    attachment = (await upload(world.editor, world.general, level_rank=0)).json()
+    url = f"/attachments/{attachment['id']}"
+    restore = f"{url}/restore"
+    assert (await world.editor.client.post(restore)).status_code == 404  # not in the trash
+    assert (await world.editor.client.delete(url)).status_code == 204
+
+    refused = await world.viewer.client.post(restore)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["code"] == "permission.role_required"
+    assert (await world.outsider.client.post(restore)).status_code == 404
+    restored = await world.editor.client.post(restore)
+    assert restored.status_code == 200, restored.text
+    assert (await world.viewer.client.get(f"{url}/content")).status_code == 200
+    [event] = await api.audit(world.owner, world.acme, action="attachment.restore")
+    assert event["target_id"] == attachment["id"]
+
+    assert (await world.editor.client.delete(url)).status_code == 204
+    await db.execute(
+        update(Attachment).values(trashed_at=Attachment.trashed_at - service.TRASH_RETENTION)
+    )
+    await db.commit()
+    assert (await world.editor.client.post(restore)).status_code == 404
+
+    await db.execute(update(Attachment).values(trashed_at=func.now(), purpose="cover"))
+    await db.commit()
+    gone = await world.editor.client.post(restore)
+    assert (gone.status_code, gone.json()["code"]) == (404, "attachment.not_found")
 
 
 async def test_a_blob_that_cannot_be_deleted_keeps_its_row_for_the_next_run(

@@ -140,3 +140,16 @@ async def trash_attachment(
     ):
         await announce_stored(board_id, session)
     await session.commit()
+
+
+@router.post("/attachments/{attachment_id}/restore", responses=responses(403, 404))
+async def restore_attachment(
+    attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AttachmentOut:
+    """Take a file added to a page out of the trash, within the retention (editors)."""
+    attachment, role = await service.get_visible(
+        session, principal, attachment_id, lock=True, in_trash=True
+    )
+    await service.restore(session, attachment, role)
+    await session.commit()
+    return AttachmentOut.model_validate(attachment)
