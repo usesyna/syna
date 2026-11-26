@@ -1,10 +1,10 @@
 """record the agent and upload batch of attachments
 
-The access token and client of a file in memory come from its memory item. The
-files of a project already stored are grouped into batches per uploader (the
-token, else the person): a file uploaded within 90 seconds of the previous one
-joins its batch, which gets a new id of its own. The rows are filled in committed
-batches, one project at a time for the upload batches.
+The access token and client of a file in memory come from its memory item, filled
+in committed batches. The files already stored keep no upload batch: the files of a
+project group the ones of an uploader without a batch they chose as they read them
+(``syna.files.library``), so nothing needs to be written for them, and a file a
+writer older than the columns stores meanwhile groups the same way.
 
 Revision ID: 411b134a5ad6
 Revises: 8e4dbf105a43
@@ -43,40 +43,6 @@ def _copy_agents(after: str, limit: str) -> str:
     """
 
 
-# The files of one project without a batch, in batches per uploader: a new batch where
-# a file comes more than 90 seconds after the previous one of its uploader.
-_GROUP_PROJECT = """
-    WITH ordered AS (
-        SELECT id, created_at,
-            coalesce(created_by_token_id, created_by_id) AS uploader,
-            lag(created_at) OVER (
-                PARTITION BY coalesce(created_by_token_id, created_by_id)
-                ORDER BY created_at, id
-            ) AS previous
-        FROM attachments
-        WHERE project_id = :project_id AND upload_batch_id IS NULL
-            AND purpose IN ('memory_file', 'page', 'import_asset')
-    ), numbered AS (
-        SELECT id, uploader, created_at,
-            sum(
-                CASE WHEN previous IS NULL OR created_at - previous > interval '90 seconds'
-                THEN 1 ELSE 0 END
-            ) OVER (PARTITION BY uploader ORDER BY created_at, id) AS batch
-        FROM ordered
-    ), batches AS (
-        SELECT id, first_value(id) OVER (
-            PARTITION BY uploader, batch ORDER BY created_at, id
-        ) AS first_id
-        FROM numbered
-    ), ids AS (
-        SELECT first_id, gen_random_uuid() AS batch_id FROM batches GROUP BY first_id
-    )
-    UPDATE attachments a SET upload_batch_id = ids.batch_id
-    FROM batches JOIN ids USING (first_id)
-    WHERE batches.id = a.id
-"""
-
-
 def upgrade() -> None:
     # Every step can run again after a failure, and none holds a lock on the table for
     # longer than a moment: the columns come empty (the flag with its constant default),
@@ -90,17 +56,6 @@ def upgrade() -> None:
     )
     with op.get_context().autocommit_block():
         _in_batches(_copy_agents)
-        # One project at a time.
-        connection = op.get_bind()
-        projects = connection.execute(
-            sa.text("""
-                SELECT DISTINCT project_id FROM attachments
-                WHERE upload_batch_id IS NULL AND project_id IS NOT NULL
-                    AND purpose IN ('memory_file', 'page', 'import_asset')
-            """)
-        ).scalars()
-        for project_id in projects.all():
-            connection.execute(sa.text(_GROUP_PROJECT), {"project_id": project_id})
 
 
 def _in_batches(statement: Callable[[str, str], str]) -> None:

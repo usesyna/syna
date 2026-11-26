@@ -760,7 +760,7 @@ async def test_attachment_purpose_backfill_follows_what_points_at_each_attachmen
 ATTACHMENT_BATCHES = "411b134a5ad6"
 
 
-async def test_upload_batch_backfill_chains_uploads_within_ninety_seconds(
+async def test_uploads_stored_before_the_batches_chain_within_ninety_seconds(
     api: Api, world: World, db: AsyncSession, tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from syna.config import get_settings
@@ -803,12 +803,19 @@ async def test_upload_batch_backfill_chains_uploads_within_ninety_seconds(
         text("SELECT id::text, upload_batch_id::text, created_by_token_id::text FROM attachments")
     )
     stored = {row.id: (row.upload_batch_id, row.created_by_token_id) for row in rows}
-    batch = {name: stored[ids[name]][0] for name in ids}
+    # Nothing written for the batches: the files of the project group them as they read them.
+    assert {batch for batch, _ in stored.values()} == {None}
+    assert stored[ids["c"]][1] == created["id"]
+    assert stored[ids["a"]][1] is None
+    listed = await world.editor.client.get(f"/projects/{world.general}/files")
+    assert listed.status_code == 200, listed.text
+    batch = {
+        name: next(f["batch_id"] for f in listed.json()["files"] if f["name"] == f"{name}.txt")
+        for name in ids
+    }
     assert batch["a"] == batch["b"] == batch["d"]
     assert len({batch["a"], batch["f"], batch["c"]}) == 3
     assert batch["c"] == batch["e"]
-    assert stored[ids["c"]][1] == created["id"]
-    assert stored[ids["a"]][1] is None
     assert not set(batch.values()) & set(ids.values())
 
 
