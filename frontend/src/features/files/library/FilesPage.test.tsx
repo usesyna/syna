@@ -481,6 +481,27 @@ describe('the files ledger', () => {
     expect(within(look).getByText('25 of 34')).toBeVisible()
   })
 
+  it('lets go of a focused file that the filters now hide', async () => {
+    stubApi()
+    showFiles()
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    await within(ledger).findAllByText('Copy of fix-01.zip')
+
+    // The keyboard reaches the first upload's first file: an original, shown in a page.
+    for (let step = 0; step < 11; step += 1) fireEvent.keyDown(document.body, { key: 'j' })
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' })
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' })
+    expect(ledger.querySelector('[data-focused]')).toHaveAttribute('data-file', 'fix-01')
+
+    // The copies lens hides it: Delete has nothing to act on.
+    fireEvent.click(screen.getByRole('button', { name: /9 identical copies/ }))
+    expect(await screen.findByText('9 identical copies,')).toBeVisible()
+    expect(ledger.querySelector('[data-focused]')).toBeNull()
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect(screen.queryByRole('dialog', { name: /to the trash\?/ })).toBeNull()
+    expect(posted).toEqual([])
+  })
+
   it('opens a file from its own address', async () => {
     stubApi()
     showFiles('/w/acme/p/orders/files/fix-05')

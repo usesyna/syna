@@ -130,6 +130,19 @@ function ProjectFiles({ project }: { project: Project }) {
   const open = opened ?? new Set(initiallyOpen(loaded))
   const filtered = hasFilters(filters)
   const current = table ? list : batches
+  // The rows of the last filters, still on screen while the new ones load: nothing acts on them.
+  const stale = current.isPlaceholderData
+
+  // Other filters may hide what was focused or chosen: none of it stays.
+  const scope = JSON.stringify([query, table])
+  const [seenScope, setSeenScope] = useState(scope)
+  if (seenScope !== scope) {
+    setSeenScope(scope)
+    setFocus(null)
+    setAnchor(null)
+    setSelected(emptySelection)
+    setPeek(null)
+  }
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = batches
 
   const forceOpen = Boolean(filters.lens || filters.type || filters.by || filters.origin)
@@ -339,7 +352,7 @@ function ProjectFiles({ project }: { project: Project }) {
   }
   /** Asks first when the files show in pages: those pages would show a missing file. */
   const requestTrash = (files: ProjectFile[]) => {
-    if (!canEdit || filters.trash || !files.length) return
+    if (!canEdit || filters.trash || stale || !files.length) return
     const movable = files.filter((file) => !trashesWithPage(file))
     if (!movable.length) return explainWithPage(files.length)
     if (movable.some((file) => file.used_in.count > 0)) setConfirming(files)
@@ -352,6 +365,7 @@ function ProjectFiles({ project }: { project: Project }) {
       description: t('library.trashing.withPageBody'),
     })
   const restoreFiles = async (files: ProjectFile[]) => {
+    if (stale) return
     const movable = files.filter((file) => !trashesWithPage(file))
     if (!movable.length) return explainWithPage(files.length)
     const ids = movable.map((file) => file.id)
@@ -384,6 +398,7 @@ function ProjectFiles({ project }: { project: Project }) {
   // Inserting writes into a page: for the people who edit, and never from the trash.
   const canInsert = canEdit && !filters.trash
   const startInsert = (file: ProjectFile, anchor?: HTMLElement | null) => {
+    if (stale) return
     const at =
       anchor ??
       document.querySelector<HTMLElement>(`[data-insert-anchor="${file.id}"]`) ??
@@ -835,7 +850,7 @@ function ProjectFiles({ project }: { project: Project }) {
         }
       />
     ) : null
-  const busy = current.isPlaceholderData
+  const busy = stale
   // The dialog counts what will go: imported files stay with their page.
   const confirmingMovable = confirming?.filter((file) => !trashesWithPage(file)) ?? []
 
