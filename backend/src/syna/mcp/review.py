@@ -51,12 +51,10 @@ class ListReviewItems(Arguments):
     ListReviewItems,
     target="project",
     description=(
-        "List the facts waiting for approval in the projects where you can edit, newest first, "
-        "each with its text and the sources it rests on (title, excerpt, whether the source "
-        "changed since). Projects with the review mode 'queue' keep the facts agents and "
-        "extraction write here until a person or an agent with the editor role approves or "
-        "rejects them (approve_fact, reject_fact). A project where you cannot edit has "
-        "nothing in this list, and neither does a read-only token."
+        "List the facts waiting for approval (review mode 'queue') in the projects where you "
+        "can edit, newest first, each with its text and the sources it rests on (title, "
+        "excerpt, whether the source changed since). Decide them with approve_fact or "
+        "reject_fact. A read-only token sees none."
     ),
 )
 async def list_review_items(call: Call, args: ListReviewItems) -> Outcome:
@@ -175,11 +173,10 @@ async def _decide(
     writes=True,
     description=(
         "Approve a fact that waits for review in a project where you can edit: from then on "
-        "search, chat and agents can see it, at its level. Pass the review_revision you read "
-        "in list_review_items. Read a changed fact again before approving it. It stays "
-        "unverified until a person verifies it in Syna. A fact that was decided already answers "
-        "fact.not_pending. Approving a fact written by this token or by another agent "
-        "acting for the same person answers fact.self_review."
+        "search, chat and agents can see it, at its level. Pass the review_revision from "
+        "list_review_items (read a changed fact again first). It stays unverified until a "
+        "person verifies it. Errors: fact.not_pending (already decided), fact.self_review "
+        "(written by this token or another agent acting for the same person)."
     ),
 )
 async def approve_fact(call: Call, args: ApproveFact) -> Outcome:

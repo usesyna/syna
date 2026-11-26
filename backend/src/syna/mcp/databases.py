@@ -877,7 +877,9 @@ class CalculateDatabase(Arguments):
     view_id: Id | None = Field(
         default=None, description="Calculate over this view's rows, with its calculations."
     )
-    filter: dict[str, Any] | None = Field(default=None, description=FILTER_HELP)
+    filter: dict[str, Any] | None = Field(
+        default=None, description="Filter, with the same syntax as in query_database."
+    )
     filter_mode: Literal["and", "replace"] = "and"
     search: str | None = Field(default=None, max_length=200, description="Words of the title.")
     group_by: PropertyRef | None = Field(
@@ -901,9 +903,9 @@ class CalculateDatabase(Arguments):
     target="database",
     description=(
         "Calculate over the rows of a database you can read (a view's, or those your filter "
-        "matches): counts, sums, averages, earliest and latest dates, per group too. A "
-        "calculation that would take too much has no value and the code too_large, never a "
-        "partial number."
+        "matches; the filter syntax is that of query_database): counts, sums, averages, "
+        "earliest and latest dates, per group too. A calculation that would take too much "
+        "has no value and the code too_large, never a partial number."
     ),
 )
 async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
@@ -1467,13 +1469,11 @@ class UpdateProperty(Arguments):
     writes=True,
     description=(
         "Change a property of a database you can edit: rename it (formulas follow), change "
-        "its configuration such as the options of a select, move it, or change its type. A "
-        "change of type rewrites every row and loses the values that do not fit: preview it "
-        "with dry_run; only someone who can read every row of the database may make it. "
-        "Pass the preview_token when values would be lost or rollups would break, and "
-        "set confirm_loss to apply a preview that shows losses. "
-        "Set mapping to assign option values to people or other options, and use the returned "
-        "undo_id to take back the conversion."
+        "its configuration (such as select options), move it, or change its type. A type "
+        "change rewrites every row and loses values that do not fit, and needs access to "
+        "every row: preview it with dry_run, then pass the preview_token (and confirm_loss "
+        "when the preview shows losses). mapping assigns option values to people or other "
+        "options; the returned undo_id takes the conversion back."
     ),
 )
 async def update_property(call: Call, args: UpdateProperty) -> Outcome:

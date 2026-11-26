@@ -688,10 +688,8 @@ class AddElements(Arguments):
     target="whiteboard",
     writes=True,
     description=(
-        "Draw elements on a whiteboard you can edit, on top of what is there, in one change "
-        "that people looking at the board see at once. It needs no base_version. "
-        + ELEMENT_KIND_HELP
-        + " "
+        "Draw elements on a whiteboard you can edit, on top of what is there, in one change. "
+        "It needs no base_version. Kinds and fields are in the schema. "
         + COLOURS_HELP
         + " Returns the id of each element (with your ref)."
     ),
@@ -846,12 +844,11 @@ def _change(board: Board, element: Json, change: ElementChange) -> None:
     target="whiteboard",
     writes=True,
     description=(
-        "Change elements of a whiteboard you can edit: move or resize them, change their text "
-        "or colours, point an arrow or a line elsewhere; labels and attached arrows follow. "
-        "Only the fields you give change, on the elements as they are now. It needs no "
-        "base_version and fails as a whole with whiteboard.element_not_found when someone "
-        "deleted one of them since: read the board again with get_whiteboard and retry. "
-        + COLOURS_HELP
+        "Change elements of a whiteboard you can edit: move, resize, text, colours, where an "
+        "arrow or line points; labels and attached arrows follow. Only the fields you give "
+        "change. It needs no base_version and fails as a whole with "
+        "whiteboard.element_not_found when one was deleted: read the board with "
+        "get_whiteboard and retry. " + COLOURS_HELP
     ),
 )
 async def update_whiteboard_elements(call: Call, args: UpdateElements) -> Outcome:

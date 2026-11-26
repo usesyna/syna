@@ -193,14 +193,11 @@ class DuplicatePage(Arguments):
     writes=True,
     description=(
         "Copy a doc page or a database you can edit, next to the original (same parent, "
-        "project and level, right after it), titled 'Copy of ...'. The copy has the content, "
-        "icon, width and cover of the page; citations, links, embedded whiteboards and files "
-        "keep their ids, so each reader sees in it what they see in the original; comments, "
-        "living blocks and history are not copied. With include_subpages the doc pages and "
-        "databases under it are copied too (at most 200 pages, rows included; it is refused "
-        "when you cannot open all of them). A database is copied only when it does not lead "
-        "to another one (no relation or rollup); otherwise it is listed in 'skipped', as are "
-        "the whiteboards under the page, which are never copied."
+        "project and level), titled 'Copy of ...', with its content, icon, width and cover; "
+        "comments, living blocks and history are not copied. With include_subpages the doc "
+        "pages and databases under it are copied too (at most 200 pages, rows included; "
+        "refused when you cannot open all of them). A database with a relation or rollup to "
+        "another one, and whiteboards, are not copied: they are listed in 'skipped'."
     ),
 )
 async def duplicate_page(call: Call, args: DuplicatePage) -> Outcome:

@@ -798,13 +798,11 @@ class Search(Arguments):
     Search,
     target="memory_item",
     description=(
-        "Search the company's knowledge (imported items, notes, facts and pages) that this "
-        "token can read, best match first. A hit needs any meaningful word of the query, not "
-        "all of them: those covering more of it, and its rarer words, come first; put a "
-        "phrase in double quotes to keep it whole. Each hit has its id, title, kind, where it "
-        "lives, its confidentiality level, a link and a snippet with the matching words in "
-        "**bold**. "
-        "Read a hit in full with get_memory_item, or get_page when it has a page_id."
+        "Search the knowledge this token can read (imported items, notes, facts, pages), best "
+        "match first. Any meaningful word of the query matches; hits covering more of it, and "
+        "its rarer words, rank first; double quotes keep a phrase whole. A hit has its id, "
+        "title, kind, location, level, link and a snippet with matches in **bold**. Read it "
+        "with get_memory_item, or get_page when it has a page_id."
     ),
 )
 async def search(call: Call, args: Search) -> Outcome:
@@ -1178,18 +1176,12 @@ class GetPage(Arguments):
     GetPage,
     target="page",
     description=(
-        "Read a page as Markdown. Citations of memory items read [title](syna://memory/<id>) "
-        "and links to pages [title](syna://page/<id>); a whiteboard shown in the page is a "
-        "paragraph [title](syna://whiteboard/<id>), a database shown in it [title]"
-        "(syna://database/<id>) (with /views/<view id> for a saved view). "
-        "A paragraph with nested blocks is a :::paragraph block. "
-        "A toggle list is a :::toggle block, a callout a :::callout block (tone=decision or "
-        "tone=warning; note by default) and columns a ::::columns block of :::column blocks "
-        "(width=<share of the row>), each closed by a line of colons: its first paragraph is "
-        "its own text, the blocks after it are nested in it. The list of a page's sub-pages is "
-        "an empty :::child-pages block (its titles are never written in the page). "
-        "'version' is what update_page takes as base_version. A database row starts with its "
-        "values, then its body ('body': what update_page writes; values change with "
+        "Read a page as Markdown. Citations read [title](syna://memory/<id>), page links "
+        "[title](syna://page/<id>), embedded whiteboards [title](syna://whiteboard/<id>) and "
+        "databases [title](syna://database/<id>). Block directives (:::toggle, :::callout, "
+        "::::columns, :::paragraph, :::child-pages) are part of the page: keep them when you "
+        "write it back. 'version' is the base_version of update_page. A database row starts "
+        "with its values, then its body ('body': what update_page writes; values change with "
         "update_row); a database shows its description and properties."
     ),
 )
@@ -1580,12 +1572,10 @@ def _compact_changes(
     RecentChanges,
     target="project",
     description=(
-        "What was created or updated since a time, newest first: memory items and pages you "
-        "can read, including whiteboards, in a project, a workspace or everywhere. "
-        "Filter by kinds or use compact mode for an overview. Start with since. Follow "
-        "next_cursor with the same starting point and filters until the last page returns "
-        "a checkpoint. Pass that checkpoint in place of since on the next poll with the "
-        "same filters to include changes committed during the previous poll."
+        "What was created or updated since a time, newest first: memory items, pages and "
+        "whiteboards you can read, in a project, a workspace or everywhere. Start with since; "
+        "follow next_cursor with the same filters until the last page returns a checkpoint, "
+        "then pass it in place of since on the next poll with the same filters."
     ),
 )
 async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
@@ -1806,11 +1796,9 @@ _ASK_HEADERS = {
     target="project",
     description=(
         "Ask a question and get a short answer written only from the knowledge this token can "
-        "read, citing its sources by number like [1]; each source has its id, title, kind and "
-        "link. When that knowledge does not cover the question, the outcome is not_covered: "
-        "there is no answer from general knowledge. When access changed while the answer was "
-        "written, the outcome is withheld and there is no answer. Nothing is kept: the question "
-        "is not saved as a conversation and is not logged."
+        "read, citing sources by number like [1] (each with id, title, kind, link). Outcome "
+        "not_covered: the knowledge does not cover it, no answer from general knowledge; "
+        "withheld: access changed while it was written, no answer. Nothing is kept or logged."
     ),
 )
 async def ask(call: Call, args: Ask) -> Outcome:

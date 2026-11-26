@@ -101,12 +101,11 @@ class ListSources(Arguments):
     ListSources,
     target="source",
     description=(
-        "List the sources (connections to GitHub, Jira, Slack and other tools) that feed the "
-        "projects you can see, as the Sources tab shows them: their state, a sentence in plain "
-        "language on how they are doing, when they last succeeded, when they run next and "
-        "their last error with what to do about it. Only the sources of projects where you can "
-        "edit, and your own personal ones, are listed. Read only: no secret comes with them, "
-        "and nothing here sets up, runs or changes a source."
+        "List the sources (connections to GitHub, Jira, Slack and other tools) that feed "
+        "projects, as the Sources tab shows them: state, how they are doing, last success, "
+        "next run and last error with what to do about it. Only sources of projects where you "
+        "can edit, and your own personal ones, are listed. Read only: no secret comes with "
+        "them."
     ),
 )
 async def list_sources(call: Call, args: ListSources) -> Outcome:
