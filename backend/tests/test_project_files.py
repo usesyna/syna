@@ -9,10 +9,12 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.memory.models import MemoryItem
 from syna.pages import references
 from syna.pages import tasks as page_tasks
 from syna.pages.models import PageReference, ReferenceTarget
+from syna.storage import service as storage
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
@@ -572,6 +574,32 @@ async def test_files_go_to_the_trash_and_back_together_or_not_at_all(world: Worl
     ).status_code == 200
     again = await world.editor.client.post(f"{url}/restore", json={"ids": ids})
     assert again.status_code == 404
+
+
+async def test_a_failure_after_the_first_file_moved_to_the_trash_undoes_it(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = [
+        (await paste(world.editor, world.general, name, name.encode(), level_rank="0"))["id"]
+        for name in ("a.txt", "b.txt")
+    ]
+    trash = storage.trash
+    calls = []
+
+    async def fail_second(*args, **kwargs) -> None:
+        calls.append(True)
+        await trash(*args, **kwargs)
+        if len(calls) == 2:
+            raise ApiError(503, "server.busy", "Busy")
+
+    monkeypatch.setattr(storage, "trash", fail_second)
+    failed = await world.editor.client.post(
+        f"/projects/{world.general}/files/trash", json={"ids": ids}
+    )
+    assert failed.status_code == 503, failed.text
+    assert len(calls) == 2
+    assert len((await files(world.editor, world.general))["files"]) == 2
+    assert await api.audit(world.owner, world.acme, action="attachment.trash") == []
 
 
 async def test_moving_duplicate_copies_to_the_trash_keeps_the_page_files(
