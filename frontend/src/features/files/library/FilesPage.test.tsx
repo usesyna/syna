@@ -286,10 +286,13 @@ function stubApi({
       )
     }
     if (url.pathname === base && many) {
-      const files = Array.from({ length: many }, (_, index) =>
-        shot(`many-${index}`, { used_in: { count: 0, first: null }, twins: 1 }),
+      // Page after page, as the table asks for them.
+      const from = Number(url.searchParams.get('cursor') ?? 0)
+      const to = from + Number(url.searchParams.get('limit') ?? 50)
+      const files = Array.from({ length: Math.min(to, many) - from }, (_, index) =>
+        shot(`many-${from + index}`, { used_in: { count: 0, first: null }, twins: 1 }),
       )
-      return Response.json({ files, next_cursor: null })
+      return Response.json({ files, next_cursor: to < many ? String(to) : null })
     }
     if (url.pathname === base) {
       const q = url.searchParams.get('q') ?? ''
@@ -411,10 +414,17 @@ describe('the files ledger', () => {
     showFiles()
 
     const ledger = await screen.findByRole('tree', { name: 'Uploads' })
-    fireEvent.click(within(ledger).getAllByText('fix-01.zip')[0]!)
+    // The first upload opens on its originals, the ones its page shows.
+    await within(ledger).findAllByText('Copy of fix-01.zip')
+    fireEvent.click(ledger.querySelector('[data-nav="b:b-first"]')!)
+    fireEvent.click(within(ledger).getAllByText('fix-01.zip').at(-1)!)
     const peek = await screen.findByRole('region', { name: 'Details of fix-01.zip' })
     expect(within(peek).getByRole('button', { name: /Copy link/ })).toBeVisible()
     expect(within(peek).getByText('Used in')).toBeVisible()
+    expect(await within(peek).findByRole('link', { name: 'QA release 2.4' })).toHaveAttribute(
+      'href',
+      '/w/acme/p/orders/pages/page-qa',
+    )
   })
 
   it('uploads from the tab into its own project only', async () => {
@@ -730,9 +740,10 @@ describe('the files ledger', () => {
   })
 
   it('moves more than 200 files to the trash in turns the server takes', async () => {
-    stubApi({ many: 205 })
+    const requests = stubApi({ many: 205 })
     showFiles('/w/acme/p/orders/files?view=all')
     await screen.findByRole('grid', { name: 'Files of the project' })
+    expect(await screen.findByText(/The first 100 files/)).toBeVisible()
 
     fireEvent.keyDown(document.body, { key: 'a', metaKey: true })
     const bar = await screen.findByRole('toolbar', { name: 'Actions on the chosen files' })
@@ -741,6 +752,12 @@ describe('the files ledger', () => {
 
     expect(await screen.findByText('205 files moved to the trash')).toBeVisible()
     expect(posted.map(({ body }) => (body as { ids: string[] }).ids.length)).toEqual([200, 5])
+    // Choosing every file listed went past the pages loaded so far.
+    expect(
+      requests
+        .filter((url) => url.pathname.endsWith('/files'))
+        .map((url) => url.searchParams.get('cursor')),
+    ).toEqual(expect.arrayContaining([null, '100', '200']))
   })
 
   it('inserts a file at the end of a page picked by its title', async () => {
