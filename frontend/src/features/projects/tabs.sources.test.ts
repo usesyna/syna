@@ -11,6 +11,7 @@ describe('the Sources tab among the others', () => {
       'overview',
       'review',
       'memories',
+      'files',
       'automations',
       'sources',
       'health',
@@ -23,6 +24,7 @@ describe('the Sources tab among the others', () => {
     expect(projectTabs(project('viewer'), true)).toEqual([
       'overview',
       'memories',
+      'files',
       'sources',
       'graph',
     ])

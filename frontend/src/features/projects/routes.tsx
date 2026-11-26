@@ -1,12 +1,21 @@
 import type { FeatureRoutes } from '@/app/featureRoutes'
 import { automationsTool } from '@/features/automations/routes'
+import { filesTool } from '@/features/files/routes'
 import { graphTool } from '@/features/graph/routes'
 import { healthTool } from '@/features/health/routes'
 import { memoriesTool } from '@/features/memories/routes'
 import { reviewTool } from '@/features/review/routes'
 import { sourcesTool } from '@/features/sources/routes'
 
-const tools = [reviewTool, memoriesTool, automationsTool, sourcesTool, healthTool, graphTool]
+const tools = [
+  reviewTool,
+  memoriesTool,
+  filesTool,
+  automationsTool,
+  sourcesTool,
+  healthTool,
+  graphTool,
+]
 
 export default {
   workspace: [

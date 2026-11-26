@@ -8,6 +8,7 @@ export type ScopeTab =
   | 'overview'
   | 'review'
   | 'memories'
+  | 'files'
   | 'automations'
   | 'sources'
   | 'health'
@@ -21,7 +22,7 @@ type ProjectRole = Pick<Project, 'role'>
 /**
  * The tabs of a project's page this person may use, following the rule each tool
  * page already has: the review inbox, automations and health for the people who
- * edit the project, its settings for the people who manage it, memories and the graph for everyone. Sources
+ * edit the project, its settings for the people who manage it, memories, files and the graph for everyone. Sources
  * when `sources` says so: for whoever sees one of the project's sources or may
  * add one (see `sourcesTab`).
  */
@@ -31,6 +32,7 @@ export function projectTabs(project: ProjectRole, sources = false, site = false)
     'overview',
     ...(writer ? (['review'] as const) : []),
     'memories',
+    'files',
     ...(writer ? (['automations'] as const) : []),
     ...(sources ? (['sources'] as const) : []),
     ...(writer ? (['health'] as const) : []),

@@ -11,6 +11,7 @@ describe('projectTabs', () => {
       'overview',
       'review',
       'memories',
+      'files',
       'automations',
       'health',
       'graph',
@@ -23,6 +24,7 @@ describe('projectTabs', () => {
       'overview',
       'review',
       'memories',
+      'files',
       'automations',
       'health',
       'graph',
@@ -30,7 +32,15 @@ describe('projectTabs', () => {
   })
 
   it('gives a reader what they can read', () => {
-    expect(projectTabs(project('viewer'))).toEqual(['overview', 'memories', 'graph'])
+    expect(projectTabs(project('viewer'))).toEqual(['overview', 'memories', 'files', 'graph'])
+  })
+
+  it('puts the files of the project after its memories for everyone', () => {
+    for (const role of ['viewer', 'editor', 'admin'] as const) {
+      const tabs = projectTabs(project(role))
+      expect(tabs.indexOf('files')).toBe(tabs.indexOf('memories') + 1)
+    }
+    expect(workspaceTabs(company('owner'), [project('owner')])).not.toContain('files')
   })
 
   it('follows the project role', () => {
@@ -81,6 +91,7 @@ describe('tabPath', () => {
   it('puts a project tab under the project', () => {
     expect(tabPath('acme', 'overview', 'launch')).toBe('/w/acme/p/launch')
     expect(tabPath('acme', 'review', 'launch')).toBe('/w/acme/p/launch/review')
+    expect(tabPath('acme', 'files', 'launch')).toBe('/w/acme/p/launch/files')
     expect(tabPath('acme', 'settings', 'launch')).toBe('/settings/w/acme/p/launch')
   })
 
