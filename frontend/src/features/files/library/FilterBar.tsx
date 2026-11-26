@@ -152,7 +152,7 @@ export function FilterBar({
         autoComplete="off"
         className="mr-1 w-75 shrink-0 max-[820px]:w-full max-[820px]:shrink"
       />
-      <div className="flex min-w-0 items-center gap-1 max-[820px]:-mx-1 max-[820px]:flex-1 max-[820px]:overflow-x-auto max-[820px]:px-1 max-[820px]:[scrollbar-width:none]">
+      <div className="flex min-w-0 items-center gap-1 max-[820px]:-mx-1 max-[820px]:w-[calc(100%+0.5rem)] max-[820px]:overflow-x-auto max-[820px]:px-1 max-[820px]:[scrollbar-width:none]">
         <FilterChip
           label={t('library.bar.type')}
           value={filters.type ? t(`library.types.${filters.type}`) : undefined}

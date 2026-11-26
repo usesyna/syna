@@ -174,7 +174,7 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
         <span className="flex min-w-0 items-center gap-2.5">
           <UploaderMark uploader={batch.uploader} size="md" />
           <span className="min-w-0">
-            <span className="block truncate text-md">
+            <span className="block truncate text-md max-[820px]:line-clamp-2 max-[820px]:whitespace-normal">
               {t(isMe(batch.uploader) ? 'library.ledger.uploadedYou' : 'library.ledger.uploaded', {
                 who: name(batch.uploader),
                 what,
@@ -264,9 +264,9 @@ function DuplicateFlag({
         time: formatTime(earlier.started_at, i18n.language),
       })
   return (
-    <div className="mr-2.5 mb-1.5 ml-29 flex items-center gap-2.5 rounded-md bg-accent-soft py-2 pr-2.5 pl-3 text-sm max-[820px]:ml-2 max-[820px]:flex-wrap">
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />
-      <p className="min-w-0 flex-1">
+    <div className="mr-2.5 mb-1.5 ml-29 flex items-center gap-2.5 rounded-md bg-accent-soft py-2 pr-2.5 pl-3 text-sm max-[820px]:mx-0 max-[820px]:flex-wrap max-[820px]:items-start max-[820px]:py-2.5">
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent max-[820px]:mt-2" />
+      <p className="min-w-0 flex-1 max-[820px]:basis-[calc(100%-1rem)]">
         <b className="font-semibold">{t('library.ledger.duplicateTitle')}</b>{' '}
         {earlier.page
           ? t('library.ledger.duplicateBodyPage', {
@@ -280,7 +280,7 @@ function DuplicateFlag({
         <Button
           size="sm"
           onClick={() => onTrash(batch)}
-          className="text-danger-text hover:not-disabled:text-danger-text"
+          className="text-danger-text hover:not-disabled:text-danger-text max-[820px]:ml-4"
         >
           <Trash2 aria-hidden />
           {t('library.ledger.trashCopies', { count: batch.file_count })}
@@ -337,13 +337,20 @@ function FileRow({ file, ...props }: LedgerProps & { file: ProjectFile }) {
         <span className="block h-7.5 w-10 overflow-hidden rounded-xs bg-subtle shadow-[inset_0_0_0_1px_var(--color-border)]">
           <Thumbnail file={file} size="row" />
         </span>
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium" title={file.name}>
-            {middleTruncate(file.name, 46)}
+        <span className="min-w-0">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-medium" title={file.name}>
+              {middleTruncate(file.name, 46)}
+            </span>
+            {file.level_rank !== props.project.default_level_rank ? (
+              <FileLevel rank={file.level_rank} className="shrink-0" />
+            ) : null}
           </span>
-          {file.level_rank !== props.project.default_level_rank ? (
-            <FileLevel rank={file.level_rank} className="shrink-0" />
-          ) : null}
+          <span className="hidden min-w-0 items-center gap-1.5 text-xs text-fg-subtle max-[820px]:flex">
+            <span className="shrink-0 tabular-nums">{bytes(file.size_bytes)}</span>
+            <span aria-hidden>·</span>
+            <UsedCell file={file} className="min-w-0" />
+          </span>
         </span>
         <span className="justify-self-end text-fg-muted tabular-nums max-[820px]:hidden">
           {bytes(file.size_bytes)}

@@ -28,7 +28,7 @@ export function BulkBar({
       <div
         role="toolbar"
         aria-label={t('library.bulk.label')}
-        className="glass pointer-events-auto flex max-w-full items-center gap-1 rounded-lg py-1.5 pr-1.5 pl-3.5 text-sm anim-pop max-[820px]:w-full max-[820px]:flex-wrap"
+        className="glass pointer-events-auto flex max-w-full items-center gap-1 rounded-lg py-1.5 pr-1.5 pl-3.5 text-sm anim-pop max-[820px]:w-full max-[820px]:flex-wrap max-[820px]:[&_kbd]:hidden"
       >
         <span className="font-semibold tabular-nums">
           {t('library.bulk.count', { count, formatted: formatNumber(count, i18n.language) })}

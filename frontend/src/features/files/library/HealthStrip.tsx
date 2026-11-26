@@ -119,7 +119,7 @@ export function HealthStrip({
               />
               <b className="font-semibold tabular-nums">{count(part.value.count)}</b>{' '}
               <span>{part.label}</span>{' '}
-              <span className="text-xs text-fg-subtle tabular-nums group-aria-pressed/lens:text-current group-aria-pressed/lens:opacity-70">
+              <span className="text-xs text-fg-subtle tabular-nums group-aria-pressed/lens:text-current group-aria-pressed/lens:opacity-70 max-[820px]:hidden">
                 {bytes(part.value.bytes)}
               </span>
             </button>

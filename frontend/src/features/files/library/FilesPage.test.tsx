@@ -482,6 +482,22 @@ describe('the files ledger', () => {
     }
   })
 
+  it('opens a tapped file full screen on a phone', async () => {
+    stubApi()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 820px)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    showFiles()
+
+    const ledger = await screen.findByRole('tree', { name: 'Uploads' })
+    fireEvent.click(within(ledger).getAllByText('fix-02.zip')[0]!)
+    expect(await screen.findByRole('dialog', { name: 'Quick Look: fix-02.zip' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Details of fix-02.zip' })).toBeNull()
+  })
+
   it('speaks Italian', async () => {
     await i18n.changeLanguage('it')
     stubApi()

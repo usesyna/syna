@@ -161,7 +161,7 @@ export function QuickLook({
                 </section>
                 <section
                   aria-label={t('library.quickLook.info')}
-                  className="min-h-0 overflow-y-auto border-l border-border bg-surface px-5 py-4.5 max-[820px]:max-h-[45dvh] max-[820px]:border-t max-[820px]:border-l-0"
+                  className="min-h-0 overflow-y-auto border-l border-border bg-surface px-5 py-4.5 max-[820px]:max-h-[45dvh] max-[820px]:border-t max-[820px]:border-l-0 max-[820px]:[&_kbd]:hidden"
                 >
                   <DialogPrimitive.Title className="sr-only">
                     {t('library.quickLook.title', { name: file.name })}

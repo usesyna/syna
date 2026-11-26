@@ -22,6 +22,7 @@ import { useDebouncedValue } from '@/features/search/api'
 import { useShell } from '@/features/shell/ShellContext'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { formatNumber } from '@/lib/format'
 import { historyOrder, useHistoryShortcut } from '@/lib/historyShortcut'
 import type { HistoryDirection } from '@/lib/historyShortcut'
@@ -68,6 +69,8 @@ import { SelectionSummary } from './SelectionSummary'
 import { useFileKeys } from './useFileKeys'
 
 const TYPING_MS = 150
+/** Where the Files tab takes its phone layout: no side panel, no peek, rows as two lines. */
+const PHONE_FILES = '(max-width: 820px)'
 
 /** `p/:project/files`: every file of the project the reader can open. */
 export function FilesPage() {
@@ -164,6 +167,19 @@ function ProjectFiles({ project }: { project: Project }) {
   }
   const closeQuickLook = () =>
     void navigate({ pathname: filesPath, search: params.toString() }, { replace: true })
+
+  // On a phone there is no room beside or under a row: a tapped file opens full screen.
+  const phone = useMediaQuery(PHONE_FILES)
+  const focusRow = (nav: string) => {
+    setFocus(nav)
+    const file = phone ? rows.find((item) => fileNav(item.id) === nav) : undefined
+    if (file) openQuickLook(file)
+  }
+  const peekOrLook = (id: string | null) => {
+    const file = phone && id ? shown.find((item) => item.id === id) : undefined
+    if (file) openQuickLook(file)
+    else setPeek(id)
+  }
 
   const setFilters = (next: FilesFilters) => {
     setParams(writeFilters(params, next), { replace: true })
@@ -669,7 +685,7 @@ function ProjectFiles({ project }: { project: Project }) {
         order={filters.order}
         onSort={(sort, order) => setFilters({ ...filters, sort, order })}
         focus={here}
-        onFocus={setFocus}
+        onFocus={focusRow}
         moved={moved}
         selected={selected}
         onCheck={check}
@@ -711,7 +727,7 @@ function ProjectFiles({ project }: { project: Project }) {
           focus={focus}
           onFocus={setFocus}
           peek={peek}
-          onPeek={setPeek}
+          onPeek={peekOrLook}
           peekActions={peekActions}
           rowActions={rowActions}
           onQuickLook={openQuickLook}
