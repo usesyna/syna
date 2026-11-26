@@ -11,10 +11,11 @@ identical files (twins), the pages a file is used in, a batch or a summary:
   trash and the rules hidden from them (``page_references``, as backlinks do);
 * ``twins``: the files with the same content; the first of them, used ones
   first then the oldest, is kept and the other unused ones are its copies;
-* ``batch_id``: the upload batch, as the caller sees it: an automatic batch (uploads
-  of one uploader less than 90 seconds apart) is cut where its readable files are
-  further apart, so a file the caller cannot read never joins two they can. The id
-  is made from the stored batch and the first readable file of the part, so it says
+* ``batch_id``: the upload batch, as the caller sees it: an automatic batch is made of
+  the readable files of one uploader each less than 90 seconds after the previous one,
+  whatever was stored for them, so a file the caller cannot read never joins two they
+  can nor splits them; a batch the uploader named stays as stored. The id is made from
+  the uploader or the stored batch and the first readable file of the batch, so it says
   nothing of either.
 
 Used, unused and copies split the files: their counts add up to the total.
@@ -331,20 +332,27 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
 def _batched(files: CTE) -> CTE:
     """The files with the id of their batch as the caller sees it (the module's ``batch_id``)."""
     f = files.c
-    order = (f.created_at, f.attachment_id)
-    previous = func.lag(f.created_at).over(partition_by=f.stored_batch, order_by=order)
-    cut = and_(~f.batch_chosen, f.created_at - previous > storage.BATCH_WINDOW)
-    starts = select(files, case((cut, 1), else_=0).label("starts")).cte("batch_starts")
+    stored = cast(f.stored_batch, Text)
+    group = case(
+        (f.batch_chosen, "c:" + stored),
+        else_=func.coalesce("a:" + _uploader_key(f), "b:" + stored),
+    )
+    grouped = select(files, group.label("batch_group")).cte("batch_groups")
+    g = grouped.c
+    order = (g.created_at, g.attachment_id)
+    previous = func.lag(g.created_at).over(partition_by=g.batch_group, order_by=order)
+    cut = and_(~g.batch_chosen, g.created_at - previous > storage.BATCH_WINDOW)
+    starts = select(grouped, case((cut, 1), else_=0).label("starts")).cte("batch_starts")
     s = starts.c
     part = func.sum(s.starts).over(
-        partition_by=s.stored_batch, order_by=(s.created_at, s.attachment_id)
+        partition_by=s.batch_group, order_by=(s.created_at, s.attachment_id)
     )
     parts = select(starts, part.label("part")).cte("batch_parts")
     p = parts.c
     first = func.first_value(cast(p.attachment_id, Text)).over(
-        partition_by=(p.stored_batch, p.part), order_by=(p.created_at, p.attachment_id)
+        partition_by=(p.batch_group, p.part), order_by=(p.created_at, p.attachment_id)
     )
-    batch_id = cast(func.md5(cast(p.stored_batch, Text) + "/" + first), Uuid)
+    batch_id = cast(func.md5(p.batch_group + "/" + first), Uuid)
     return select(parts, batch_id.label("batch_id")).cte("batched_files")
 
 

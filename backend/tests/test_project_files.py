@@ -178,6 +178,36 @@ async def test_a_file_the_reader_cannot_read_never_joins_two_batches(
     assert await batches(world.editor) == [["last.txt"], ["first.txt"]]
 
 
+async def test_a_file_the_reader_cannot_read_never_splits_a_batch(
+    world: World, db: AsyncSession
+) -> None:
+    """A hidden file with a batch of its own (an imported file moved in with its page)
+    took the next upload into its batch: the reader still sees the two uploads together."""
+    ids = {}
+    for name, level in (("first.txt", "10"), ("hidden.txt", "20"), ("last.txt", "10")):
+        [created] = await upload(world.admin.client, world.general, (name, b"x"), level_rank=level)
+        ids[name] = created["attachment_id"]
+    moved_in = uuid.uuid4()
+    for name, seconds, batch in (
+        ("first.txt", 60, None),
+        ("hidden.txt", 30, moved_in),
+        ("last.txt", 0, moved_in),
+    ):
+        await db.execute(
+            text(
+                "UPDATE attachments SET created_at = now() - make_interval(secs => :seconds), "
+                "upload_batch_id = coalesce(:batch, upload_batch_id) WHERE id = :id"
+            ),
+            {"seconds": seconds, "batch": batch, "id": ids[name]},
+        )
+    await db.commit()
+
+    response = await world.editor.client.get(f"/projects/{world.general}/files/batches")
+    assert response.status_code == 200, response.text
+    shown = [[f["name"] for f in batch["files"]] for batch in response.json()["batches"]]
+    assert shown == [["first.txt", "last.txt"]]
+
+
 # --- Usage in pages ---------------------------------------------------------
 
 
