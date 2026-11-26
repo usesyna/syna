@@ -88,6 +88,13 @@ async def upload_memory_files(
     level_rank: Annotated[
         int | None, Form(ge=0, description="Defaults to the project's default level.")
     ] = None,
+    upload_batch_id: Annotated[
+        uuid.UUID | None,
+        Form(
+            description="Groups uploads sent in several requests: the same new id with each. "
+            "Without it, files join the caller's batch of the last 90 seconds."
+        ),
+    ] = None,
 ) -> list[MemoryFileOut]:
     """Upload files into the memory of a project; their text is extracted in the background.
 
@@ -96,7 +103,12 @@ async def upload_memory_files(
     extracted from PDF, Word, Markdown, plain text, HTML and CSV.
     """
     stored = await service.upload_files(
-        session, principal, access.project_id, files, level_rank=level_rank
+        session,
+        principal,
+        access.project_id,
+        files,
+        level_rank=level_rank,
+        upload_batch_id=upload_batch_id,
     )
     await session.commit()
     return [MemoryFileOut.of(entry) for entry in stored]

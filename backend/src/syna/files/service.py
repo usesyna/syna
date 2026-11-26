@@ -58,12 +58,15 @@ async def upload_files(
     level_rank: int | None = None,
     client_name: str | None = None,
     use_mime_hint: bool = False,
+    upload_batch_id: uuid.UUID | None = None,
 ) -> list[StoredFile]:
     """Store each upload as a memory item with its attachment and queue its extraction.
 
     Editor role on the project; the level defaults to the project's and is never
     above the caller's clearance. Any file over the upload limit refuses the
-    whole request before anything is stored.
+    whole request before anything is stored. The files join ``upload_batch_id`` when
+    the client chose one (a client uploading one file per request sends the same id
+    with each), otherwise the uploader's batch of the last 90 seconds or a new one.
     """
     if not uploads:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose at least one file")
@@ -110,6 +113,7 @@ async def upload_files(
             purpose=AttachmentPurpose.MEMORY_FILE,
             token_id=principal.token_id,
             client_name=client_name,
+            upload_batch_id=upload_batch_id,
         )
         file = MemoryFile(
             item_id=item.id,

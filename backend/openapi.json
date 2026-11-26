@@ -4560,6 +4560,19 @@
             ],
             "description": "Defaults to the project's default level.",
             "title": "Level Rank"
+          },
+          "upload_batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Groups uploads sent in several requests: the same new id with each. Without it, files join the caller's batch of the last 90 seconds.",
+            "title": "Upload Batch Id"
           }
         },
         "required": [
