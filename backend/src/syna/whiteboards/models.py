@@ -7,7 +7,9 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
+    Enum,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -141,6 +143,10 @@ class WhiteboardImage(ChangeStamp, Base):
     )
 
 
+# What a card can show: a page refers to attachments too, a whiteboard never does.
+WHITEBOARD_TARGETS = (ReferenceTarget.MEMORY_ITEM, ReferenceTarget.PAGE, ReferenceTarget.WHITEBOARD)
+
+
 class WhiteboardReference(Base):
     """A page, a database or a whiteboard a whiteboard shows as a card, derived from its scene.
 
@@ -156,12 +162,23 @@ class WhiteboardReference(Base):
         UniqueConstraint("whiteboard_id", "target_type", "target_id"),
         # Backlinks: the whiteboards that show this target.
         Index(None, "target_type", "target_id"),
+        CheckConstraint(
+            "target_type IN ({})".format(", ".join(f"'{target}'" for target in WHITEBOARD_TARGETS)),
+            name="target_type",
+        ),
     )
 
     whiteboard_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("whiteboards.id", ondelete="CASCADE")
     )
     target_type: Mapped[ReferenceTarget] = mapped_column(
-        string_enum(ReferenceTarget, "target_type")
+        Enum(
+            ReferenceTarget,
+            name="target_type",
+            native_enum=False,
+            length=16,
+            create_constraint=False,
+            values_callable=lambda cls: [member.value for member in cls],
+        )
     )
     target_id: Mapped[uuid.UUID] = mapped_column()

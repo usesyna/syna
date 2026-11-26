@@ -764,3 +764,34 @@ async def test_attachment_references_backfill_from_the_stored_content(
     await db.rollback()
     await run_migration(ATTACHMENT_REFERENCES)
     assert (await db.scalars(query, {"page": host["id"]})).all() == [shown]
+
+
+@pytest.mark.parametrize("table", ["page_references", "whiteboard_references"])
+async def test_reference_target_checks_match_the_models(table: str) -> None:
+    import re
+
+    from sqlalchemy import CheckConstraint
+    from sqlalchemy.dialects import postgresql
+
+    [model] = [
+        constraint
+        for constraint in Base.metadata.tables[table].constraints
+        if isinstance(constraint, CheckConstraint) and "target_type" in str(constraint.sqltext)
+    ]
+    async with engine.connect() as connection:
+        installed = await connection.scalar(
+            text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conname = :name AND conrelid = CAST(:table AS regclass)"
+            ),
+            {"name": f"ck_{table}_target_type", "table": table},
+        )
+    values = re.compile(r"'([a-z_]+)'")
+    declared = model.sqltext.compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+    )
+    assert set(values.findall(installed)) == set(values.findall(str(declared)))
+    expected = {"memory_item", "page", "whiteboard"}
+    if table == "page_references":
+        expected.add("attachment")
+    assert set(values.findall(installed)) == expected
