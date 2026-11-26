@@ -74,6 +74,8 @@ class Attachment(ChangeStamp, Base):
         Index(None, "project_id", "created_at"),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
         Index(None, "project_id", "purpose", "created_at"),
+        # The attachments still without a purpose (see ``purpose``).
+        Index(None, "id", postgresql_where=text("purpose IS NULL")),
         # Twins: the same content in the files of a project.
         Index(
             None,
@@ -93,9 +95,11 @@ class Attachment(ChangeStamp, Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64))
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)
-    # The default is for writers older than the column; every write of this code names one.
+    # Every write of this code names one. Empty only for an attachment stored by a writer
+    # older than the column while an upgrade rolls out, until ``storage.classify_attachments``
+    # gives it its own: none of the files of a project until then.
     purpose: Mapped[AttachmentPurpose] = mapped_column(
-        string_enum(AttachmentPurpose, "purpose"), server_default=AttachmentPurpose.PAGE.value
+        string_enum(AttachmentPurpose, "purpose"), nullable=True
     )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")

@@ -357,8 +357,9 @@ def _not_found() -> ApiError:
 
 
 async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> None:
-    """Move to the trash; a file imported into a page only goes there with its page."""
-    if attachment.purpose is AttachmentPurpose.IMPORT_ASSET:
+    """Move to the trash; a file imported into a page only goes there with its page (and
+    one not given its purpose yet may be one)."""
+    if attachment.purpose in (None, AttachmentPurpose.IMPORT_ASSET):
         raise _not_found()
     _ensure_editor(role)
     attachment.trashed_at = func.now()

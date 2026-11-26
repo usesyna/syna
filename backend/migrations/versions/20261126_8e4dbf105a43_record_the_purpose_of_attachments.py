@@ -4,7 +4,10 @@ What each attachment is for, from what points at it today: the original of a
 file in memory, a page cover, a whiteboard image, an import archive or one of
 its files, a file of another domain (no project); anything else was added to a
 page from the editor. The rows are filled in committed batches and the indexes
-built concurrently, so reads and writes of attachments go on meanwhile.
+built concurrently, so reads and writes of attachments go on meanwhile. The column
+stays nullable: writers older than it, still running while the upgrade is rolled
+out, store attachments without one, and ``storage.classify_attachments`` gives them
+theirs from the same rules once they are stored.
 
 Revision ID: 8e4dbf105a43
 Revises: 88bc2982d9a8
@@ -85,24 +88,14 @@ def upgrade() -> None:
         f"CHECK (purpose IN ({listed})) NOT VALID"
     )
     with op.get_context().autocommit_block():
+        # No default: a writer older than the column leaves it empty (never a wrong
+        # purpose), and what it stores is given its purpose once stored, as here.
         _in_batches(_fill_purposes)
         op.execute("ALTER TABLE attachments VALIDATE CONSTRAINT ck_attachments_purpose")
-        # From here the writers older than the column store files added to pages (what
-        # they store most), and the rows they stored before get theirs.
-        op.execute("ALTER TABLE attachments ALTER COLUMN purpose SET DEFAULT 'page'")
-        _in_batches(_fill_purposes)
-        # Required: a valid check spares the scan under the lock of SET NOT NULL.
-        op.execute("ALTER TABLE attachments DROP CONSTRAINT IF EXISTS ck_attachments_purpose_set")
-        op.execute(
-            "ALTER TABLE attachments ADD CONSTRAINT ck_attachments_purpose_set "
-            "CHECK (purpose IS NOT NULL) NOT VALID"
-        )
-        op.execute("ALTER TABLE attachments VALIDATE CONSTRAINT ck_attachments_purpose_set")
-        op.execute("ALTER TABLE attachments ALTER COLUMN purpose SET NOT NULL")
-        op.execute("ALTER TABLE attachments DROP CONSTRAINT ck_attachments_purpose_set")
         _create_index_concurrently(
             "ix_attachments_project_id_purpose_created_at", ["project_id", "purpose", "created_at"]
         )
+        _create_index_concurrently("ix_attachments_id", ["id"], where="purpose IS NULL")
         _create_index_concurrently(
             "ix_attachments_project_id_sha256",
             ["project_id", "sha256"],
@@ -124,6 +117,9 @@ def _create_index_concurrently(name: str, columns: list[str], *, where: str | No
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "ix_attachments_id", table_name="attachments", postgresql_where=sa.text("purpose IS NULL")
+    )
     op.drop_index(
         op.f("ix_attachments_project_id_sha256"),
         table_name="attachments",

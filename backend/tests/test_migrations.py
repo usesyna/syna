@@ -639,9 +639,10 @@ ATTACHMENT_PURPOSE = "8e4dbf105a43"
 
 
 async def test_attachment_purpose_backfill_follows_what_points_at_each_attachment(
-    world: World, db: AsyncSession, tmp_path, monkeypatch: pytest.MonkeyPatch
+    api: Api, world: World, db: AsyncSession, tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from syna.config import get_settings
+    from syna.storage import tasks as storage_tasks
 
     from .documents import PNG
 
@@ -651,6 +652,11 @@ async def test_attachment_purpose_backfill_follows_what_points_at_each_attachmen
         f"/projects/{world.general}/files", files=[("files", ("notes.txt", b"notes", "text/plain"))]
     )
     assert memory_file.status_code == 201, memory_file.text
+    agent, created = await api.token(world.editor)
+    by_agent = await agent.post(
+        f"/projects/{world.general}/files", files=[("files", ("agent.txt", b"agent", "text/plain"))]
+    )
+    assert by_agent.status_code == 201, by_agent.text
     in_page = await client.post(
         f"/projects/{world.general}/attachments", files={"file": ("a.txt", b"a", "text/plain")}
     )
@@ -673,7 +679,13 @@ async def test_attachment_purpose_backfill_follows_what_points_at_each_attachmen
     purposes = {row.id: row.purpose for row in rows}
     assert purposes[memory_file.json()[0]["attachment_id"]] == "memory_file"
     assert purposes[in_page.json()["id"]] == "page"
-    assert sorted(purposes.values()) == ["cover", "memory_file", "page", "whiteboard"]
+    assert sorted(purposes.values()) == [
+        "cover",
+        "memory_file",
+        "memory_file",
+        "page",
+        "whiteboard",
+    ]
     with pytest.raises(DBAPIError, match="ck_attachments_purpose"):
         await db.execute(text("UPDATE attachments SET purpose = 'unknown'"))
     await db.rollback()
@@ -688,23 +700,27 @@ async def test_attachment_purpose_backfill_follows_what_points_at_each_attachmen
             )
         )
     ).one()
-    assert column.is_nullable == "NO"
-    assert column.column_default.startswith("'page'")
+    # Nullable, without a default: a writer older than the column, still running while the
+    # upgrade rolls out, leaves it empty rather than wrong.
+    assert column.is_nullable == "YES"
+    assert column.column_default is None
     indexes = (
         await db.execute(
             text(
                 "SELECT c.relname, i.indisvalid FROM pg_index i "
                 "JOIN pg_class c ON c.oid = i.indexrelid "
                 "WHERE c.relname IN ('ix_attachments_project_id_purpose_created_at', "
-                "'ix_attachments_project_id_sha256')"
+                "'ix_attachments_project_id_sha256', 'ix_attachments_id')"
             )
         )
     ).all()
     assert sorted(indexes) == [
+        ("ix_attachments_id", True),
         ("ix_attachments_project_id_purpose_created_at", True),
         ("ix_attachments_project_id_sha256", True),
     ]
-    # A writer older than the column stores a file added to a page.
+    # An older writer stores a file added to a page, and a file in memory by an agent
+    # (an attachment it leaves without purpose, token nor client).
     await db.execute(
         text(
             "INSERT INTO attachments (workspace_id, project_id, level_rank, file_name, "
@@ -713,10 +729,32 @@ async def test_attachment_purpose_backfill_follows_what_points_at_each_attachmen
         ),
         {"workspace": world.acme, "project": world.general},
     )
+    agent_file = by_agent.json()[0]["attachment_id"]
+    await db.execute(
+        text("UPDATE attachments SET purpose = NULL, created_by_token_id = NULL WHERE id = :id"),
+        {"id": agent_file},
+    )
+    await db.commit()
     assert (
         await db.scalar(text("SELECT purpose FROM attachments WHERE storage_key = 'old-writer'"))
-        == "page"
+        is None
     )
+
+    assert await storage_tasks.classify_attachments() == 2
+    rows = await db.execute(
+        text(
+            "SELECT storage_key, id::text, purpose, created_by_token_id::text AS token "
+            "FROM attachments WHERE storage_key = 'old-writer' OR id = :id"
+        ),
+        {"id": agent_file},
+    )
+    classified = {row.id if row.storage_key != "old-writer" else "old": row for row in rows}
+    assert classified["old"].purpose == "page"
+    assert (classified[agent_file].purpose, classified[agent_file].token) == (
+        "memory_file",
+        created["id"],
+    )
+    assert await storage_tasks.classify_attachments() == 0
 
 
 ATTACHMENT_BATCHES = "411b134a5ad6"
