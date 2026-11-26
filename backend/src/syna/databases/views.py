@@ -48,7 +48,7 @@ from syna.databases.access import (
     recheck_schema_edit,
 )
 from syna.databases.charts import clean_chart
-from syna.databases.compute import Computer, _uuids
+from syna.databases.compute import Computer, RowData, _uuids
 from syna.databases.models import (
     DETACHED_VIEW_OPTIONS,
     Database,
@@ -252,40 +252,77 @@ async def visible_config(
 HIDDEN_ROW = "(hidden row)"
 
 
-async def visible_filter(computer: Computer, schema: Schema, node: Any) -> Any:
-    """``node`` with each relation operand the reader cannot read replaced by
-    :data:`HIDDEN_ROW`, for showing it only: a condition holding it cannot be saved back."""
-    if not node:
-        return node
-    operands: dict[str, list[str]] = {}
+def _filter_leaves(node: Any) -> list[dict[str, Any]]:
+    if not isinstance(node, Mapping):
+        return []
+    for join in ("and", "or"):
+        if join in node:
+            children = node[join] if isinstance(node[join], list) else []
+            return [leaf for child in children for leaf in _filter_leaves(child)]
+    return [node]  # type: ignore[list-item]
 
-    def collect(current: dict[str, Any]) -> None:
-        for join in ("and", "or"):
-            if join in current:
-                for child in current[join]:
-                    collect(child)
-                return
-        prop = schema.get(str(current.get("property")), deleted=True)
-        if prop is not None and prop.type is T.RELATION and isinstance(current.get("value"), str):
-            operands.setdefault(prop.id, []).append(current["value"])
 
-    collect(node)
-    readable: set[str] = set()
-    for property_id, values in operands.items():
+async def _hidden_conditions(computer: Computer, schema: Schema, node: Any) -> list[dict[str, Any]]:
+    """The conditions of a saved filter that name a row the reader cannot read: a relation
+    condition, and a condition awaiting repair whose operand is the id of such a row (its
+    property may no longer be the relation it was written for)."""
+    operands: dict[str, list[dict[str, Any]]] = {}
+    suspended: list[dict[str, Any]] = []
+    for leaf in _filter_leaves(node):
+        value = leaf.get("value")
+        if not isinstance(value, str):
+            continue
+        if leaf.get("needs_repair") is True:
+            if _uuids([value]):
+                suspended.append(leaf)
+            continue
+        prop = schema.get(str(leaf.get("property")), deleted=True)
+        if prop is not None and prop.type is T.RELATION:
+            operands.setdefault(prop.id, []).append(leaf)
+    hidden: list[dict[str, Any]] = []
+    for property_id, leaves in operands.items():
         prop = schema.get(property_id, deleted=True)
         assert prop is not None
-        readable.update(str(row.id) for row in await computer.related_rows(prop, _uuids(values)))
+        rows = await computer.related_rows(prop, _uuids([leaf["value"] for leaf in leaves]))
+        readable = {str(row.id) for row in rows}
+        hidden.extend(leaf for leaf in leaves if leaf["value"] not in readable)
+    if suspended:
+        ids = _uuids([leaf["value"] for leaf in suspended])
+        await computer.load_rows(ids)
+        readable_rows = [
+            row for row_id in ids if isinstance(row := computer.rows.get(row_id), RowData)
+        ]
+        for row in readable_rows:
+            computer.consume(row)
+        shown = {str(row.id) for row in readable_rows}
+        stored = {
+            str(page_id)
+            for page_id in await computer.session.scalars(select(Page.id).where(Page.id.in_(ids)))
+        }
+        hidden.extend(
+            leaf
+            for leaf in suspended
+            if (value := str(uuid.UUID(leaf["value"]))) in stored and value not in shown
+        )
+    order = {id(leaf): index for index, leaf in enumerate(_filter_leaves(node))}
+    return sorted(hidden, key=lambda leaf: order[id(leaf)])
+
+
+async def visible_filter(computer: Computer, schema: Schema, node: Any) -> Any:
+    """``node`` with each operand naming a row the reader cannot read replaced by
+    :data:`HIDDEN_ROW`, for showing it only: saved back, the condition is kept as it was
+    (:func:`keep_hidden_conditions`)."""
+    if not node:
+        return node
+    hidden = {id(leaf) for leaf in await _hidden_conditions(computer, schema, node)}
 
     def redact(current: dict[str, Any]) -> dict[str, Any]:
         for join in ("and", "or"):
             if join in current:
                 return {join: [redact(child) for child in current[join]]}
-        value = current.get("value")
-        if current.get("property") in operands and isinstance(value, str) and value not in readable:
-            return {**current, "value": HIDDEN_ROW}
-        return current
+        return {**current, "value": HIDDEN_ROW} if id(current) in hidden else current
 
-    return redact(node) if operands else node
+    return redact(node) if hidden else node
 
 
 MAX_GROUP_KEYS = 500

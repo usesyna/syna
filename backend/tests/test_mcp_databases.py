@@ -1554,6 +1554,28 @@ async def test_the_web_views_hide_the_rows_the_reader_cannot_read(world: World) 
     assert config["filter"]["or"][1]["value"] == related["internal"]["id"]
 
 
+async def test_a_condition_awaiting_repair_hides_the_row_it_names(api: Api, world: World) -> None:
+    related = await _related_view(world)
+    tasks, view = related["tasks"], related["view"]
+    relation = view["config"]["group_by"]
+    converted = await world.owner.client.post(
+        f"/databases/{tasks['id']}/properties/{relation}/convert", json={"type": "text"}
+    )
+    assert converted.status_code == 200, converted.text
+
+    listed = await world.editor.client.get(f"/databases/{tasks['id']}/views")
+    assert listed.status_code == 200, listed.text
+    async with connect(await token(api, world.editor), structured=False) as client:
+        shown = await ok(client, "get_database", id=tasks["id"])
+    owner_view = await world.owner.client.get(f"/databases/{tasks['id']}/views")
+
+    for text in (listed.text, shown.text):
+        assert related["secret"]["id"] not in text
+        assert related["internal"]["id"] in text
+        assert "(hidden row)" in text
+    assert related["secret"]["id"] in owner_view.text
+
+
 async def test_the_related_rows_a_view_names_are_held_and_checked_again(
     api: Api, world: World
 ) -> None:
