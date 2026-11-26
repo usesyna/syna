@@ -21,7 +21,8 @@ from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.main import app
 from syna.mcp import content
-from syna.mcp.server import endpoint, rate_limit
+from syna.mcp.server import INSTRUCTIONS, endpoint, rate_limit
+from syna.mcp.tools import TOOLS
 from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.models import Page, PageRevision
@@ -216,6 +217,14 @@ async def test_tool_schemas_carry_no_titles_or_null_unions(api: Api, world: Worl
     cursor = search.input_schema["properties"]["cursor"]
     assert cursor == {"type": "string", "description": "next_cursor of the previous call."}
     assert "default" not in cursor
+
+
+def test_the_instructions_are_short_and_suggest_ask() -> None:
+    assert len(INSTRUCTIONS) < 1_300
+    assert "use ask first" in INSTRUCTIONS
+    assert "ask" in {tool.name for tool in TOOLS.values()}
+    for directive in (":::toggle", ":::callout", "::::columns", ":::column"):
+        assert directive in INSTRUCTIONS
 
 
 async def test_bots_and_guests_never_open_the_server(api: Api, world: World) -> None:
