@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Copy, Ellipsis, ImagePlus, Maximize2, SmilePlus, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -71,6 +71,11 @@ export default function RowPeek({
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const onPeople = useCallback(() => undefined, [])
   const [coverOpen, setCoverOpen] = useState(false)
+  const frame = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // Another row in the side panel: the control that had focus went with the previous one.
+    if (mode === 'side') frame.current?.focus({ preventScroll: true })
+  }, [mode])
   const levelRef = useRef(0)
   const level = page.data?.level_rank ?? 0
   useEffect(() => {
@@ -119,6 +124,7 @@ export default function RowPeek({
 
   return (
     <div
+      ref={frame}
       tabIndex={-1}
       data-row-peek=""
       data-undo-scope={databaseUndoScope(database.id)}
