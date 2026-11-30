@@ -425,6 +425,38 @@ async def test_person_to_text_and_back(world: World) -> None:
     assert (await get_row(world.editor, row))["values"][prop["id"]] == [str(world.admin.id)]
 
 
+async def test_option_to_person_conversion_requires_a_choice_for_a_shared_name(
+    world: World, andreas: tuple[Actor, Actor]
+) -> None:
+    _, intended = andreas
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(
+        world.editor,
+        database,
+        "Owner",
+        "multi_select",
+        options=[{"name": "Andrea Rossi"}, {"name": "Editor"}],
+    )
+    andrea = option_id(prop, "Andrea Rossi")
+    editor = option_id(prop, "Editor")
+    row = await create_row(world.editor, database, values={prop["id"]: [editor, andrea]})
+    url = f"/databases/{database['id']}/properties/{prop['id']}/convert"
+    mapping = {editor: [str(world.editor.id)]}
+    for partial_mapping in ({}, mapping):
+        refused = await world.editor.client.post(
+            url, json={"type": "person", "mapping": partial_mapping}
+        )
+        assert refused.status_code == 422, refused.text
+        assert "Andrea Rossi" in refused.json()["detail"]
+        assert (await get_row(world.editor, row))["values"][prop["id"]] == [editor, andrea]
+
+    await convert(world, database, prop, "person", mapping={**mapping, andrea: [str(intended.id)]})
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == [
+        str(world.editor.id),
+        str(intended.id),
+    ]
+
+
 async def test_automatic_person_conversion_does_not_assign_suspended_members(world: World) -> None:
     database = await create_database(world.editor, world.general)
     prop = await add_property(world.editor, database, "Assignee", "text")

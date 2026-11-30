@@ -170,6 +170,38 @@ async def test_round_trip(world: World) -> None:
     assert records[3:] == records[1:3]
 
 
+async def test_import_requires_an_email_for_a_shared_person_name(
+    world: World, andreas: tuple[Actor, Actor]
+) -> None:
+    first, second = andreas
+    database = await create_database(world.editor, world.general)
+    owner = await add_property(world.editor, database, "Owner", "person")
+    url = f"/databases/{database['id']}/import"
+    csv_text = f"Name,Owner\nFirst,{first.email}\nSecond,Andrea Rossi\n"
+
+    preview = await world.editor.client.post(url, json={"csv": csv_text})
+    assert preview.status_code == 200, preview.text
+    column = next(c for c in preview.json()["columns"] if c["name"] == "Owner")
+    assert column["invalid"] == 1
+    assert "Andrea Rossi" in column["reason"]
+    assert "email" in column["reason"]
+
+    refused = await world.editor.client.post(url, json={"csv": csv_text, "dry_run": False})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == column["reason"]
+    assert await titles(world.editor, database) == []
+
+    clarified = await world.editor.client.post(
+        url, json={"csv": csv_text.replace("Andrea Rossi", second.email), "dry_run": False}
+    )
+    assert clarified.status_code == 200, clarified.text
+    imported = (await run_query(world.editor, database))["rows"]
+    assert {r["title"]: r["values"][owner["id"]] for r in imported} == {
+        "First": [str(first.id)],
+        "Second": [str(second.id)],
+    }
+
+
 async def test_import_maps_creates_and_reports(world: World, api) -> None:
     database = await create_database(world.editor, world.general, "Contacts")
     kind = await add_property(world.editor, database, "Kind", "select", options=[{"name": "Lead"}])
