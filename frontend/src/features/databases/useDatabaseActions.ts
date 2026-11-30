@@ -15,7 +15,7 @@ import {
   undoReplayHeaders,
 } from '@/lib/historyOwner'
 import type { HistoryDirection } from '@/lib/historyShortcut'
-import { bulkRestoreMessage, bulkRestoreRows } from './bulkRestore'
+import { bulkRestoreMessage } from './bulkRestore'
 import {
   beginCellEdits,
   databaseKeys,
@@ -55,7 +55,7 @@ import {
   replayRevisions,
   writeHistoryCells,
 } from './table/history'
-import type { HistoryChange, HistoryStep, SpreadsheetResult } from './table/history'
+import type { AppendedRow, HistoryChange, HistoryStep, SpreadsheetResult } from './table/history'
 
 type NewProperty = Schemas['DatabasePropertyCreate']
 type ViewPatch = Omit<Schemas['DatabaseViewUpdate'], 'config'> & { config?: Partial<ViewConfig> }
@@ -861,22 +861,40 @@ export function useDatabaseActions(database: Database) {
         return async () => (await writeTrash(Object.keys(redo), redo)).undo
     }
 
-    async function restoreAppendedRows(rows: Row[]) {
+    async function restoreAppendedRows(rows: AppendedRow[]) {
       const isCurrent = guardHistoryResponse(queryClient)
       const batch = rows.filter(
-        (row): row is Row & { trashed_at: string } => row.trashed_at !== null,
+        (row): row is AppendedRow & { trashed_at: string } => row.trashed_at !== null,
       )
       const restored: Row[] = []
-      const retry: Row[] = []
+      const retry: AppendedRow[] = []
       try {
-        if (batch.length > 1) {
+        const receipts = batch.filter((row) => row.restoreToken)
+        if (batch.length > 1 && (receipts.length === 0 || receipts.length === batch.length)) {
           try {
-            await bulkRestoreRows(
-              id,
-              batch.map((row) => row.id),
-              Object.fromEntries(batch.map((row) => [row.id, row.trashed_at])),
+            const result = await unwrap(
+              api.POST('/api/v1/databases/{database_id}/rows/bulk-restore', {
+                params: {
+                  path: { database_id: id },
+                  header: receipts.length ? replayHeaders() : undefined,
+                },
+                body: {
+                  row_ids: batch.map((row) => row.id),
+                  expected_trashed_at: Object.fromEntries(
+                    batch.map((row) => [row.id, row.trashed_at]),
+                  ),
+                  undo_tokens: receipts.length
+                    ? Object.fromEntries(receipts.map((row) => [row.id, row.restoreToken!]))
+                    : undefined,
+                },
+              }),
             )
-            return { restored: batch.map((row) => ({ ...row, trashed_at: null })), retry }
+            if (!isCurrent()) return { restored, retry }
+            rememberReplay(result.undo_replay)
+            return {
+              restored: batch.map((row) => ({ ...row, trashed_at: null, restoreToken: undefined })),
+              retry,
+            }
           } catch (error) {
             if (!isApiError(error, 404)) {
               return { restored, retry: canRetryRestore(error) ? batch : [] }
@@ -887,16 +905,18 @@ export function useDatabaseActions(database: Database) {
         for (const row of batch) {
           if (!isCurrent()) break
           try {
-            restored.push(
-              await unwrap(
-                api.POST('/api/v1/database-rows/{row_id}/restore', {
-                  params: {
-                    path: { row_id: row.id },
-                    query: { expected_trashed_at: row.trashed_at },
-                  },
-                }),
-              ),
-            )
+            const request = api.POST('/api/v1/database-rows/{row_id}/restore', {
+              params: {
+                path: { row_id: row.id },
+                query: { expected_trashed_at: row.trashed_at, undo_token: row.restoreToken },
+                header: row.restoreToken ? replayHeaders() : undefined,
+              },
+            })
+            const restoredRow = await unwrap(request)
+            const { response } = await request
+            if (!isCurrent()) break
+            rememberReplay(response.headers.get('X-Undo-Replay'))
+            restored.push(restoredRow)
           } catch (error) {
             if (canRetryRestore(error)) retry.push(row)
           }
@@ -1005,7 +1025,7 @@ export function useDatabaseActions(database: Database) {
       return ok
     }
 
-    async function undoAppendedRows(rows: Row[]) {
+    async function undoAppendedRows(rows: AppendedRow[]) {
       const isCurrent = guardHistoryResponse(queryClient)
       const results = await Promise.allSettled(
         rows.map(async (row) => {
@@ -1013,6 +1033,7 @@ export function useDatabaseActions(database: Database) {
             params: {
               path: { row_id: row.id },
               query: {
+                remember: true,
                 expected_version: row.version,
                 expected_updated_at: row.updated_at,
                 expected_level_rank: row.level_rank,
@@ -1022,14 +1043,23 @@ export function useDatabaseActions(database: Database) {
           })
           await unwrap(request)
           const { response } = await request
-          return response.headers.get('X-Trashed-At')
+          return {
+            trashedAt: response.headers.get('X-Trashed-At'),
+            token: response.headers.get('X-Undo-Token'),
+          }
         }),
       )
       if (!isCurrent()) return { trashed: [], retry: [] }
       const trashed = rows.flatMap((row, index) => {
         const result = results[index]
-        return result?.status === 'fulfilled' && result.value
-          ? [{ ...row, trashed_at: result.value }]
+        return result?.status === 'fulfilled' && result.value.trashedAt
+          ? [
+              {
+                ...row,
+                trashed_at: result.value.trashedAt,
+                restoreToken: result.value.token ?? undefined,
+              },
+            ]
           : []
       })
       if (trashed.length) {
@@ -1106,9 +1136,13 @@ export function useDatabaseActions(database: Database) {
       }
     }
 
-    const moveCreatedRows = async (created: Row[], restore: boolean, isCurrent: () => boolean) => {
-      const moved: Row[] = []
-      const retry: Row[] = []
+    const moveCreatedRows = async (
+      created: AppendedRow[],
+      restore: boolean,
+      isCurrent: () => boolean,
+    ) => {
+      const moved: AppendedRow[] = []
+      const retry: AppendedRow[] = []
       const batchSize = restore ? 500 : 8
       for (let offset = 0; offset < created.length && isCurrent(); offset += batchSize) {
         const batch = created.slice(offset, offset + batchSize)

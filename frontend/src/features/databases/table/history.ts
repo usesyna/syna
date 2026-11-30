@@ -17,9 +17,11 @@ export interface HistoryEntry {
   after: unknown
 }
 
+export type AppendedRow = Row & { history_revision?: string; restoreToken?: string }
+
 export interface HistoryStep {
   entries: HistoryEntry[]
-  created?: (Row & { history_revision?: string })[]
+  created?: AppendedRow[]
   placement?: Schemas['SpreadsheetRowPlacement']
   revisions?: Map<string, RowTransition>
   undoTokens?: Record<string, string> | null
