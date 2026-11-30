@@ -814,7 +814,11 @@ async def test_search_database_id_cannot_widen_a_scoped_token(
     await create_row(world.owner, hidden, "Vault pump", level_rank=0)
     await sync_marked(db)
 
-    async with connect(await token(api, world.editor, project_ids=[world.general])) as client:
+    async with connect(await token(api, world.owner)) as client:
+        open_hits = await ok(client, "search", query="vault", database_id=hidden["id"])
+    assert [hit["title"] for hit in open_hits.data["hits"]] == ["Vault pump"]
+
+    async with connect(await token(api, world.owner, project_ids=[world.general])) as client:
         outside = await ok(client, "search", query="vault", database_id=hidden["id"])
     assert outside.data["hits"] == []
     assert outside.data.get("next_cursor") is None
