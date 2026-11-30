@@ -19,7 +19,7 @@ import { useSidebarData } from '@/features/sidebar/navigation'
 import { homeFeedQuery } from './api'
 import { Briefing } from './Briefing'
 import { briefing, homeItems, localDay } from './feed'
-import type { HomeItem } from './feed'
+import type { Feed, HomeItem } from './feed'
 import { HomeQueue } from './HomeQueue'
 
 function ItemLink({ item }: { item: HomeItem }) {
@@ -67,6 +67,30 @@ export function HomeFeed({
   const refreshHome = () => void client.invalidateQueries({ queryKey: ['home', userId] })
   useRealtime('notification.created', refreshHome)
   useRealtime('notification.read', refreshHome)
+  useRealtime('message.updated', refreshHome)
+  useRealtime('comment.updated', refreshHome)
+  // A deleted message or comment leaves the cached feeds at once, before they reload.
+  function forget(gone: (n: Feed['mentions'][number]) => boolean) {
+    client.setQueriesData<Feed>({ queryKey: ['home', userId] }, (feed) =>
+      feed
+        ? {
+            ...feed,
+            mentions: feed.mentions.filter((n) => !gone(n)),
+            replies: feed.replies.filter((n) => !gone(n)),
+          }
+        : feed,
+    )
+    refreshHome()
+  }
+  useRealtime<{ message_id: string }>('message.deleted', ({ message_id }) =>
+    forget((n) => n.target.type === 'message' && n.target.id === message_id),
+  )
+  useRealtime<{ comment_id: string | null }>('comment.deleted', ({ comment_id }) =>
+    forget((n) => n.target.type === 'comment' && n.target.id === comment_id),
+  )
+  useRealtime<{ thread_id: string }>('comment_thread.deleted', ({ thread_id }) =>
+    forget((n) => n.target.type === 'comment' && n.thread_id === thread_id),
+  )
   const inbox = useCaptureInbox()
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
   const personal = selected.some((w) => w.kind === 'personal')
