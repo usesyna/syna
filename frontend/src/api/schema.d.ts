@@ -19901,6 +19901,29 @@ export interface components {
       options: string[]
       type: components['schemas']['PropertyType']
     }
+    /** ProjectTemplateFilterOut */
+    ProjectTemplateFilterOut: {
+      /**
+       * Field
+       * @description Name of the field the view filters on.
+       */
+      field: string
+      /**
+       * Operator
+       * @description A filter operator, such as `is_any_of`.
+       */
+      operator: string
+      /**
+       * Options
+       * @description Names of the options the filter matches.
+       */
+      options: string[]
+      /**
+       * Value
+       * @description A keyword the filter matches instead of options: `me` for the person viewing, or a relative date such as `today`.
+       */
+      value: string | null
+    }
     /** ProjectTemplateOut */
     ProjectTemplateOut: {
       database: components['schemas']['ProjectTemplateDatabaseOut'] | null
@@ -19935,11 +19958,8 @@ export interface components {
        * @description Name of the date field the view places rows by.
        */
       date: string | null
-      /**
-       * Filter
-       * @description Name of the field the view filters on.
-       */
-      filter: string | null
+      /** @description The condition rows must meet. */
+      filter: components['schemas']['ProjectTemplateFilterOut'] | null
       /**
        * Group
        * @description Name of the field the view groups by.
