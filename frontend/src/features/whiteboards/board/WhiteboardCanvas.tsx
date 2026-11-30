@@ -263,11 +263,11 @@ function BoundCanvas({
   const binding = useRef<BoardBinding | null>(null)
   const canDraw = ready && editable
   const cards = useCardsHost({ whiteboardId, excalidraw, editable: canDraw, onOpenCard })
-  const writable = useRef(canDraw)
+  const writable = useRef(editable)
   const needsOpeningPreview = useRef(!hasPreview)
   useEffect(() => {
-    writable.current = canDraw
-  }, [canDraw])
+    writable.current = editable
+  }, [editable])
 
   // Connection and saving, reported to the chrome around the canvas.
   useEffect(() => {
