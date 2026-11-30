@@ -168,17 +168,26 @@ export function SearchPage() {
   const askHref = scope
     ? `${askPaths.question(workspace.slug, state.q)}&${scopeParams(new URLSearchParams(), scope)}`
     : null
-  const pickScope = (next: Scope) =>
+  const pickScope = (next: Scope) => {
+    // Words still waiting for the pause go with the scope, in one change of the address.
+    clearTimeout(typingTimer.current)
+    const { q, filters } = parseOperators(draft)
+    setDraft(q)
     update(
-      next.kind === 'all'
-        ? { all: true, workspace: undefined, project: undefined }
-        : {
-            all: false,
-            workspace: next.workspace.id,
-            project: next.kind === 'project' ? next.project.id : undefined,
-          },
+      {
+        q,
+        ...filters,
+        ...(next.kind === 'all'
+          ? { all: true, workspace: undefined, project: undefined }
+          : {
+              all: false,
+              workspace: next.workspace.id,
+              project: next.kind === 'project' ? next.project.id : undefined,
+            }),
+      },
       { push: true },
     )
+  }
 
   // Only once the scope is known: a project is searched together with its own workspace.
   const query = scope ? toQuery(state, scopeRequest(scope)) : null

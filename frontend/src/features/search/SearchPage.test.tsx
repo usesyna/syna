@@ -217,6 +217,31 @@ describe('where the search looks', () => {
     expect(searched.queries.at(-1)).toMatchObject({ workspace_id: ['w2'], project_id: ['p2'] })
   })
 
+  it('keeps the words typed before the pause when a project is chosen', async () => {
+    places.workspaces = [{ id: 'w2', slug: 'south', name: 'South', role: 'viewer' }]
+    places.projects = [
+      { id: 'p1', slug: 'general', name: 'General', workspace_id: 'w2' },
+      { id: 'p2', slug: 'migration', name: 'Migration', workspace_id: 'w2' },
+    ]
+    const input = renderPage('/search?q=okta')
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(input, { target: { value: 'okta rollout' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Search in: Acme. Change' }))
+      const filter = screen.getByRole('combobox', { name: 'Filter workspaces and projects' })
+      fireEvent.change(filter, { target: { value: 'migr' } })
+      fireEvent.keyDown(filter, { key: 'Enter' })
+      expect(url().get('project')).toBe('p2')
+      expect(url().get('q')).toBe('okta rollout')
+      act(() => void vi.advanceTimersByTime(200))
+      expect(url().get('project')).toBe('p2')
+      expect(url().get('workspace')).toBe('w2')
+      expect(url().get('q')).toBe('okta rollout')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('says when the named workspace or project cannot be searched, and searches nothing', () => {
     renderPage('/search?q=okta&workspace=w9')
     expect(screen.getByRole('heading', { name: 'Scope unavailable' })).toBeInTheDocument()
