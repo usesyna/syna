@@ -30,15 +30,11 @@ import { sourcePaths } from '@/features/sources/paths'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import {
-  audienceOf,
-  buildChecklist,
-  isSettled,
-  indexingSources,
-} from './checklist'
+import { audienceOf, buildChecklist, isSettled, indexingSources } from './checklist'
 import type { Step, StepId } from './checklist'
-import { useReadableItems, useVerifiedAnswer } from './api'
+import { useReadableItems, useVerifiedAnswer, useWroteContent } from './api'
 import { useChecklistDismissed } from './dismissal'
+import { useBrowsed } from './progress'
 
 const glyphs: Record<StepId, LucideIcon> = {
   project: Folder,
@@ -95,6 +91,8 @@ export function SetupChecklist({
   // What members see of the workspace's models is its rules: the effective availability.
   const memberChat = rules.data?.models.find((slot) => slot.slot === 'chat')
   const readable = useReadableItems(workspace.id, ceiling)
+  const wrote = useWroteContent(workspace.id, userId, audience !== 'reader')
+  const [browsed, markBrowsed] = useBrowsed(userId, workspace.id)
   const indexing =
     connections.data && ceiling !== undefined
       ? indexingSources(connections.data, ceiling)
@@ -116,7 +114,10 @@ export function SetupChecklist({
         ? memberChat.configured
         : instance.data?.services?.chat_model,
     sourceCount: connections.data?.length,
-    readableItems: readable.data,
+    readableItems: readable.data?.any,
+    sourceItems: readable.data?.fromSource,
+    wroteContent: audience === 'reader' ? undefined : wrote.data,
+    browsed,
     indexingSources: indexing,
     extraProjects: projects.data?.filter((project) => !project.is_default).length,
     writableProject: projects.data ? writable.length > 0 : undefined,
@@ -137,6 +138,7 @@ export function SetupChecklist({
     projects,
     rules,
     readable,
+    wrote,
     ...pages.failed,
     members,
     invites,
@@ -233,7 +235,7 @@ export function SetupChecklist({
           ) : (
             <>
               <Button asChild variant={isNext && !quiet ? 'primary' : 'secondary'}>
-                <Link to={where[step.id]}>
+                <Link to={where[step.id]} onClick={step.id === 'browse' ? markBrowsed : undefined}>
                   {t(`checklist.steps.${step.id}.action`)}
                   {isNext ? <ArrowRight aria-hidden /> : null}
                 </Link>

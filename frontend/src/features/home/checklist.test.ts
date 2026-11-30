@@ -13,6 +13,9 @@ const base = {
   modelConfigured: false,
   sourceCount: 0,
   readableItems: false,
+  sourceItems: false,
+  wroteContent: false,
+  browsed: false,
   indexingSources: 0,
   extraProjects: 0,
   writableProject: true,
@@ -62,8 +65,8 @@ describe('buildChecklist', () => {
 
   it('reflects a project, a page or a ready source, a model, a teammate or an invitation', () => {
     expect(done({ extraProjects: 1 }, 'project')).toBe(true)
-    expect(done({ hasPages: true }, 'content')).toBe(true)
-    expect(done({ sourceCount: 2, readableItems: true }, 'content')).toBe(true)
+    expect(done({ wroteContent: true }, 'content')).toBe(true)
+    expect(done({ sourceCount: 2, readableItems: true, sourceItems: true }, 'content')).toBe(true)
     expect(done({ modelConfigured: true }, 'model')).toBe(true)
     expect(done({ sourceCount: 2 }, 'source')).toBe(true)
     expect(done({ memberCount: 2 }, 'invite')).toBe(true)
@@ -117,11 +120,14 @@ describe('buildChecklist', () => {
       const restricted = { sourceCount: 1, indexingSources: 0, extraProjects: 1 }
       expect(done(restricted, 'content')).toBe(false)
       expect(find(restricted, 'content')?.wait).toBeUndefined()
-      expect(done({ ...restricted, readableItems: true }, 'content')).toBe(true)
+      expect(done({ ...restricted, readableItems: true }, 'content')).toBe(false)
+      expect(done({ ...restricted, readableItems: true, sourceItems: true }, 'content')).toBe(true)
     })
 
     it('lets a reader see items of a source they cannot manage', () => {
-      expect(done({ audience: 'reader', sourceCount: 0, readableItems: true }, 'browse')).toBe(true)
+      expect(
+        find({ audience: 'reader', sourceCount: 0, readableItems: true }, 'browse')?.wait,
+      ).toBeUndefined()
     })
   })
 
@@ -151,7 +157,25 @@ describe('buildChecklist', () => {
       const steps = buildChecklist({ ...base, audience: 'reader' })
       expect(ids(steps)).toEqual(['browse', 'answer'])
       expect(find({ audience: 'reader' }, 'browse')?.wait).toBe('access')
-      expect(done({ audience: 'reader', hasPages: true }, 'browse')).toBe(true)
+      expect(done({ audience: 'reader', hasPages: true }, 'browse')).toBe(false)
+      expect(find({ audience: 'reader', hasPages: true }, 'browse')?.wait).toBeUndefined()
+      expect(done({ audience: 'reader', hasPages: true, browsed: true }, 'browse')).toBe(true)
+    })
+
+    it('does not credit a newly invited person for what their team already wrote', () => {
+      const populated = { hasPages: true, readableItems: true, extraProjects: 1 }
+      for (const audience of ['admin', 'editor'] as const) {
+        expect(done({ ...populated, audience }, 'content')).toBe(false)
+        expect(find({ ...populated, audience }, 'content')?.wait).toBeUndefined()
+        expect(done({ ...populated, audience, wroteContent: true }, 'content')).toBe(true)
+      }
+      expect(done({ ...populated, audience: 'reader' }, 'browse')).toBe(false)
+    })
+
+    it('does not credit a teammate source to an editor', () => {
+      const shared = { audience: 'editor' as const, readableItems: true, sourceItems: true }
+      expect(done(shared, 'content')).toBe(false)
+      expect(done({ ...shared, audience: 'admin' }, 'content')).toBe(true)
     })
 
     it('offers the agent step to administrators only', () => {

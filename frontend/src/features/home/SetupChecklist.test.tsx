@@ -9,7 +9,12 @@ import { isDismissed } from './dismissal'
 import { SetupChecklist } from './SetupChecklist'
 
 /** The memory items the person can read, as the API lists them. */
-let memory: { id: string; level_rank: number; connection_id: string | null }[] = []
+let memory: {
+  id: string
+  level_rank: number
+  connection_id: string | null
+  author_user_id?: string
+}[] = []
 
 afterEach(() => {
   memory = []
@@ -30,9 +35,10 @@ const project = { id: 'general', slug: 'general', name: 'General', is_default: t
 function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
-    return url.pathname.endsWith('/memory/items')
-      ? Response.json({ items: memory, next_cursor: null })
-      : fetcher(url)
+    if (!url.pathname.endsWith('/memory/items')) return fetcher(url)
+    const author = url.searchParams.get('author_user_id')
+    const items = author ? memory.filter((item) => item.author_user_id === author) : memory
+    return Response.json({ items, next_cursor: null })
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [who] })
@@ -242,6 +248,9 @@ it('lets a viewer ask on items they can read without seeing the connection', asy
   try {
     expect(await screen.findByRole('link', { name: /Open Ask/ })).toBeVisible()
     expect(screen.queryByText('Waiting for something shared with you')).toBeNull()
+    fireEvent.click(screen.getByRole('link', { name: /Browse projects/ }))
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Browse projects/ })).toBeNull())
+    expect(screen.getByText('1 of 2 done')).toBeVisible()
   } finally {
     unmount()
   }
@@ -274,6 +283,18 @@ it('does not count a source whose items are above what the model may process', a
   try {
     expect(await screen.findByText('Needs readable content')).toBeVisible()
     expect(screen.queryByRole('link', { name: /Open Ask/ })).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
+it('leaves a new editor to write their own page in a populated workspace', async () => {
+  await i18n.changeLanguage('en')
+  memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
+  const unmount = mount((url) => quiet(url), editor)
+  try {
+    expect(await screen.findByRole('link', { name: /Write a page/ })).toBeVisible()
+    expect(screen.getByText('0 of 2 done')).toBeVisible()
   } finally {
     unmount()
   }

@@ -36,6 +36,12 @@ interface ChecklistInput {
   sourceCount?: number
   /** The person can read at least one indexed item within what the model may process. */
   readableItems?: boolean
+  /** One of those items comes from a connected source. */
+  sourceItems?: boolean
+  /** The person wrote something here: a note, a page or a whiteboard. */
+  wroteContent?: boolean
+  /** A reader went to look at what was shared with them. */
+  browsed?: boolean
   /** Sources on their first sync, with nothing indexed yet. */
   indexingSources?: number
   /** Projects other than the default one that every workspace starts with. */
@@ -70,20 +76,34 @@ export function buildChecklist(input: ChecklistInput): Step[] {
   const admin = audience === 'admin'
   const company = input.kind === 'company'
   const sourceDone = known(input.sourceCount, (count) => count > 0)
-  const content =
+  // What the model can read, whoever put it there.
+  const available =
     input.hasPages === undefined || input.readableItems === undefined
       ? undefined
       : input.hasPages || input.readableItems
+  // A reader's step is looking at it; a writer's is adding to it, or connecting a source.
+  const own = admin ? [input.wroteContent, input.sourceItems] : [input.wroteContent]
+  const contributed = own.includes(true) ? true : own.includes(undefined) ? undefined : false
+  const content =
+    available === undefined
+      ? undefined
+      : audience === 'reader'
+        ? input.browsed === true
+        : contributed
   const projectDone = known(input.extraProjects, (count) => count > 0)
   const needsProject = admin && company && projectDone === false
   const contentWait: Wait | undefined =
-    content !== false
+    content === undefined || content
       ? undefined
-      : audience === 'reader' && (input.indexingSources ?? 0) > 0
-        ? 'indexing'
+      : audience === 'reader'
+        ? available === false
+          ? (input.indexingSources ?? 0) > 0
+            ? 'indexing'
+            : 'access'
+          : undefined
         : needsProject
           ? 'project'
-          : audience === 'reader' || (audience === 'editor' && input.writableProject === false)
+          : audience === 'editor' && input.writableProject === false
             ? 'access'
             : undefined
   const answerWait: Wait | undefined =
@@ -91,7 +111,7 @@ export function buildChecklist(input: ChecklistInput): Step[] {
       ? admin
         ? 'model'
         : 'modelAdmin'
-      : content === false
+      : available === false
         ? 'content'
         : undefined
   const steps: Step[] = []

@@ -71,9 +71,9 @@ const ITEM_PAGE = 100
 const ITEM_PAGES = 5
 
 /**
- * Whether the person can read at least one indexed item the model may process (no level above
- * `ceiling`; null: no ceiling), looking through the most recent ones. Undefined while the
- * ceiling is not known.
+ * What the person can read among the indexed items the model may process (no level above
+ * `ceiling`; null: no ceiling), looking through the most recent ones: whether there is any
+ * item, and whether one of them came from a source. Undefined while the ceiling is not known.
  */
 export function useReadableItems(workspaceId: string, ceiling: number | null | undefined) {
   return useQuery({
@@ -81,6 +81,7 @@ export function useReadableItems(workspaceId: string, ceiling: number | null | u
     queryKey: ['home', 'readable-items', workspaceId, ceiling ?? null],
     queryFn: async ({ signal }) => {
       let cursor: string | undefined
+      let any = false
       for (let page = 0; page < ITEM_PAGES; page += 1) {
         const result = await unwrap(
           api.GET('/api/v1/memory/items', {
@@ -88,11 +89,35 @@ export function useReadableItems(workspaceId: string, ceiling: number | null | u
             signal,
           }),
         )
-        if (result.items.some((item) => ceiling == null || item.level_rank <= ceiling)) return true
+        const readable = result.items.filter(
+          (item) => ceiling == null || item.level_rank <= ceiling,
+        )
+        any = any || readable.length > 0
+        if (readable.some((item) => item.connection_id)) return { any, fromSource: true }
         if (!result.next_cursor) break
         cursor = result.next_cursor
       }
-      return false
+      return { any, fromSource: false }
+    },
+  })
+}
+
+/**
+ * Whether the person wrote something in the workspace: a note, a page or a whiteboard is
+ * mirrored in the memory with its author. Undefined while unknown or when not asked.
+ */
+export function useWroteContent(workspaceId: string, userId: string, enabled: boolean) {
+  return useQuery({
+    enabled: enabled && userId !== '',
+    queryKey: ['home', 'wrote-content', workspaceId, userId],
+    queryFn: async ({ signal }) => {
+      const result = await unwrap(
+        api.GET('/api/v1/memory/items', {
+          params: { query: { workspace_id: workspaceId, author_user_id: userId, limit: 1 } },
+          signal,
+        }),
+      )
+      return result.items.length > 0
     },
   })
 }
