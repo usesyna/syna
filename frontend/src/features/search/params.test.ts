@@ -101,4 +101,11 @@ describe('typed operators', () => {
       filters: { kind: 'fact' },
     })
   })
+
+  it('parses a long paste in linear time', () => {
+    const text = 'kind:fact ' + 'word '.repeat(20_000)
+    const start = performance.now()
+    expect(parseOperators(text).filters).toEqual({ kind: 'fact' })
+    expect(performance.now() - start).toBeLessThan(500)
+  })
 })

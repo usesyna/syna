@@ -146,10 +146,9 @@ export function parseOperators(
       }
     }
     // Whitespace left next to a removed operator collapses into one space.
-    if (consumed && /^\s/.test(word) && /\s$/.test(out.join(''))) continue
+    if (consumed && /^\s/.test(word) && /\s$/.test(out[out.length - 1] ?? '')) continue
     out.push(word)
   }
-  const joined = out.join('')
-  const q = joined.trim()
+  const q = out.join('').trim()
   return { q: final ? q : q + (/\s$/.test(text) && q ? ' ' : ''), filters }
 }
