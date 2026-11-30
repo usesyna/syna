@@ -209,6 +209,8 @@ async def create_from_database_preset(
     principal: Principal,
     access: ProjectAccess,
     args: CreateFromDatabasePreset,
+    *,
+    automations: bool = True,
 ) -> DatabaseAccess:
     permissions.ensure_role(access, Role.EDITOR)
     preset = PRESETS[args.preset]
@@ -294,7 +296,7 @@ async def create_from_database_preset(
                 title=example.title,
                 values={properties[key].id: value for key, value in example.values.items()},
             )
-    for suggestion in preset.suggestions:
+    for suggestion in preset.suggestions if automations else ():
         rule = _automation(suggestion, lang, properties, found)
         session.add(rule)
         await session.flush()
