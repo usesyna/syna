@@ -329,17 +329,18 @@ export function cellText(prop: Property, value: unknown, ctx: CellContext): stri
 
 /** Only unique display names identify a person on the plain-text clipboard. */
 export function personNameLookup(names: ReadonlyMap<string, string>) {
-  const ids = new Map<string, string | undefined>()
+  const ids = new Map<string, string | null>()
   for (const [id, name] of names) {
     const key = name.trim().toLocaleLowerCase()
-    ids.set(key, ids.has(key) ? undefined : id)
+    ids.set(key, ids.has(key) ? null : id)
   }
   return (name: string) => ids.get(name.trim().toLocaleLowerCase())
 }
 
 /** Looks a person up by name, for pasted text. */
 export interface PasteContext extends CellContext {
-  userIdByName: (name: string) => string | undefined
+  /** null marks a shared name, undefined a name absent from the directory. */
+  userIdByName: (name: string) => string | null | undefined
 }
 
 /**
@@ -434,6 +435,10 @@ export function parseCellText(
       return { value: values, newOptions: created.length ? created : undefined }
     }
     case 'person': {
+      if (!trimmed) return { value: [] }
+      const person = ctx.userIdByName(trimmed)
+      if (person === null) return undefined
+      if (person !== undefined) return { value: [person] }
       const names = trimmed
         .split(',')
         .map((name) => name.trim())

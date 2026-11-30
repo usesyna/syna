@@ -221,31 +221,43 @@ const surfaces = [
   ['embedded list', true, 'list'],
 ] as const
 
-it('skips a pasted assignee with two matching workspace members in an embedded table', async () => {
-  const { container } = setup(true, 'table', false, false, false, (client, database, workspace) => {
-    workspace.kind = 'company'
-    database.role = 'editor'
-    database.templates = []
-    database.properties.push({
-      id: 'owner',
-      name: 'Owner',
-      type: 'person',
-      config: {},
-      deleted_at: null,
+it.each(['Andrea Rossi', 'Rossi, Andrea'])(
+  'skips the ambiguous pasted name %s in an embedded table',
+  async (name) => {
+    const { container } = setup(
+      true,
+      'table',
+      false,
+      false,
+      false,
+      (client, database, workspace) => {
+        workspace.kind = 'company'
+        database.role = 'editor'
+        database.templates = []
+        database.properties.push({
+          id: 'owner',
+          name: 'Owner',
+          type: 'person',
+          config: {},
+          deleted_at: null,
+        })
+        client.setQueryData(peopleKeys.members(workspace.id), [
+          { user_id: 'first', name },
+          { user_id: 'second', name },
+          { user_id: 'third', name: 'Rossi' },
+          { user_id: 'fourth', name: 'Andrea' },
+        ])
+      },
+    )
+    await screen.findByText('Row 1')
+    fireEvent.mouseDown(container.querySelector('[data-cell][data-row="0"][data-col="2"]')!)
+    fireEvent.paste(screen.getByRole('grid'), {
+      clipboardData: { getData: (type: string) => (type === 'text/plain' ? name : '') },
     })
-    client.setQueryData(peopleKeys.members(workspace.id), [
-      { user_id: 'first', name: 'Andrea Rossi' },
-      { user_id: 'second', name: 'Andrea Rossi' },
-    ])
-  })
-  await screen.findByText('Row 1')
-  fireEvent.mouseDown(container.querySelector('[data-cell][data-row="0"][data-col="2"]')!)
-  fireEvent.paste(screen.getByRole('grid'), {
-    clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'Andrea Rossi' : '') },
-  })
-  expect(await screen.findByText('1 cell skipped')).toBeVisible()
-  expect(post.mock.calls.every(([path]) => path.endsWith('/query'))).toBe(true)
-})
+    expect(await screen.findByText('1 cell skipped')).toBeVisible()
+    expect(post.mock.calls.every(([path]) => path.endsWith('/query'))).toBe(true)
+  },
+)
 
 it.each(surfaces)('shows 25 rows at a time in the %s', async (_name, embedded, layout) => {
   const { container } = setup(embedded, layout, false)
