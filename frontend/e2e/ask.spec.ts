@@ -649,7 +649,7 @@ test('a new question from saved project history waits for that project to load',
       await page.goto(`/w/${WORKSPACE}/ask/${saved.conversation_id}`)
       await expect(page.getByRole('article', { name: original })).toBeVisible()
       await page.getByRole('button', { name: 'New question', exact: true }).click()
-      const newQuestion = `/w/${WORKSPACE}/ask?project_id=${project.id}`
+      const newQuestion = `/w/${WORKSPACE}/ask?workspace_id=${workspace.id}&project_id=${project.id}`
       await expect(page).toHaveURL(newQuestion)
       await page.goBack()
       await expect(page.getByRole('article', { name: original })).toBeVisible()
