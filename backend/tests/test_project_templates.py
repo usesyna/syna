@@ -128,6 +128,38 @@ async def test_template_parts_take_the_project_level_and_stay_with_its_readers(
             assert hidden.status_code == 404, hidden.text
 
 
+async def test_a_template_project_starts_private_unless_the_visibility_is_given(
+    world: World,
+) -> None:
+    async def create(name: str, **extra: Any) -> dict[str, Any]:
+        response = await world.admin.client.post(
+            f"/workspaces/{world.acme}/projects",
+            json={"name": name, "default_level_rank": 0, **extra},
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    template = {"id": "client", "language": "en"}
+    private = await create("Officina Riva", template=template)
+    assert private["visibility"] == "private"
+    # Another member of the workspace, cleared for the level, does not reach it.
+    hidden = await world.editor.client.get(f"/projects/{private['id']}/pages")
+    assert hidden.status_code == 404, hidden.text
+
+    shared = await create("Officina Nord", template=template, visibility="workspace")
+    assert shared["visibility"] == "workspace"
+    visible = await world.editor.client.get(f"/projects/{shared['id']}/pages")
+    assert visible.status_code == 200, visible.text
+    assert [page["title"] for page in visible.json()] == [
+        "Project one-pager",
+        "Meeting notes",
+        "Decisions",
+    ]
+
+    blank = await create("Officina Sud")
+    assert blank["visibility"] == "workspace"
+
+
 async def test_skipped_parts_are_left_out(world: World, db: AsyncSession) -> None:
     response = await world.admin.client.post(
         f"/workspaces/{world.acme}/projects",

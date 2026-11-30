@@ -238,7 +238,11 @@ class ProjectCreate(BaseModel):
     name: Name
     slug: Slug | None = Field(default=None, description="Derived from the name when omitted.")
     icon: Icon | None = None
-    visibility: ProjectVisibility = ProjectVisibility.WORKSPACE
+    visibility: ProjectVisibility | None = Field(
+        default=None,
+        description="`private` when omitted with a template, so people are added once it is "
+        "ready; `workspace` otherwise.",
+    )
     default_level_rank: int = Field(description="Rank of an existing level.")
     fact_review_mode: FactReviewMode = FactReviewMode.AUTO
     template: UseProjectTemplate | None = Field(

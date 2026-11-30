@@ -25,7 +25,7 @@ from syna.permissions import (
 )
 from syna.templates.projects import apply_project_template
 from syna.workspaces import activity, project_merge, service
-from syna.workspaces.models import Project, Role, Workspace
+from syna.workspaces.models import Project, ProjectVisibility, Role, Workspace
 from syna.workspaces.schemas import (
     ProjectCreate,
     ProjectMemberAdd,
@@ -159,7 +159,8 @@ async def create_project(
         access,
         name=payload.name,
         slug=payload.slug,
-        visibility=payload.visibility,
+        visibility=payload.visibility
+        or (ProjectVisibility.PRIVATE if payload.template else ProjectVisibility.WORKSPACE),
         default_level_rank=payload.default_level_rank,
         fact_review_mode=payload.fact_review_mode,
         icon=payload.icon,
