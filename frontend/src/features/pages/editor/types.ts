@@ -14,6 +14,10 @@ export interface EditorControls {
   reconnect: () => void
 }
 
+export type EditorReady = (
+  focusStart: ((typed: string, focus: boolean) => void) | null,
+) => () => void
+
 export interface CollaborativeEditorProps {
   /** Local edits kept by the page while the redacted snapshot replaces its editor. */
   offlineUpdates?: RefObject<Uint8Array[]>
@@ -33,7 +37,7 @@ export interface CollaborativeEditorProps {
    * Registers the focus action once the body has synced: it writes `typed` at the start and,
    * with `focus`, puts the cursor there. A read-only body supplies null.
    */
-  onReady?: (focusStart: ((typed: string, focus: boolean) => void) | null) => () => void
+  onReady?: EditorReady
   onContentChange?: (hasContent: boolean) => void
   /** Stores a pasted, dropped or chosen file and resolves to its URL. */
   uploadFile: (file: File) => Promise<string>

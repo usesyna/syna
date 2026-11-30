@@ -15,6 +15,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { pageKeys } from '@/features/pages/api'
 import type { PageOut } from '@/features/pages/api'
+import type { EditorReady } from '@/features/pages/editor/types'
 import { cn } from '@/lib/cn'
 import { HtmlFrame, htmlDocumentUrl } from './HtmlFrame'
 
@@ -24,13 +25,18 @@ const SAVE_DELAY_MS = 650
 export default function HtmlPageBody({
   page,
   canEdit,
+  onReady,
 }: {
   page: Pick<PageOut, 'id' | 'title' | 'version' | 'trashed_at'>
   canEdit: boolean
+  onReady?: EditorReady
 }) {
   const { t } = useTranslation('pages')
   if (page.trashed_at) return null
-  if (canEdit) return <Editor pageId={page.id} previewTitle={page.title || t('html.preview')} />
+  if (canEdit)
+    return (
+      <Editor pageId={page.id} previewTitle={page.title || t('html.preview')} onReady={onReady} />
+    )
   return (
     <HtmlFrame
       src={htmlDocumentUrl(page.id, page.version)}
@@ -40,7 +46,15 @@ export default function HtmlPageBody({
   )
 }
 
-function Editor({ pageId, previewTitle }: { pageId: string; previewTitle: string }) {
+function Editor({
+  pageId,
+  previewTitle,
+  onReady,
+}: {
+  pageId: string
+  previewTitle: string
+  onReady?: EditorReady
+}) {
   const { t } = useTranslation('pages')
   const queryClient = useQueryClient()
   const sourceKey = [...pageKeys.page(pageId), 'html-source']
@@ -94,6 +108,10 @@ function Editor({ pageId, previewTitle }: { pageId: string; previewTitle: string
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [draft])
+
+  useEffect(() => {
+    if (viewOnly) return onReady?.(null)
+  }, [onReady, viewOnly])
 
   const stored = source.data
   if (!stored) {
@@ -163,6 +181,7 @@ function Editor({ pageId, previewTitle }: { pageId: string; previewTitle: string
           </div>
           <Suspense fallback={<Skeleton className="h-96 w-full rounded-none" />}>
             <SourceEditor
+              onReady={viewOnly ? undefined : onReady}
               label={t('html.source')}
               value={draft?.html ?? stored.html}
               onChange={(html) => {

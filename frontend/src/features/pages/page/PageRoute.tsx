@@ -251,7 +251,6 @@ function PageView({
 
   const isRow = page.kind === 'row'
   const isHtml = page.kind === 'html'
-  const htmlBody = useRef<HTMLDivElement>(null)
   const wide = isHtml || (page.full_width ?? true)
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
@@ -606,11 +605,7 @@ function PageView({
             page={page}
             editable={canEdit && !closed}
             autoFocus={created}
-            onEnter={
-              isHtml
-                ? () => htmlBody.current?.querySelector<HTMLElement>('.cm-content')?.focus()
-                : requestFocus
-            }
+            onEnter={requestFocus}
             onPendingChange={setTitlePending}
             className={
               isRow
@@ -673,11 +668,9 @@ function PageView({
         ) : null}
 
         {isHtml ? (
-          <div ref={htmlBody}>
-            <Suspense fallback={<EditorSkeleton />}>
-              <HtmlPageBody page={page} canEdit={canEdit} />
-            </Suspense>
-          </div>
+          <Suspense fallback={<EditorSkeleton />}>
+            <HtmlPageBody page={page} canEdit={canEdit} onReady={onEditorReady} />
+          </Suspense>
         ) : (
           <PageBody
             workspace={workspace}

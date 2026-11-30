@@ -1,9 +1,13 @@
 import { EditorView } from '@codemirror/view'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PageOut } from '@/features/pages/api'
+import { useTitleFocus } from '@/features/pages/page/holdTyping'
+import { TitleField } from '@/features/pages/page/TitleField'
+import { deferred } from '@/test-utils'
 import HtmlPageBody from './HtmlPageBody'
 
 const page: Pick<PageOut, 'id' | 'title' | 'version' | 'trashed_at'> = {
@@ -13,10 +17,8 @@ const page: Pick<PageOut, 'id' | 'title' | 'version' | 'trashed_at'> = {
   trashed_at: null,
 }
 
-function renderPage(canEdit: boolean) {
-  const router = createMemoryRouter([
-    { path: '/', element: <HtmlPageBody page={page} canEdit={canEdit} /> },
-  ])
+function renderPage(element: React.ReactElement) {
+  const router = createMemoryRouter([{ path: '/', element }])
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
@@ -51,7 +53,7 @@ it('autosaves the CodeMirror source before refreshing its sandboxed preview', as
     return Response.json({ html, revision: 2 })
   })
   vi.stubGlobal('fetch', fetch)
-  const { container } = renderPage(true)
+  const { container } = renderPage(<HtmlPageBody page={page} canEdit />)
   const source = await screen.findByRole('textbox', { name: 'HTML source' })
   checkFrame(screen.getByTitle('HTML demo'), 1)
 
@@ -72,8 +74,62 @@ it('autosaves the CodeMirror source before refreshing its sandboxed preview', as
 it('shows a full-width sandboxed document for a viewer without fetching the source', () => {
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
-  renderPage(false)
+  renderPage(<HtmlPageBody page={page} canEdit={false} />)
   checkFrame(screen.getByTitle('HTML demo'), 1)
   expect(screen.queryByRole('textbox', { name: 'HTML source' })).toBeNull()
   expect(fetch).not.toHaveBeenCalled()
+})
+
+it('replays typing after Enter in the title when the source loads and saves it', async () => {
+  const loading = deferred()
+  const original = '<p>Original</p>'
+  const typed = '<p>hi</p>\n'
+  const saved = vi.fn()
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (request.method === 'GET') {
+      await loading.promise
+      return Response.json({ html: original, revision: 1 })
+    }
+    const body = await request.json()
+    saved(body)
+    return Response.json({ html: body.html, revision: 2 })
+  })
+
+  function Page() {
+    const { requestFocus, onEditorReady } = useTitleFocus()
+    return (
+      <>
+        <TitleField
+          page={page as PageOut}
+          editable
+          onEnter={requestFocus}
+          onPendingChange={vi.fn()}
+        />
+        <HtmlPageBody page={page} canEdit onReady={onEditorReady} />
+      </>
+    )
+  }
+
+  const user = userEvent.setup()
+  renderPage(<Page />)
+  const title = screen.getByRole('textbox')
+  await user.click(title)
+  await user.keyboard('{Enter}<p>hi</p>{Enter}')
+  expect(title).toHaveValue(page.title)
+  loading.resolve()
+
+  const source = await screen.findByRole('textbox', { name: 'HTML source' })
+  expect(source).toHaveFocus()
+  const view = EditorView.findFromDOM(source)!
+  expect(view.state.doc.toString()).toBe(typed + original)
+  expect(view.state.selection.main.head).toBe(typed.length)
+  await waitFor(() =>
+    expect(saved).toHaveBeenCalledExactlyOnceWith({ html: typed + original, base_revision: 1 }),
+  )
+  expect(title).toHaveValue(page.title)
+
+  await user.click(screen.getByRole('button', { name: 'Full-width preview' }))
+  await user.click(title)
+  await user.keyboard('{Enter}')
+  expect(title).toHaveFocus()
 })

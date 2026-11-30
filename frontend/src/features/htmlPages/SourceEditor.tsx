@@ -5,6 +5,7 @@ import { Annotation, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { useEffect, useEffectEvent, useRef } from 'react'
+import type { EditorReady } from '@/features/pages/editor/types'
 
 const fromServer = Annotation.define<boolean>()
 
@@ -34,10 +35,12 @@ export default function SourceEditor({
   label,
   value,
   onChange,
+  onReady,
 }: {
   label: string
   value: string
   onChange: (source: string) => void
+  onReady?: EditorReady
 }) {
   const parent = useRef<HTMLDivElement>(null)
   const editor = useRef<EditorView>(null)
@@ -85,6 +88,18 @@ export default function SourceEditor({
       })
     }
   }, [value])
+
+  useEffect(() => {
+    const view = editor.current!
+    return onReady?.((typed, focus) => {
+      view.dispatch({
+        changes: { from: 0, insert: typed },
+        selection: { anchor: typed.length },
+        userEvent: 'input.type',
+      })
+      if (focus) view.focus()
+    })
+  }, [label, onReady])
 
   return <div ref={parent} className="h-96 min-w-0 text-sm lg:h-[min(65dvh,48rem)]" />
 }
