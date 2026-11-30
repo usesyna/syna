@@ -889,7 +889,7 @@ async def test_a_text_client_inserts_a_file_after_the_one_it_uploaded(
 def test_the_page_writing_guidance_names_every_callout_icon_and_colour() -> None:
     from syna.mcp import tools
     from syna.mcp.server import INSTRUCTIONS
-    from syna.pages.markdown import CALLOUT_COLORS, CALLOUT_ICONS
+    from syna.pages.markdown import CALLOUT_COLORS, CALLOUT_ICONS, CALLOUT_OPTIONS
 
     guidance = [
         INSTRUCTIONS,
@@ -898,5 +898,6 @@ def test_the_page_writing_guidance_names_every_callout_icon_and_colour() -> None
     ]
     for text in guidance:
         assert text is not None
-        for key in (*CALLOUT_ICONS, *CALLOUT_COLORS):
-            assert key in text, key
+        assert CALLOUT_OPTIONS in text
+    for key in (*CALLOUT_ICONS, *CALLOUT_COLORS):
+        assert key in CALLOUT_OPTIONS, key

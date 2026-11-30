@@ -58,7 +58,7 @@ from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.pages import document, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
-from syna.pages.markdown import mark_inserted_answer, take_inserted_answer
+from syna.pages.markdown import CALLOUT_OPTIONS, mark_inserted_answer, take_inserted_answer
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent
 from syna.pages.realtime import (
     DocumentTooLarge,
@@ -2280,9 +2280,8 @@ class CreatePage(Arguments):
         description=(
             "The content. Cite memory items with [title](syna://memory/<id>) and link pages "
             "with [title](syna://page/<id>). Toggle lists, callouts and columns are :::toggle, "
-            ":::callout (tone=decision|warning, icon=idea|note|flag|alert|info|check|star|"
-            "question, color=gray|green|amber|red|blue|orange) and ::::columns with :::column "
-            "blocks, as get_page returns them; "
+            f":::callout ({CALLOUT_OPTIONS}) and ::::columns with :::column blocks, as get_page "
+            "returns them; "
             "an empty :::child-pages block lists the sub-pages."
         ),
     )
@@ -2449,8 +2448,7 @@ class UpdatePage(Arguments):
             "Markdown, as get_page returns it. Keep the syna:// links to keep citations and "
             "links to pages, and the :::toggle, :::callout, ::::columns and :::child-pages "
             "blocks to keep toggle lists, callouts, columns and the list of sub-pages. A callout "
-            "takes tone=decision|warning, icon=idea|note|flag|alert|info|check|star|question "
-            "and color=gray|green|amber|red|blue|orange."
+            f"takes {CALLOUT_OPTIONS}."
         ),
     )
     mode: Literal["replace", "append"] = Field(

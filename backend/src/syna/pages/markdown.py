@@ -92,6 +92,10 @@ CALLOUT_TONES = ("note", "decision", "warning")
 # An icon and a colour of its own: both empty (the default) follow the tone.
 CALLOUT_ICONS = ("note", "flag", "alert", "idea", "info", "check", "star", "question")
 CALLOUT_COLORS = ("gray", "green", "amber", "red", "blue", "orange")
+# The callout options as page-writing guidance (MCP instructions and tools) names them.
+CALLOUT_OPTIONS = (
+    f"tone=decision|warning, icon={'|'.join(CALLOUT_ICONS)}, color={'|'.join(CALLOUT_COLORS)}"
+)
 
 
 def callout_attrs(raw: dict[str, object]) -> dict[str, str]:
