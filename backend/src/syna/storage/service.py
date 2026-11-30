@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, permissions
 from syna.config import get_settings
 from syna.errors import ApiError
+from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.storage.backend import CHUNK_SIZE, get_storage
 from syna.storage.models import (
@@ -453,12 +454,25 @@ async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> int:
     then the error is raised. Commit in any case, also after an error. Returns
     the number of attachments deleted.
     """
+    batch = (
+        select(Attachment.id)
+        .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
+        .order_by(Attachment.trashed_at)
+        .limit(limit)
+    )
+    # Deleting a cover image clears it on its page: lock those pages before the attachments,
+    # the order in which a page's cover is changed, so the two never wait for each other.
+    await session.execute(
+        select(Page.id)
+        .where(Page.cover_attachment_id.in_(batch))
+        .order_by(Page.id)
+        .with_for_update()
+    )
     expired = (
         await session.execute(
             select(Attachment.id, Attachment.storage_key)
-            .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
+            .where(Attachment.id.in_(batch))
             .order_by(Attachment.trashed_at)
-            .limit(limit)
             .with_for_update(skip_locked=True)
         )
     ).all()

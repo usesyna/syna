@@ -4,8 +4,10 @@ Acme's General project has the default level 10: owner (everything), admin (20),
 viewer (0).
 """
 
+import asyncio
 import io
 import json
+import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,6 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.exports import tasks as export_tasks
 from syna.pages import service
 from syna.pages.models import Page
@@ -328,3 +331,28 @@ async def test_an_export_names_the_cover_of_each_page(
     assert "cover" not in front_matter("Plain")
     assert archive.read(f"attachments/{image}/cover.png") == PNG
     assert plain
+
+
+async def test_clearing_an_expired_cover_and_the_purge_do_not_deadlock(
+    db: AsyncSession, world: World
+) -> None:
+    page = await create(world.editor, world.general, "Plan", level_rank=0)
+    attachment_id = (await set_image(world.editor, page["id"]))["cover"]["attachment_id"]
+    long_ago = datetime.now(UTC) - timedelta(days=60)
+    await db.execute(update(Attachment).values(trashed_at=long_ago))
+    await db.commit()
+
+    async with SessionLocal() as clearing, SessionLocal() as purging:
+        row = await clearing.get(Page, uuid.UUID(page["id"]))
+        await service._lock_cover(clearing, row)
+        purge = asyncio.create_task(storage.purge_trashed(purging))
+        # Let the purge reach the page lock this transaction holds.
+        await asyncio.sleep(0.5)
+        await service._change_cover(clearing, row, None)
+        await clearing.commit()
+        assert await asyncio.wait_for(purge, 10) == 1
+        await purging.commit()
+
+    assert not (await db.scalars(select(Attachment.id))).all()
+    assert (await world.editor.client.get(f"/pages/{page['id']}")).json()["cover"] is None
+    assert attachment_id
