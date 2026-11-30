@@ -44,7 +44,7 @@ from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.compute import Used
-from syna.databases.models import DatabaseRow
+from syna.databases.models import DatabaseRow, DatabaseView
 from syna.databases.properties import Schema
 from syna.db import SessionLocal
 from syna.files.models import MemoryFile
@@ -1386,11 +1386,23 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
         ).values()
         if board.trashed_at is None
     }
+    view_ids = document.block_targets(
+        snapshot, document.DATABASE_VIEW_BLOCK, document.VIEW_ATTRIBUTE
+    )
+    views = {}
+    if mentioned and view_ids:
+        rows = await call.session.execute(
+            select(DatabaseView.database_id, DatabaseView.id, DatabaseView.name).where(
+                DatabaseView.database_id.in_(mentioned), DatabaseView.id.in_(view_ids)
+            )
+        )
+        views = {(database_id, view_id): name for database_id, view_id, name in rows}
     markdown = content.to_markdown(
         snapshot,
         {item_id: items[item_id].title or "" for item_id in items},
         {page_id: mentioned[page_id].title for page_id in mentioned},
         {board_id: boards[board_id].title for board_id in boards},
+        views=views,
     )
     citations = [_item_summary(items[item_id], names) for item_id in sorted(items)]
     mentions = [
@@ -1423,8 +1435,9 @@ class GetPage(ReadTarget):
     description=(
         "Read a page as Markdown, or up to 10 with ids. Citations read "
         "[title](syna://memory/<id>), page links [title](syna://page/<id>), embedded "
-        "whiteboards [title](syna://whiteboard/<id>) and databases [title](syna://database/<id>)"
-        ". Block directives (:::toggle, :::callout, ::::columns, :::paragraph, "
+        "whiteboards [title](syna://whiteboard/<id>) and databases [title](syna://database/<id>). "
+        "Saved views use [view name](syna://database/<id>/views/<view id>)."
+        " Block directives (:::toggle, :::callout, ::::columns, :::paragraph, "
         ":::child-pages, :::file, :::image) are part of the page: keep them when you "
         "write it back. 'version' is the base_version of update_page. A database row starts "
         "with its values, then its body ('body': what update_page writes; values change with "

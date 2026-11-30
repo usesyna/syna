@@ -159,7 +159,10 @@ async def test_agents_read_a_database_shown_in_a_page_as_a_reference_and_keep_it
     async with connect(created["token"]) as client:
         read = await ok(client, "get_page", id=host["id"])
         markdown = read.data["markdown"]
-        assert f"[Tasks](syna://database/{tasks['id']}/views/{view_id})" in markdown
+        assert (
+            f"[{tasks['views'][0]['name']}](syna://database/{tasks['id']}/views/{view_id})"
+            in markdown
+        )
         assert payroll["id"] not in markdown
         assert "Payroll" not in read.dump()
         mentions = {m["id"]: m for m in read.data["mentions"]}

@@ -169,12 +169,13 @@ def to_markdown(
     cited: dict[uuid.UUID, str | None],
     mentioned: dict[uuid.UUID, str | None],
     whiteboards: dict[uuid.UUID, str | None] | None = None,
+    views: dict[tuple[uuid.UUID, uuid.UUID], str] | None = None,
 ) -> str:
-    """Markdown of a doc page, with citations, mentions and embedded whiteboards as
-    ``syna://`` links.
+    """Markdown of a doc page, with citations, mentions and embeds as ``syna://`` links.
 
     ``cited``, ``mentioned`` and ``whiteboards`` include only targets whose IDs
     may be disclosed. An entry with no title can still round-trip its address.
+    ``views`` maps (database ID, view ID) pairs to their readable names.
     """
     if not content:
         return ""
@@ -209,11 +210,14 @@ def to_markdown(
                 address += f"/height/{height}"
             return line(text, address)
         if node.get("type") == document.DATABASE_VIEW_BLOCK:
-            # A database is a page: its title is the one of a mentioned page.
+            # The embed stores only IDs. Its Markdown label comes from the current view
+            # or database, regardless of the label supplied on import.
             target = _uuid_attr(node, document.DATABASE_ATTRIBUTE)
             if target is None or (text := label(mentioned, target)) is None:
                 return None
             view = _uuid_attr(node, document.VIEW_ATTRIBUTE)
+            if view is not None and views and mentioned[target] is not None:
+                text = views.get((target, view), text)
             return line(text, database_uri(target, view))
         for kind, (node_type, attribute) in _REFERENCE_NODES.items():
             if node.get("type") != node_type:

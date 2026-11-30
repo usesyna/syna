@@ -1113,6 +1113,47 @@ async def test_structure_writes_refuse_like_the_api(api: Api, world: World, task
         assert tools[name].error["code"] == response.json()["code"], name
 
 
+async def test_page_embeds_use_the_names_of_readable_views(api: Api, world: World) -> None:
+    tasks = await create_database(world.owner, world.general, "Tasks", level_rank=0)
+    private = await create_database(world.owner, world.secret, "Planning", level_rank=0)
+    board = await world.owner.client.post(
+        f"/databases/{tasks['id']}/views", json={"name": "By status", "layout": "board"}
+    )
+    assert board.status_code == 201, board.text
+    table = tasks["views"][0]
+    database_uri = f"syna://database/{tasks['id']}"
+    table_uri = f"{database_uri}/views/{table['id']}"
+    board_uri = f"{database_uri}/views/{board.json()['id']}"
+    private_view = await world.owner.client.post(
+        f"/databases/{private['id']}/views", json={"name": "Forecast", "layout": "list"}
+    )
+    assert private_view.status_code == 201, private_view.text
+    private_id = private_view.json()["id"]
+    private_uri = f"syna://database/{private['id']}/views/{private_id}"
+    mismatched_uri = f"{database_uri}/views/{private_id}"
+    uris = [table_uri, board_uri, database_uri, mismatched_uri, private_uri]
+    async with connect(await token(api, world.owner)) as client:
+        host = await ok(client, "create_page", project_id=world.general, title="Dashboard")
+        page_id = host.data["page"]["id"]
+        await ok(
+            client,
+            "update_page",
+            id=page_id,
+            mode="append",
+            markdown="\n\n".join(f"[custom]({uri})" for uri in uris),
+        )
+        owner = await ok(client, "get_page", id=page_id)
+    async with connect(await token(api, world.editor)) as client:
+        editor = await ok(client, "get_page", id=page_id)
+    shared = (
+        f"[{table['name']}]({table_uri})\n\n[By status]({board_uri})\n\n"
+        f"[Tasks]({database_uri})\n\n[Tasks]({mismatched_uri})"
+    )
+    assert owner.data["markdown"] == f"{shared}\n\n[Forecast]({private_uri})"
+    assert editor.data["markdown"] == shared
+    assert "Forecast" not in editor.dump()
+
+
 async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks: dict) -> None:
     database_id = tasks["database"]["id"]
     hidden_view = (await world.owner.client.get(f"/databases/{tasks['hidden']['id']}/views")).json()
