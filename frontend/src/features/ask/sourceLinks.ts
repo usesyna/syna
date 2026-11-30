@@ -4,6 +4,7 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
 import type { AskSource } from './api'
+import { useScopePlaces } from './scope'
 
 /**
  * Where a source opens: a page or whiteboard of this workspace opens as itself, any other
@@ -18,6 +19,7 @@ export function useSourceTargets() {
   const workspaces = useWorkspaces()
   const label = useWorkspaceLabel()
   const projects = useProjects(workspace.id).data
+  const elsewhere = useScopePlaces().projects
 
   const target = (source: AskSource): SourceTarget => {
     if (source.state !== 'available') return { kind: 'none' }
@@ -46,11 +48,12 @@ export function useSourceTargets() {
     return { kind: 'panel', itemId: source.item_id }
   }
 
-  /** Where it lives: its project here, or the other workspace it belongs to. */
+  /** Where it lives: its project here, or the other workspace it belongs to and its project. */
   const place = (source: AskSource): string | null => {
     if (source.workspace_id && source.workspace_id !== workspace.id) {
       const other = workspaces.find((item) => item.id === source.workspace_id)
-      return other ? label(other) : null
+      const project = elsewhere.find((item) => item.id === source.project_id)
+      return other ? [label(other), project?.name].filter(Boolean).join(' / ') : null
     }
     return projects?.find((item) => item.id === source.project_id)?.name ?? null
   }
