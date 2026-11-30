@@ -512,17 +512,7 @@ async def purge_attachments(session: AsyncSession, attachment_ids: Collection[uu
 
 
 async def usage(session: AsyncSession) -> StorageUsage:
-    row = (
-        await session.execute(
-            select(
-                func.count(Attachment.id),
-                func.coalesce(func.sum(Attachment.size_bytes), 0),
-                func.coalesce(
-                    func.sum(Attachment.size_bytes).filter(Attachment.trashed_at.is_not(None)), 0
-                ),
-            )
-        )
-    ).one()
+    # One statement, so the totals and the breakdown always agree.
     per_workspace = (
         await session.execute(
             select(
@@ -534,16 +524,16 @@ async def usage(session: AsyncSession) -> StorageUsage:
                     func.sum(Attachment.size_bytes).filter(Attachment.trashed_at.is_not(None)), 0
                 ),
             )
-            .join(Attachment, Attachment.workspace_id == Workspace.id)
+            .outerjoin(Attachment, Attachment.workspace_id == Workspace.id)
             .group_by(Workspace.id, Workspace.name)
-            .order_by(func.sum(Attachment.size_bytes).desc(), Workspace.name)
+            .order_by(func.coalesce(func.sum(Attachment.size_bytes), 0).desc(), Workspace.name)
         )
     ).all()
     disk = await get_storage().disk_usage()
     return StorageUsage(
-        attachments=row[0],
-        bytes=row[1],
-        trashed_bytes=row[2],
+        attachments=sum(w[2] for w in per_workspace),
+        bytes=sum(w[3] for w in per_workspace),
+        trashed_bytes=sum(w[4] for w in per_workspace),
         workspaces=[
             WorkspaceStorageUsage(
                 workspace_id=w[0], name=w[1], attachments=w[2], bytes=w[3], trashed_bytes=w[4]

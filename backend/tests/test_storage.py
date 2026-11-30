@@ -346,9 +346,29 @@ async def test_usage_counts_live_and_trashed_bytes(world: World, db: AsyncSessio
     assert kept["size_bytes"] == 5
     assert (usage.attachments, usage.bytes, usage.trashed_bytes) == (2, 8, 3)
     assert usage.disk_free_bytes is not None
-    [mine] = usage.workspaces
-    assert str(mine.workspace_id) == world.acme
+    by_workspace = {str(w.workspace_id): w for w in usage.workspaces}
+    mine = by_workspace[world.acme]
     assert (mine.attachments, mine.bytes, mine.trashed_bytes) == (2, 8, 3)
+    # A workspace without files is listed, with zeros.
+    empty = by_workspace[world.other]
+    assert (empty.attachments, empty.bytes, empty.trashed_bytes) == (0, 0, 0)
+
+
+async def test_usage_totals_are_the_sum_of_the_workspaces(world: World, db: AsyncSession) -> None:
+    await upload(world.editor, world.general, b"1234567")
+    trashed = (await upload(world.editor, world.general, b"12")).json()
+    await world.editor.client.delete(f"/attachments/{trashed['id']}")
+    await upload(world.outsider, world.other_general, b"123456789012")
+    gone = (await upload(world.outsider, world.other_general, b"1234")).json()
+    await world.outsider.client.delete(f"/attachments/{gone['id']}")
+
+    usage = await service.usage(db)
+
+    by_workspace = {str(w.workspace_id): w for w in usage.workspaces}
+    assert (by_workspace[world.acme].bytes, by_workspace[world.acme].trashed_bytes) == (9, 2)
+    assert (by_workspace[world.other].bytes, by_workspace[world.other].trashed_bytes) == (16, 4)
+    assert [str(w.workspace_id) for w in usage.workspaces[:2]] == [world.other, world.acme]
+    assert (usage.attachments, usage.bytes, usage.trashed_bytes) == (4, 25, 6)
 
 
 @pytest.mark.parametrize(
