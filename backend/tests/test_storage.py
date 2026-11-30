@@ -346,6 +346,9 @@ async def test_usage_counts_live_and_trashed_bytes(world: World, db: AsyncSessio
     assert kept["size_bytes"] == 5
     assert (usage.attachments, usage.bytes, usage.trashed_bytes) == (2, 8, 3)
     assert usage.disk_free_bytes is not None
+    [mine] = usage.workspaces
+    assert str(mine.workspace_id) == world.acme
+    assert (mine.attachments, mine.bytes, mine.trashed_bytes) == (2, 8, 3)
 
 
 @pytest.mark.parametrize(

@@ -24,7 +24,7 @@ from syna.storage.models import (
     AttachmentPurpose,
 )
 from syna.workspaces import service as workspaces
-from syna.workspaces.models import Project
+from syna.workspaces.models import Project, Workspace
 
 TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 # A file uploaded within this time of the uploader's previous one joins its batch.
@@ -41,10 +41,19 @@ class Readable(Protocol):
     async def read(self, size: int = -1) -> bytes: ...
 
 
+class WorkspaceStorageUsage(BaseModel):
+    workspace_id: uuid.UUID
+    name: str
+    attachments: int
+    bytes: int
+    trashed_bytes: int
+
+
 class StorageUsage(BaseModel):
     attachments: int
     bytes: int
     trashed_bytes: int
+    workspaces: list[WorkspaceStorageUsage]
     disk_total_bytes: int | None
     disk_free_bytes: int | None
 
@@ -514,11 +523,33 @@ async def usage(session: AsyncSession) -> StorageUsage:
             )
         )
     ).one()
+    per_workspace = (
+        await session.execute(
+            select(
+                Workspace.id,
+                Workspace.name,
+                func.count(Attachment.id),
+                func.coalesce(func.sum(Attachment.size_bytes), 0),
+                func.coalesce(
+                    func.sum(Attachment.size_bytes).filter(Attachment.trashed_at.is_not(None)), 0
+                ),
+            )
+            .join(Attachment, Attachment.workspace_id == Workspace.id)
+            .group_by(Workspace.id, Workspace.name)
+            .order_by(func.sum(Attachment.size_bytes).desc(), Workspace.name)
+        )
+    ).all()
     disk = await get_storage().disk_usage()
     return StorageUsage(
         attachments=row[0],
         bytes=row[1],
         trashed_bytes=row[2],
+        workspaces=[
+            WorkspaceStorageUsage(
+                workspace_id=w[0], name=w[1], attachments=w[2], bytes=w[3], trashed_bytes=w[4]
+            )
+            for w in per_workspace
+        ],
         disk_total_bytes=disk.total_bytes if disk else None,
         disk_free_bytes=disk.free_bytes if disk else None,
     )
