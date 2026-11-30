@@ -39,26 +39,35 @@ afterEach(() => {
   localStorage.clear()
 })
 
-function show(feed: object, workspace: Workspace) {
+function renderHome(
+  spaces: Workspace[],
+  home: (url: URL) => Response | Promise<Response>,
+  workspaceId?: string,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: spaces })
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
-    if (url.pathname.endsWith('/me/home')) return Response.json({ ...empty, ...feed })
+    if (url.pathname.endsWith('/me/home')) return home(url)
     if (url.pathname.endsWith('/capture/inbox')) return Response.json([])
     if (url.searchParams.get('section') === 'navigation')
       return Response.json({ projects: [], favourites: [] })
     return Response.json({ conversations: [] })
   })
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <MemoryRouter>
-          <HomeFeed spaces={[workspace]} userId="ada" />
+          <HomeFeed spaces={spaces} workspaceId={workspaceId} userId="ada" />
         </MemoryRouter>
       </TooltipProvider>
     </QueryClientProvider>,
   )
+  return client
+}
+
+function show(feed: object, workspace: Workspace) {
+  return renderHome([workspace], () => Response.json({ ...empty, ...feed }))
 }
 
 it('lists the briefing by topic, keeps its rows out of the queue and hides it until tomorrow', async () => {
@@ -401,5 +410,42 @@ it('moves through the briefing with J/K and arrows without acting on the queue',
   expect(queue.getByText('Fact v3')).toBeVisible()
   fireEvent.keyDown(window, { key: 'a' })
   await waitFor(() => expect(posts).toEqual(['/api/v1/memory/items/v3/review']))
+  client.clear()
+})
+
+it('discards the first Home response when a message is deleted while it is loading', async () => {
+  await i18n.changeLanguage('en')
+  const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const reply = (id: string, excerpt: string) => ({
+    id,
+    workspace_id: studio.id,
+    kind: 'direct_message',
+    source: { type: 'conversation', id: 'grace' },
+    target: { type: 'message', id },
+    thread_id: null,
+    place: null,
+    excerpt,
+    path: '/w/studio/messages/grace',
+    created_at: '2026-11-23T08:00:00Z',
+  })
+  let resolveFirst!: (response: Response) => void
+  const first = new Promise<Response>((resolve) => {
+    resolveFirst = resolve
+  })
+  const fetchHome = vi
+    .fn<() => Response | Promise<Response>>(() =>
+      Response.json({ ...empty, replies: [reply('kept', 'Still here')] }),
+    )
+    .mockReturnValueOnce(first)
+  const client = renderHome([studio], fetchHome)
+  await waitFor(() => expect(fetchHome).toHaveBeenCalledTimes(1))
+  receive('message.deleted', {
+    conversation_id: 'grace',
+    message_id: 'secret',
+    thread_root_id: null,
+  })
+  resolveFirst(Response.json({ ...empty, replies: [reply('secret', 'The salary offer')] }))
+  expect(await screen.findByText('Still here')).toBeVisible()
+  expect(screen.queryByText('The salary offer')).not.toBeInTheDocument()
   client.clear()
 })

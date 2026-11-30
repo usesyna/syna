@@ -70,7 +70,8 @@ export function HomeFeed({
   useRealtime('message.updated', refreshHome)
   useRealtime('comment.updated', refreshHome)
   // A deleted message or comment leaves the cached feeds at once, before they reload.
-  function forget(gone: (n: Feed['mentions'][number]) => boolean) {
+  async function forget(gone: (n: Feed['mentions'][number]) => boolean) {
+    await client.cancelQueries({ queryKey: ['home', userId] })
     client.setQueriesData<Feed>({ queryKey: ['home', userId] }, (feed) =>
       feed
         ? {
@@ -82,14 +83,19 @@ export function HomeFeed({
     )
     refreshHome()
   }
-  useRealtime<{ message_id: string }>('message.deleted', ({ message_id }) =>
-    forget((n) => n.target.type === 'message' && n.target.id === message_id),
+  useRealtime<{ message_id: string }>(
+    'message.deleted',
+    ({ message_id }) =>
+      void forget((n) => n.target.type === 'message' && n.target.id === message_id),
   )
-  useRealtime<{ comment_id: string | null }>('comment.deleted', ({ comment_id }) =>
-    forget((n) => n.target.type === 'comment' && n.target.id === comment_id),
+  useRealtime<{ comment_id: string | null }>(
+    'comment.deleted',
+    ({ comment_id }) =>
+      void forget((n) => n.target.type === 'comment' && n.target.id === comment_id),
   )
-  useRealtime<{ thread_id: string }>('comment_thread.deleted', ({ thread_id }) =>
-    forget((n) => n.target.type === 'comment' && n.thread_id === thread_id),
+  useRealtime<{ thread_id: string }>(
+    'comment_thread.deleted',
+    ({ thread_id }) => void forget((n) => n.target.type === 'comment' && n.thread_id === thread_id),
   )
   const inbox = useCaptureInbox()
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
