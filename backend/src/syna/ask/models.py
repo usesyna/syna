@@ -70,6 +70,12 @@ class AskTurn(Base):
         Index(
             None, "sources", postgresql_using="gin", postgresql_ops={"sources": "jsonb_path_ops"}
         ),
+        Index(
+            None,
+            "provenance",
+            postgresql_using="gin",
+            postgresql_ops={"provenance": "jsonb_path_ops"},
+        ),
     )
 
     conversation_id: Mapped[uuid.UUID] = mapped_column(
