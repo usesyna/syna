@@ -112,9 +112,7 @@ export function scopeFromParams(
       (item) => item.workspace_id === workspace?.id && item.slug === slug,
     )
     // Named both by slug and by ID, it must be one and the same project.
-    if (!workspace || !project || (byProjectId && byProjectId.project.id !== project.id)) {
-      return null
-    }
+    if (!workspace || !project || (id && id !== project.id)) return null
     return { kind: 'project', workspace, project }
   }
   if (byProjectId) return byProjectId
