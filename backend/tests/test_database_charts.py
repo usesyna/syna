@@ -143,6 +143,42 @@ async def test_chart_aggregates_every_readable_filtered_row_and_drills_through(
     assert refused.status_code == 403
 
 
+@pytest.mark.parametrize(
+    ("dimension", "chart_type", "bucket_key"),
+    [
+        ("axis", "bar", "axis"),
+        ("split", "stacked", "series"),
+    ],
+)
+async def test_multi_select_chart_counts_and_drills_into_each_option(
+    world: World, dimension: str, chart_type: str, bucket_key: str
+) -> None:
+    owner = world.owner
+    tasks = await create_database(owner, world.general)
+    tags = await add_property(
+        owner,
+        tasks,
+        "Tags",
+        "multi_select",
+        options=[{"name": "Design", "color": "blue"}, {"name": "Review", "color": "green"}],
+    )
+    design, review = option_id(tags, "Design"), option_id(tags, "Review")
+    shared = await create_row(owner, tasks, values={tags["id"]: [design, review, design]})
+    single = await create_row(owner, tasks, values={tags["id"]: [review]})
+    empty = await create_row(owner, tasks, values={tags["id"]: []})
+    view = await chart_view(owner, tasks, chart={"type": chart_type, dimension: tags["id"]})
+
+    result = await run_query(owner, tasks, view_id=view["id"])
+    assert [
+        (b[bucket_key], b[f"{bucket_key}_label"], b["color"], b["value"])
+        for b in result["chart"]["buckets"]
+    ] == [(design, "Design", "blue", 1), (review, "Review", "green", 2), (None, None, None, 1)]
+
+    for key, members in ((design, [shared]), (review, [shared, single]), (None, [empty])):
+        drill = await run_query(owner, tasks, view_id=view["id"], chart_bucket={bucket_key: key})
+        assert {row["id"] for row in drill["rows"]} == {row["id"] for row in members}
+
+
 async def test_chart_drill_down_uses_row_order_even_over_the_formula_sort_limit(
     world: World, monkeypatch
 ) -> None:

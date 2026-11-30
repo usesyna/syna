@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from syna.databases.query import Plan
 
 T = PropertyType
-DIMENSIONS = frozenset({T.SELECT, T.STATUS, T.PERSON, T.DATE, T.RELATION})
+DIMENSIONS = frozenset({T.SELECT, T.MULTI_SELECT, T.STATUS, T.PERSON, T.DATE, T.RELATION})
 MEASURES = frozenset({T.NUMBER, T.FORMULA, T.ROLLUP})
 ROW_LIMIT = 20_000
 BUCKET_LIMIT = 5_000
@@ -139,8 +139,12 @@ async def _dimensions(
         keys = dict.fromkeys(cell)
         names = [(key, await computer.name(uuid.UUID(key)), None) for key in keys]
         return [item for item in names if item[1] is not None] or [EMPTY]
-    option = prop.option(cell) if cell is not None else None
-    return [(option["id"], option["name"], option["color"])] if option else [EMPTY]
+    keys = dict.fromkeys(cell) if prop.type is T.MULTI_SELECT else [cell]
+    return [
+        (option["id"], option["name"], option["color"])
+        for key in keys
+        if key is not None and (option := prop.option(key))
+    ] or [EMPTY]
 
 
 async def _measure(
