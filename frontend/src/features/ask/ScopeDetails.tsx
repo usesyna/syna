@@ -23,7 +23,9 @@ export function ScopeDetails({
   const label = useWorkspaceLabel()
   const workspace = scope.kind === 'all' ? undefined : scope.workspace
   const admin = Boolean(workspace && isAdminRole(workspace.role))
-  const chat = useModels(workspace?.id ?? '', admin).data?.find((slot) => slot.slot === 'chat')
+  const models = useModels(workspace?.id ?? '', admin).data
+  // A disabled query still holds what an admin read before: only an admin now sees it.
+  const chat = admin ? models?.find((slot) => slot.slot === 'chat') : undefined
 
   if (!workspace) {
     return (

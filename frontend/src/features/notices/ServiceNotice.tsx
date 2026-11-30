@@ -33,7 +33,8 @@ export function ServiceNotice({ kind, workspace, className }: ServiceNoticeProps
   const admin = isAdminRole(workspace.role)
   // A workspace may bring its own key: its admins see what their workspace has.
   const models = useModels(workspace.id, service === 'model' && admin)
-  const chat = models.data?.find((slot) => slot.slot === 'chat')
+  // Only an admin now: a disabled query still holds what an admin read before.
+  const chat = admin ? models.data?.find((slot) => slot.slot === 'chat') : undefined
   const missing =
     service === 'model' && chat ? !chat.configured : isMissing(service, instance.data?.services)
   const [hidden, setHidden] = useState(() => isHidden(userId, service, context))

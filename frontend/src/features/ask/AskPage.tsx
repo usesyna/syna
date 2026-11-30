@@ -137,7 +137,8 @@ export function AskPage() {
   // Whether the chat model of a workspace accepts tools, as the latest answer there told.
   const [learned, setLearned] = useState<Record<string, boolean>>({})
   // Admins know it before asking, from the workspace's models.
-  const chatSlot = useModels(home.id, isAdmin).data?.find((slot) => slot.slot === 'chat')
+  const models = useModels(home.id, isAdmin).data
+  const chatSlot = isAdmin ? models?.find((slot) => slot.slot === 'chat') : undefined
   const chatTools = learned[home.id] ?? (chatSlot ? chatSlot.tools : undefined)
   // A follow-up of a conversation whose scope is unknown leaves agent mode to the server.
   const agentBlocked = (target: Scope, fresh: boolean) =>
