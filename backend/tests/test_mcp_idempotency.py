@@ -413,3 +413,23 @@ async def test_an_upload_lost_after_its_room_commit_is_replayed(
     [attachment] = await db.scalars(select(Attachment).where(Attachment.file_name == "lost.txt"))
     assert again.data["replayed"] is True
     assert again.data["attachment_id"] == str(attachment.id)
+
+
+async def test_a_csv_preview_leaves_its_key_to_the_import(api: Api, world: World) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        database = (
+            await ok(client, "create_database", project_id=world.general, title="Imported")
+        ).data["database"]
+        csv = {"database_id": database["id"], "csv": "Name\nAda\n", "idempotency_key": "c"}
+        preview = await ok(client, "import_csv", **csv)
+        applied = await ok(client, "import_csv", **csv, dry_run=False)
+        again = await ok(client, "import_csv", **csv, dry_run=False)
+        listed = await ok(client, "query_database", database_id=database["id"])
+
+    assert preview.data["applied"] is False
+    assert "replayed" not in applied.data
+    assert applied.data["created"] == 1
+    assert again.data["replayed"] is True
+    assert again.data["row_ids"] == applied.data["row_ids"]
+    assert [row["title"] for row in listed.data["rows"]] == ["Ada"]

@@ -180,6 +180,9 @@ async def invoke(
         args = spec.arguments.model_validate(arguments or {})
     except ValidationError as exc:
         return Invocation(None, _invalid_arguments(exc, spec))
+    if getattr(args, "dry_run", False):
+        # A preview writes nothing: its key stays free for the write that follows it.
+        key = None
     if isinstance(actor, tools.AssistantActor):
         client_name = tools.ASSISTANT_CLIENT_NAME
     outcome: tools.Outcome | None = None
