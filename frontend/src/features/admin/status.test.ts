@@ -11,6 +11,7 @@ const healthy: InstanceStatus = {
     attachments: 0,
     bytes: 0,
     trashed_bytes: 0,
+    workspaces: [],
     disk_free_bytes: 50,
     disk_total_bytes: 100,
   },

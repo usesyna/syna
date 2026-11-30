@@ -382,6 +382,45 @@ function StorageSection({ status }: { status: InstanceStatus }) {
           ? t('status.storage.trash', { size: formatBytes(storage.trashed_bytes, language) })
           : null}
       </p>
+      {storage.workspaces.length > 0 ? (
+        <table className="mt-3 w-full max-w-110 text-sm">
+          <caption className="pb-1 text-left text-xs text-fg-subtle">
+            {t('status.storage.byWorkspace')}
+          </caption>
+          <thead className="text-left text-xs text-fg-subtle">
+            <tr>
+              <th scope="col" className="py-1 pr-3 font-medium">
+                {t('status.storage.workspace')}
+              </th>
+              <th scope="col" className="py-1 pr-3 text-right font-medium">
+                {t('status.storage.filesColumn')}
+              </th>
+              <th scope="col" className="py-1 pr-3 text-right font-medium">
+                {t('status.storage.sizeColumn')}
+              </th>
+              <th scope="col" className="py-1 text-right font-medium">
+                {t('status.storage.trashColumn')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {storage.workspaces.map((workspace) => (
+              <tr key={workspace.workspace_id} className="border-t border-border">
+                <th scope="row" className="py-1 pr-3 text-left font-normal">
+                  {workspace.name}
+                </th>
+                <td className="py-1 pr-3 text-right tabular-nums">{workspace.attachments}</td>
+                <td className="py-1 pr-3 text-right tabular-nums">
+                  {formatBytes(workspace.bytes, language)}
+                </td>
+                <td className="py-1 text-right tabular-nums">
+                  {formatBytes(workspace.trashed_bytes, language)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
       {total && used !== null && free !== null ? (
         <div className="mt-3 max-w-110">
           <div
