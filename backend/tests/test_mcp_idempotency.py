@@ -9,11 +9,14 @@ import pytest
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.db import engine
+from syna.auth.principal import principal_of_token
+from syna.db import SessionLocal, engine
 from syna.mcp import idempotency, tools
 from syna.mcp import tasks as mcp_tasks
+from syna.mcp.invoke import invoke
 from syna.mcp.models import McpIdempotencyKey
 from syna.pages.models import Page
+from syna.storage.models import Attachment
 
 from .conftest import Api, World, wait_for_waiters, wait_until_blocked
 from .mcp_support import call, connect, ok
@@ -380,3 +383,33 @@ async def test_every_create_tool_replays_what_the_caller_reads(api: Api, world: 
             kept = again.data.keys() - {"replayed", "untrusted_content"}
             assert kept, name
             assert kept <= first.data.keys(), name
+
+
+async def test_an_upload_lost_after_its_room_commit_is_replayed(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        page = (await ok(client, "create_page", project_id=world.general, title="Files")).data
+    arguments = {
+        "page_id": page["page"]["id"],
+        "filename": "lost.txt",
+        "content_base64": base64.b64encode(b"hello").decode(),
+        "idempotency_key": "u",
+    }
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(token["id"]))
+    assert principal is not None
+
+    async def lose_the_process(call: tools.Call, outcome: tools.Outcome) -> None:
+        # The room committed the file and its block; the call's own transaction never does.
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await invoke(principal, tools.MCP, "upload_file", arguments, after=lose_the_process)
+    async with connect(token["token"]) as client:
+        again = await ok(client, "upload_file", **arguments)
+
+    [attachment] = await db.scalars(select(Attachment).where(Attachment.file_name == "lost.txt"))
+    assert again.data["replayed"] is True
+    assert again.data["attachment_id"] == str(attachment.id)

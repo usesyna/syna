@@ -194,7 +194,7 @@ async def invoke(
     async with SessionLocal() as session:
         if snapshot:
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        call = tools.Call(session, principal, client_name, spec.name, actor)
+        call = tools.Call(session, principal, client_name, spec.name, actor, idempotency_key=key)
         try:
             await tools.start(call)
             if isinstance(actor, tools.AssistantActor):
@@ -206,7 +206,7 @@ async def invoke(
                 # The final authorization check starts a new transaction after it closes.
                 await session.rollback()
             if key is not None:
-                replayed = await idempotency.claim(call, key)
+                replayed = await idempotency.claim(call)
             outcome = replayed or await spec.handler(call, args)
             if after is not None:
                 await after(call, outcome)
@@ -279,7 +279,7 @@ async def invoke(
             # failed after. The answer says so by id and version, nothing else.
             outcome, error = call.committed[-1], None
         if key is not None and outcome is not None and replayed is None:
-            await idempotency.record(call, key, outcome)
+            await idempotency.record(session, call, outcome)
         loaded = tool_reads if tool_reads is not None else dict(call.authorization.loaded)
         shown: Loaded = {}
         if error is None:

@@ -126,6 +126,9 @@ class Call:
     # What the call has committed in a transaction of its own (a room's), as the answer it
     # gets whatever happens after: ids and versions only (see :func:`_room_write`).
     committed: list["Outcome"] = field(default_factory=list, compare=False)
+    # The ``idempotency_key`` the call was given (``syna.mcp.idempotency``): its result is
+    # kept in the transaction that commits the write, a room's included.
+    idempotency_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -709,6 +712,16 @@ async def _room_write(
     """
     recorded: list[bool] = []
 
+    def answer(version: int) -> Outcome:
+        if committed_result is not None:
+            return committed_result()
+        label = target_type.replace("_", " ")
+        return Outcome(
+            {target_type: {"id": str(target_id), "version": version}},
+            f"Changed the {label} {target_id} (now version {version}); "
+            "nothing else of this call was applied.",
+        )
+
     async def record(session: AsyncSession, version: int) -> None:
         if has_inserted_answer:
             await session.execute(
@@ -724,21 +737,17 @@ async def _room_write(
         )
         if capture_result is not None:
             await capture_result(session, version)
+        if call.idempotency_key is not None:
+            from syna.mcp import idempotency
+
+            # A retry with the key answers with this change, even if the call is lost now.
+            await idempotency.record(session, call, answer(version))
         recorded.append(True)
 
         def committed(_: object) -> None:
             # From the commit itself: telling the other processes comes after it, and
             # failing there does not undo the change either.
-            label = target_type.replace("_", " ")
-            call.committed.append(
-                committed_result()
-                if committed_result is not None
-                else Outcome(
-                    {target_type: {"id": str(target_id), "version": version}},
-                    f"Changed the {label} {target_id} (now version {version}); "
-                    "nothing else of this call was applied.",
-                )
-            )
+            call.committed.append(answer(version))
 
         event.listen(session.sync_session, "after_commit", committed, once=True)
 

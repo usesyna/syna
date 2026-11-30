@@ -9,8 +9,9 @@ token and the key (an advisory lock): a second call with the key waits until the
 ends. It then reads the result the first one kept, if it was kept within the window; a key
 past it counts as never used, whether or not it was deleted yet. The result is kept in the
 transaction of the write, so a first call rolled back (a refusal, an error) keeps none and
-the second runs the tool. Expired keys are deleted in the background, whatever the token
-does next (``syna.mcp.tasks``).
+the second runs the tool. A tool that writes through a room (``syna.mcp.tools._room_write``)
+keeps it in the room's transaction, which commits before the call ends. Expired keys are
+deleted in the background, whatever the token does next (``syna.mcp.tasks``).
 
 A replay shows ids only, and only while the caller still reads everything they name: with
 the call's final check, every id of the result is read again with the caller's access as it
@@ -64,10 +65,10 @@ def take_key(arguments: Mapping[str, Any] | None) -> tuple[str | None, dict[str,
     return _Key.model_validate(given).idempotency_key, rest
 
 
-async def claim(call: Call, key: str) -> Outcome | None:
-    """Claim ``key`` for the call: None when no call of the token used it within the window,
-    the first result otherwise."""
-    session, token_id = call.session, call.principal.token_id
+async def claim(call: Call) -> Outcome | None:
+    """Claim the call's key: None when no call of the token used it within the window, the
+    first result otherwise."""
+    session, token_id, key = call.session, call.principal.token_id, call.idempotency_key
     lock = func.hashtextextended(f"mcp.idempotency:{token_id}:{key}", 0)
     await session.execute(select(func.pg_advisory_xact_lock(lock)))
     first = (
@@ -106,19 +107,20 @@ async def claim(call: Call, key: str) -> Outcome | None:
     )
 
 
-async def record(call: Call, key: str, outcome: Outcome) -> None:
-    """Keep the ids of ``outcome`` as the result of ``key``, in the transaction of the write.
-    A token deleted meanwhile has nothing left to retry with: its key is not kept."""
+async def record(session: AsyncSession, call: Call, outcome: Outcome) -> None:
+    """Keep the ids of ``outcome`` as the result of the call's key, in ``session``: the
+    transaction of the write, the call's own or a room's. A token deleted meanwhile has
+    nothing left to retry with: its key is not kept."""
     replay = TOOLS[call.tool].replay
     assert replay is not None
     result = _ids(replay, json.loads(to_json(outcome.data))) or {}
     stmt = insert(_KEYS).values(
-        token_id=call.principal.token_id, key=key, tool=call.tool, result=result
+        token_id=call.principal.token_id, key=call.idempotency_key, tool=call.tool, result=result
     )
     # The key may still hold an expired result, deleted or not by then: this one replaces it.
     with contextlib.suppress(IntegrityError):
-        async with call.session.begin_nested():
-            await call.session.execute(
+        async with session.begin_nested():
+            await session.execute(
                 stmt.on_conflict_do_update(
                     index_elements=[_KEYS.c.token_id, _KEYS.c.key],
                     set_={
