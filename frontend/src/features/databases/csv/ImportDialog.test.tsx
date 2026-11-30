@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import ImportDialog from './ImportDialog'
 
@@ -21,6 +21,12 @@ vi.mock('../context', () => ({
     },
   }),
 }))
+
+beforeEach(() => {
+  // Plain HTTP on a LAN address has no randomUUID.
+  vi.stubGlobal('crypto', { ...globalThis.crypto, randomUUID: undefined })
+})
+afterEach(() => vi.unstubAllGlobals())
 
 it.each(['skip', 'correct'])(
   'explains a blocking column in Italian and allows import after %s',

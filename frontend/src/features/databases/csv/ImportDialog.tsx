@@ -37,7 +37,8 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
   const notify = useToast()
   const input = useRef<HTMLInputElement>(null)
-  const [file, setFile] = useState<{ id: string; name: string; text: string } | null>(null)
+  const selections = useRef(0)
+  const [file, setFile] = useState<{ id: number; name: string; text: string } | null>(null)
   const [mapping, setMapping] = useState<Record<string, string | null>>({})
   const [createMissing, setCreateMissing] = useState(true)
   const [importing, setImporting] = useState(false)
@@ -74,7 +75,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
     }
     setMapping({})
     setError(null)
-    setFile({ id: crypto.randomUUID(), name: chosen.name, text: await chosen.text() })
+    setFile({ id: ++selections.current, name: chosen.name, text: await chosen.text() })
   }
 
   async function submit() {
