@@ -25479,6 +25479,17 @@
             "description": "Derived from the name when omitted.",
             "title": "Slug"
           },
+          "template": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UseProjectTemplate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start the project with the parts of a built-in template."
+          },
           "visibility": {
             "$ref": "#/components/schemas/ProjectVisibility"
           }
@@ -26163,6 +26174,101 @@
           "side"
         ],
         "title": "ProjectPlacement",
+        "type": "object"
+      },
+      "ProjectTemplateDatabaseOut": {
+        "properties": {
+          "automations": {
+            "description": "Created paused.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Automations",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "views": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "views",
+          "automations"
+        ],
+        "title": "ProjectTemplateDatabaseOut",
+        "type": "object"
+      },
+      "ProjectTemplateOut": {
+        "properties": {
+          "database": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTemplateDatabaseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "enum": [
+              "client",
+              "release",
+              "planning"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectTemplatePageOut"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "pages",
+          "database"
+        ],
+        "title": "ProjectTemplateOut",
+        "type": "object"
+      },
+      "ProjectTemplatePageOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ProjectTemplatePageOut",
         "type": "object"
       },
       "ProjectUpdate": {
@@ -35834,6 +35940,41 @@
           "unpriced_calls"
         ],
         "title": "UsageTotals",
+        "type": "object"
+      },
+      "UseProjectTemplate": {
+        "properties": {
+          "id": {
+            "enum": [
+              "client",
+              "release",
+              "planning"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "en",
+              "it"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "skip": {
+            "description": "Parts to leave out: page ids after the first, `database` or `automations`. The first page is always created.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Skip",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "UseProjectTemplate",
         "type": "object"
       },
       "UserOut": {
@@ -84933,6 +85074,106 @@
         "summary": "List Presence",
         "tags": [
           "messaging"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/project-templates": {
+      "get": {
+        "description": "Built-in project templates: the pages and the database a new project can start with.",
+        "operationId": "list_project_templates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "it"
+              ],
+              "title": "Language",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectTemplateOut"
+                  },
+                  "title": "Response List Project Templates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Project Templates",
+        "tags": [
+          "page templates"
         ]
       }
     },
