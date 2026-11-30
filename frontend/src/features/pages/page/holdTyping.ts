@@ -26,6 +26,9 @@ export function useTitleFocus() {
     const keep = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
       if (event.key === 'Escape') {
+        // Only the hold ends: the panel or dialog around the title stays open.
+        event.preventDefault()
+        event.stopPropagation()
         release()
         if (title.isConnected && document.activeElement === document.body) title.focus()
         return
