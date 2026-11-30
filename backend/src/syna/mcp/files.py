@@ -9,6 +9,8 @@ import json
 import time
 import uuid
 from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import datetime
 from email.message import EmailMessage
 from io import BytesIO
 from typing import Self
@@ -18,7 +20,8 @@ import httpx
 from fastapi import UploadFile
 from pycrdt import Doc
 from pydantic import Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 
@@ -32,6 +35,7 @@ from syna.files import library
 from syna.files import service as files
 from syna.files.library import FileFilters, FileLens, FileState
 from syna.files.schemas import FileOrigin, ProjectFileOut, ProjectFilePage, TypeGroup
+from syna.mcp.models import RedeemedUploadLink
 from syna.mcp.tools import (
     Arguments,
     Call,
@@ -61,8 +65,35 @@ _MAX_REDIRECTS = 4
 _DOWNLOAD_TIMEOUT = 10
 # A file sent to an upload link reaches upload_file through this, never through arguments.
 STAGED_PREFIX = "syna-upload:"
-STAGED: ContextVar[tuple[str, UploadFile] | None] = ContextVar("staged_upload", default=None)
 LINK_SECONDS = 15 * 60
+
+
+@dataclass(frozen=True)
+class StagedUpload:
+    nonce: uuid.UUID
+    project_id: uuid.UUID
+    expires_at: datetime
+    upload: UploadFile
+
+    @property
+    def marker(self) -> str:
+        return STAGED_PREFIX + self.nonce.hex
+
+    async def claim(self, session: AsyncSession) -> None:
+        # Check expiry against the clock that prunes claims, after any wait on the nonce.
+        unexpired = await session.scalar(
+            insert(RedeemedUploadLink)
+            .values(id=self.nonce, expires_at=self.expires_at)
+            .on_conflict_do_nothing(index_elements=[RedeemedUploadLink.id])
+            .returning(RedeemedUploadLink.expires_at > func.clock_timestamp())
+        )
+        if unexpired is None:
+            raise ApiError(409, "upload_link.used", "This upload link was used already")
+        if not unexpired:
+            raise ApiError(404, "upload_link.invalid", "This upload link has expired")
+
+
+STAGED: ContextVar[StagedUpload | None] = ContextVar("staged_upload", default=None)
 
 
 class UploadTarget(Arguments):
@@ -221,11 +252,12 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
     found = await _upload_target(call, args)
 
     limit = storage.upload_limit_bytes()
+    staged = None
     if args.url is not None and args.url.startswith(STAGED_PREFIX):
         staged = STAGED.get()
-        if staged is None or staged[0] != args.url:
+        if staged is None or staged.marker != args.url:
             raise ApiError(422, "attachment.url_not_public", "Use a public HTTP or HTTPS URL")
-        upload = staged[1]
+        upload = staged.upload
     elif args.url is not None:
         upload = await _download(args.url, limit)
     else:
@@ -237,6 +269,8 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
     try:
         found = await pages.lock_for_content(call.session, found)
         page = found.page
+        if staged is not None and staged.project_id != page.project_id:
+            raise ApiError(409, "upload_link.project_changed", "The page moved to another project")
         level_rank = pages.project_attachment_level(page, args.level_rank)
         permissions.ensure_can_assign_level(found.access, level_rank)
 
@@ -275,6 +309,8 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
                 )
                 return attachment.id
 
+            if staged is not None:
+                await staged.claim(call.session)
             await rows.update_row(
                 call.session, call.principal, row, file_upload=(args.property_id, store_for_cell)
             )
@@ -291,6 +327,8 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
 
         async def insert(session: AsyncSession, draft: Doc) -> None:
             nonlocal result
+            if staged is not None:
+                await staged.claim(session)
             position = None
             if args.after_block_id is not None:
                 position = document.position_after(draft, args.after_block_id)
@@ -361,7 +399,7 @@ class UploadLinkArgs(UploadTarget):
 
 def _signature(body: str) -> str:
     key = get_settings().secret_key.get_secret_value().encode()
-    digest = hmac.new(key, b"syna mcp upload link v1:" + body.encode(), hashlib.sha256)
+    digest = hmac.new(key, b"syna mcp upload link v2:" + body.encode(), hashlib.sha256)
     return base64.urlsafe_b64encode(digest.digest()).decode().rstrip("=")
 
 
@@ -402,7 +440,10 @@ def read_link(link: str) -> dict | None:
 async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
     if call.principal.token_id is None:
         raise ToolError("upload_link.token_only", "Upload links are only for access tokens.")
-    await _upload_target(call, args)
+    found = await _upload_target(call, args)
+    await call.session.execute(
+        delete(RedeemedUploadLink).where(RedeemedUploadLink.expires_at <= func.now())
+    )
     expires = int(time.time()) + LINK_SECONDS
     link = sign_link(
         {
@@ -413,7 +454,8 @@ async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
             "m": args.mime_type,
             "a": args.after_block_id,
             "property_id": args.property_id,
-            "l": args.level_rank,
+            "l": pages.project_attachment_level(found.page, args.level_rank),
+            "project_id": str(found.page.project_id),
             "c": call.client_name,
             "n": uuid.uuid4().hex,
             "e": expires,

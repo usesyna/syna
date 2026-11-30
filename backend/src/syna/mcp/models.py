@@ -65,3 +65,11 @@ class McpIdempotencyKey(Base):
     tool: Mapped[str] = mapped_column(String(120))
     # The ids of the first result, as the tool's replay names them.
     result: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class RedeemedUploadLink(Base):
+    """The nonce of a one-time upload link, retained until the link expires."""
+
+    __tablename__ = "redeemed_upload_links"
+
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

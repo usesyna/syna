@@ -1,0 +1,34 @@
+"""Record one-time upload link redemptions.
+
+Revision ID: 58a933f8ae43
+Revises: e65ee18b7d27
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "58a933f8ae43"
+down_revision: str | Sequence[str] | None = "e65ee18b7d27"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        "redeemed_upload_links",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_redeemed_upload_links")),
+    )
+    op.create_index(
+        op.f("ix_redeemed_upload_links_expires_at"), "redeemed_upload_links", ["expires_at"]
+    )
+
+
+def downgrade() -> None:
+    op.drop_table("redeemed_upload_links")

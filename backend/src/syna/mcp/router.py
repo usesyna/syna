@@ -19,7 +19,7 @@ from syna.instance import settings as instance_settings
 from syna.mcp import files as mcp_files
 from syna.mcp import tools as mcp_tools
 from syna.mcp.invoke import invoke
-from syna.mcp.models import FeedbackKind, McpFeedback
+from syna.mcp.models import FeedbackKind, McpFeedback, RedeemedUploadLink
 from syna.mcp.server import mcp_url
 from syna.permissions import Principal, require_instance_admin
 from syna.storage import service as storage
@@ -166,8 +166,6 @@ async def update_mcp_feedback(
 
 # --- Upload links -----------------------------------------------------------
 
-_USED_LINKS: set[str] = set()
-
 
 def _refusal(status_code: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse({"detail": detail, "code": code, "params": {}}, status_code=status_code)
@@ -180,9 +178,14 @@ async def upload_through_link(link: str, request: Request) -> JSONResponse:
     payload = mcp_files.read_link(link)
     if payload is None:
         return _refusal(404, "upload_link.invalid", "This upload link is invalid or expired")
-    nonce = str(payload["n"])
-    if nonce in _USED_LINKS:
-        return _refusal(409, "upload_link.used", "This upload link was used already")
+    nonce = uuid.UUID(payload["n"])
+    async with SessionLocal() as session:
+        # Skip reading the body of a replay. The write transaction claims the nonce.
+        if await session.get(RedeemedUploadLink, nonce) is not None:
+            return _refusal(409, "upload_link.used", "This upload link was used already")
+        principal = await principal_of_token(session, uuid.UUID(payload["t"]))
+    if principal is None or str(principal.user_id) != payload["u"]:
+        return _refusal(401, "auth.token_invalid", "The token behind this link no longer works")
     limit = storage.upload_limit_bytes()
     data = BytesIO()
     async for chunk in request.stream():
@@ -192,33 +195,36 @@ async def upload_through_link(link: str, request: Request) -> JSONResponse:
     size = data.tell()
     if size == 0:
         return _refusal(422, "attachment.empty", "Send the file as the body of the PUT")
-    async with SessionLocal() as session:
-        principal = await principal_of_token(session, uuid.UUID(payload["t"]))
-    if principal is None or str(principal.user_id) != payload["u"]:
-        return _refusal(401, "auth.token_invalid", "The token behind this link no longer works")
-    _USED_LINKS.add(nonce)
-    marker = mcp_files.STAGED_PREFIX + nonce
-    staged = mcp_files.STAGED.set(
-        (marker, mcp_files._upload(data, size, payload["f"], payload.get("m")))
+    upload = mcp_files.StagedUpload(
+        nonce,
+        uuid.UUID(payload["project_id"]),
+        datetime.fromtimestamp(payload["e"], UTC),
+        mcp_files._upload(data, size, payload["f"], payload.get("m")),
     )
+    staged = mcp_files.STAGED.set(upload)
     try:
-        arguments: dict[str, Any] = {"page_id": payload["p"], "url": marker}
+        arguments: dict[str, Any] = {
+            "page_id": payload["p"],
+            "url": upload.marker,
+            "level_rank": payload["l"],
+        }
         if payload.get("a") is not None:
             arguments["after_block_id"] = payload["a"]
         if payload.get("property_id") is not None:
             arguments["property_id"] = payload["property_id"]
-        if payload.get("l") is not None:
-            arguments["level_rank"] = payload["l"]
         result = await invoke(
             principal, mcp_tools.MCP, "upload_file", arguments, client_name=payload.get("c")
         )
     finally:
         mcp_files.STAGED.reset(staged)
     if result.error is not None or result.outcome is None:
-        _USED_LINKS.discard(nonce)
         error = result.error
         return _refusal(
-            400,
+            {
+                "upload_link.used": 409,
+                "upload_link.project_changed": 409,
+                "upload_link.invalid": 404,
+            }.get(error.code if error else "", 400),
             error.code if error else "upload_link.failed",
             error.message if error else "The upload failed",
         )

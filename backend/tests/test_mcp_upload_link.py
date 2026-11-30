@@ -1,15 +1,24 @@
 """MCP uploads to page bodies and database files properties."""
 
 import asyncio
+import uuid
 from urllib.parse import urlsplit
 
+import pytest
 from httpx import AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from .conftest import Api, World
+from syna.mcp import tools
+from syna.storage.backend import BlobNotFound, get_storage
+from syna.storage.models import Attachment
+
+from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, get_row, update_row
 from .mcp_support import call, connect, ok
 from .test_mcp_conversations import revoke
 from .test_pages import create
+from .test_project_files import files, paste, upload
 
 
 def _path(url: str) -> str:
@@ -166,3 +175,187 @@ async def test_upload_link_checks_files_property_at_creation_and_use(
     refused = await anonymous.put(_path(link.data["upload_url"]), content=b"notes")
     assert refused.json()["code"] == "database_property.not_found"
     assert (await get_row(actor, row))["version"] == row["version"]
+
+
+@pytest.fixture
+async def cell(world: World) -> tuple[dict, str, dict]:
+    database = await create_database(world.editor, world.general, level_rank=0)
+    prop = await add_property(world.editor, database, "Files", "files")
+    return database, prop["id"], await create_row(world.editor, database)
+
+
+async def _cell_link(api: Api, actor: Actor, row: dict, prop: str) -> str:
+    _, created = await api.token(actor)
+    async with connect(created["token"]) as client:
+        link = await ok(
+            client, "create_upload_link", page_id=row["id"], property_id=prop, filename="notes.txt"
+        )
+    return _path(link.data["upload_url"])
+
+
+@pytest.mark.parametrize(("issued", "current"), [(10, 0), (0, 10)])
+async def test_cell_link_preserves_the_higher_level(
+    api: Api,
+    world: World,
+    anonymous: AsyncClient,
+    cell,
+    db: AsyncSession,
+    issued: int,
+    current: int,
+) -> None:
+    _, prop, row = cell
+    level_url = f"/pages/{row['id']}/level"
+    if issued:
+        assert (
+            await world.owner.client.put(level_url, json={"level_rank": issued})
+        ).status_code == 200
+    path = await _cell_link(api, world.editor, row, prop)
+    changed = await world.owner.client.put(
+        level_url, json={"level_rank": current, "confirm_lowering": True}
+    )
+    assert changed.status_code == 200, changed.text
+    result = await anonymous.put(path, content=b"notes")
+    assert result.status_code == 200, result.text
+    attachment = await db.get_one(Attachment, uuid.UUID(result.json()["attachment_id"]))
+    assert attachment.level_rank == 10
+    assert (
+        await world.viewer.client.get(result.json()["url"].removeprefix("/api/v1"))
+    ).status_code == 404
+
+
+async def test_cell_link_refuses_a_moved_database(
+    api: Api, world: World, anonymous: AsyncClient, cell, db: AsyncSession
+) -> None:
+    database, prop, row = cell
+    path = await _cell_link(api, world.owner, row, prop)
+    moved = await world.owner.client.post(
+        f"/pages/{database['id']}/move", json={"project_id": world.secret, "parent_id": None}
+    )
+    assert moved.status_code == 200, moved.text
+    result = await anonymous.put(path, content=b"notes")
+    assert (result.status_code, result.json()["code"]) == (409, "upload_link.project_changed")
+    assert (await get_row(world.owner, row))["version"] == row["version"]
+    assert await db.scalar(select(func.count()).select_from(Attachment)) == 0
+
+
+async def test_concurrent_puts_to_one_cell_link_append_once(
+    api: Api, world: World, anonymous: AsyncClient, cell, db: AsyncSession
+) -> None:
+    _, prop, row = cell
+    path = await _cell_link(api, world.editor, row, prop)
+    reading = asyncio.Barrier(2)
+
+    async def body():
+        await reading.wait()
+        yield b"notes"
+
+    responses = await asyncio.gather(*(anonymous.put(path, content=body()) for _ in range(2)))
+    success, refused = sorted(responses, key=lambda r: r.status_code)
+    assert success.status_code == 200, success.text
+    assert (refused.status_code, refused.json()["code"]) == (409, "upload_link.used")
+    saved = await get_row(world.editor, row)
+    assert saved["version"] == row["version"] + 1
+    assert [f["id"] for f in saved["values"][prop]] == [success.json()["attachment_id"]]
+    assert await db.scalar(select(func.count()).select_from(Attachment)) == 1
+
+
+async def test_file_usage_counts_only_readable_active_cells(
+    api: Api, world: World, anonymous: AsyncClient, cell
+) -> None:
+    database, prop, row = cell
+    await paste(world.editor, world.general, "earlier.txt", b"notes", level_rank="0")
+    path = await _cell_link(api, world.editor, row, prop)
+    result = await anonymous.put(path, content=b"notes")
+    assert result.status_code == 200, result.text
+    item_id = result.json()["memory_item_id"]
+    url = f"/projects/{world.general}/files/{item_id}"
+    raised = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 10})
+    assert raised.status_code == 200
+    for actor, expected in ((world.editor, [row["id"]]), (world.viewer, [])):
+        response = await actor.client.get(url)
+        assert response.status_code == 200, response.text
+        detail = response.json()
+        assert [p["id"] for p in detail["pages"]] == expected
+        assert detail["page_count"] == detail["used_in"]["count"] == len(expected)
+        listed = next(f for f in (await files(actor, world.general))["files"] if f["id"] == item_id)
+        assert listed["used_in"] == detail["used_in"]
+        assert listed["used_in"]["first"] == (
+            {"id": row["id"], "title": row["title"]} if expected else None
+        )
+        assert (listed["copy_of"] is None) == bool(expected)
+
+    removed = await world.editor.client.delete(f"/databases/{database['id']}/properties/{prop}")
+    assert removed.status_code == 200
+    assert (await world.editor.client.get(url)).json()["pages"] == []
+
+
+async def test_hidden_file_counts_towards_the_limit_for_updates_and_uploads(
+    api: Api, world: World, anonymous: AsyncClient, cell
+) -> None:
+    _, prop, row = cell
+    hidden = await paste(world.admin, world.general, "hidden.txt", b"hidden", level_rank="20")
+    row = await update_row(world.admin, row, {prop: [hidden["id"]]})
+    readable = []
+    for batch in range(5):
+        uploaded = await upload(
+            world.editor.client,
+            world.general,
+            *((f"{batch}-{i}.txt", b"file") for i in range(20)),
+            level_rank="0",
+        )
+        readable.extend(f["attachment_id"] for f in uploaded)
+    refused = await world.editor.client.patch(
+        f"/database-rows/{row['id']}",
+        json={"base_version": row["version"], "values": {prop: readable}},
+    )
+    assert (refused.status_code, refused.json()["code"]) == (422, "database.invalid")
+    unchanged = await get_row(world.admin, row)
+    assert unchanged["version"] == row["version"]
+    assert [f["id"] for f in unchanged["values"][prop]] == [hidden["id"]]
+
+    almost_full = await update_row(world.editor, row, {prop: readable[:98]})
+    links = [await _cell_link(api, world.editor, row, prop) for _ in range(2)]
+    responses = await asyncio.gather(*(anonymous.put(path, content=b"last") for path in links))
+    success, refused = sorted(responses, key=lambda r: r.status_code)
+    assert success.status_code == 200, success.text
+    assert refused.json()["code"] == "database.invalid"
+    saved = await get_row(world.admin, row)
+    assert saved["version"] == almost_full["version"] + 1
+    assert [f["id"] for f in saved["values"][prop]] == [
+        *readable[:98],
+        hidden["id"],
+        success.json()["attachment_id"],
+    ]
+
+
+async def test_failed_final_check_discards_the_blob_and_releases_the_link(
+    api: Api,
+    world: World,
+    anonymous: AsyncClient,
+    cell,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, prop, row = cell
+    path = await _cell_link(api, world.editor, row, prop)
+    written = []
+
+    async def refuse(call, **kwargs):
+        attachment = (await call.session.scalars(select(Attachment))).one()
+        written.append(attachment.storage_key)
+        stream = await get_storage().open(attachment.storage_key)
+        assert b"".join([chunk async for chunk in stream]) == b"notes"
+        raise tools.ToolError("auth.token_revoked", "The token was revoked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tools, "still_authorized", refuse)
+        result = await anonymous.put(path, content=b"notes")
+    assert result.json()["code"] == "auth.token_revoked"
+    assert len(written) == 1
+    with pytest.raises(BlobNotFound):
+        await get_storage().open(written[0])
+    assert await db.scalar(select(func.count()).select_from(Attachment)) == 0
+    saved = await get_row(world.editor, row)
+    assert (saved["version"], saved["values"]) == (row["version"], row["values"])
+    retry = await anonymous.put(path, content=b"notes")
+    assert retry.status_code == 200, retry.text
