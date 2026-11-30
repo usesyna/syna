@@ -176,7 +176,8 @@ test.afterAll(async () => {
 })
 
 test('the screen opens ready to type, says what it does and that it only uses what you can read', async () => {
-  await page.goto(`/w/${WORKSPACE}/ask`)
+  // Every workspace by default; these answers stay in this workspace, where they are logged.
+  await page.goto(`/w/${WORKSPACE}/ask?workspace=${WORKSPACE}`)
   await expect(page.getByRole('heading', { name: 'Ask Syna', level: 1 })).toBeVisible()
   // Said once, under the composer.
   await expect(page.getByText('Answers use only what you can access.')).toBeVisible()
@@ -344,7 +345,7 @@ test('feedback is acknowledged at once', async () => {
 
 test('a question the knowledge does not cover says so and offers what to do next', async () => {
   await page.getByRole('button', { name: 'New question' }).first().click()
-  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask$`))
+  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask\\?workspace=${WORKSPACE}$`))
   fake.mode = 'not_covered'
   const turn = await ask(page, 'When do releases ship to the moon?')
   fake.mode = 'answer'
@@ -387,7 +388,7 @@ test('a stream that breaks midway is explained, and nothing is lost but the answ
 })
 
 test('without a model, the best passages are shown instead', async () => {
-  await page.goto(`/w/${BARE}/ask`)
+  await page.goto(`/w/${BARE}/ask?workspace=${BARE}`)
   const turn = await ask(page, 'When does the office open?')
   await expect(turn.getByText('No model is set up to write answers yet')).toBeVisible()
   await expect(turn.getByRole('region', { name: 'Best matching passages' })).toContainText(
@@ -419,7 +420,7 @@ test('conversations are private: another member cannot open one', async () => {
 })
 
 test('an answer whose source can no longer be read is withheld, the question stays', async () => {
-  await maryPage.goto(`/w/${WORKSPACE}/ask`)
+  await maryPage.goto(`/w/${WORKSPACE}/ask?workspace=${WORKSPACE}`)
   const turn = await ask(maryPage, 'Where do visitors park?')
   await expect(turn).toContainText('Visitors park in the north lot')
   maryConversation = maryPage.url().split('/ask/')[1]!
@@ -662,7 +663,9 @@ test('a new question from saved project history waits for that project to load',
     } finally {
       projectsPending.release()
     }
-    await expect(page.getByRole('button', { name: 'Search in: Atlas. Change' })).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Search in: Ask Lab / Atlas. Change' }),
+    ).toBeVisible()
     expect(sent).toHaveLength(0)
     await ask(page, question)
     expect(sent).toHaveLength(1)
@@ -723,7 +726,7 @@ test('a generic starter waits for the requested project and keeps it when retrie
     await page.goto(`/w/${WORKSPACE}/ask?project=${project.slug}`)
     await expect(
       page.getByRole('status').filter({
-        hasText: 'Loading the requested project',
+        hasText: 'Loading the requested workspace or project',
       }),
     ).toBeVisible()
     await starter.click()
@@ -735,7 +738,9 @@ test('a generic starter waits for the requested project and keeps it when retrie
     releaseProjects()
   }
 
-  await expect(page.getByRole('button', { name: 'Search in: Atlas. Change' })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Search in: Ask Lab / Atlas. Change' }),
+  ).toBeVisible()
   expect(sent).toHaveLength(0)
   await page.unroute(projectsPath)
   page.off('request', capture)
@@ -781,15 +786,18 @@ test('an unavailable project blocks the starter until the user changes scope', a
   const composer = page.getByRole('textbox', { name: 'Your question' })
   const send = page.getByRole('button', { name: 'Ask', exact: true })
   await page.goto(`/w/${WORKSPACE}/ask?project=unavailable`)
-  await expect(page.getByRole('alert')).toContainText('The requested project is unavailable.')
+  await expect(page.getByRole('alert')).toContainText(
+    'The requested workspace or project is unavailable.',
+  )
   await page.getByRole('button', { name: `What changed ${question}`, exact: true }).click()
   await composer.press('Enter')
   await expect(send).toBeDisabled()
   await expect(composer).toHaveValue(question)
   await expect(page.getByRole('article')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Search in: One project. Change' }).click()
-  await page.getByRole('menuitemradio', { name: 'Atlas' }).click()
+  await page.getByRole('button', { name: 'Search in: Scope unavailable. Change' }).click()
+  await page.getByRole('combobox', { name: 'Filter workspaces and projects' }).fill('Atlas')
+  await page.getByRole('option', { name: /Atlas\s*Ask Lab/ }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(send).toBeEnabled()
   await expect(composer).toHaveValue(question)

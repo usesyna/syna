@@ -125,7 +125,8 @@ test('search finds words as they are typed, narrows by source and opens a memory
   await expect(page).toHaveURL(/q=signing\+keys/)
   await expect(page.getByRole('link', { name: 'Ask Syna about “signing keys”' })).toHaveAttribute(
     'href',
-    `/w/${WORKSPACE}/ask?q=signing%20keys`,
+    // The question goes where the search looked: every workspace, by default.
+    `/w/${WORKSPACE}/ask?q=signing%20keys&scope=all`,
   )
   await expect(page.getByText('Results depend on what you can access.')).toBeVisible()
   await expect(page.getByText(/Matching words only/)).toBeVisible()
