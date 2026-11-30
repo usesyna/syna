@@ -431,8 +431,10 @@ async def _touch(session: AsyncSession, row_ids: Sequence[uuid.UUID], user_id: u
     )
 
 
-def _status_defaults(schema: Schema, values: dict[str, Any]) -> None:
+def _status_defaults(schema: Schema, values: dict[str, Any], *, keep_null: bool = False) -> None:
     for prop in schema.active:
+        if keep_null and prop.id in values:
+            continue
         if prop.type is T.STATUS and values.get(prop.id) is None:
             default = prop.config.get("default_option_id")
             if default:
@@ -844,8 +846,12 @@ async def create_rows(
     *,
     defer_mirror: bool = False,
     announce: bool = True,
+    keep_null_status: bool = False,
 ) -> list[uuid.UUID]:
     """Create rows ``(title, values)`` after the others, in a few writes; returns their ids.
+
+    With ``keep_null_status`` a status given as null stays empty instead of
+    taking the default option.
 
     Every row goes through the checks of :func:`create_row` (values against the
     schema, people, files and related rows), but the locks, the level and the
@@ -887,7 +893,7 @@ async def create_rows(
     )
     stored_rows: list[dict[str, Any]] = []
     for index, (page, raw) in enumerate(zip(created, cleaned_rows, strict=True)):
-        _status_defaults(schema, raw)
+        _status_defaults(schema, raw, keep_null=keep_null_status)
         stored = {key: value for key, value in raw.items() if not is_empty(value)}
         stored_rows.append(stored)
         session.add(

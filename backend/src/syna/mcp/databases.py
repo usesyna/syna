@@ -57,6 +57,7 @@ from syna.mcp.tools import (
     Call,
     Id,
     LevelRank,
+    McpActor,
     Names,
     Outcome,
     Title,
@@ -1003,7 +1004,9 @@ VALUES_HELP = (
     "checkbox: true or false; select and status: an option name or id; multi_select: a list "
     "of them; date: an ISO date or date-time, or {start, end}; person: a list of user ids "
     "(from list_members) or unambiguous display names in the workspace; "
-    "relation: a list of row ids of the related database. null empties a value. The title "
+    "relation: a list of row ids of the related database. null empties a value (a status "
+    "given as null on create_rows stays empty instead of taking its default when an "
+    "agent calls it; a row Ask Syna proposes takes the default once confirmed). The title "
     "is the property named in get_database (type title)."
 )
 
@@ -1053,7 +1056,14 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
         call, schema, found.page.workspace_id, (entry.values for entry in args.rows)
     )
     entries = [(entry.title, value) for entry, value in zip(args.rows, values, strict=True)]
-    row_ids = await rows.create_rows(call.session, call.principal, found, entries)
+    row_ids = await rows.create_rows(
+        call.session,
+        call.principal,
+        found,
+        entries,
+        # Only an agent's explicit null stays empty; Ask Syna keeps the configured default.
+        keep_null_status=isinstance(call.actor, McpActor),
+    )
     for row_id, entry in zip(row_ids, args.rows, strict=True):
         if entry.body.strip():
             # A row nobody could open yet: its body is stored with it, in one transaction.

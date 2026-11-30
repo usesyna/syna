@@ -29,7 +29,7 @@ from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, ProjectVisibility
 
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
-from .database_support import create_database, create_row
+from .database_support import add_property, create_database, create_row, get_row
 from .messaging import create_channel, open_direct, post
 from .test_pages import create as create_page
 from .test_pages import write as write_page
@@ -283,6 +283,28 @@ async def test_rows_are_added_to_a_database(
     assert len(response.json()["result"]["rows"]) == 2
     [row_id] = await _page_ids(db, "Call Ada")
     assert {"id": str(row_id), "uri": f"syna://page/{row_id}"} in response.json()["result"]["rows"]
+
+
+async def test_a_null_status_takes_the_default_when_rows_come_from_a_proposal(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    database = await create_database(world.editor, world.general, "Pipeline")
+    status = await add_property(
+        world.editor, database, "Stage", "status", options=[{"name": "Open"}, {"name": "Closed"}]
+    )
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "create_rows",
+        {"database_id": database["id"], "rows": [{"title": "Empty", "values": {"Stage": None}}]},
+    )
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    [created] = response.json()["result"]["rows"]
+    row = await get_row(world.editor, created)
+    assert row["values"][status["id"]] is not None
 
 
 async def test_a_page_goes_to_the_trash_with_what_is_under_it(

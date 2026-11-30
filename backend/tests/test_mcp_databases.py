@@ -1642,3 +1642,25 @@ async def test_the_related_rows_a_view_names_are_held_and_checked_again(
     assert refused.outcome is None
     assert refused.error is not None
     assert refused.error.code == "server.busy"
+
+
+async def test_create_rows_keeps_a_status_given_as_null_empty(api: Api, world: World) -> None:
+    database = await create_database(world.editor, world.general, "Pipeline")
+    status = await add_property(
+        world.editor, database, "Stage", "status", options=[{"name": "Open"}, {"name": "Closed"}]
+    )
+    default = status["config"]["default_option_id"]
+    async with connect(await token(api, world.editor)) as client:
+        added = await ok(
+            client,
+            "create_rows",
+            database_id=database["id"],
+            rows=[{"title": "Defaulted"}, {"title": "Empty", "values": {"Stage": None}}],
+        )
+        first, second = [
+            (await ok(client, "get_row", row_id=row["id"])).data["row"]
+            for row in added.data["rows"]
+        ]
+    assert first["values"][status["id"]]["value"] is not None
+    assert default
+    assert second["values"].get(status["id"], {}).get("value") is None
