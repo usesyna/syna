@@ -21,7 +21,7 @@ from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
 from .search_support import note
 
-MARKER = re.compile(r"<!-- block:([A-Za-z0-9_-]+) -->\n")
+MARKER = re.compile(r"<!-- block:([A-Za-z0-9_-]+) -->\n?")
 
 
 @pytest.fixture(autouse=True)
@@ -79,6 +79,42 @@ async def test_get_page_shows_block_ids_only_when_asked(api: Api, world: World) 
     assert all(f"<!-- block:{block_id} -->" in marked.text for block_id in ids)
     assert MARKER.findall(several.data["pages"][0]["markdown"]) == ids
     assert again.data["markdown"] == plain.data["markdown"]
+
+
+async def test_a_block_id_line_inside_code_is_kept(api: Api, world: World) -> None:
+    code = "```html\n<!-- block:example -->\n```"
+    async with connect(await token(api, world.editor)) as client:
+        page = (
+            await ok(
+                client,
+                "create_page",
+                project_id=world.general,
+                title="Snippet",
+                markdown=f"<!-- block:stray -->\nIntro.\n\n{code}",
+            )
+        ).data["page"]
+        plain = await ok(client, "get_page", id=page["id"])
+        await ok(
+            client,
+            "update_page",
+            id=page["id"],
+            markdown=plain.data["markdown"],
+            base_version=plain.data["page"]["version"],
+        )
+        marked = await ok(client, "get_page", id=page["id"], with_block_ids=True)
+        await ok(
+            client,
+            "update_page",
+            id=page["id"],
+            markdown=marked.data["markdown"],
+            base_version=marked.data["page"]["version"],
+        )
+        again = await ok(client, "get_page", id=page["id"])
+
+    assert plain.data["markdown"] == f"Intro.\n\n{code}"
+    assert again.data["markdown"] == plain.data["markdown"]
+    tilde = content.from_markdown("~~~\n<!-- block:a -->\n~~~\n<!-- block:b -->")
+    assert content.to_markdown(tilde, {}, {}) == "```\n<!-- block:a -->\n```\n"
 
 
 async def test_one_block_is_replaced_inserted_after_and_deleted(

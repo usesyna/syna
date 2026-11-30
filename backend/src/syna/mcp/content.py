@@ -15,7 +15,8 @@ attachment of the page's workspace that the caller can read; otherwise it is a l
 
 Read with block ids, each top-level block of a page is preceded by a line
 ``<!-- block:<id> -->``: the id that ``update_page`` changes that block by. Those lines
-are not part of the page: Markdown written back with them leaves them out.
+are not part of the page: Markdown written back with them leaves them out, but for the
+lines of a code block.
 """
 
 import re
@@ -36,6 +37,7 @@ from syna.pages.markdown import (
     page_content_to_markdown,
     safe_image,
     safe_link,
+    without_lines,
 )
 from syna.permissions import Principal
 from syna.sharing.content import on_site, site_attachment_id
@@ -63,7 +65,7 @@ _DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0
 # The id of a block, as the editor makes them; one of another shape is never shown.
 BLOCK_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 _BLOCK_ID = re.compile(BLOCK_ID_PATTERN)
-_BLOCK_MARKER = re.compile(r"^[ \t]*<!-- block:[A-Za-z0-9_-]{1,64} -->[ \t]*(?:\r?\n|$)", re.M)
+_BLOCK_MARKER = re.compile(r"<!-- block:[A-Za-z0-9_-]{1,64} -->[ \t]*")
 
 
 # Results travel as text only: a structured copy of the data would double what the client
@@ -293,7 +295,7 @@ def _linked(
 
 def from_markdown(markdown: str, attachments: Collection[uuid.UUID] = ()) -> Json:
     """Convert Markdown, keeping images and files of the attachments the caller can read."""
-    markdown = _BLOCK_MARKER.sub("", markdown)
+    markdown = without_lines(markdown, _BLOCK_MARKER)
 
     def embed(target: str, wiki: bool = False) -> Image | None:
         if wiki:

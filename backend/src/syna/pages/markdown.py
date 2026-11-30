@@ -1083,3 +1083,16 @@ def page_content_to_markdown(content: Json | None, *, directives: bool = False) 
     groups = [node for node in content.get("content", []) if node.get("type") == "blockGroup"]
     text = "\n\n".join(_group_markdown(group, directives) for group in groups)
     return text + "\n" if text else ""
+
+
+def without_lines(text: str, line: re.Pattern[str]) -> str:
+    """``text`` without the lines ``line`` matches in full, but for the lines of code blocks."""
+    text = re.sub(r"\r\n?", "\n", text)
+    code: set[int] = set()
+    for token in _parser(False).parse(text):
+        if token.type in ("fence", "code_block") and token.map:
+            code.update(range(*token.map))
+    lines = text.split("\n")
+    return "\n".join(
+        each for number, each in enumerate(lines) if number in code or not line.fullmatch(each)
+    )
