@@ -18,7 +18,7 @@ const allRows = (page: Page) => grid(page).locator('[data-row-id]')
 const historyConflict = (page: Page) =>
   page
     .getByRole('region', { name: /Notifications/ })
-    .getByText(/This change can no longer be undone or redone/)
+    .getByText('This changed since; undo is no longer available')
 const undo = (page: Page) => page.keyboard.press('ControlOrMeta+z')
 const redo = (page: Page) => page.keyboard.press('ControlOrMeta+Shift+z')
 const announcer = (page: Page) => page.locator('[data-database-announcer]')
