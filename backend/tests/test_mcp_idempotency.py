@@ -112,6 +112,26 @@ async def test_a_refused_call_does_not_use_up_its_key(
     assert await _pages(db, "Later") == 1
 
 
+async def test_a_replay_shows_only_the_ids_the_tool_names_now(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, token = await api.token(world.editor)
+    arguments = {"project_id": world.general, "title": "Shaped", "idempotency_key": "k"}
+    hidden = str(uuid.uuid4())
+    async with connect(token["token"]) as client:
+        await ok(client, "create_page", **arguments)
+        kept = await db.scalar(select(McpIdempotencyKey.result))
+        await db.execute(
+            update(McpIdempotencyKey).values(result={**kept, "skipped": [{"id": hidden}]})
+        )
+        await db.commit()
+        again = await ok(client, "create_page", **arguments)
+
+    assert again.data["replayed"] is True
+    assert "skipped" not in again.data
+    assert hidden not in again.text
+
+
 async def test_a_key_expires_after_a_day(api: Api, world: World, db: AsyncSession) -> None:
     _, token = await api.token(world.editor)
     async with connect(token["token"]) as client:

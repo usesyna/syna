@@ -91,7 +91,8 @@ async def claim(call: Call) -> Outcome | None:
         )
     replay = TOOLS[call.tool].replay
     assert replay is not None
-    result = first.result
+    # What the tool names now, of a result kept under an earlier shape too: nothing unchecked.
+    result = _ids(replay, first.result) or {}
 
     async def still_readable() -> None:
         if not await _readable(call, replay, result):
@@ -102,9 +103,9 @@ async def claim(call: Call) -> Outcome | None:
 
     call.authorization.guard(still_readable)
     return Outcome(
-        {**first.result, "replayed": True},
+        {**result, "replayed": True},
         f"Nothing was written: an earlier {first.tool} call with this idempotency_key "
-        f"already did it. Its ids: {json.dumps(first.result)}",
+        f"already did it. Its ids: {json.dumps(result)}",
     )
 
 
