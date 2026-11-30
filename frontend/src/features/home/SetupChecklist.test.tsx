@@ -23,15 +23,15 @@ const workspace = {
 
 const project = { id: 'general', slug: 'general', name: 'General', is_default: true, role: 'owner' }
 
-function mount(fetcher: (url: URL) => Response) {
+function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
   vi.stubGlobal('fetch', async (request: Request) => fetcher(new URL(request.url)))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [who] })
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <Toaster>
-          <SetupChecklist workspace={workspace} />
+          <SetupChecklist workspace={who} />
         </Toaster>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -52,7 +52,7 @@ it('says so when progress cannot be read, and restores it on retry', async () =>
     }
     if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
     if (path.endsWith('/projects')) return Response.json([project])
-    if (path.endsWith('/rules')) return Response.json({ external_processing_max_rank: null })
+    if (path.endsWith('/rules')) return Response.json({ external_processing_max_rank: null, models: [] })
     if (path.endsWith('/models')) return Response.json([{ slot: 'chat', configured: true }])
     if (path.endsWith('/pages')) return Response.json([])
     return Response.json([])
@@ -75,7 +75,7 @@ it('hides the first steps with a way to undo it', async () => {
     if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
     if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
     if (path.endsWith('/projects')) return Response.json([project])
-    if (path.endsWith('/rules')) return Response.json({ external_processing_max_rank: null })
+    if (path.endsWith('/rules')) return Response.json({ external_processing_max_rank: null, models: [] })
     if (path.endsWith('/models')) return Response.json([{ slot: 'chat', configured: true }])
     return Response.json([])
   })
@@ -86,6 +86,38 @@ it('hides the first steps with a way to undo it', async () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     expect(await screen.findByRole('region', { name: 'First steps' })).toBeVisible()
     expect(isDismissed('ada', 'studio')).toBe(false)
+  } finally {
+    unmount()
+  }
+})
+
+const editor = { ...workspace, role: 'editor' } as Workspace
+const page = { id: 'p1', title: 'Plan', level_rank: 0, has_children: false, node: 'page' }
+
+it('takes the model of an editor from the workspace rules, not the instance flag', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount(
+    (url) => {
+      const path = url.pathname
+      if (path.endsWith('/instance')) {
+        return Response.json({ capabilities: [], services: { chat_model: false } })
+      }
+      if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
+      if (path.endsWith('/projects')) return Response.json([{ ...project, role: 'editor' }])
+      if (path.endsWith('/rules')) {
+        return Response.json({
+          external_processing_max_rank: null,
+          models: [{ slot: 'chat', configured: true }],
+        })
+      }
+      if (path.endsWith('/pages')) return Response.json([page])
+      return Response.json([])
+    },
+    editor,
+  )
+  try {
+    expect(await screen.findByRole('link', { name: /Open Ask/ })).toBeVisible()
+    expect(screen.queryByText('An admin needs to set up a model')).toBeNull()
   } finally {
     unmount()
   }

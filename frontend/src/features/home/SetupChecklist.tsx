@@ -104,6 +104,8 @@ export function SetupChecklist({
         : false
 
   const chat = models.data?.find((slot) => slot.slot === 'chat')
+  // What members see of the workspace's models is its rules: the effective availability.
+  const memberChat = rules.data?.models.find((slot) => slot.slot === 'chat')
   const readiness =
     connections.data && ceiling !== undefined
       ? sourceReadiness(connections.data, ceiling)
@@ -115,11 +117,15 @@ export function SetupChecklist({
     kind: workspace.kind,
     audience,
     // A workspace may bring its own key; the instance default counts when it cannot be read.
-    modelConfigured: chat
-      ? chat.configured
-      : models.isError || !admin
-        ? instance.data?.services?.chat_model
-        : undefined,
+    modelConfigured: admin
+      ? chat
+        ? chat.configured
+        : models.isError
+          ? instance.data?.services?.chat_model
+          : undefined
+      : memberChat
+        ? memberChat.configured
+        : instance.data?.services?.chat_model,
     sourceCount: connections.data?.length,
     readySources: readiness?.ready,
     indexingSources: readiness?.indexing,
