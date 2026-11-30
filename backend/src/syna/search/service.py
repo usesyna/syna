@@ -844,7 +844,7 @@ def _filters_part(filters: SearchFilters) -> str:
     """The filters as cursors tie to them; an unset database filter leaves them as they were."""
     text = str(filters)
     if filters.database_id is None:
-        text = text.replace(", database_id=None)", ")")
+        text = text.removesuffix(", database_id=None)") + ")"
     return text
 
 

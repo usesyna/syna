@@ -1179,3 +1179,10 @@ async def test_suggestions_match_words_with_punctuation_inside(
         response = await world.editor.client.get("/search", params={"q": query})
         assert response.status_code == 200, response.text
         assert title in [hit["title"] for hit in response.json()["hits"]]
+
+
+def test_database_filter_suffix_only_strips_the_trailing_field() -> None:
+    tricky = search_service.SearchFilters(author="Smith, database_id=None)")
+    plain = search_service.SearchFilters(author="Smith)")
+    assert search_service._filters_part(tricky) != search_service._filters_part(plain)
+    assert "author='Smith, database_id=None)'" in search_service._filters_part(tricky)
