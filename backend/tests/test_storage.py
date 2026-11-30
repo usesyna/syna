@@ -6,13 +6,16 @@ from collections.abc import AsyncIterator
 from io import BytesIO
 from pathlib import Path
 
+import psycopg
 import pytest
 from fastapi import UploadFile
 from httpx import AsyncClient
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.db import SessionLocal, engine
 from syna.storage import service, tasks
 from syna.storage.backend import BlobNotFound, LocalStorage
 from syna.storage.download import content_response
@@ -212,6 +215,53 @@ async def test_blob_cleanup_follows_savepoints(
     assert set(_files(storage_dir)) == {committed, outer, released}
     await db.rollback()
     assert _files(storage_dir) == [committed]
+
+
+@pytest.mark.parametrize("committed", [True, False], ids=["lost-acknowledgement", "before-commit"])
+async def test_blob_cleanup_after_commit_error(
+    world: World,
+    db: AsyncSession,
+    storage_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    committed: bool,
+) -> None:
+    async with SessionLocal() as session:
+        attachment = await service.create_owned_attachment(
+            session,
+            UploadFile(BytesIO(b"notes")),
+            workspace_id=uuid.UUID(world.acme),
+            user_id=world.editor.id,
+            file_name="notes.txt",
+            content_type="text/plain",
+        )
+        key = attachment.storage_key
+        if committed:
+            do_commit = engine.dialect.do_commit
+
+            def lose_acknowledgement(connection):
+                do_commit(connection)
+                raise psycopg.OperationalError("lost commit acknowledgement")
+
+            monkeypatch.setattr(engine.dialect, "do_commit", lose_acknowledgement)
+            with pytest.raises(OperationalError, match="lost commit acknowledgement"):
+                await session.commit()
+        else:
+
+            @event.listens_for(session.sync_session, "before_commit")
+            def refuse_commit(_session):
+                raise RuntimeError("commit refused")
+
+            with pytest.raises(RuntimeError, match="commit refused"):
+                await session.commit()
+
+    stored = await db.scalar(select(Attachment.storage_key).where(Attachment.id == attachment.id))
+    blob = storage_dir / key
+    if committed:
+        assert stored == key
+        assert blob.read_bytes() == b"notes"
+    else:
+        assert stored is None
+        assert not blob.exists()
 
 
 async def test_uploads_above_the_size_limit_are_refused_without_leftovers(
