@@ -134,8 +134,15 @@ export function AskPage() {
 
   const onResult = (turn: AskTurn, live: LiveTurn, request: AskRequest) => {
     setKept((current) => ({ ...current, [turn.id]: live.key }))
-    const tools = learnedTools(scope, request, turn)
-    if (tools !== undefined) setLearned((current) => ({ ...current, [home.id]: tools }))
+    // What the answer tells is of the workspace it was asked in, whatever is chosen since.
+    const askedIn =
+      request.workspace_id ||
+      (request.conversation_id ? conversation.data?.workspace_id : undefined) ||
+      undefined
+    const tools = askedIn ? learnedTools({ kind: 'workspace' }, request, turn) : undefined
+    if (askedIn && tools !== undefined) {
+      setLearned((current) => ({ ...current, [askedIn]: tools }))
+    }
     const id = turn.conversation_id
     queryClient.setQueryData<ConversationDetail>(askKeys.conversation(id), (detail) =>
       detail
