@@ -23236,7 +23236,7 @@
           "undo_token": {
             "anyOf": [
               {
-                "maxLength": 262144,
+                "maxLength": 2048,
                 "type": "string"
               },
               {
