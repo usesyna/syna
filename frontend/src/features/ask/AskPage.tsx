@@ -72,7 +72,7 @@ export function AskPage() {
   const preferences = usePreferences().data
   const narrow = useMediaQuery(NARROW_SCREEN)
   const phone = useMediaQuery(PHONE)
-  const targets = useSourceTargets()
+  const targets = useSourceTargets(places)
   const conversation = useConversation(conversationId)
   usePageTitle(t('title'))
 

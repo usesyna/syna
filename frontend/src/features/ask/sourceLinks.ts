@@ -6,6 +6,7 @@ import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
 import type { AskSource } from './api'
 import { ScopePlacesContext } from './scope'
+import type { ScopePlaces } from './scope'
 
 /**
  * Where a source opens: a page or whiteboard of this workspace opens as itself, any other
@@ -15,13 +16,14 @@ import { ScopePlacesContext } from './scope'
 export type SourceTarget =
   { kind: 'link'; href: string } | { kind: 'panel'; itemId: string } | { kind: 'none' }
 
-export function useSourceTargets() {
+/** `places` stands in for the screen's own, where the hook runs above their provider. */
+export function useSourceTargets(places?: ScopePlaces) {
   const workspace = useCurrentWorkspace()
   const workspaces = useWorkspaces()
   const label = useWorkspaceLabel()
   // The projects of every workspace the person reads, as the Ask screen reads them once for
   // all its rows.
-  const projects = useContext(ScopePlacesContext)?.projects
+  const projects = (useContext(ScopePlacesContext) ?? places)?.projects
 
   const target = (source: AskSource): SourceTarget => {
     if (source.state !== 'available') return { kind: 'none' }
