@@ -9876,6 +9876,16 @@
             "title": "Action",
             "type": "string"
           },
+          "blocking_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "invalid": {
             "description": "Cells that cannot be read as this type.",
             "title": "Invalid",
@@ -9944,7 +9954,8 @@
           "type",
           "invalid",
           "new_options",
-          "reason"
+          "reason",
+          "blocking_reason"
         ],
         "title": "DatabaseImportColumn",
         "type": "object"

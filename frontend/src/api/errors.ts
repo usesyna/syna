@@ -87,6 +87,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'two_step.reset_own_account': 'resetOwnTwoStep',
   'two_step.reset_admin_needs_two_step': 'resetAdminNeedsTwoStep',
   'database.conversion_needs_full_access': 'conversionNeedsFullAccess',
+  'database_property.ambiguous_person': 'ambiguousPerson',
   'database_property.mapping_person_unavailable': 'mappingPersonUnavailable',
   'database_property.mapping_too_many_values': 'mappingTooManyValues',
   'database_property.conversion_undo_conflict': 'conversionUndoConflict',
@@ -189,6 +190,7 @@ type ErrorKey =
   | 'resetOwnTwoStep'
   | 'resetAdminNeedsTwoStep'
   | 'conversionNeedsFullAccess'
+  | 'ambiguousPerson'
   | 'mappingPersonUnavailable'
   | 'mappingTooManyValues'
   | 'conversionUndoConflict'
@@ -243,6 +245,9 @@ export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): s
   if (key === 'tooLarge' && error instanceof ApiError) {
     const limit = Number(error.params.limit_mb)
     if (Number.isFinite(limit) && limit > 0) return t('errors.tooLargeLimit', { limit })
+  }
+  if (key === 'ambiguousPerson' && error instanceof ApiError) {
+    return t('errors.ambiguousPerson', { name: String(error.params.name ?? '') })
   }
   if (key === 'withDetail' && error instanceof ApiError) {
     return t('errors.withDetail', { detail: error.detail ?? '' })

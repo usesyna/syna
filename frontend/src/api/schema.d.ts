@@ -13193,6 +13193,7 @@ export interface components {
        * @enum {string}
        */
       action: 'map' | 'create' | 'skip'
+      blocking_reason: components['schemas']['ErrorResponse'] | null
       /**
        * Invalid
        * @description Cells that cannot be read as this type.

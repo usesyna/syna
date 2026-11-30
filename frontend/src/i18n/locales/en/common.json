@@ -243,6 +243,7 @@
     "resetOwnTwoStep": "You can't reset your own two-step verification here. Turn it off from Security in your account, with your password and a code.",
     "resetAdminNeedsTwoStep": "An administrator's two-step verification can only be reset by an administrator who has two-step verification on. Turn it on for your account first, or ask another administrator.",
     "conversionNeedsFullAccess": "Changing a property type rewrites every row, so it needs someone who can read every row of this database, trash included. Ask someone who can, such as a workspace owner.",
+    "ambiguousPerson": "More than one person is named “{{name}}”. Use their email to identify the person.",
     "mappingPersonUnavailable": "Choose people with access to this workspace.",
     "mappingTooManyValues": "The mapping produces too many values for a cell. Choose fewer destinations.",
     "conversionUndoConflict": "This conversion can no longer be undone. The property or its values may have changed.",
