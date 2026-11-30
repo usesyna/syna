@@ -522,7 +522,7 @@ class PostMessage(Arguments):
     writes=True,
     conversations=True,
     replay={
-        "message": {"id": "message", "conversation_id": "conversation", "thread_root_id": "message"}
+        "message": {"id": "message", "conversation_id": "conversation", "thread_root_id": "thread"}
     },
     description=(
         "Post a message in a conversation you can read, as yourself, or reply in a thread. "
@@ -809,7 +809,7 @@ class ScheduleMessage(Arguments):
         "scheduled_message": {
             "id": "scheduled_message",
             "conversation_id": "conversation",
-            "thread_root_id": "message",
+            "thread_root_id": "thread",
         }
     },
     description=(

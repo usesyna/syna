@@ -38,15 +38,19 @@ from syna import permissions
 from syna.ask.provenance import SourceKind, readable_rows
 from syna.mcp.models import McpIdempotencyKey
 from syna.mcp.tools import IDEMPOTENCY_KEY, TOOLS, Call, Outcome, ReplayIds, ToolError
-from syna.messaging.models import ScheduledMessage
+from syna.messaging import access as conversation_access
+from syna.messaging.messages import VISIBLE_IN_HISTORY
+from syna.messaging.models import Conversation, Message, ScheduledMessage
 
 WINDOW = timedelta(hours=24)
 
 # The kinds of ids a replay holds (``syna.mcp.tools.ReplayIds``): content rows, projects,
-# workspaces and scheduled messages are read again with the caller's access. A part (a
+# workspaces and scheduled messages are read again with the caller's access. A thread root
+# is read as a reply reaches it: a deleted one stays while replies hang from it. A part (a
 # property, an option, a view, a block) is readable with what the result names it with.
 PART = "part"
-KINDS = frozenset({*SourceKind, "project", "workspace", "scheduled_message", PART})
+THREAD = "thread"
+KINDS = frozenset({*SourceKind, "project", "workspace", "scheduled_message", THREAD, PART})
 
 _KEYS = McpIdempotencyKey.__table__
 
@@ -205,6 +209,13 @@ async def _readable_ids(call: Call, kind: str, ids: set[uuid.UUID]) -> set[uuid.
     elif kind == "scheduled_message":
         found = select(ScheduledMessage.id).where(
             ScheduledMessage.id.in_(ids), ScheduledMessage.author_id == principal.user_id
+        )
+    elif kind == THREAD:
+        found = (
+            conversation_access.readable_conversations(principal)
+            .join(Message, Message.conversation_id == Conversation.id)
+            .with_only_columns(Message.id)
+            .where(Message.id.in_(ids), VISIBLE_IN_HISTORY)
         )
     else:
         rows = await readable_rows(session, principal, {SourceKind(kind): ids}, in_trash=True)

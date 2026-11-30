@@ -539,3 +539,41 @@ async def test_messages_and_properties_are_created_once_per_key(
     assert [p["name"] for p in properties].count("Stage") == 1
     option = made["add_property"]["config"]["options"][0]["id"]
     assert again.data["property"]["config"]["options"] == [{"id": option}]
+
+
+async def test_a_reply_to_a_deleted_root_with_replies_is_replayed(api: Api, world: World) -> None:
+    _, token = await api.token(world.editor, include_conversations=True)
+    async with connect(token["token"]) as client:
+        channel = (
+            await ok(client, "create_channel", project_id=world.general, name="threads")
+        ).data["conversation"]
+        root = (await ok(client, "post_message", conversation_id=channel["id"], text="root")).data[
+            "message"
+        ]
+        await ok(
+            client,
+            "post_message",
+            conversation_id=channel["id"],
+            text="reply",
+            thread_root_id=root["id"],
+        )
+        # The thread still hangs from the root's placeholder and takes replies.
+        await ok(client, "delete_message", message_id=root["id"])
+        reply = {"conversation_id": channel["id"], "thread_root_id": root["id"]}
+        calls = {
+            "post_message": ("message", {**reply, "text": "again"}),
+            "schedule_message": (
+                "scheduled_message",
+                {
+                    **reply,
+                    "text": "later",
+                    "send_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+                },
+            ),
+        }
+        for name, (field, arguments) in calls.items():
+            first = await ok(client, name, **arguments, idempotency_key=name)
+            again = await ok(client, name, **arguments, idempotency_key=name)
+            assert again.data["replayed"] is True, name
+            assert again.data[field]["id"] == first.data[field]["id"], name
+            assert again.data[field]["thread_root_id"] == root["id"], name
