@@ -47,7 +47,8 @@ async def blocks(client, page_id: str) -> tuple[list[str], int]:
 
 
 async def test_get_page_shows_block_ids_only_when_asked(api: Api, world: World) -> None:
-    markdown = "# Plan\n\nFirst point.\n\n- one\n- two\n\n::::columns\n:::column\nA\n:::\n"
+    markdown = "# Plan\n\nFirst point.\n\n1. First\n2. Second\n\n- one\n- two\n\n"
+    markdown += "::::columns\n:::column\nA\n:::\n"
     markdown += ":::column\nB\n:::\n::::\n"
     async with connect(await token(api, world.editor)) as client:
         page = (
@@ -71,10 +72,13 @@ async def test_get_page_shows_block_ids_only_when_asked(api: Api, world: World) 
 
     assert "<!-- block:" not in plain.data["markdown"]
     text = marked.data["markdown"]
-    # One id per top-level block: the heading, the paragraph, two list items, the columns.
+    # One id per top-level block: the heading, the paragraph, four list items, the columns.
     ids = MARKER.findall(text)
-    assert len(ids) == len(set(ids)) == 5
-    assert MARKER.sub("", text).split() == plain.data["markdown"].split()
+    assert len(ids) == len(set(ids)) == 7
+    # Without its ids, the Markdown is the one of the page: lists keep their numbers.
+    assert MARKER.sub("", text) == plain.data["markdown"]
+    assert "1. First\n<!-- block:" in text
+    assert f"<!-- block:{ids[3]} -->\n2. Second\n" in text
     assert text.index("# Plan") < text.index("First point.") < text.index("::::columns")
     assert all(f"<!-- block:{block_id} -->" in marked.text for block_id in ids)
     assert MARKER.findall(several.data["pages"][0]["markdown"]) == ids

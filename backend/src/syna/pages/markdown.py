@@ -1015,16 +1015,20 @@ def _columns_markdown(columns: Json) -> str:
     return _directive_markdown("columns", "\n".join(parts))
 
 
-def _group_markdown(group: Json, directives: bool = False) -> str:
+def _group_markdown(
+    group: Json, directives: bool = False, label: Callable[[Json], str | None] | None = None
+) -> str:
+    """The blocks of a group; ``label`` gives a line written before a block of the group."""
     parts: list[str] = []
     previous: str | None = None
     number = 0
     for container in group.get("content", []):
+        line = label(container) if label is not None else None
         if container.get("type") == COLUMN_LIST:
             if directives:
                 if parts:
                     parts.append("\n\n")
-                parts.append(_columns_markdown(container))
+                parts.append(_labelled(line, _columns_markdown(container)))
                 previous = None
                 continue
             # Layout only: each column is written as blocks of its own, one after the other.
@@ -1067,21 +1071,33 @@ def _group_markdown(group: Json, directives: bool = False) -> str:
         )
         if parts:
             parts.append("\n" if tight else "\n\n")
-        parts.append(text)
+        parts.append(_labelled(line, text))
         previous = kind
     return "".join(parts)
 
 
-def page_content_to_markdown(content: Json | None, *, directives: bool = False) -> str:
+def _labelled(line: str | None, text: str) -> str:
+    if line is None:
+        return text
+    return f"{line}\n{text}" if text else line
+
+
+def page_content_to_markdown(
+    content: Json | None,
+    *,
+    directives: bool = False,
+    label: Callable[[Json], str | None] | None = None,
+) -> str:
     """Markdown of the ProseMirror JSON of a doc page (``Page.content_json``).
 
     With ``directives``, toggle lists, callouts and columns are written as directives that
-    :func:`markdown_to_page_content` reads back (see the module docstring).
+    :func:`markdown_to_page_content` reads back (see the module docstring). ``label`` gives
+    a line written before a top-level block (or None for no line).
     """
     if not content:
         return ""
     groups = [node for node in content.get("content", []) if node.get("type") == "blockGroup"]
-    text = "\n\n".join(_group_markdown(group, directives) for group in groups)
+    text = "\n\n".join(_group_markdown(group, directives, label) for group in groups)
     return text + "\n" if text else ""
 
 

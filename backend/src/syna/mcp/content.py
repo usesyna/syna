@@ -201,24 +201,21 @@ def to_markdown_blocks(
     whiteboards: dict[uuid.UUID, str | None] | None = None,
     views: dict[tuple[uuid.UUID, uuid.UUID], str] | None = None,
 ) -> str:
-    """The Markdown of :func:`to_markdown`, written block by block, each top-level block
-    preceded by its id. A block that reads as nothing (an empty paragraph, or an embed the
-    reader may not see) is left out, as it is from the Markdown of the page."""
+    """The Markdown of :func:`to_markdown`, each top-level block preceded by its id. A block
+    that reads as nothing (an empty paragraph, or an embed the reader may not see) is left
+    out, as it is from the Markdown of the page."""
     if not content:
         return ""
-    parts = []
-    for block in document.top_level_nodes(_linked(content, cited, mentioned, whiteboards, views)):
-        text = page_content_to_markdown(
-            {"type": "doc", "content": [{"type": "blockGroup", "content": [block]}]},
-            directives=True,
-        ).strip()
-        if not text:
-            continue
-        block_id = (block.get("attrs") or {}).get("id")
-        if isinstance(block_id, str) and _BLOCK_ID.fullmatch(block_id):
-            text = f"<!-- block:{block_id} -->\n{text}"
-        parts.append(text)
-    return "\n\n".join(parts)
+    return page_content_to_markdown(
+        _linked(content, cited, mentioned, whiteboards, views), directives=True, label=_block_label
+    )
+
+
+def _block_label(block: Json) -> str | None:
+    block_id = (block.get("attrs") or {}).get("id")
+    if isinstance(block_id, str) and _BLOCK_ID.fullmatch(block_id):
+        return f"<!-- block:{block_id} -->"
+    return None
 
 
 def _linked(
