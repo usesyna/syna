@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '@/features/shell/ShellContext'
+import { databaseUndoScope, useDatabaseContext } from '../context'
 
 const MIN_WIDTH = 380
 const MAX_WIDTH = 820
@@ -15,6 +16,7 @@ function bound(width: number) {
 export function RowDock({ userId, children }: { userId: string; children: ReactNode }) {
   const { t } = useTranslation('databases')
   const { rowDockTarget, claimRowDock } = useShell()
+  const { database } = useDatabaseContext()
   const storageKey = `syna:row-panel-width:${userId}`
   const [width, setWidth] = useState(() => {
     try {
@@ -37,11 +39,16 @@ export function RowDock({ userId, children }: { userId: string; children: ReactN
   }
 
   useLayoutEffect(() => claimRowDock(), [claimRowDock])
+  useLayoutEffect(() => {
+    panel.current?.focus({ preventScroll: true })
+  }, [rowDockTarget])
   const dock = (
     <aside
       ref={panel}
       aria-label={t('row.open')}
-      className="paper relative flex min-h-0 min-w-0 flex-col rounded-lg anim-fade"
+      data-undo-scope={databaseUndoScope(database.id)}
+      tabIndex={-1}
+      className="paper relative flex min-h-0 min-w-0 flex-col rounded-lg outline-none anim-fade"
       style={{
         width,
         maxWidth:
