@@ -80,7 +80,7 @@
     "dateExample": "date:month",
     "date": "Solo ultima settimana, mese o anno",
     "verifiedExample": "verified:yes",
-    "verified": "Solo memorie verificate"
+    "verified": "Solo fatti verificati"
   },
   "empty": {
     "title": "Nessun risultato per <q>{{query}}</q>",
