@@ -603,3 +603,35 @@ async def test_an_imported_file_keeps_its_level_under_a_less_confidential_parent
     assert await where(db, high["id"]) == (lab, 30)
     download = await world.admin.client.get(f"/attachments/{high['id']}/content")
     assert download.status_code in (403, 404)
+
+
+async def test_a_fact_that_would_expose_an_input_raised_by_the_move_blocks_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [raised, report] = await upload(
+        world.owner.client,
+        world.general,
+        ("raised.txt", b"a"),
+        ("report.txt", b"b"),
+        level_rank="0",
+    )
+    derived = await fact(db, report["item"]["id"])
+    await dependencies.record(
+        db, uuid.UUID(world.acme), "memory_item", derived, [uuid.UUID(raised["attachment_id"])]
+    )
+    await db.commit()
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    child = await create(world.owner, world.general, "Child", parent_id=plan["id"], level_rank=30)
+    await store(plan["id"], shows(report["attachment_id"]))
+    # The child takes the file to 30, where the fact, at 0, may no longer show it.
+    await store(child["id"], shows(raised["attachment_id"]))
+
+    for body in ({"dry_run": True}, {}):
+        response = await world.owner.client.post(
+            f"/pages/{plan['id']}/move", json={"project_id": lab, "parent_id": None, **body}
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "content.source_audience"
+    assert await where(db, raised["attachment_id"]) == (world.general, 0)
+    assert str((await item(db, derived)).project_id) == world.general

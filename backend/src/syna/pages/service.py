@@ -1464,15 +1464,15 @@ async def move_page(
             raise _tree_forbidden() if whole_tree else move_history_changed()
         floor = parent.level_rank if parent is not None else 0
         levels = []
+        # The pages and whiteboards that go, at their level in the target.
+        placed: dict[uuid.UUID, int] = {}
         page_levels = {}
         for model, ids in [(Page, moving), (Whiteboard, moving_boards)]:
             for id_, rank in await session.execute(
                 select(model.id, model.level_rank).where(model.id.in_(ids))
             ):
-                await dependencies.check_place(
-                    session, principal, id_, page.workspace_id, target_project, max(rank, floor)
-                )
                 levels.append(rank)
+                placed[id_] = max(rank, floor)
                 if model is Page:
                     page_levels[id_] = max(rank, floor)
         # A project merge brings all the files of the project along on its own.
@@ -1485,11 +1485,32 @@ async def move_page(
                 only=receipt.files if receipt is not None else None,
                 only_items=receipt.items if receipt is not None else None,
             )
-            # What goes along has its own inputs: they must be readable where it goes.
-            for id_, rank in {**carried.files, **carried.items}.items():
-                await dependencies.check_place(
-                    session, principal, id_, page.workspace_id, target_project, rank
+        going = {**placed, **carried.files, **carried.items}
+        # Everything that goes has its inputs readable where it goes, judging the inputs
+        # that go too (the mirrors of the pages with them) where they will be.
+        arriving = {
+            **going,
+            **{
+                mirror_id: placed[uuid.UUID(external_id)]
+                for mirror_id, external_id in await session.execute(
+                    select(MemoryItem.id, MemoryItem.external_id).where(
+                        MemoryItem.kind == MemoryKind.PAGE,
+                        MemoryItem.project_id == page.project_id,
+                        MemoryItem.external_id.in_([str(id_) for id_ in placed]),
+                    )
                 )
+            },
+        }
+        for id_, rank in going.items():
+            await dependencies.check_place(
+                session,
+                principal,
+                id_,
+                page.workspace_id,
+                target_project,
+                rank,
+                arriving=arriving,
+            )
         change = await move_change(
             session,
             page.workspace_id,

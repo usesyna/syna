@@ -1,8 +1,9 @@
 """Durable inputs of a content write. The writer holds the input grants until commit."""
 
+import dataclasses
 import itertools
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 from sqlalchemy import Select, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -98,20 +99,42 @@ async def inherit(session: AsyncSession, source: Page, target_id: uuid.UUID):
     )
 
 
-async def check_place(session, principal, target_id, workspace_id, project_id, level):
+async def check_place(
+    session,
+    principal,
+    target_id,
+    workspace_id,
+    project_id,
+    level,
+    *,
+    arriving: Mapping[uuid.UUID, int] | None = None,
+):
+    """``arriving`` are inputs that go to ``project_id`` too, each at its level there: they
+    are judged where they will be, not where they are."""
     from syna.ask.provenance import Place
 
-    await check(session, principal, [target_id], Place(workspace_id, project_id, level))
+    await check(
+        session, principal, [target_id], Place(workspace_id, project_id, level), arriving=arriving
+    )
 
 
-async def check(session, principal, ids: Collection[uuid.UUID] | Select, placement):
+async def check(
+    session,
+    principal,
+    ids: Collection[uuid.UUID] | Select,
+    placement,
+    *,
+    arriving: Mapping[uuid.UUID, int] | None = None,
+):
     records = list(
         await session.scalars(select(ContentDependency).where(ContentDependency.target_id.in_(ids)))
     )
-    await check_records(session, principal, records, placement)
+    await check_records(session, principal, records, placement, arriving=arriving)
 
 
-async def check_records(session, principal, records, placement):
+async def check_records(
+    session, principal, records, placement, *, arriving: Mapping[uuid.UUID, int] | None = None
+):
     from syna.ask.provenance import Provenance, check_target, readable_by_id
 
     if not records:
@@ -125,6 +148,11 @@ async def check_records(session, principal, records, placement):
                 provenance.note(source)
     present = Provenance()
     present.add(*current.values())
+    for key, source in list(present.sources.items()):
+        if arriving and source.id in arriving:
+            present.sources[key] = dataclasses.replace(
+                source, project_id=placement.project_id, level_rank=arriving[source.id]
+            )
     if (
         set(current) != inputs
         or await check_target(session, principal, present, placement)
