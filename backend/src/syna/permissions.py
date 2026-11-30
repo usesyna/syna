@@ -203,6 +203,7 @@ __all__ = [
     "list_project_access",
     "list_workspace_access",
     "members_with_access",
+    "private_project_grant",
     "reaches_conversations",
     "readers_of",
     "require_instance_admin",
@@ -339,6 +340,11 @@ async def lock_membership(
     )
 
 
+def private_project_grant() -> ColumnElement[bool]:
+    """Whether the joined memberships grant project access even when the project is private."""
+    return or_(_IS_MANAGER, ProjectMember.id.is_not(None))
+
+
 def _reachable_projects(stmt: Select, *, include_trashed_projects: bool = False) -> Select:
     """Join every membership that gives access to the projects it reaches."""
     stmt = (
@@ -358,8 +364,7 @@ def _reachable_projects(stmt: Select, *, include_trashed_projects: bool = False)
             _NOT_GUEST,
             or_(
                 Project.visibility == ProjectVisibility.WORKSPACE,
-                _IS_MANAGER,
-                ProjectMember.id.is_not(None),
+                private_project_grant(),
             ),
         )
     )

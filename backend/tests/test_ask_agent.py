@@ -20,12 +20,17 @@ from sqlalchemy import func, null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import agent as ask_agent
-from syna.ask import proposals
+from syna.ask import conversations, proposals
 from syna.ask import router as ask_router
-from syna.ask.models import AskProposal, AskTurn, AskUnanswered
+from syna.ask.models import AskConversation, AskProposal, AskTurn, AskUnanswered
 from syna.ask.schemas import AskRequest
 from syna.audit.models import AuditEvent
-from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
+from syna.auth.principal import (
+    SESSION_COOKIE,
+    Principal,
+    principal_from_access_token,
+    principal_from_session_token,
+)
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.llm import config as llm_config
@@ -33,14 +38,15 @@ from syna.llm import providers
 from syna.llm.models import LlmUsage
 from syna.mcp import content
 from syna.mcp import invoke as mcp_invoke
+from syna.memory import service as memory
 from syna.memory.models import MemoryItem
+from syna.messaging.models import Message
 from syna.pages.models import Page
 from syna.storage.models import Attachment
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, update_row
-from syna.messaging.models import Message
 from .messaging import add_member, create_channel, post
 from .search_support import note, run_jobs
 from .test_messaging_derived import item_ids, mirror_now
@@ -1465,7 +1471,49 @@ async def test_step_summaries_of_any_outcome_follow_what_the_turn_read(
     assert "Nightingale" not in detail.text
 
 
-@pytest.mark.parametrize("change", ["none", "access", "ceiling"])
+async def test_capped_token_cannot_read_or_replay_text_saved_before_a_page_was_lowered(
+    api: Api, db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    owner = world.owner
+    page = await create_page(owner, world.general, "Launch plan", level_rank=20)
+    await write_page(owner, page, "The launch name is Nightingale.")
+    agent.script = [("", [("get_page", {"id": page["id"]})]), "The launch is Nightingale [1]."]
+    first = _result(await ask_stream(owner.client, "What is planned?", project_id=world.general))
+    assert "Nightingale" in first["sources"][0]["excerpt"]
+    proposal = await _act(owner, first, action="save_page", project_id=world.general)
+    assert proposal.status_code == 200, proposal.text
+    await write_page(owner, page, "Launch planning is complete.")
+    lowered = await owner.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    agent.script = [("", [("get_page", {"id": page["id"]})]), "Planning is complete [1]."]
+    latest = _result(
+        await ask_stream(owner.client, "Check the plan.", conversation_id=first["conversation_id"])
+    )
+    assert latest["answer"] == "Planning is complete [1]."
+    capped, token = await api.token(owner, max_level_rank=0)
+    assert (await capped.get(f"/pages/{page['id']}")).status_code == 200
+
+    path = f"/ask/conversations/{first['conversation_id']}"
+    assert (await owner.client.get(path)).json()["turns"][0]["answer"] == first["answer"]
+    detail = await capped.get(path)
+    turn, current = detail.json()["turns"]
+    assert current["answer"] == latest["answer"]
+    assert turn["withheld"]
+    assert turn["answer"] is None
+    assert turn["proposals"][0]["restricted"]
+    assert "Nightingale" not in detail.text
+
+    conversation = await db.get_one(AskConversation, uuid.UUID(first["conversation_id"]))
+    principal = await principal_from_access_token(db, token["token"])
+    assert principal is not None
+    previous, current = await conversations.history(db, principal, conversation)
+    assert previous.answer is None
+    assert current.answer == latest["answer"]
+
+
+@pytest.mark.parametrize("change", ["none", "access", "ceiling", "clearance"])
 async def test_an_earlier_answer_only_reaches_the_model_through_a_checked_tool(
     db: AsyncSession,
     world: World,
@@ -1474,7 +1522,7 @@ async def test_an_earlier_answer_only_reaches_the_model_through_a_checked_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asker = world.owner if change == "ceiling" else world.editor
-    cited = await create_page(world.editor, world.general, "Launch plan", level_rank=10)
+    cited = await create_page(world.editor, world.general, "Launch plan", level_rank=0)
     uncited = await create_page(world.editor, world.general, "Project Nightingale", level_rank=10)
     await _ceiling(world)
     agent.script = [
@@ -1496,7 +1544,17 @@ async def test_an_earlier_answer_only_reaches_the_model_through_a_checked_tool(
     async def record_after_change(name: str, **kwargs) -> None:
         assert name == "get_previous_answer"
         assert len(agent.requests) == 1
-        if change != "none":
+        if change == "clearance":
+            lowered = await world.owner.client.put(
+                f"/pages/{uncited['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+            )
+            assert lowered.status_code == 200
+            changed = await world.owner.client.patch(
+                f"/workspaces/{world.acme}/members/{asker.id}", json={"clearance_rank": 0}
+            )
+            assert changed.status_code == 200
+            assert (await asker.client.get(f"/pages/{uncited['id']}")).status_code == 200
+        elif change != "none":
             path = f"/pages/{uncited['id']}"
             response = await world.owner.client.put(f"{path}/level", json={"level_rank": 20})
             assert response.status_code == 200, response.text
@@ -1674,6 +1732,12 @@ async def test_a_mirrored_summary_retains_the_confirmed_posts_source(
     path = f"/ask/conversations/{turn['conversation_id']}/proposals/{proposal['id']}"
     applied = await actor.client.post(f"{path}/apply")
     assert applied.status_code == 200, applied.text
+    await db.execute(
+        update(Message)
+        .where(Message.conversation_id == uuid.UUID(channel["id"]))
+        .values(created_at=datetime(2026, 1, 1, 12, tzinfo=UTC))
+    )
+    await db.commit()
     await mirror_now(channel)
     [mirror] = await item_ids(channel)
     agent.script = [("", [("get_memory_item", {"id": mirror})]), "[NOT_COVERED]"]
@@ -1732,12 +1796,6 @@ async def test_a_page_in_the_trash_read_among_others_is_not_shown_to_the_model(
     world: World, agent: ScriptedAgent
 ) -> None:
     kept = await create_page(world.editor, world.general, "Kept plan", level_rank=10)
-    await db.execute(
-        update(Message)
-        .where(Message.conversation_id == uuid.UUID(channel["id"]))
-        .values(created_at=datetime(2026, 1, 1, 12, tzinfo=UTC))
-    )
-    await db.commit()
     trashed = await create_page(world.editor, world.general, "Binned secret", level_rank=10)
     response = await world.editor.client.delete(f"/pages/{trashed['id']}")
     assert response.status_code == 204, response.text
@@ -1893,6 +1951,15 @@ async def test_an_answer_keeps_the_private_audience_it_was_read_in(
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "ask.action_refused"
     assert response.json()["params"]["reason"] == "private_audience"
+
+    client = world.editor.client
+    assert (await client.post(f"/conversations/{channel['id']}/leave")).status_code == 204
+    assert (await client.get(f"/conversations/{channel['id']}")).status_code == 200
+    detail = await client.get(f"/ask/conversations/{result['conversation_id']}")
+    [turn] = detail.json()["turns"]
+    assert turn["withheld"]
+    assert turn["answer"] is None
+    assert "March" not in detail.text
 
 
 async def test_an_answer_read_in_a_private_project_keeps_it_once_it_is_opened(
@@ -2168,7 +2235,8 @@ async def test_stream_stops_delivering_text_when_provider_loses_source(
     assert "Withdrawn" not in delivered
 
 
-async def test_saved_excerpt_of_withdrawn_living_block(world, db, agent, monkeypatch):
+@pytest.mark.parametrize("legacy", [False, True], ids=["excerpt-inputs", "turn-provenance"])
+async def test_saved_excerpt_of_withdrawn_living_block(world, db, agent, monkeypatch, legacy):
     from .automation_support import install_model, only_defaults, run_due
     from .test_automations_living import INSTRUCTION, add_block, content
 
@@ -2199,14 +2267,24 @@ async def test_saved_excerpt_of_withdrawn_living_block(world, db, agent, monkeyp
     [turn] = detail.json()["turns"]
     assert turn["withheld"]
     assert "on track" not in json.dumps(turn["sources"])
-    # A legacy citation can have dependencies recorded only in the turn's provenance.
+    # Keep the dependency only in the excerpt inputs or only in the turn provenance.
+    removed_fields = {"input_ids", "excerpt_inputs"} if legacy else {"input_ids"}
     saved.sources = [
-        {k: v for k, v in entry.items() if k not in {"excerpt_inputs", "input_ids"}}
-        for entry in saved.sources
+        {k: v for k, v in entry.items() if k not in removed_fields} for entry in saved.sources
     ]
+    if not legacy:
+        saved.provenance = [entry for entry in saved.provenance if entry["id"] != str(source.id)]
     saved.item_ids = [item_id for item_id in saved.item_ids if item_id != source.id]
+    saved.query = "Is the contract on track?"
     await db.commit()
-    legacy = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
-    [citation] = legacy.json()["turns"][0]["sources"]
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+    [citation] = detail.json()["turns"][0]["sources"]
     assert citation["page_id"] == host["id"]
     assert citation["excerpt"] is None
+
+    await memory.purge_item(db, source.id)
+    await db.commit()
+    await db.refresh(saved)
+    assert saved.answer is None
+    assert saved.query == saved.question
+    assert saved.sources[0]["excerpt"] == ""

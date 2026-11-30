@@ -43,7 +43,21 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import (
+    Boolean,
+    Integer,
+    Select,
+    SQLColumnExpression,
+    String,
+    Uuid,
+    and_,
+    column,
+    func,
+    literal,
+    or_,
+    select,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, llm, permissions
@@ -62,7 +76,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging import access as conversation_access
 from syna.messaging.assistant import reader_principals
 from syna.messaging.mirror import _placement as memory_placement
-from syna.messaging.models import Conversation, ConversationKind, Message
+from syna.messaging.models import Conversation, ConversationKind, ConversationMember, Message
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.permissions import Principal
@@ -94,6 +108,8 @@ __all__ = [
     "readable_by_id",
     "readable_rows",
     "recheck",
+    "recorded_sources_readable",
+    "restricted_sources",
     "source_of",
     "within_ceiling",
 ]
@@ -557,6 +573,91 @@ async def _check_direct(
 # --- Read again ---------------------------------------------------------------------
 
 
+def restricted_sources(
+    principal: Principal, provenance: SQLColumnExpression
+) -> Select[tuple[uuid.UUID]]:
+    """IDs whose recorded scope the credential cannot read, for a JSONB provenance array."""
+    source = (
+        func.jsonb_to_recordset(provenance)
+        .table_valued(
+            column("id", Uuid),
+            column("kind", String),
+            column("conversation_id", Uuid),
+            column("workspace_id", Uuid),
+            column("project_id", Uuid),
+            column("level_rank", Integer),
+            column("audience_id", Uuid),
+            column("project_private", Boolean),
+        )
+        .render_derived(with_types=True)
+    )
+    scope = (
+        permissions.access_scope(principal)
+        .add_columns(permissions.private_project_grant().label("private_grant"))
+        .cte()
+    )
+    readable = (
+        select(1)
+        .select_from(scope)
+        .where(
+            scope.c.workspace_id == source.c.workspace_id,
+            or_(source.c.project_private.is_not(True), scope.c.private_grant),
+            permissions.content_visible(
+                principal,
+                scope,
+                source.c.project_id,
+                source.c.level_rank,
+                audience_id=source.c.audience_id,
+            ),
+        )
+        .exists()
+    )
+    in_conversation = source.c.kind.in_((SourceKind.CONVERSATION, SourceKind.MESSAGE))
+    if permissions.reaches_conversations(principal):
+        # Guests read channels they have joined, at their workspace clearance.
+        guests = permissions.guest_scope(principal).subquery()
+        member = (
+            select(1)
+            .select_from(guests)
+            .join(ConversationMember, ConversationMember.workspace_id == guests.c.workspace_id)
+            .where(
+                in_conversation,
+                ConversationMember.conversation_id
+                == func.coalesce(source.c.conversation_id, source.c.id),
+                ConversationMember.user_id == principal.user_id,
+                guests.c.workspace_id == source.c.workspace_id,
+                guests.c.clearance_rank >= source.c.level_rank,
+                permissions.active_project(source.c.project_id),
+                permissions.audience_visible(principal, source.c.audience_id),
+            )
+            .exists()
+        )
+        readable = or_(readable, member)
+    if conversation_access.reaches_direct(principal):
+        workspaces = permissions.workspace_scope(principal, guests=True).subquery()
+        readable = or_(
+            readable,
+            and_(
+                in_conversation,
+                source.c.project_id.is_(None),
+                source.c.level_rank.is_(None),
+                source.c.workspace_id.in_(select(workspaces.c.workspace_id)),
+                source.c.audience_id.in_(permissions.audiences_reached(principal)),
+            ),
+        )
+    return select(source.c.id).where(readable.is_not(True))
+
+
+async def recorded_sources_readable(
+    session: AsyncSession, principal: Principal, recorded: Collection[dict[str, Any]] | None
+) -> bool:
+    """Check a snapshot already loaded for replay against the credential's access now."""
+    if not recorded:
+        return True
+    denied = restricted_sources(principal, literal(list(recorded), JSONB))
+    return await session.scalar(denied.limit(1)) is None
+
+
 @dataclass(frozen=True, slots=True)
 class Rechecked:
     # Rows the person can no longer read (gone, trashed, out of reach): withhold them.
@@ -696,8 +797,24 @@ async def recheck(
     moved = frozenset(
         key for key, source in current.sources.items() if provenance.sources[key] != source
     )
+    # Current access also proves access to an unchanged scope, except when the
+    # original private project may since have opened to the whole workspace.
+    check = Provenance(
+        {
+            key: provenance.sources[key]
+            for key in current.sources
+            if key in moved or provenance.sources[key].project_private
+        }
+    )
+    if check.sources:
+        denied = set(
+            await session.scalars(restricted_sources(principal, literal(check.dump(), JSONB)))
+        )
+        for key in check.sources:
+            if key[1] in denied:
+                del current.sources[key]
     unreadable = frozenset(provenance.sources.keys() - current.sources.keys())
-    return Rechecked(unreadable, moved, current)
+    return Rechecked(unreadable, moved - unreadable, current)
 
 
 # --- External processing --------------------------------------------------------------

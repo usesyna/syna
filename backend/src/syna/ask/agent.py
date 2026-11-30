@@ -80,6 +80,7 @@ from syna.ask.provenance import (
     readable_by_id,
     readable_rows,
     recheck,
+    recorded_sources_readable,
     source_of,
     within_ceiling,
 )
@@ -543,6 +544,8 @@ class AgentTurn:
             return None
         ceiling = await self._ceiling()
         if ceiling is not None and turn.level_rank > ceiling:
+            return None
+        if not await recorded_sources_readable(self.session, self.principal, turn.provenance):
             return None
         read = Provenance.load(turn.provenance or ())
         dependencies = {

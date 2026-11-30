@@ -12,7 +12,8 @@ access (``syna.memory.access.resolve_references``):
 * unavailable sources set a single flag, and the readable sources are renumbered;
 * the answer text is shown only while every item it depended on (the sources
   given to the model and those of the earlier answers a follow-up was built
-  on) is readable. Otherwise the answer and any rewritten query are withheld.
+  on) is readable, both now and at its recorded scope and level. Otherwise the
+  answer and any rewritten query are withheld.
 
 An agent turn (``syna.ask.agent``) depended on every content row its tools gave
 the model: memory items, pages, whiteboards and conversations, all in
@@ -36,17 +37,18 @@ import asyncio
 import itertools
 import re
 import uuid
+from collections import defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ColumnElement, delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
 from syna.ask.models import AskConversation, AskTurn
-from syna.ask.provenance import ContentRow, SourceKind, readable_rows
+from syna.ask.provenance import ContentRow, SourceKind, readable_rows, restricted_sources
 from syna.ask.schemas import AskSourceOut, AskStepOut, AskTurnOut, TurnMode
 from syna.ask.service import (
     MAX_HISTORY_TURNS,
@@ -432,8 +434,12 @@ class _References:
     items: dict[uuid.UUID, access.Reference]
     rows: dict[uuid.UUID, ContentRow]
     verification: dict[uuid.UUID, VerificationState]
+    # An item may have been read at different levels by different turns.
+    restricted: dict[uuid.UUID, set[uuid.UUID]]
 
-    def readable(self, item_id: uuid.UUID) -> bool:
+    def readable(self, turn: AskTurn, item_id: uuid.UUID) -> bool:
+        if item_id in self.restricted.get(turn.id, ()):
+            return False
         return self.items[item_id].state is ReferenceState.AVAILABLE or item_id in self.rows
 
 
@@ -464,7 +470,22 @@ async def _references(
             if ref.state is ReferenceState.AVAILABLE and ref.item.kind is MemoryKind.PAGE
         },
     )
-    return _References(items, {row.id: row for row in rows}, verification)
+    restricted: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    recorded = [turn.id for turn in turns if turn.provenance]
+    if recorded:
+        denied = restricted_sources(principal, AskTurn.provenance).lateral()
+        for turn_id, item_id in await session.execute(
+            select(AskTurn.id, denied.c.id)
+            .join_from(AskTurn, denied, true())
+            .where(AskTurn.id.in_(recorded))
+        ):
+            restricted[turn_id].add(item_id)
+    return _References(items, {row.id: row for row in rows}, verification, restricted)
+
+
+def _legacy_tool_excerpt(source: dict[str, Any]) -> bool:
+    """Older tool citations only identify the inputs of the whole turn."""
+    return "kind" in source and "excerpt_inputs" not in source
 
 
 def _sources(
@@ -472,18 +493,18 @@ def _sources(
 ) -> tuple[list[AskSourceOut], bool]:
     shown: list[AskSourceOut] = []
     for source in turn.sources:
-        if uuid.UUID(source["item_id"]) in turn.unknown_input_ids:
+        item_id = uuid.UUID(source["item_id"])
+        if item_id in turn.unknown_input_ids or not references.readable(turn, item_id):
             continue
-        if any(not references.readable(uuid.UUID(value)) for value in source.get("input_ids", [])):
+        if any(
+            not references.readable(turn, uuid.UUID(value)) for value in source.get("input_ids", [])
+        ):
             continue
         excerpt = source["excerpt"]
-        if "kind" in source and "excerpt_inputs" not in source:
-            # Older tool citations only identify their turn's inputs.
-            if not turn_readable:
-                excerpt = None
-        elif any(not references.readable(uuid.UUID(i)) for i in source.get("excerpt_inputs", [])):
+        if (_legacy_tool_excerpt(source) and not turn_readable) or any(
+            not references.readable(turn, uuid.UUID(i)) for i in source.get("excerpt_inputs", [])
+        ):
             excerpt = None
-        item_id = uuid.UUID(source["item_id"])
         row = references.rows.get(item_id)
         if row is not None and source.get("kind", SourceKind.ITEM.value) != SourceKind.ITEM:
             shown.append(AskSourceOut.of_tool(tool_source(row), source["number"], excerpt))
@@ -507,7 +528,7 @@ def _sources(
 
 def _readable(turn: AskTurn, references: _References) -> bool:
     return not turn.unknown_input_ids and all(
-        references.readable(item_id) for item_id in _item_ids(turn)
+        references.readable(turn, item_id) for item_id in _item_ids(turn)
     )
 
 
@@ -667,7 +688,12 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
             .where(
                 or_(
                     AskTurn.item_ids.overlap([uuid.UUID(item_id) for item_id in batch]),
+                    *(AskTurn.provenance.contains([{"id": item_id}]) for item_id in batch),
                     *(AskTurn.sources.contains([{"item_id": item_id}]) for item_id in batch),
+                    *(
+                        AskTurn.sources.contains([{"excerpt_inputs": [item_id]}])
+                        for item_id in batch
+                    ),
                     *(AskTurn.sources.contains([{"input_ids": [item_id]}]) for item_id in batch),
                 )
             )
@@ -677,11 +703,11 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
         for turn in turns:
             # A rewritten query may repeat what is gone: only the question stays.
             turn.query = turn.question
-            if turn.outcome == "answered" or any(str(item_id) in gone for item_id in turn.item_ids):
-                turn.answer = None
+            turn.answer = None
             turn.sources = [
                 {**source, "excerpt": ""}
-                if source["item_id"] in gone
+                if _legacy_tool_excerpt(source)
+                or source["item_id"] in gone
                 or gone.intersection(
                     [*source.get("input_ids", []), *source.get("excerpt_inputs", [])]
                 )

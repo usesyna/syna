@@ -193,8 +193,13 @@ async def test_a_shared_answer_drops_what_a_reader_lost_meanwhile(
     assert all(source.passage.item_id != falcons["internal"] for source in result.sources)
 
 
+@pytest.mark.parametrize("lower_clearance", [False, True])
 async def test_a_follow_up_leaves_out_an_answer_its_asker_lost_meanwhile(
-    monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat, falcons: dict
+    monkeypatch: pytest.MonkeyPatch,
+    world: World,
+    fake: FakeChat,
+    falcons: dict,
+    lower_clearance: bool,
 ) -> None:
     first = await ask(world.editor.client, "falcon internal", workspace_id=world.acme)
     assert "4471" in first["answer"]
@@ -203,7 +208,18 @@ async def test_a_follow_up_leaves_out_an_answer_its_asker_lost_meanwhile(
     async def history(session, principal, conversation):
         loaded = await original(session, principal, conversation)
         async with SessionLocal() as other:
-            await memory.raise_level(other, world.owner.principal, falcons["internal"], 20)
+            if lower_clearance:
+                await memory.lower_level(other, world.owner.principal, falcons["internal"], 0)
+                await other.execute(
+                    update(WorkspaceMember)
+                    .where(
+                        WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                        WorkspaceMember.user_id == world.editor.id,
+                    )
+                    .values(clearance_rank=0)
+                )
+            else:
+                await memory.raise_level(other, world.owner.principal, falcons["internal"], 20)
             await other.commit()
         return loaded
 

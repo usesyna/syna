@@ -71,7 +71,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
 from syna.ask import asker
-from syna.ask.provenance import Provenance, Source, SourceKind
+from syna.ask.provenance import Provenance, Source, SourceKind, recorded_sources_readable
 from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.llm.types import ModelConfig
@@ -579,7 +579,7 @@ async def _standalone(
     question: str,
     history: Sequence[HistoryTurn],
     workspace: Workspace | None,
-    user_id: uuid.UUID | None,
+    principal: Principal,
     recheck: Recheck,
     about: str | None = None,
 ) -> _Query:
@@ -597,7 +597,14 @@ async def _standalone(
     ceilings = await _current_ceilings(
         session, {workspace.id, *(item.workspace_id for item in current.values())}
     )
-    shared = [_replayed(turn, workspace.id, current, ceilings) for turn in history]
+    shared = []
+    for turn in history:
+        replay = _replayed(turn, workspace.id, current, ceilings)
+        if replay.answer and not await recorded_sources_readable(
+            session, principal, replay.provenance
+        ):
+            replay = HistoryTurn(turn.question)
+        shared.append(replay)
     level_rank = max((turn.level_rank for turn in shared if turn.answer), default=0)
     try:
         completion = await llm.complete(
@@ -605,7 +612,7 @@ async def _standalone(
             feature=REWRITE_FEATURE,
             max_level_rank=level_rank,
             workspace_id=workspace.id,
-            user_id=user_id,
+            user_id=principal.user_id,
             slot="fast",
             system=rewrite_system(about),
             max_tokens=REWRITE_MAX_TOKENS,
@@ -842,19 +849,20 @@ async def _run(
     workspaces: list[Workspace],
     history: Sequence[HistoryTurn],
     mode: Mode,
-    user_id: uuid.UUID | None,
+    principal: Principal | None,
     question_rank: int | None = None,
     about: str | None = None,
 ) -> AsyncIterator[AskStart | str | AskResult]:
     question = question.strip()[:MAX_QUESTION_LENGTH]
+    user_id = principal.user_id if principal else None
     query = _Query(question)
     if question_rank is not None and workspaces:
         # Embedded and answered only within the ceiling of its level, like a follow-up
         # written from earlier answers.
         query = _Query(question, (), workspaces[0].id, question_rank, classified=True)
-    if mode == "answer" and history:
+    if mode == "answer" and history and principal is not None:
         rewriter = _rewrite_workspace(workspaces, history)
-        query = await _standalone(session, question, history, rewriter, user_id, recheck, about)
+        query = await _standalone(session, question, history, rewriter, principal, recheck, about)
         if query.items:
             # The rewriting took a while: the query is searched only while its sources are read.
             query = _still(query, question, await recheck(query.items))
@@ -1044,7 +1052,7 @@ async def stream(
         workspaces=workspaces,
         history=history or (),
         mode=mode,
-        user_id=principal.user_id,
+        principal=principal,
         about=about,
     ):
         yield event
@@ -1140,7 +1148,7 @@ async def stream_shared(
         workspaces=workspaces,
         history=(),
         mode="answer",
-        user_id=None,
+        principal=None,
         question_rank=question_rank,
     ):
         yield event
