@@ -194,6 +194,7 @@ class SearchFilters:
     max_level_rank: int | None = None
     exclude_page_id: uuid.UUID | None = None
     unrestricted_audience: bool = False
+    database_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +344,12 @@ async def _workspaces(
     return list(await session.scalars(stmt.order_by(Workspace.id)))
 
 
+def _external_uuid() -> ColumnElement:
+    return case(
+        (func.pg_input_is_valid(MemoryItem.external_id, "uuid"), cast(MemoryItem.external_id, Uuid))
+    )
+
+
 def _filtered(stmt: Select, filters: SearchFilters) -> Select:
     if filters.kinds:
         stmt = stmt.where(MemoryItem.kind.in_(filters.kinds))
@@ -366,6 +373,11 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.item_type.in_(filters.item_types))
     if filters.parent_id is not None:
         stmt = stmt.where(MemoryItem.parent_id == filters.parent_id)
+    if filters.database_id is not None:
+        rows = select(Page.id).where(
+            Page.parent_id == filters.database_id, Page.kind == PageKind.ROW
+        )
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.PAGE, _external_uuid().in_(rows))
     if filters.level_rank is not None:
         stmt = stmt.where(MemoryItem.level_rank == filters.level_rank)
     if filters.min_level_rank is not None:
@@ -418,13 +430,7 @@ def _page_verification(visibility: _Visibility) -> ColumnElement:
         .where(
             MemoryItem.kind == MemoryKind.PAGE,
             MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
-            Page.id
-            == case(
-                (
-                    func.pg_input_is_valid(MemoryItem.external_id, "uuid"),
-                    cast(MemoryItem.external_id, Uuid),
-                )
-            ),
+            Page.id == _external_uuid(),
             Page.project_id == MemoryItem.project_id,
             Page.workspace_id == MemoryItem.workspace_id,
             Page.level_rank <= MemoryItem.level_rank,
