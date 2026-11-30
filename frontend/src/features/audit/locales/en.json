@@ -246,6 +246,7 @@
       "approve_fact": "Approved a fact",
       "reject_fact": "Rejected a fact",
       "set_page_icon": "Changed a page icon",
+      "set_page_cover": "Changed a page cover",
       "move_page": "Moved a page",
       "duplicate_page": "Duplicated a page",
       "trash_page": "Moved a page to the trash",

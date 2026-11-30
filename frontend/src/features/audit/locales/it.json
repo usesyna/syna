@@ -246,6 +246,7 @@
       "approve_fact": "Ha approvato un fatto",
       "reject_fact": "Ha rifiutato un fatto",
       "set_page_icon": "Ha cambiato l’icona di una pagina",
+      "set_page_cover": "Ha cambiato la copertina di una pagina",
       "move_page": "Ha spostato una pagina",
       "duplicate_page": "Ha duplicato una pagina",
       "trash_page": "Ha spostato una pagina nel cestino",
