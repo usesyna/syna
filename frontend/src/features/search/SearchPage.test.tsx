@@ -112,4 +112,15 @@ describe('search page operators', () => {
     expect(url().get('kind')).toBe('fact')
     expect(url().get('verified')).toBe('1')
   })
+
+  it('reads the caret when the pause comes, not when the text changed', () => {
+    const input = renderPage()
+    input.focus()
+    typeAt(input, 'okta source:jira ', 17)
+    input.setSelectionRange(14, 14)
+    act(() => void vi.advanceTimersByTime(200))
+    expect(url().get('source')).toBeNull()
+    expect(input.value).toBe('okta source:jira ')
+    expect(input.selectionStart).toBe(14)
+  })
 })

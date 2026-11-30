@@ -94,10 +94,13 @@ export function SearchPage() {
     caretAfter.current = null
     if (input && document.activeElement === input) input.setSelectionRange(pending.at, pending.at)
   }, [draft])
-  const type = (value: string, caret = value.length) => {
+  const type = (value: string, typedAt = value.length) => {
     setDraft(value)
     clearTimeout(typingTimer.current)
     typingTimer.current = setTimeout(() => {
+      // The caret may have moved since the text changed (arrow keys, a click): read it now.
+      const input = inputRef.current
+      const caret = input?.value === value ? (input.selectionStart ?? typedAt) : typedAt
       const { q, filters } = parseOperators(value, false, caret)
       if (Object.keys(filters).length) {
         const at = parseOperators(value.slice(0, caret), false, caret).q.length
