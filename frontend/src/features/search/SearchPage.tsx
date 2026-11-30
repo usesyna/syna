@@ -171,7 +171,9 @@ export function SearchPage() {
     allByDefault,
   } = useSearchScope(state, workspace)
   // Ask Syna takes the question where the search looked.
-  const askHref = `${askPaths.question(workspace.slug, state.q)}&${scopeParams(new URLSearchParams(), scope ?? { kind: 'all' })}`
+  const askHref = scope
+    ? `${askPaths.question(workspace.slug, state.q)}&${scopeParams(new URLSearchParams(), scope)}`
+    : null
   const pickScope = (next: Scope) =>
     update(
       next.kind === 'all'
@@ -364,7 +366,8 @@ export function SearchPage() {
           : ''}
       </div>
 
-      {state.q && !lost ? <AskRow query={state.q} href={askHref} /> : null}
+      {/* Only once it is known where the search looked, so that Ask looks there too. */}
+      {state.q && askHref ? <AskRow query={state.q} href={askHref} /> : null}
 
       {lost ? (
         <div className="px-4 py-10 sm:px-8">

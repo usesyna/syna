@@ -16,23 +16,28 @@ vi.mock('@/features/shell/WorkspaceContext', async () => ({
 vi.mock('@/features/shell/workspaceLabel', () => ({
   useWorkspaceLabel: () => (workspace: { name: string }) => workspace.name,
 }))
+const places = vi.hoisted(() => ({ pending: false }))
 vi.mock('@/features/ask/scope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/ask/scope')>()),
-  useScopePlaces: () => ({ workspaces: [], projects: [], pending: false }),
+  useScopePlaces: () => ({ workspaces: [], projects: [], pending: places.pending }),
 }))
 vi.mock('@/features/memories/MemoryDetail', () => ({ MemoryDetail: () => null }))
 vi.mock('./links', () => ({ useTargetLinks: () => () => '/' }))
+const searched = vi.hoisted(() => ({ queries: [] as unknown[] }))
 vi.mock('./api', () => ({
-  useSearch: () => ({
-    data: undefined,
-    isFetching: false,
-    isFetchingNextPage: false,
-    isPlaceholderData: false,
-    isError: false,
-    hasNextPage: false,
-    fetchNextPage: () => {},
-    refetch: () => {},
-  }),
+  useSearch: (query: unknown) => {
+    searched.queries.push(query)
+    return {
+      data: undefined,
+      isFetching: false,
+      isFetchingNextPage: false,
+      isPlaceholderData: false,
+      isError: false,
+      hasNextPage: false,
+      fetchNextPage: () => {},
+      refetch: () => {},
+    }
+  },
 }))
 
 function Where() {
@@ -173,5 +178,36 @@ describe('search page operators', () => {
     expect(JSON.parse(localStorage.getItem('syna.recentSearches.v2.w1') ?? '[]')).toEqual([
       'kind:fact release',
     ])
+  })
+})
+
+describe('where the search looks', () => {
+  beforeEach(() => {
+    places.pending = false
+    searched.queries = []
+  })
+
+  it('names the scope and hands the question to Ask Syna there', () => {
+    renderPage('/search?q=okta')
+    expect(screen.getByRole('button', { name: 'Search in: Acme. Change' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ask Syna about “okta”' })).toHaveAttribute(
+      'href',
+      '/w/acme/ask?q=okta&workspace=acme',
+    )
+    expect(searched.queries.at(-1)).toMatchObject({ q: 'okta', workspace_id: ['w1'] })
+  })
+
+  it('waits for a named project before handing the question over', () => {
+    places.pending = true
+    renderPage('/search?q=okta&project=p9')
+    expect(screen.queryByRole('link', { name: /Ask Syna about/ })).toBeNull()
+  })
+
+  it('says when the named workspace or project cannot be searched, and searches nothing', () => {
+    renderPage('/search?q=okta&workspace=w9')
+    expect(screen.getByRole('heading', { name: 'Scope unavailable' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose where to search' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Ask Syna about/ })).toBeNull()
+    expect(searched.queries.at(-1)).toBeNull()
   })
 })
