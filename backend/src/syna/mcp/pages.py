@@ -25,6 +25,7 @@ from syna.mcp.tools import (
     Names,
     Outcome,
     PageIcon,
+    ToolError,
     _audit_write,
     _lines,
     _page_line,
@@ -37,7 +38,7 @@ from syna.pages import references as page_references
 from syna.pages.markdown import mark_inserted_answer
 from syna.pages.models import DOCUMENT_KINDS, Page
 from syna.pages.realtime import rooms
-from syna.pages.schemas import PageRevisionOut
+from syna.pages.schemas import CoverToken, PageRevisionOut
 from syna.permissions import Role
 from syna.whiteboards import cards
 from syna.whiteboards.models import Whiteboard
@@ -103,6 +104,49 @@ async def set_page_icon(call: Call, args: SetPageIcon) -> Outcome:
         f"{'Set the icon of' if args.icon else 'Removed the icon of'} the page: "
         f"{_page_line(page, names)}",
     )
+
+
+# --- Cover ---------------------------------------------------------------------
+
+
+class SetPageCover(Arguments):
+    id: Id
+    token: CoverToken | None = Field(default=None, description="A built-in cover colour.")
+    offset: int | None = Field(
+        default=None, ge=0, le=100, description="Image position from top (0) to bottom (100)."
+    )
+
+
+@tool(
+    "set_page_cover",
+    SetPageCover,
+    target="page",
+    writes=True,
+    description=(
+        "Set a doc page's cover to a built-in colour with token, or move its existing image "
+        "cover with offset. Omit both to remove the cover."
+    ),
+)
+async def set_page_cover(call: Call, args: SetPageCover) -> Outcome:
+    if args.token is not None and args.offset is not None:
+        raise ToolError("request.invalid", "Give either a token or an offset")
+    found = await service.get_page(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    cover = args.model_dump(include={"token", "offset"}, exclude_none=True) or None
+    await service.update_page(call.session, found, {"cover": cover})
+    await _audit_write(
+        call, workspace_id=found.page.workspace_id, target_type="page", target_id=args.id
+    )
+    page = await _fresh(call, args.id)
+    names = await _names(call, page)
+    if args.token is not None:
+        action = f"Set the cover to {args.token}"
+    elif args.offset is not None:
+        action = f"Moved the image cover to {args.offset}%"
+    else:
+        action = "Removed the cover"
+    return Outcome({"page": _page_summary(page, names)}, f"{action}: {_page_line(page, names)}")
 
 
 # --- Moving --------------------------------------------------------------------

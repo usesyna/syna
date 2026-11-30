@@ -15,12 +15,20 @@ from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_mcp_conversations import revoke
+from .test_page_covers import set_image
 from .test_pages import write
 from .test_whiteboard_cards import board, card, draw
 from .test_whiteboards_nesting import page
 
 READ_TOOLS = {"list_trash", "list_page_revisions", "get_page_revision", "get_backlinks"}
-WRITE_TOOLS = {"set_page_icon", "move_page", "duplicate_page", "trash_page", "restore_page"}
+WRITE_TOOLS = {
+    "set_page_icon",
+    "set_page_cover",
+    "move_page",
+    "duplicate_page",
+    "trash_page",
+    "restore_page",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -41,9 +49,10 @@ async def test_read_only_tokens_get_the_reading_tools_only(api: Api, world: Worl
     async with connect(await token(api, world.editor, read_only=True)) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
         refused = await call(client, "set_page_icon", id=sample["id"], icon="📄")
+        cover = await call(client, "set_page_cover", id=sample["id"], token="pine")
     assert names >= READ_TOOLS
     assert not names & WRITE_TOOLS
-    assert refused.error["code"] == "tool.not_found"
+    assert refused.error["code"] == cover.error["code"] == "tool.not_found"
     async with connect(await token(api, world.editor)) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
     assert names >= READ_TOOLS | WRITE_TOOLS
@@ -223,6 +232,71 @@ async def test_the_emoji_of_the_picker_are_accepted(api: Api, world: World, icon
     async with connect(await token(api, world.editor)) as client:
         done = await ok(client, "set_page_icon", id=handbook["id"], icon=icon)
     assert done.data["page"]["icon"] == icon
+
+
+# --- Covers -------------------------------------------------------------------
+
+
+async def test_a_cover_is_set_read_and_removed(api: Api, world: World) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    page_id = handbook["id"]
+    async with connect(await token(api, world.editor)) as client:
+        picked = await ok(client, "set_page_cover", id=page_id, token="pine")
+        read = await ok(client, "get_page", id=page_id)
+        refused = await call(client, "set_page_cover", id=page_id, offset=10)
+        removed = await ok(client, "set_page_cover", id=page_id)
+        cleared = await ok(client, "get_page", id=page_id)
+
+    assert (
+        picked.data["page"]["cover"]
+        == read.data["page"]["cover"]
+        == {
+            "kind": "token",
+            "token": "pine",
+            "attachment_id": None,
+            "offset": 50,
+        }
+    )
+    assert "Cover: pine" in read.text
+    assert refused.error["code"] == "request.conflict"
+    assert removed.data["page"]["cover"] is cleared.data["page"]["cover"] is None
+    events = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert [(e["metadata"]["tool"], e["target_id"]) for e in events] == [
+        ("set_page_cover", page_id),
+        ("set_page_cover", page_id),
+    ]
+
+
+async def test_an_image_cover_moves_without_replacing_the_image(api: Api, world: World) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    page_id = handbook["id"]
+    cover = (await set_image(world.editor, page_id))["cover"]
+    async with connect(await token(api, world.editor)) as client:
+        for offset in (0, 100):
+            moved = await ok(client, "set_page_cover", id=page_id, offset=offset)
+            read = await ok(client, "get_page", id=page_id)
+            assert (
+                moved.data["page"]["cover"]
+                == read.data["page"]["cover"]
+                == {
+                    **cover,
+                    "offset": offset,
+                }
+            )
+            assert f"Cover: image {cover['attachment_id']} at {offset}%" in read.text
+
+
+async def test_invalid_cover_arguments_are_refused(api: Api, world: World) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    async with connect(await token(api, world.editor)) as client:
+        for args in (
+            {"token": "neon"},
+            {"token": "pine", "offset": 0},
+            {"offset": -1},
+            {"offset": 101},
+        ):
+            refused = await call(client, "set_page_cover", id=handbook["id"], **args)
+            assert refused.error["code"] == "request.invalid"
 
 
 # --- Moving -------------------------------------------------------------------
@@ -720,6 +794,12 @@ WRITES = {
         "/pages/{}",
         {"icon": "📄"},
     ),
+    "set_page_cover": (
+        lambda page_id: {"id": page_id, "token": "pine"},
+        "patch",
+        "/pages/{}",
+        {"cover": {"token": "pine"}},
+    ),
     "move_page": (lambda page_id: {"id": page_id}, "post", "/pages/{}/move", {"parent_id": None}),
     "duplicate_page": (lambda page_id: {"id": page_id}, "post", "/pages/{}/duplicate", {}),
     "trash_page": (lambda page_id: {"id": page_id}, "delete", "/pages/{}", None),
@@ -773,7 +853,7 @@ async def test_a_viewer_is_refused_like_the_api_refuses_them(
     assert response.status_code == 403
     assert refused.error["code"] == response.json()["code"] == "permission.role_required"
     stored = (await world.owner.client.get(f"/pages/{sample['id']}")).json()
-    assert (stored["icon"], stored["parent_id"]) == (None, None)
+    assert (stored["icon"], stored["cover"], stored["parent_id"]) == (None, None, None)
 
 
 # --- A token revoked while the call runs ----------------------------------------
@@ -800,6 +880,7 @@ async def test_a_token_revoked_during_a_write_changes_nothing(
     }
     attempts = {
         "set_page_icon": {"id": sample["id"], "icon": "📄"},
+        "set_page_cover": {"id": sample["id"], "token": "pine"},
         "move_page": {"id": sample["id"], "parent_id": parent["id"]},
         "duplicate_page": {"id": sample["id"], "include_subpages": True},
         "trash_page": {"id": sample["id"]},

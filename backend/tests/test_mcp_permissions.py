@@ -285,6 +285,7 @@ INTERNAL_TOOLS = {
     "upload_file",
     "create_upload_link",
     "set_page_icon",
+    "set_page_cover",
     "move_page",
     "duplicate_page",
     "trash_page",

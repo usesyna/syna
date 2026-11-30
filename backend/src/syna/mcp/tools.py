@@ -367,6 +367,7 @@ def _item_line(item: MemoryItem, names: Names) -> str:
 
 
 def _page_summary(page: Page, names: Names) -> Json:
+    cover = pages.cover_out(page)
     return {
         "id": page.id,
         "uri": content.page_uri(page.id),
@@ -375,6 +376,7 @@ def _page_summary(page: Page, names: Names) -> Json:
         **names.where(page.workspace_id, page.project_id),
         "parent_id": page.readable_parent_id,
         "icon": page.icon,
+        "cover": cover.model_dump(mode="json") if cover else None,
         "level": names.level(page.workspace_id, page.level_rank),
         "link": content.page_link(page.id),
         "updated_at": page.updated_at,
@@ -1516,6 +1518,11 @@ async def read_page(call: Call, page_id: uuid.UUID) -> Outcome:
         f"{content.page_uri(page.id)}"
         + (f" database_id={page.parent_id}" if page.kind is PageKind.ROW else ""),
         f"Path: {path}",
+    ]
+    if cover := data["page"]["cover"]:
+        label = cover["token"] or f"image {cover['attachment_id']} at {cover['offset']}%"
+        lines.append(f"Cover: {label}")
+    lines += [
         "",
         data["markdown"]
         or (
