@@ -78,7 +78,9 @@ export function AskPage() {
 
   const addressScope = scopeFromParams(params, places, workspace, allByDefault)
   // Until what the address names is found, its workspace stands in: never every workspace.
-  const named = places.workspaces.find((item) => item.slug === params.get('workspace'))
+  const named = places.workspaces.find(
+    (item) => item.slug === params.get('workspace') || item.id === params.get('workspace_id'),
+  )
   const fallback: Scope =
     addressScope === null || !allByDefault
       ? { kind: 'workspace', workspace: named ?? workspace }
