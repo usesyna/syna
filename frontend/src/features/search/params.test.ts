@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { activeFilters, readSearch, toQuery, withoutFilters, writeSearch } from './params'
+import {
+  activeFilters,
+  parseOperators,
+  readSearch,
+  toQuery,
+  withoutFilters,
+  writeSearch,
+} from './params'
 
 describe('search params', () => {
   it('reads and writes the URL, ignoring unknown values', () => {
@@ -47,5 +54,29 @@ describe('search params', () => {
     expect(toQuery(readSearch(new URLSearchParams('q=okta&scope=all')), 'w1')?.workspace_id).toBe(
       undefined,
     )
+  })
+})
+
+describe('typed operators', () => {
+  it('turns operators into filters and leaves the rest of the text', () => {
+    expect(parseOperators('okta kind:fact source:Jira date:month verified:yes login')).toEqual({
+      q: 'okta login',
+      filters: { kind: 'fact', source: 'jira', date: 'month', verified: true },
+    })
+  })
+
+  it('keeps unknown names and values in the text', () => {
+    expect(parseOperators('kind:note date:never verified:no tag:x')).toEqual({
+      q: 'kind:note date:never verified:no tag:x',
+      filters: {},
+    })
+  })
+
+  it('leaves the word still being typed alone', () => {
+    expect(parseOperators('okta kind:fact', false)).toEqual({ q: 'okta kind:fact', filters: {} })
+    expect(parseOperators('okta kind:fact ', false)).toEqual({
+      q: 'okta ',
+      filters: { kind: 'fact' },
+    })
   })
 })

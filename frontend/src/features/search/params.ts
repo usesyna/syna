@@ -102,3 +102,37 @@ export function toQuery(
     verified: state.verified || undefined,
   }
 }
+
+export type OperatorFilters = Partial<Pick<SearchState, 'kind' | 'source' | 'date' | 'verified'>>
+
+const YES = ['yes', 'true', '1']
+
+/**
+ * Pulls typed operators such as `kind:fact`, `source:jira`, `date:month` and
+ * `verified:yes` out of the text. Unknown names or values stay in the text.
+ * Unless `final`, the last word is left alone: it may still be being typed.
+ */
+export function parseOperators(
+  text: string,
+  final = true,
+): { q: string; filters: OperatorFilters } {
+  const filters: OperatorFilters = {}
+  const words = text.split(/(\s+)/)
+  const last = words.length - 1
+  const kept = words.map((word, index) => {
+    if (!final && index === last) return word
+    const match = /^(kind|source|date|verified):(\S+)$/i.exec(word)
+    if (!match) return word
+    const name = match[1]!.toLowerCase()
+    const value = match[2]!.toLowerCase()
+    if (name === 'kind' && KINDS.includes(value as MemoryKind)) filters.kind = value as MemoryKind
+    else if (name === 'date' && DATE_RANGES.includes(value as DateRange))
+      filters.date = value as DateRange
+    else if (name === 'source') filters.source = value
+    else if (name === 'verified' && YES.includes(value)) filters.verified = true
+    else return word
+    return ''
+  })
+  const q = kept.join('').replace(/\s+/g, ' ').trim()
+  return { q: final ? q : q + (/\s$/.test(text) && q ? ' ' : ''), filters }
+}
