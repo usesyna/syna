@@ -39,8 +39,9 @@ from syna.storage.models import Attachment
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, update_row
-from .messaging import create_channel, post
+from .messaging import add_member, create_channel, post
 from .search_support import note, run_jobs
+from .test_messaging_derived import item_ids, mirror_now
 from .test_pages import create as create_page
 from .test_pages import write as write_page
 
@@ -1533,6 +1534,155 @@ async def test_an_earlier_answer_only_reaches_the_model_through_a_checked_tool(
     saved_follow_up = await db.get_one(AskTurn, uuid.UUID(result["id"]))
     expected = {cited["id"], uncited["id"]} if change == "none" else set()
     assert {source["id"] for source in saved_follow_up.provenance} == expected
+    if change == "access":
+        detail = await asker.client.get(f"/ask/conversations/{first['conversation_id']}")
+        original_turn = detail.json()["turns"][0]
+        assert original_turn["withheld"]
+        assert original_turn["answer"] is None
+        assert [source["page_id"] for source in original_turn["sources"]] == [cited["id"]]
+
+
+@pytest.mark.parametrize("follow_up", [False, True], ids=["same-turn", "follow-up"])
+async def test_private_channel_summary_cannot_be_added_to_a_workspace_page(
+    db: AsyncSession, world: World, agent: ScriptedAgent, follow_up: bool
+) -> None:
+    channel = await create_channel(
+        world.editor, world.general, "planning", is_private=True, level_rank=0
+    )
+    message = await post(world.editor, channel, "The launch date is March 14.")
+    page = await create_page(world.editor, world.general, "Workspace news", level_rank=0)
+    read = ("get_message", {"message_id": message["id"]})
+    question = "Put the launch date on the workspace page."
+    scope = {"workspace_id": world.acme}
+    if follow_up:
+        agent.script = [("", [read]), "Launch is on March 14 [1]."]
+        first = _result(await ask_stream(world.editor.client, "When is launch?", **scope))
+        assert first["answer"] == "Launch is on March 14 [1]."
+        scope = {"conversation_id": first["conversation_id"]}
+        read = ("get_previous_answer", {"question_number": 1})
+
+    def propose_update(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "March 14" in result
+        return "", [("update_page", {"id": page["id"], "mode": "append", "markdown": "March 14"})]
+
+    agent.script = [("", [read]), propose_update, "[ACTION_UNAVAILABLE]"]
+    events = await ask_stream(world.editor.client, question, **scope)
+    turn = _result(events)
+    assert [(s["tool"], s["outcome"]) for s in turn["steps"]] == [
+        (read[0], "ok"),
+        ("update_page", "ask.target_refused"),
+    ]
+    assert "restricted to a private audience" in tool_results(agent.requests[-1])[0]
+    assert not _events(events, "proposal")
+    assert not turn["proposals"]
+    stored = await db.get_one(AskTurn, uuid.UUID(turn["id"]))
+    private = {(s["kind"], s["id"]) for s in stored.provenance if s["audience_id"]}
+    assert private == {("message", message["id"]), ("conversation", channel["id"])}
+
+
+async def test_fresh_conversation_reads_the_channel_mirror_with_current_membership(
+    world: World, agent: ScriptedAgent
+) -> None:
+    actor = world.editor
+    channel = await create_channel(world.admin, world.general, "planning", is_private=True)
+    assert (await add_member(world.admin, channel, actor)).status_code == 200
+    message = await post(world.admin, channel, "The launch date is March 14.")
+    agent.script = [
+        ("", [("get_message", {"message_id": message["id"]})]),
+        "Launch is on March 14 [1].",
+    ]
+    first = _result(await ask_stream(actor.client, "When is launch?", workspace_id=world.acme))
+    assert first["answer"] == "Launch is on March 14 [1]."
+    agent.script = [
+        ("", [("get_previous_answer", {"question_number": 1})]),
+        ("", [("post_message", {"conversation_id": channel["id"], "text": "Launch on March 14."})]),
+        "Proposed.",
+    ]
+    reply = _result(
+        await ask_stream(
+            actor.client, "Post the date back.", conversation_id=first["conversation_id"]
+        )
+    )
+    [proposal] = reply["proposals"]
+    assert proposal["status"] == "pending"
+    assert not proposal["restricted"]
+    await mirror_now(channel)
+    [mirror] = await item_ids(channel)
+    read = ("get_memory_item", {"id": mirror})
+    agent.requests.clear()
+    agent.script = [("", [read]), "Launch is on March 14 [1]."]
+    fresh = _result(await ask_stream(actor.client, "Check the schedule.", workspace_id=world.acme))
+    assert fresh["conversation_id"] != first["conversation_id"]
+    opening, retrieved = agent.requests
+    assert "get_previous_answer" not in {tool["function"]["name"] for tool in opening["tools"]}
+    assert "When is launch?" not in json.dumps(opening["messages"])
+    assert "March 14" not in json.dumps(opening["messages"])
+    assert "The launch date is March 14." in tool_results(retrieved)[0]
+    assert [s["item_id"] for s in fresh["sources"]] == [mirror]
+
+    removed = await world.admin.client.delete(f"/conversations/{channel['id']}/members/{actor.id}")
+    assert removed.status_code == 204
+    for turn in (first, fresh):
+        response = await actor.client.get(f"/ask/conversations/{turn['conversation_id']}")
+        stored = response.json()["turns"][0]
+        assert stored["withheld"]
+        assert stored["answer"] is None
+        assert stored["sources"] == []
+    path = f"/ask/conversations/{first['conversation_id']}/proposals"
+    [restricted] = (await actor.client.get(path)).json()
+    assert restricted["restricted"]
+    assert restricted["preview"] is None
+    assert restricted["arguments"] is None
+    applied = await actor.client.post(f"{path}/{proposal['id']}/apply")
+    assert applied.status_code == 409
+    assert applied.json()["code"] == "ask.proposal_outdated"
+    assert (await actor.client.get(path)).json()[0]["status"] == "stale"
+    agent.requests.clear()
+    agent.script = [("", [("get_previous_answer", {"question_number": 1}), read]), "[NOT_COVERED]"]
+    later = _result(
+        await ask_stream(actor.client, "Check again.", conversation_id=first["conversation_id"])
+    )
+    assert later["steps"][0]["outcome"] == "answer.unavailable"
+    assert later["steps"][1]["outcome"] != "ok"
+    assert "March 14" not in json.dumps(agent.requests)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.RaisesExc(AssertionError, match="Missing source of mirrored summary"),
+    reason="A messaging day item does not inherit a confirmed post's inputs",
+)
+async def test_a_mirrored_summary_retains_the_confirmed_posts_source(
+    db: AsyncSession, world: World, agent: ScriptedAgent, falcon: MemoryItem
+) -> None:
+    actor = world.editor
+    channel = await create_channel(actor, world.general, "planning", is_private=True)
+    await post(actor, channel, "Schedule updates go here.")
+    summary = "The falcon nests on the north tower."
+    agent.script = [
+        ("", [("get_memory_item", {"id": str(falcon.id)})]),
+        ("", [("post_message", {"conversation_id": channel["id"], "text": summary})]),
+        "Proposed.",
+    ]
+    turn = _result(
+        await ask_stream(actor.client, "Post a nesting update.", workspace_id=world.acme)
+    )
+    [proposal] = turn["proposals"]
+    path = f"/ask/conversations/{turn['conversation_id']}/proposals/{proposal['id']}"
+    applied = await actor.client.post(f"{path}/apply")
+    assert applied.status_code == 200, applied.text
+    await mirror_now(channel)
+    [mirror] = await item_ids(channel)
+    agent.script = [("", [("get_memory_item", {"id": mirror})]), "[NOT_COVERED]"]
+    fresh = _result(await ask_stream(actor.client, "Read the updates.", workspace_id=world.acme))
+    [result] = tool_results(agent.requests[-1])
+    assert "Schedule updates go here." in result
+    saved = await db.get_one(AskTurn, uuid.UUID(fresh["id"]))
+    if summary in result:
+        assert str(falcon.id) in {s["id"] for s in saved.provenance}, (
+            "Missing source of mirrored summary"
+        )
 
 
 async def test_a_page_read_by_a_tool_is_a_source_of_the_saved_turn(
@@ -2041,10 +2191,14 @@ async def test_saved_excerpt_of_withdrawn_living_block(world, db, agent, monkeyp
     [turn] = detail.json()["turns"]
     assert turn["withheld"]
     assert "on track" not in json.dumps(turn["sources"])
-    # A citation saved before excerpt-level inputs existed falls back to its turn.
+    # A legacy citation can have dependencies recorded only in the turn's provenance.
     saved.sources = [
-        {k: v for k, v in entry.items() if k != "excerpt_inputs"} for entry in saved.sources
+        {k: v for k, v in entry.items() if k not in {"excerpt_inputs", "input_ids"}}
+        for entry in saved.sources
     ]
+    saved.item_ids = [item_id for item_id in saved.item_ids if item_id != source.id]
     await db.commit()
     legacy = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
-    assert "on track" not in json.dumps(legacy.json()["turns"][0]["sources"])
+    [citation] = legacy.json()["turns"][0]["sources"]
+    assert citation["page_id"] == host["id"]
+    assert citation["excerpt"] is None
