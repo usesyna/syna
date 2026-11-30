@@ -23,18 +23,18 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { isAdminRole, useWorkspaces } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
-import { Chip } from '@/components/ui/Badge'
+import { Chip, RemovableChip } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
+import { toggleTabClasses } from '@/components/ui/Tabs'
 import { askPaths } from '@/features/ask/paths'
 import { scopeOf, scopeParams, scopeRequest, useScopePlaces } from '@/features/ask/scope'
 import type { Scope } from '@/features/ask/scope'
 import { ScopeIcon, ScopePicker, useScopeName } from '@/features/ask/ScopePicker'
 import { isScopeShortcut } from '@/features/ask/shortcut'
-import { FilterMenu } from '@/features/memories/FilterBar'
 import { useSourceName } from '@/features/memories/marks'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
 import { DockedPanel } from '@/features/shell/DockedPanel'
@@ -47,10 +47,9 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { useSearch } from './api'
-import type { SearchFacet, SearchHit, SearchResults } from './api'
+import type { SearchHit, SearchResults } from './api'
 import { useTargetLinks } from './links'
 import {
-  DATE_RANGES,
   KINDS,
   activeFilters,
   parseOperators,
@@ -373,11 +372,12 @@ export function SearchPage() {
               <ChevronDown aria-hidden className={cn(iconXs, 'shrink-0 text-fg-subtle')} />
             </Button>
           </ScopePicker>
-          {state.q || filters.length ? (
-            <FilterChips state={state} facets={first?.facets} onChange={update} />
-          ) : null}
+          {state.q || filters.length ? <FilterChips state={state} onChange={update} /> : null}
           <span className="ml-auto text-xs text-fg-subtle max-sm:hidden">{t('scope.forThis')}</span>
         </div>
+        {state.q || filters.length ? (
+          <KindTabs state={state} facets={first?.facets} total={total} onChange={update} />
+        ) : null}
       </header>
 
       <div aria-live="polite" className="sr-only">
@@ -549,61 +549,71 @@ function NarrowRedirect({ to }: { to: string }) {
   return null
 }
 
-function FilterChips({
+/** The type of results shown: every kind, or one. How many of each while none is chosen. */
+function KindTabs({
   state,
   facets,
+  total,
   onChange,
 }: {
   state: SearchState
   facets: SearchResults['facets'] | undefined
+  total: number
+  onChange: (change: Partial<SearchState>) => void
+}) {
+  const { t } = useTranslation('search')
+  const counts = new Map(facets?.kinds.map((facet) => [facet.value, facet.count]))
+  return (
+    <div
+      role="group"
+      aria-label={t('filters.type')}
+      className="mt-2 -mb-3 flex gap-5 overflow-x-auto"
+    >
+      {[undefined, ...KINDS].map((kind) => (
+        <button
+          key={kind ?? 'all'}
+          type="button"
+          aria-pressed={state.kind === kind}
+          onClick={() => onChange({ kind })}
+          className={toggleTabClasses}
+        >
+          {t(`kinds.${kind ?? 'all'}`)}{' '}
+          {facets && !state.kind ? (
+            <span className="text-xs font-normal text-fg-subtle tabular-nums">
+              {kind ? (counts.get(kind) ?? 0) : total}
+            </span>
+          ) : null}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The filters typed or linked besides the type: shown while they narrow, and removable. */
+function FilterChips({
+  state,
+  onChange,
+}: {
+  state: SearchState
   onChange: (change: Partial<SearchState>) => void
 }) {
   const { t } = useTranslation('search')
   const { t: tMemories } = useTranslation('memories')
   const sourceName = useSourceName()
-
-  // The chosen value stays offered even when the results no longer carry it.
-  const options = (
-    values: SearchFacet[] | undefined,
-    chosen: string | undefined,
-    label: (value: string, facet?: SearchFacet) => string,
-  ) => {
-    const list = (values ?? []).map((facet) => ({
-      value: facet.value,
-      label: label(facet.value, facet),
-      count: facet.count,
-    }))
-    if (chosen && !list.some((option) => option.value === chosen)) {
-      list.unshift({ value: chosen, label: label(chosen), count: 0 })
-    }
-    return list
-  }
-  const kinds = new Map(facets?.kinds.map((facet) => [facet.value, facet]))
-
   return (
     <div role="group" aria-label={t('filters.label')} className="flex flex-wrap gap-1.5">
-      <FilterMenu
-        label={t('filters.kind')}
-        value={state.kind}
-        options={KINDS.map((kind) => ({
-          value: kind,
-          label: t(`kinds.${kind}`),
-          count: kinds.get(kind)?.count ?? 0,
-        }))}
-        onChange={(kind) => onChange({ kind: kind as SearchState['kind'] })}
-      />
-      <FilterMenu
-        label={t('filters.source')}
-        value={state.source}
-        options={options(facets?.source_types, state.source, (value) => sourceName(value))}
-        onChange={(source) => onChange({ source })}
-      />
-      <FilterMenu
-        label={t('filters.date')}
-        value={state.date}
-        options={DATE_RANGES.map((range) => ({ value: range, label: t(`dates.${range}`) }))}
-        onChange={(date) => onChange({ date: date as SearchState['date'] })}
-      />
+      {state.source ? (
+        <RemovableChip onRemove={() => onChange({ source: undefined })}>
+          <span className="font-medium opacity-75">{t('filters.source')}</span>
+          {sourceName(state.source)}
+        </RemovableChip>
+      ) : null}
+      {state.date ? (
+        <RemovableChip onRemove={() => onChange({ date: undefined })}>
+          <span className="font-medium opacity-75">{t('filters.date')}</span>
+          {t(`dates.${state.date}`)}
+        </RemovableChip>
+      ) : null}
       <Chip pressed={state.verified} onClick={() => onChange({ verified: !state.verified })}>
         {tMemories('trust.verified')}
       </Chip>

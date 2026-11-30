@@ -133,16 +133,16 @@ test('search finds words as they are typed, narrows by source and opens a memory
   // Markdown of the imported text is not shown as syntax.
   await expect(results.getByText(/\*\*every 90 days\*\*/)).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Source', exact: true }).click()
-  await page.getByRole('menuitemradio', { name: /Jira/ }).click()
+  // Typed, the source narrows the results and stays shown, removable, beside the scope.
+  await field.press('End')
+  await field.pressSequentially(' source:jira', { delay: 30 })
+  await field.press('Enter')
   await expect(page).toHaveURL(/source=jira/)
+  await expect(field).toHaveValue('signing keys')
   await expect(
     results.getByRole('link', { name: 'Signing keys rotate every 90 days' }),
   ).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Source: Jira' })).toBeVisible()
-  // The menu gives the focus back to its button when it has finished closing, and the
-  // list shows the narrowed results: only then is the keyboard where the next steps say.
-  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Narrow the results' })).toContainText('Jira')
   await expect(results.getByRole('link').first()).toHaveAccessibleName(/ATL-142/)
 
   // The keyboard goes from the field to the results, and Enter opens one beside them.

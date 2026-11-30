@@ -27,6 +27,13 @@ export const navTabClasses = cn(
   'aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-t-xs aria-[current=page]:after:bg-secondary-text',
 )
 
+/** A tab that is a toggle, for narrowing a list in place: the pressed one is underlined. */
+export const toggleTabClasses = cn(
+  tabBase,
+  'aria-pressed:font-semibold aria-pressed:text-fg',
+  'aria-pressed:after:absolute aria-pressed:after:inset-x-0 aria-pressed:after:-bottom-px aria-pressed:after:h-0.5 aria-pressed:after:rounded-t-xs aria-pressed:after:bg-secondary-text',
+)
+
 export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (
     <TabsPrimitive.Trigger

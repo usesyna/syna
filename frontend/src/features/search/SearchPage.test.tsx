@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -283,5 +283,58 @@ describe('where the search looks', () => {
     expect(screen.getByRole('button', { name: 'Choose where to search' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Ask Syna about/ })).toBeNull()
     expect(searched.queries.at(-1)).toBeNull()
+  })
+})
+
+describe('narrowing the results', () => {
+  beforeEach(() => {
+    places.pending = false
+    places.workspaces = []
+    places.projects = []
+    searched.data = {
+      pages: [
+        {
+          hits: [],
+          mode: 'hybrid',
+          notice: null,
+          facets: {
+            kinds: [
+              { value: 'page', count: 2 },
+              { value: 'fact', count: 1 },
+            ],
+            source_types: [{ value: 'jira', count: 1 }],
+            projects: [],
+            workspaces: [],
+          },
+        },
+      ],
+    }
+  })
+
+  it('offers the result types as tabs and no facet menus', () => {
+    renderPage('/search?q=okta')
+    const types = screen.getByRole('group', { name: 'Result type' })
+    expect(within(types).getByRole('button', { name: 'All 3' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    for (const name of ['Kind', 'Source', 'Date']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    fireEvent.click(within(types).getByRole('button', { name: 'Facts 1' }))
+    expect(url().get('kind')).toBe('fact')
+    expect(within(types).getByRole('button', { name: 'Facts' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('keeps the filters of a link, shown while they narrow and removable', () => {
+    renderPage('/search?q=okta&source=jira&date=month')
+    const filters = screen.getByRole('group', { name: 'Narrow the results' })
+    expect(filters).toHaveTextContent('Past month')
+    fireEvent.click(within(filters).getAllByRole('button', { name: 'Remove filter' })[0]!)
+    expect(url().get('source')).toBeNull()
+    expect(url().get('date')).toBe('month')
   })
 })

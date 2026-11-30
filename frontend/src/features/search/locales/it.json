@@ -18,12 +18,14 @@
   },
   "filters": {
     "label": "Restringi i risultati",
+    "type": "Tipo di risultato",
     "kind": "Tipo",
     "source": "Fonte",
     "date": "Data",
     "verified": "Verificati"
   },
   "kinds": {
+    "all": "Tutto",
     "page": "Pagine",
     "source": "Dalle fonti",
     "fact": "Fatti"
