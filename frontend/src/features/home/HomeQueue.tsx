@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AtSign, Inbox, ListChecks, ShieldCheck } from 'lucide-react'
+import { AtSign, Inbox, ListChecks, MessageCircle, Plug, ShieldCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -28,6 +28,8 @@ const icons = {
   capture: Inbox,
   task: ListChecks,
   page: ListChecks,
+  reply: MessageCircle,
+  source: Plug,
 }
 
 function primary(item: HomeItem): Action | undefined {

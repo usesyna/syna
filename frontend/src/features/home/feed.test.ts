@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Workspace } from '@/api/hooks'
 import type { Capture } from '@/features/capture/api'
-import { homeItems, prioritise } from './feed'
+import { briefing, homeItems, prioritise } from './feed'
 import type { Assigned, Feed, HomeItem } from './feed'
 
 const acme = { id: 'acme', slug: 'acme', kind: 'company' } as Workspace
@@ -15,7 +15,15 @@ const source = {
   title: 'Notes',
   updated_at: '2026-11-21',
 }
-const feed: Feed = { recent: [source], mentions: [], assigned: [], reviews: [] }
+const feed: Feed = {
+  recent: [source],
+  changes: [],
+  mentions: [],
+  replies: [],
+  assigned: [],
+  reviews: [],
+  sources: [],
+}
 describe('Home sources', () => {
   it('places unfiled captures only in Personal and drops sources outside the selected workspaces', () => {
     expect(homeItems(feed, [acme], [capture]).queue).toEqual([])
@@ -49,5 +57,75 @@ describe('Home sources', () => {
     }
     expect(prioritise([item], '2026-11-21', { m: '2026-11-22' }, false).total).toBe(0)
     expect(prioritise([item], '2026-11-22', { m: '2026-11-22' }, false).queue).toEqual([item])
+  })
+})
+
+describe('Morning briefing', () => {
+  const today = '2026-11-23'
+  const item = (kind: 'mention' | 'reply' | 'page', id: string, at: string): HomeItem => ({
+    kind,
+    id,
+    workspace: acme,
+    title: id,
+    href: '/w/acme',
+    at,
+  })
+  const task = (id: string, due: string | null) =>
+    ({ ...source, id, due, updated_at: '2026-11-20' }) as Assigned
+  const failing = {
+    id: 'jira',
+    workspace_id: 'acme',
+    project_slug: 'general',
+    project_name: 'General',
+    name: 'Jira',
+    state: 'error',
+    last_success_at: '2026-11-21T03:18:00Z',
+    updated_at: '2026-11-22T08:00:00Z',
+  } as Feed['sources'][number]
+
+  it('lists due rows by date, then takes one item of each topic in turn up to five', () => {
+    const { queue, sources, ...rest } = homeItems(
+      {
+        ...feed,
+        assigned: [task('today', today), task('late', '2026-11-20'), task('next', '2026-11-30')],
+        sources: [failing],
+      },
+      [acme],
+      [],
+    )
+    expect(sources[0]?.href).toBe('/w/acme/p/general/sources/jira')
+    const items = {
+      ...rest,
+      sources,
+      queue: [
+        ...queue,
+        item('mention', 'm1', '2026-11-23T07:00'),
+        item('mention', 'm2', '2026-11-23T08:00'),
+      ],
+      changes: [item('page', 'c1', '2026-11-22T10:00'), item('page', 'c2', '2026-11-22T12:00')],
+      replies: [item('reply', 'r1', '2026-11-23T09:00')],
+    }
+    const brief = briefing(items, today, {}, false)
+    const ids = (b: typeof brief) => b.groups.map(([group, list]) => [group, list.map((i) => i.id)])
+    expect(brief.total).toBe(8)
+    expect(ids(brief)).toEqual([
+      ['due', ['late', 'today']],
+      ['change', ['c2']],
+      ['review', ['jira']],
+      ['message', ['r1']],
+    ])
+    expect(brief.ids.has('next')).toBe(false)
+    expect(ids(briefing(items, today, {}, true))).toEqual([
+      ['due', ['late', 'today']],
+      ['change', ['c2', 'c1']],
+      ['review', ['jira']],
+      ['message', ['r1', 'm2', 'm1']],
+    ])
+    expect(ids(briefing(items, today, { late: '2026-11-24', r1: '2026-11-24' }, false))).toEqual([
+      ['due', ['today']],
+      ['change', ['c2', 'c1']],
+      ['review', ['jira']],
+      ['message', ['m2']],
+    ])
   })
 })

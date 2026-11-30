@@ -4,6 +4,7 @@ import type { Capture } from '@/features/capture/api'
 import { captureName } from '@/features/capture/draft'
 import { capturePaths } from '@/features/capture/paths'
 import { pagePaths } from '@/features/pages/paths'
+import { sourcePaths } from '@/features/sources/paths'
 import { paths, safeNext } from '@/lib/paths'
 
 export type Feed = Schemas['HomeFeed']
@@ -13,6 +14,8 @@ type Source =
   | { kind: 'review'; pending: boolean }
   | { kind: 'capture'; capture: Capture }
   | { kind: 'mention' }
+  | { kind: 'reply' }
+  | { kind: 'source'; since: string | null }
   | { kind: 'page' }
 
 export type HomeItem = Source & {
@@ -39,21 +42,27 @@ export function dueDay(row: Assigned) {
 
 export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) {
   const byId = new Map(spaces.map((w) => [w.id, w]))
-  const recent: HomeItem[] = []
+  const pages = (list: Feed['recent']) =>
+    list.flatMap((page): HomeItem[] => {
+      const workspace = byId.get(page.workspace_id)
+      if (!workspace) return []
+      return [
+        {
+          kind: 'page',
+          id: page.id,
+          workspace,
+          title: page.title,
+          place: page.project_name,
+          at: page.updated_at,
+          href: pagePaths.page(workspace.slug, page.project_slug, page.id),
+        },
+      ]
+    })
+  const recent = pages(feed.recent)
+  const changes = pages(feed.changes)
   const queue: HomeItem[] = []
-  for (const page of feed.recent) {
-    const workspace = byId.get(page.workspace_id)
-    if (workspace)
-      recent.push({
-        kind: 'page',
-        id: page.id,
-        workspace,
-        title: page.title,
-        place: page.project_name,
-        at: page.updated_at,
-        href: pagePaths.page(workspace.slug, page.project_slug, page.id),
-      })
-  }
+  const replies: HomeItem[] = []
+  const sources: HomeItem[] = []
   for (const row of feed.assigned) {
     const workspace = byId.get(row.workspace_id)
     if (workspace)
@@ -95,6 +104,34 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
         href,
       })
   }
+  for (const reply of feed.replies) {
+    const workspace = byId.get(reply.workspace_id)
+    const href = safeNext(reply.path)
+    if (workspace && href)
+      replies.push({
+        kind: 'reply',
+        id: reply.id,
+        workspace,
+        title: reply.excerpt || reply.place || '',
+        place: reply.place ?? undefined,
+        at: reply.created_at,
+        href,
+      })
+  }
+  for (const source of feed.sources) {
+    const workspace = byId.get(source.workspace_id)
+    if (workspace)
+      sources.push({
+        kind: 'source',
+        since: source.last_success_at,
+        id: source.id,
+        workspace,
+        title: source.name,
+        place: source.project_name,
+        at: source.updated_at,
+        href: sourcePaths.connection(workspace.slug, source.id, source.project_slug),
+      })
+  }
   const personal = spaces.find((w) => w.kind === 'personal')
   if (personal)
     for (const capture of captures) {
@@ -108,7 +145,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
         href: capturePaths.file(capture.id),
       })
     }
-  return { recent, queue }
+  return { recent, queue, changes, replies, sources }
 }
 
 export function prioritise(
@@ -138,4 +175,47 @@ export function prioritise(
     due: actionable.slice(queue.length).filter((item) => item.kind === 'task'),
     later: waiting.filter((item) => item.kind === 'task' && !dueNow(item)),
   }
+}
+
+export type BriefGroup = 'due' | 'change' | 'review' | 'message'
+export const BRIEF_ROWS = 5
+
+/**
+ * What the morning briefing lists: rows due today or overdue, pages others changed,
+ * what waits for review (facts and failing sources) and messages for the person.
+ * Collapsed, it shows the first item of each group in turn, up to five rows.
+ */
+export function briefing(
+  items: { queue: HomeItem[]; changes: HomeItem[]; replies: HomeItem[]; sources: HomeItem[] },
+  today: string,
+  snoozed: Record<string, string>,
+  expanded: boolean,
+) {
+  const waiting = (item: HomeItem) => (snoozed[item.id] ?? '') <= today
+  const newest = (a: HomeItem, b: HomeItem) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)
+  const dueBy = (item: HomeItem) => (item.kind === 'task' && dueDay(item.row)) || ''
+  const due = items.queue
+    .filter((item) => dueBy(item) && dueBy(item) <= today && waiting(item))
+    .sort((a, b) => dueBy(a).localeCompare(dueBy(b)) || newest(a, b))
+  const listed = new Set(due.map((item) => item.id))
+  const sorted = (list: HomeItem[]) =>
+    list.filter((item) => waiting(item) && !listed.has(item.id)).sort(newest)
+  const of = (kind: HomeItem['kind']) => items.queue.filter((item) => item.kind === kind)
+  const groups: [BriefGroup, HomeItem[]][] = [
+    ['due', due],
+    ['change', sorted(items.changes)],
+    ['review', sorted([...of('review'), ...items.sources])],
+    ['message', sorted([...of('mention'), ...items.replies])],
+  ]
+  const total = groups.reduce((sum, [, list]) => sum + list.length, 0)
+  const picked = new Set<HomeItem>()
+  for (let round = 0; picked.size < Math.min(total, BRIEF_ROWS); round++)
+    for (const [, list] of groups) {
+      const item = list[round]
+      if (item && picked.size < BRIEF_ROWS) picked.add(item)
+    }
+  const shown = groups
+    .map(([group, list]) => [group, expanded ? list : list.filter((i) => picked.has(i))] as const)
+    .filter(([, list]) => list.length > 0)
+  return { groups: shown, total, ids: new Set(shown.flatMap(([, list]) => list.map((i) => i.id))) }
 }

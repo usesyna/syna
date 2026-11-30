@@ -1,0 +1,255 @@
+import {
+  ArrowUpRight,
+  CalendarClock,
+  Check,
+  EyeOff,
+  FileText,
+  MessageCircle,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { Button, IconButton } from '@/components/ui/Button'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { cn } from '@/lib/cn'
+import { BRIEF_ROWS, dueDay, localDay } from './feed'
+import type { BriefGroup, HomeItem } from './feed'
+import { WorkspaceMark } from './WorkspaceMark'
+
+const icons = {
+  due: CalendarClock,
+  change: FileText,
+  review: ShieldCheck,
+  message: MessageCircle,
+}
+
+const WEEK = 6 * 24 * 60 * 60 * 1000
+
+/** A clock time today, a weekday this week, a date before. */
+function when(iso: string, language: string, today: string, withTime = true) {
+  const date = new Date(iso)
+  const time = withTime ? ({ hour: 'numeric', minute: '2-digit' } as const) : {}
+  const options: Intl.DateTimeFormatOptions =
+    withTime && localDay(date) === today
+      ? time
+      : Date.now() - date.getTime() < WEEK
+        ? { weekday: withTime ? 'short' : 'long', ...time }
+        : { month: 'short', day: 'numeric' }
+  return new Intl.DateTimeFormat(language, options).format(date)
+}
+
+function Row({ item, today }: { item: HomeItem; today: string }) {
+  const { t, i18n } = useTranslation('home')
+  const label = useWorkspaceLabel()
+  const day = item.kind === 'task' ? dueDay(item.row) : null
+  const overdue = !!day && day < today
+  const trail = day
+    ? overdue
+      ? t('feed.overdue', {
+          date: new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' }).format(
+            new Date(day + 'T12:00:00'),
+          ),
+        })
+      : t('feed.today')
+    : item.kind === 'source'
+      ? item.since && t('briefing.since', { when: when(item.since, i18n.language, today, false) })
+      : when(item.at, i18n.language, today)
+  const title =
+    item.kind === 'source'
+      ? t('briefing.notSyncing', { name: item.title })
+      : item.title || t('recent.untitled')
+  const place = item.place ?? (item.kind === 'reply' ? t('briefing.direct') : undefined)
+  return (
+    <li className="border-border not-first:border-t">
+      <Link
+        data-navigation-intent
+        to={item.href}
+        className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xs py-1.5 hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus sm:px-2"
+      >
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold wrap-anywhere">{title}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
+            <WorkspaceMark workspace={item.workspace} />
+            <span className="truncate">
+              {[label(item.workspace), place].filter(Boolean).join(' / ')}
+            </span>
+          </span>
+        </span>
+        <span
+          className={cn(
+            'text-right text-xs text-fg-subtle tabular-nums',
+            overdue && 'font-bold text-fg',
+          )}
+        >
+          {trail}
+        </span>
+        <ArrowUpRight aria-hidden className="size-3.5 text-fg-subtle" />
+      </Link>
+    </li>
+  )
+}
+
+/**
+ * The morning briefing of Home: at most five rows by topic, each one a link to its
+ * source, from what the person can read now. It can be hidden until tomorrow.
+ */
+export function Briefing({
+  groups,
+  total,
+  today,
+  scope,
+  workspaces,
+  updatedAt,
+  expanded,
+  onExpand,
+  hidden,
+  onHide,
+  onRestore,
+  refresh,
+  busy,
+}: {
+  groups: (readonly [BriefGroup, HomeItem[]])[]
+  total: number
+  today: string
+  scope: string
+  workspaces: number
+  updatedAt: number
+  expanded: boolean
+  onExpand: () => void
+  hidden: boolean
+  onHide: () => void
+  onRestore: () => void
+  refresh: () => void
+  busy: boolean
+}) {
+  const { t, i18n } = useTranslation('home')
+  const heading = useRef<HTMLHeadingElement>(null)
+  const restore = useRef<HTMLButtonElement>(null)
+  const moved = useRef<boolean | null>(null)
+  useEffect(() => {
+    // Keep the keyboard on the briefing when it is hidden or brought back.
+    if (moved.current === hidden) (hidden ? restore : heading).current?.focus()
+    moved.current = null
+  }, [hidden])
+  const title = (
+    <h2
+      id="home-brief"
+      ref={heading}
+      tabIndex={-1}
+      className="font-display text-lg font-semibold focus-visible:outline-none"
+    >
+      {t('feed.brief')}
+    </h2>
+  )
+  if (hidden || total === 0) {
+    const Icon = hidden ? EyeOff : Check
+    return (
+      <section
+        aria-labelledby="home-brief"
+        className="flex items-center gap-2 border-y border-border-strong py-2.5"
+      >
+        <Icon aria-hidden className="size-4 shrink-0 text-fg-subtle" />
+        <div className="min-w-0 flex-1">
+          {title}
+          <p className="text-xs text-fg-subtle">
+            {t(hidden ? 'briefing.hidden' : 'briefing.empty')}
+          </p>
+        </div>
+        {hidden ? (
+          <Button
+            ref={restore}
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              moved.current = false
+              onRestore()
+            }}
+          >
+            {t('briefing.restore')}
+          </Button>
+        ) : (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={refresh}>
+            <RefreshCw aria-hidden />
+            {t('feed.refresh')}
+          </Button>
+        )}
+      </section>
+    )
+  }
+  const time = new Intl.DateTimeFormat(i18n.language, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(updatedAt)
+  return (
+    <section aria-labelledby="home-brief" className="border-y border-border-strong">
+      <header className="flex items-start gap-2 py-3">
+        <div className="min-w-0 flex-1 py-1">
+          {title}
+          <p className="mt-1 text-xs text-fg-subtle">
+            <time dateTime={new Date(updatedAt).toISOString()}>
+              {t('briefing.updated', { time, scope })}
+            </time>
+          </p>
+        </div>
+        <IconButton
+          label={t('briefing.refresh')}
+          icon={<RefreshCw aria-hidden />}
+          disabled={busy}
+          onClick={refresh}
+        />
+        <IconButton
+          label={t('briefing.hide')}
+          icon={<EyeOff aria-hidden />}
+          onClick={() => {
+            moved.current = true
+            onHide()
+          }}
+        />
+      </header>
+      <div id="home-brief-list">
+        {groups.map(([group, items]) => {
+          const Icon = icons[group]
+          return (
+            <section
+              key={group}
+              aria-labelledby={`home-brief-${group}`}
+              className="border-t border-border sm:grid sm:grid-cols-[110px_minmax(0,1fr)] sm:items-start"
+            >
+              <h3
+                id={`home-brief-${group}`}
+                className="flex items-center gap-2 pt-2 pb-0.5 text-sm font-semibold text-fg-muted sm:py-2.5"
+              >
+                <Icon aria-hidden className="size-3.5 text-fg-subtle" />
+                {t(`briefing.groups.${group}`)}
+              </h3>
+              <ul className="min-w-0">
+                {items.map((item) => (
+                  <Row key={item.kind + item.id} item={item} today={today} />
+                ))}
+              </ul>
+            </section>
+          )
+        })}
+      </div>
+      <footer className="flex items-center justify-between gap-2 border-t border-border py-1.5 text-xs text-fg-subtle">
+        <span className="flex items-center gap-1.5">
+          <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
+          {t('feed.sources', { count: workspaces })}
+        </span>
+        {total > BRIEF_ROWS && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={expanded}
+            aria-controls="home-brief-list"
+            onClick={onExpand}
+          >
+            {t(expanded ? 'feed.less' : 'briefing.more')}
+          </Button>
+        )}
+      </footer>
+    </section>
+  )
+}

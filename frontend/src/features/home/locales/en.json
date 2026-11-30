@@ -150,8 +150,6 @@
   },
   "feed": {
     "brief": "Morning briefing",
-    "noBrief": "No recent activity here.",
-    "source": "Open source {{n}}",
     "sources_one": "From sources you can read in {{count}} workspace.",
     "sources_other": "From sources you can read in {{count}} workspaces.",
     "refresh": "Refresh",
@@ -177,22 +175,16 @@
     "moreSpaces": "+{{count}}",
     "only": "Only {{workspace}}",
     "showAll": "Show all workspaces",
-    "new": "New",
-    "automatic": "Automatic summary"
+    "new": "New"
   },
   "kind": {
     "mention": "Mention",
     "task": "Assigned row",
     "review": "To review",
     "capture": "Capture",
-    "page": "Page"
-  },
-  "brief": {
-    "mention": "In {{workspace}}, you were mentioned in “{{title}}”.",
-    "task": "“{{title}}” is assigned to you in {{workspace}}.",
-    "review": "“{{title}}” is ready for review in {{workspace}}.",
-    "capture": "“{{title}}” is waiting to be filed in {{workspace}}.",
-    "page": "“{{title}}” was updated in {{workspace}}."
+    "page": "Page",
+    "reply": "Message",
+    "source": "Source"
   },
   "action": {
     "done": "Done",
@@ -200,5 +192,24 @@
     "approve": "Approve",
     "file": "File",
     "undo": "Undo"
+  },
+  "briefing": {
+    "updated": "Updated at {{time}} · {{scope}}",
+    "allSpaces": "All workspaces",
+    "refresh": "Refresh the briefing",
+    "hide": "Hide for today",
+    "hidden": "Hidden for today",
+    "restore": "Restore",
+    "empty": "Nothing new for you today.",
+    "more": "Show more",
+    "notSyncing": "{{name}} isn’t syncing",
+    "since": "Since {{when}}",
+    "direct": "Direct message",
+    "groups": {
+      "due": "Due",
+      "change": "Changes",
+      "review": "To review",
+      "message": "Messages"
+    }
   }
 }

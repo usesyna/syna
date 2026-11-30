@@ -3,10 +3,96 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 import { HomeFeed } from './HomeFeed'
 
-afterEach(() => vi.unstubAllGlobals())
+const empty = {
+  recent: [],
+  changes: [],
+  assigned: [],
+  reviews: [],
+  mentions: [],
+  replies: [],
+  sources: [],
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+function show(feed: object, workspace: Workspace) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname.endsWith('/me/home')) return Response.json({ ...empty, ...feed })
+    if (url.pathname.endsWith('/capture/inbox')) return Response.json([])
+    if (url.searchParams.get('section') === 'navigation')
+      return Response.json({ projects: [], favourites: [] })
+    return Response.json({ conversations: [] })
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <MemoryRouter>
+          <HomeFeed spaces={[workspace]} userId="ada" />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+}
+
+it('lists the briefing by topic, keeps its rows out of the queue and hides it until tomorrow', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const mention = (id: string, excerpt: string) => ({
+    id,
+    workspace_id: workspace.id,
+    kind: 'mention',
+    place: '#launch',
+    excerpt,
+    path: '/messages/c?message=' + id,
+    created_at: new Date().toISOString(),
+  })
+  show(
+    {
+      mentions: Array.from({ length: 6 }, (_, i) => mention('m' + i, 'Mention ' + i)),
+      sources: [
+        {
+          id: 'jira',
+          workspace_id: workspace.id,
+          project_slug: 'general',
+          project_name: 'General',
+          name: 'Jira',
+          state: 'error',
+          last_success_at: null,
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+    workspace,
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  expect(brief.getByRole('region', { name: 'To review' })).toHaveTextContent('Jira isn’t syncing')
+  const messages = within(brief.getByRole('region', { name: 'Messages' }))
+  expect(messages.getAllByRole('listitem')).toHaveLength(4)
+  const queue = within(screen.getByRole('region', { name: 'Do now' }))
+  expect(queue.getByText('Mention 4')).toBeVisible()
+  expect(queue.queryByText('Mention 1')).toBeNull()
+
+  fireEvent.click(brief.getByRole('button', { name: 'Show more' }))
+  expect(messages.getAllByRole('listitem')).toHaveLength(6)
+  expect(queue.queryByText('Mention 4')).toBeNull()
+
+  fireEvent.click(brief.getByRole('button', { name: 'Hide for today' }))
+  expect(brief.getByText('Hidden for today')).toBeVisible()
+  expect(brief.getByRole('button', { name: 'Restore' })).toHaveFocus()
+  expect(queue.getByText('Mention 1')).toBeVisible()
+  fireEvent.click(brief.getByRole('button', { name: 'Restore' }))
+  expect(brief.getByText('Jira isn’t syncing')).toBeVisible()
+})
 
 it('keeps Home visible and refreshes starred DMs after a conversations failure', async () => {
   await i18n.changeLanguage('en')
@@ -16,8 +102,7 @@ it('keeps Home visible and refreshes starred DMs after a conversations failure',
   let fail = true
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
-    if (url.pathname.endsWith('/me/home'))
-      return Response.json({ recent: [], assigned: [], reviews: [], mentions: [] })
+    if (url.pathname.endsWith('/me/home')) return Response.json(empty)
     if (url.pathname.endsWith('/capture/inbox')) return Response.json([])
     if (url.searchParams.get('section') === 'navigation')
       return Response.json({
@@ -45,9 +130,11 @@ it('keeps Home visible and refreshes starred DMs after a conversations failure',
   })
   const { unmount } = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <HomeFeed spaces={[workspace]} userId="ada" />
-      </MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>
+          <HomeFeed spaces={[workspace]} userId="ada" />
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>,
   )
   try {

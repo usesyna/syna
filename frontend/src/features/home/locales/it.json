@@ -150,8 +150,6 @@
   },
   "feed": {
     "brief": "Il punto di stamattina",
-    "noBrief": "Nessuna attività recente qui.",
-    "source": "Apri la fonte {{n}}",
     "sources_one": "Da fonti che puoi leggere in {{count}} spazio.",
     "sources_other": "Da fonti che puoi leggere in {{count}} spazi.",
     "refresh": "Aggiorna",
@@ -177,22 +175,16 @@
     "moreSpaces": "+{{count}}",
     "only": "Solo {{workspace}}",
     "showAll": "Mostra tutti gli spazi",
-    "new": "Nuovo",
-    "automatic": "Riassunto automatico"
+    "new": "Nuovo"
   },
   "kind": {
     "mention": "Menzione",
     "task": "Riga assegnata",
     "review": "Da rivedere",
     "capture": "Cattura",
-    "page": "Pagina"
-  },
-  "brief": {
-    "mention": "In {{workspace}} hai ricevuto una menzione: «{{title}}».",
-    "task": "«{{title}}» è assegnata a te in {{workspace}}.",
-    "review": "«{{title}}» è da rivedere in {{workspace}}.",
-    "capture": "«{{title}}» è da archiviare in {{workspace}}.",
-    "page": "«{{title}}» è stata aggiornata in {{workspace}}."
+    "page": "Pagina",
+    "reply": "Messaggio",
+    "source": "Fonte"
   },
   "action": {
     "done": "Fatto",
@@ -200,5 +192,24 @@
     "approve": "Approva",
     "file": "Archivia",
     "undo": "Annulla"
+  },
+  "briefing": {
+    "updated": "Aggiornato alle {{time}} · {{scope}}",
+    "allSpaces": "Tutti gli spazi",
+    "refresh": "Aggiorna il briefing",
+    "hide": "Nascondi per oggi",
+    "hidden": "Nascosto per oggi",
+    "restore": "Ripristina",
+    "empty": "Nessuna novità per te oggi.",
+    "more": "Mostra altre attività",
+    "notSyncing": "{{name}} non si sincronizza",
+    "since": "Da {{when}}",
+    "direct": "Messaggio diretto",
+    "groups": {
+      "due": "In scadenza",
+      "change": "Novità",
+      "review": "Da rivedere",
+      "message": "Messaggi"
+    }
   }
 }
