@@ -506,3 +506,41 @@ it('keeps scoped Home visible while the briefing loads, fails and retries', asyn
   expect(queue.queryByText(mention.excerpt)).not.toBeInTheDocument()
   client.clear()
 })
+
+it('refreshes the shared Home feed once from the unfiltered briefing', async () => {
+  await i18n.changeLanguage('en')
+  const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const feed = {
+    ...empty,
+    reviews: [
+      {
+        id: 'budget',
+        workspace_id: studio.id,
+        title: 'Review the budget',
+        pending: true,
+        raised_at: '2026-11-23T08:00:00Z',
+      },
+    ],
+  }
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  const home = vi
+    .fn(async () => {
+      await pending
+      return Response.json(feed)
+    })
+    .mockResolvedValueOnce(Response.json(feed))
+  const client = renderHome([studio], home)
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  const refresh = brief.getByRole('button', { name: 'Refresh the briefing' })
+  await waitFor(() => expect(refresh).toBeEnabled())
+  const before = home.mock.calls.length
+  fireEvent.click(refresh)
+  await waitFor(() => expect(refresh).toBeDisabled())
+  finish()
+  await waitFor(() => expect(refresh).toBeEnabled())
+  expect(home).toHaveBeenCalledTimes(before + 1)
+  client.clear()
+})

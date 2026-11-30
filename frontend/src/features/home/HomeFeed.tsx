@@ -119,7 +119,8 @@ export function HomeFeed({
   const actions = useHomeActions(userId)
   const queries = [query, ...(personal ? [inbox] : []), favourites]
   const failed = queries.find((q) => q.isError)
-  const refresh = () => [...queries, live, everywhere].forEach((q) => void q.refetch())
+  const refresh = () =>
+    [...queries, live, ...(workspaceId ? [everywhere] : [])].forEach((q) => void q.refetch())
   if (failed) return <LoadError error={failed.error} onRetry={refresh} />
   if (!query.data || queries.some((q) => q.isPending)) return <ListLoading rows={4} />
   const { recent, queue } = homeItems(query.data, selected, personal ? (inbox.data ?? []) : [])
