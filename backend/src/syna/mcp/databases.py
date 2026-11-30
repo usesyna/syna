@@ -1642,6 +1642,7 @@ class AddProperty(Arguments):
     AddProperty,
     target="database",
     writes=True,
+    replay={"database_id": "page", "property": PROPERTY_IDS},
     description=(
         "Add a property (a column) to a database you can edit. A two-way relation also adds "
         "its other side to the related database, where you need to be able to edit too. "

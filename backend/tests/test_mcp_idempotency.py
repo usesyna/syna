@@ -4,6 +4,7 @@ import asyncio
 import base64
 import dataclasses
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, func, select, update
@@ -15,6 +16,7 @@ from syna.mcp import idempotency, tools
 from syna.mcp import tasks as mcp_tasks
 from syna.mcp.invoke import invoke
 from syna.mcp.models import McpIdempotencyKey
+from syna.messaging.models import Message, ScheduledMessage
 from syna.pages.models import Page
 from syna.storage.models import Attachment
 
@@ -433,3 +435,53 @@ async def test_a_csv_preview_leaves_its_key_to_the_import(api: Api, world: World
     assert again.data["replayed"] is True
     assert again.data["row_ids"] == applied.data["row_ids"]
     assert [row["title"] for row in listed.data["rows"]] == ["Ada"]
+
+
+async def test_messages_and_properties_are_created_once_per_key(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, token = await api.token(world.editor, include_conversations=True)
+    async with connect(token["token"]) as client:
+        channel = (
+            await ok(client, "create_channel", project_id=world.general, name="retries")
+        ).data["conversation"]
+        database = (
+            await ok(client, "create_database", project_id=world.general, title="Props")
+        ).data["database"]
+        calls = {
+            "post_message": ("message", {"conversation_id": channel["id"], "text": "once"}),
+            "schedule_message": (
+                "scheduled_message",
+                {
+                    "conversation_id": channel["id"],
+                    "text": "later",
+                    "send_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+                },
+            ),
+            "add_property": (
+                "property",
+                {
+                    "database_id": database["id"],
+                    "name": "Stage",
+                    "type": "select",
+                    "config": {"options": [{"name": "a"}]},
+                },
+            ),
+        }
+        made = {}
+        for name, (field, arguments) in calls.items():
+            first = await ok(client, name, **arguments, idempotency_key=name)
+            again = await ok(client, name, **arguments, idempotency_key=name)
+            assert again.data["replayed"] is True, name
+            assert again.data[field]["id"] == first.data[field]["id"], name
+            made[name] = first.data[field]
+        properties = (await ok(client, "get_database", id=database["id"])).data["properties"]
+
+    conversation = uuid.UUID(channel["id"])
+    messages = select(func.count()).where(Message.conversation_id == conversation)
+    assert await db.scalar(messages.where(Message.body == "once")) == 1
+    scheduled = select(func.count()).select_from(ScheduledMessage)
+    assert await db.scalar(scheduled.where(ScheduledMessage.conversation_id == conversation)) == 1
+    assert [p["name"] for p in properties].count("Stage") == 1
+    option = made["add_property"]["config"]["options"][0]["id"]
+    assert again.data["property"]["config"]["options"] == [{"id": option}]

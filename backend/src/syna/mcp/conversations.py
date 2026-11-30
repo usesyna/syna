@@ -521,6 +521,9 @@ class PostMessage(Arguments):
     target="conversation",
     writes=True,
     conversations=True,
+    replay={
+        "message": {"id": "message", "conversation_id": "conversation", "thread_root_id": "message"}
+    },
     description=(
         "Post a message in a conversation you can read, as yourself, or reply in a thread. "
         "Posting in a public channel joins it. Everyone who reads the conversation sees it. "
@@ -802,6 +805,13 @@ class ScheduleMessage(Arguments):
     target="conversation",
     writes=True,
     conversations=True,
+    replay={
+        "scheduled_message": {
+            "id": "scheduled_message",
+            "conversation_id": "conversation",
+            "thread_root_id": "message",
+        }
+    },
     description=(
         "Write a message now to be posted later as yourself, at send_at. Until then only you "
         "see it (list_scheduled_messages). It is posted only if this token still works and "
