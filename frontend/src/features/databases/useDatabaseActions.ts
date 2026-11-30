@@ -896,7 +896,8 @@ export function useDatabaseActions(database: Database) {
               retry,
             }
           } catch (error) {
-            if (!isApiError(error, 404)) {
+            // A refused receipt may concern one row only: check the rows one by one.
+            if (!isApiError(error, 404) && !(receipts.length && isApiError(error, 409))) {
               return { restored, retry: canRetryRestore(error) ? batch : [] }
             }
           }
@@ -918,6 +919,8 @@ export function useDatabaseActions(database: Database) {
             rememberReplay(response.headers.get('X-Undo-Replay'))
             restored.push(restoredRow)
           } catch (error) {
+            // A refused receipt stays refused: retrying it would only block the redo.
+            if (row.restoreToken && isApiError(error, 409)) continue
             if (canRetryRestore(error)) retry.push(row)
           }
         }

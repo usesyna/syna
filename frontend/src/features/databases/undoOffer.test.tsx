@@ -234,6 +234,37 @@ it('redos surviving appended rows after a bulk 404 and retains only retryable ro
   expect(individual).toEqual(rows.map(({ id }) => [id, timestamp]))
 })
 
+it('restores appended rows one by one after a refused receipt and drops the refused row', async () => {
+  const { result } = setup()
+  const rows = [row('stale', 'One'), row('fresh', 'Two')]
+  const timestamp = '2026-11-21T10:30:00.123456+00:00'
+  const individual: [string, string | null][] = []
+  fetchMock.mockImplementation(async (request) => {
+    const url = new URL(request.url)
+    if (request.method === 'DELETE') {
+      const id = url.pathname.split('/').at(-1)!
+      return new Response(null, {
+        status: 204,
+        headers: { 'X-Trashed-At': timestamp, 'X-Undo-Token': `token-${id}` },
+      })
+    }
+    if (url.pathname.endsWith('/bulk-restore')) return answer({}, 409)
+    const id = url.pathname.split('/').at(-2)!
+    individual.push([id, url.searchParams.get('undo_token')])
+    if (id === 'stale') return answer({}, 409)
+    return answer({ ...rows[1], trashed_at: null })
+  })
+
+  const { trashed } = await result.current.undoAppendedRows(rows)
+  const { restored, retry } = await result.current.restoreAppendedRows(trashed)
+  expect(individual).toEqual([
+    ['stale', 'token-stale'],
+    ['fresh', 'token-fresh'],
+  ])
+  expect(restored).toEqual([{ ...rows[1], trashed_at: null }])
+  expect(retry).toEqual([])
+})
+
 describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
   it('restores the trashed rows through the same call as the toast button', async () => {
     const calls: string[] = []
