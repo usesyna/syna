@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { deferred } from '../src/test-utils'
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test'
 
 // Must match e2e/stack.py and the first account of app.spec.ts.
@@ -184,6 +185,41 @@ test('create a page, write in it, and find the text after a reload', async () =>
   await expect(checklist).toHaveCount(0)
   await expect(recent.getByRole('link', { name: /Onboarding guide/ })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Three ways to begin' })).toHaveCount(0)
+})
+
+test('Enter moves from the title into a cold editor after its chunk loads', async ({ browser }) => {
+  const cold = await signedIn(browser, ada)
+  const tab = await cold.newPage()
+  const chunk = /\/(?:CollaborativeEditor\.tsx|CollaborativeEditor-[^/]+\.js)(?:\?.*)?$/
+  const requested = deferred()
+  const release = deferred()
+  await tab.route(chunk, async (route) => {
+    requested.resolve()
+    await release.promise
+    await route.continue()
+  })
+  try {
+    await tab.goto(projectPath)
+    await tab.getByRole('button', { name: 'New page', exact: true }).click()
+    const title = tab.getByRole('textbox', { name: 'Title' })
+    await expect(title).toBeFocused()
+    await requested.promise
+    await expect(editor(tab)).toHaveCount(0)
+    await tab.keyboard.type('A cold start')
+    await tab.keyboard.press('Enter')
+    // Typed while the body is still loading: kept for the body, never added to the title.
+    await tab.keyboard.type('Typed early. ')
+    release.resolve()
+    await expect(editor(tab)).toBeFocused()
+    await expect(editor(tab)).toHaveAttribute('contenteditable', 'true')
+    await tab.keyboard.type('The caret is in the body.')
+    await expect(editor(tab)).toContainText('Typed early. The caret is in the body.')
+    await expect(title).toHaveValue('A cold start')
+    await waitSaved(tab)
+  } finally {
+    release.resolve()
+    await cold.close()
+  }
 })
 
 test('two people edit the same page and converge, each seeing the other', async ({ browser }) => {
