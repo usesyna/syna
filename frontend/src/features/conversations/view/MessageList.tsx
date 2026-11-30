@@ -190,6 +190,7 @@ export function MessageList({
     if (!element || !content) return null
     // Read from the page itself: what the person sees is what stays put.
     const { top, bottom } = element.getBoundingClientRect()
+    let fallback: { key: string; delta: number } | null = null
     for (const child of Array.from(content.children) as HTMLElement[]) {
       const box = child.getBoundingClientRect()
       if (box.bottom <= top + 1) continue
@@ -197,9 +198,11 @@ export function MessageList({
       const row = rowsRef.current[Number(child.dataset.index)]
       // The rows at the very top give way to the older messages: hold on to a message.
       if (!row || row.kind === 'older' || row.kind === 'start') continue
-      return { key: row.key, delta: box.top - top }
+      if (row.kind === 'message') return { key: row.key, delta: box.top - top }
+      // A day heading moves up when older messages of that day arrive.
+      fallback ??= { key: row.key, delta: box.top - top }
     }
-    return null
+    return fallback
   }, [])
 
   const pinned = useRef<{ key: string; delta: number; until: number } | null>(null)
