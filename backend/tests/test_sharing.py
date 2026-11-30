@@ -83,6 +83,14 @@ def paragraph(*inline: dict) -> dict:
     }
 
 
+def callout(tone: str, *inline: dict, **extra: str) -> dict:
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "callout", "attrs": {"tone": tone, **extra}, "content": list(inline)}],
+    }
+
+
 def image(url: str) -> dict:
     return {
         "type": "blockContainer",
@@ -725,15 +733,6 @@ async def test_a_callout_is_public_with_its_text_and_its_tone_only(
 ) -> None:
     await allow(world)
     root = await page(world.owner, world.general, "Root", level_rank=0)
-
-    def callout(tone: str, *inline: dict, **extra: str) -> dict:
-        return {
-            "type": "blockContainer",
-            "attrs": {"id": str(uuid.uuid4())},
-            "content": [
-                {"type": "callout", "attrs": {"tone": tone, **extra}, "content": list(inline)}
-            ],
-        }
 
     await store(
         root["id"],

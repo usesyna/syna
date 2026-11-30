@@ -19,6 +19,7 @@ from .test_page_covers import set_image
 from .test_sharing import (
     allow,
     attachment_url,
+    callout,
     cite,
     image,
     link_to,
@@ -517,17 +518,10 @@ async def test_a_site_keeps_the_icon_and_colour_of_a_callout_and_drops_unknown_o
     await allow(world)
     home = await page(world.editor, world.general, "Home", level_rank=0)
 
-    def callout(tone: str, **extra: str) -> dict:
-        return {
-            "type": "blockContainer",
-            "attrs": {"id": str(uuid.uuid4())},
-            "content": [{"type": "callout", "attrs": {"tone": tone, **extra}, "content": [t("x")]}],
-        }
-
     await store(
         home["id"],
-        callout("warning", icon="star", color="blue", onclick="steal()"),
-        callout("decision", icon="lightbulb", color="pink"),
+        callout("warning", t("x"), icon="star", color="blue", onclick="steal()"),
+        callout("decision", t("x"), icon="lightbulb", color="pink"),
     )
     await publish(world)
     index = await api.client().get(PUBLIC, params={"item": home["id"]})
