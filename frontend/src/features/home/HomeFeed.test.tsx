@@ -47,6 +47,8 @@ function show(feed: object, workspace: Workspace) {
 it('lists the briefing by topic, keeps its rows out of the queue and hides it until tomorrow', async () => {
   await i18n.changeLanguage('en')
   const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  // One instant for every mention, so the id alone decides which ones the briefing shows.
+  const at = '2026-11-23T08:00:00Z'
   const mention = (id: string, excerpt: string) => ({
     id,
     workspace_id: workspace.id,
@@ -54,7 +56,7 @@ it('lists the briefing by topic, keeps its rows out of the queue and hides it un
     place: '#launch',
     excerpt,
     path: '/messages/c?message=' + id,
-    created_at: new Date().toISOString(),
+    created_at: at,
   })
   show(
     {
@@ -68,7 +70,7 @@ it('lists the briefing by topic, keeps its rows out of the queue and hides it un
           name: 'Jira',
           state: 'error',
           last_success_at: null,
-          updated_at: new Date().toISOString(),
+          updated_at: at,
         },
       ],
     },
