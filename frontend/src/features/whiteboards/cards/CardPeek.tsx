@@ -175,7 +175,6 @@ function PageBody({
   const me = useMe().data!.user
   const restore = useRestorePage()
   const controlsRef = useRef<EditorControls | null>(null)
-  const { requestFocus, onEditorReady } = useTitleFocus()
   const [writable, setWritable] = useState(false)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
@@ -208,6 +207,7 @@ function PageBody({
   const trashed = page.trashed_at !== null
   const mayEdit = roleCanEdit(page.role)
   const editable = mayEdit && !trashed && !isStopped(status)
+  const { requestFocus, onEditorReady } = useTitleFocus(editable)
 
   return (
     <div className="paper m-2 mt-0 min-h-0 flex-1 overflow-y-auto rounded-lg px-6 pt-8 pb-16 sm:px-10">

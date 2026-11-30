@@ -26,6 +26,7 @@ import { LevelControl } from '@/features/pages/page/LevelControl'
 import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
 import { PageSections } from '@/features/pages/page/PageSections'
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
+import { isStopped } from '@/features/pages/page/syncStatus'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
 import { useTitleFocus } from '@/features/pages/page/holdTyping'
 import { TitleField } from '@/features/pages/page/TitleField'
@@ -64,7 +65,6 @@ export default function RowPeek({
     void invalidateRows(queryClient, database.id)
   })
   const controlsRef = useRef<EditorControls | null>(null)
-  const { requestFocus, onEditorReady } = useTitleFocus()
   const [writable, setWritable] = useState(false)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [titlePending, setTitlePending] = useState(false)
@@ -107,6 +107,7 @@ export default function RowPeek({
     (row.data && row.data.database_id !== database.id) ||
     (row.isError && (isApiError(row.error, 404) || isApiError(row.error, 403))) ||
     (page.isError && (isApiError(page.error, 404) || isApiError(page.error, 403)))
+  const { requestFocus, onEditorReady } = useTitleFocus(editable && !isStopped(status))
 
   useHistoryShortcut(databaseUndoScope(database.id), actions.historyAction, {
     enabled: editable && !gone,

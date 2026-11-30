@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useTitleFocus } from './holdTyping'
 
 function setup() {
-  const hook = renderHook(useTitleFocus)
+  const hook = renderHook(({ active }) => useTitleFocus(active), {
+    initialProps: { active: true },
+  })
   const title = document.createElement('textarea')
   document.body.append(title)
   title.focus()
@@ -133,6 +135,30 @@ describe('useTitleFocus', () => {
     result.current.onEditorReady(focusStart)
     expect(focusStart).not.toHaveBeenCalled()
     expect(document.querySelector('input')).toBeNull()
+  })
+
+  it('ends the handoff when the body can no longer be edited', async () => {
+    const { result, rerender, title, user } = setup()
+    result.current.requestFocus(title)
+    await user.keyboard('x')
+    // The server refused the session before the body synced: the body never becomes ready.
+    rerender({ active: false })
+    expect(document.querySelector('input')).toBeNull()
+    expect(document.activeElement).toBe(title)
+    await user.keyboard('y')
+    expect(title).toHaveValue('y')
+    result.current.requestFocus(title)
+    expect(document.activeElement).toBe(title)
+  })
+
+  it('ends the handoff when the title is replaced by a heading', async () => {
+    const { result, rerender, title, user } = setup()
+    result.current.requestFocus(title)
+    await user.keyboard('x')
+    title.remove()
+    rerender({ active: false })
+    expect(document.querySelector('input')).toBeNull()
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('releases the keys on unmount', () => {

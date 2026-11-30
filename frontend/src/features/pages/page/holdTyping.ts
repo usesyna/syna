@@ -23,11 +23,13 @@ interface Handoff {
  * Hands the cursor from a title to its body on Enter. Until the body has synced, a hidden field
  * next to the title takes what is typed, composed or pasted, however long that takes, and the
  * body receives it. Focus moving elsewhere keeps the text for the body without taking focus
- * back; Escape gives the keys back to the title.
+ * back; Escape gives the keys back to the title. `active` false, or the title leaving the page,
+ * ends the handoff.
  */
-export function useTitleFocus() {
+export function useTitleFocus(active = true) {
   const body = useRef<FocusStart | null | undefined>(undefined)
   const pending = useRef<Handoff | null>(null)
+  const activeRef = useRef(active)
 
   /** Ends the handoff, dropping what was typed; the title gets the keys back if they were held. */
   const cancel = useCallback((refocus: boolean) => {
@@ -58,6 +60,10 @@ export function useTitleFocus() {
     handoff.stop()
   }, [])
 
+  useEffect(() => {
+    activeRef.current = active
+    if (!active) cancel(true)
+  }, [active, cancel])
   useEffect(() => () => cancel(false), [cancel])
 
   function requestFocus(title: HTMLTextAreaElement) {
@@ -68,6 +74,7 @@ export function useTitleFocus() {
       body.current?.('', true)
       return
     }
+    if (!activeRef.current) return
 
     const input = document.createElement('input')
     input.type = 'text'
@@ -79,6 +86,7 @@ export function useTitleFocus() {
       'position:absolute;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;font-size:16px'
 
     const onKey = (event: KeyboardEvent) => {
+      if (!title.isConnected) return cancel(false)
       if (event.key !== 'Escape' || event.isComposing) return
       // Only the handoff ends: the panel or dialog around the title stays open.
       event.preventDefault()

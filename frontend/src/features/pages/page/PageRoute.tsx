@@ -194,7 +194,6 @@ function PageView({
   const phone = useMediaQuery(PHONE)
   const offlineUpdates = useRef<Uint8Array[]>([])
   const controlsRef = useRef<EditorControls | null>(null)
-  const { requestFocus, onEditorReady } = useTitleFocus()
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [people, setPeople] = useState<PagePerson[]>([])
   const [writable, setWritable] = useState(false)
@@ -259,6 +258,7 @@ function PageView({
   const mayEdit = roleCanEdit(page.role)
   const canEdit = mayEdit && !trashed && status.kind !== 'snapshot'
   const closed = isStopped(status)
+  const { requestFocus, onEditorReady } = useTitleFocus(canEdit && !closed)
   // The header actions stay quiet until the header is pointed at or focused; a page without a
   // title yet shows them, so a person meets them when the page is new.
   const headerAction = cn(
