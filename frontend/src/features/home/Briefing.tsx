@@ -13,6 +13,7 @@ import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Button, IconButton } from '@/components/ui/Button'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { BRIEF_ROWS, dueDay, eventKey, localDay } from './feed'
@@ -141,6 +142,7 @@ function Row({ item, today, actions }: { item: HomeItem; today: string; actions:
  * tomorrow.
  */
 export function Briefing({
+  status,
   groups,
   total,
   today,
@@ -155,6 +157,7 @@ export function Briefing({
   busy,
   actions,
 }: {
+  status: 'loading' | 'error' | 'ready'
   groups: (readonly [BriefGroup, HomeItem[]])[]
   total: number
   today: string
@@ -188,7 +191,7 @@ export function Briefing({
       {t('feed.brief')}
     </h2>
   )
-  if (hidden || total === 0) {
+  if (hidden || (status === 'ready' && total === 0)) {
     const Icon = hidden ? EyeOff : Check
     return (
       <section
@@ -232,16 +235,18 @@ export function Briefing({
       <header className="flex items-start gap-2 py-3">
         <div className="min-w-0 flex-1 py-1">
           {title}
-          <p className="mt-1 text-xs text-fg-subtle">
-            <time dateTime={new Date(updatedAt).toISOString()}>
-              {t('briefing.updated', { time, scope: t('briefing.allSpaces') })}
-            </time>
-          </p>
+          {status === 'ready' && (
+            <p className="mt-1 text-xs text-fg-subtle">
+              <time dateTime={new Date(updatedAt).toISOString()}>
+                {t('briefing.updated', { time, scope: t('briefing.allSpaces') })}
+              </time>
+            </p>
+          )}
         </div>
         <IconButton
           label={t('briefing.refresh')}
           icon={<RefreshCw aria-hidden />}
-          disabled={busy}
+          disabled={busy || status === 'loading'}
           onClick={refresh}
         />
         <IconButton
@@ -253,48 +258,69 @@ export function Briefing({
           }}
         />
       </header>
-      <div id="home-brief-list" onKeyDown={navigate}>
-        {groups.map(([group, items]) => {
-          const Icon = icons[group]
-          return (
-            <section
-              key={group}
-              aria-labelledby={`home-brief-${group}`}
-              className="border-t border-border sm:grid sm:grid-cols-[110px_minmax(0,1fr)] sm:items-start"
-            >
-              <h3
-                id={`home-brief-${group}`}
-                className="flex items-center gap-2 pt-2 pb-0.5 text-sm font-semibold text-fg-muted sm:py-2.5"
-              >
-                <Icon aria-hidden className="size-3.5 text-fg-subtle" />
-                {t(`briefing.groups.${group}`)}
-              </h3>
-              <ul className="min-w-0">
-                {items.map((item) => (
-                  <Row key={eventKey(item)} item={item} today={today} actions={actions} />
-                ))}
-              </ul>
-            </section>
-          )
-        })}
-      </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-border py-1.5 text-xs text-fg-subtle">
-        <span className="flex items-center gap-1.5">
-          <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
-          {t('feed.sources', { count: workspaces })}
-        </span>
-        {total > BRIEF_ROWS && (
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-expanded={expanded}
-            aria-controls="home-brief-list"
-            onClick={onExpand}
-          >
-            {t(expanded ? 'feed.less' : 'briefing.more')}
+      {status === 'loading' ? (
+        <div aria-busy className="grid gap-3 border-t border-border py-3">
+          <p role="status" className="text-xs text-fg-subtle">
+            {t('briefing.loading')}
+          </p>
+          <Skeleton className="w-2/3" />
+          <Skeleton className="w-1/2" />
+        </div>
+      ) : status === 'error' ? (
+        <div className="flex items-center gap-2 border-t border-border py-2">
+          <p role="status" className="min-w-0 flex-1 text-xs text-fg-subtle">
+            {t('briefing.failed')}
+          </p>
+          <Button size="sm" onClick={refresh}>
+            {t('briefing.retry')}
           </Button>
-        )}
-      </footer>
+        </div>
+      ) : (
+        <>
+          <div id="home-brief-list" onKeyDown={navigate}>
+            {groups.map(([group, items]) => {
+              const Icon = icons[group]
+              return (
+                <section
+                  key={group}
+                  aria-labelledby={`home-brief-${group}`}
+                  className="border-t border-border sm:grid sm:grid-cols-[110px_minmax(0,1fr)] sm:items-start"
+                >
+                  <h3
+                    id={`home-brief-${group}`}
+                    className="flex items-center gap-2 pt-2 pb-0.5 text-sm font-semibold text-fg-muted sm:py-2.5"
+                  >
+                    <Icon aria-hidden className="size-3.5 text-fg-subtle" />
+                    {t(`briefing.groups.${group}`)}
+                  </h3>
+                  <ul className="min-w-0">
+                    {items.map((item) => (
+                      <Row key={eventKey(item)} item={item} today={today} actions={actions} />
+                    ))}
+                  </ul>
+                </section>
+              )
+            })}
+          </div>
+          <footer className="flex items-center justify-between gap-2 border-t border-border py-1.5 text-xs text-fg-subtle">
+            <span className="flex items-center gap-1.5">
+              <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
+              {t('feed.sources', { count: workspaces })}
+            </span>
+            {total > BRIEF_ROWS && (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-expanded={expanded}
+                aria-controls="home-brief-list"
+                onClick={onExpand}
+              >
+                {t(expanded ? 'feed.less' : 'briefing.more')}
+              </Button>
+            )}
+          </footer>
+        </>
+      )}
     </section>
   )
 }

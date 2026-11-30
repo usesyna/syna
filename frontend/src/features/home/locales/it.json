@@ -194,6 +194,9 @@
     "undo": "Annulla"
   },
   "briefing": {
+    "loading": "Aggiornamento del briefing…",
+    "failed": "Impossibile caricare il briefing.",
+    "retry": "Riprova",
     "updated": "Aggiornato alle {{time}} · {{scope}}",
     "allSpaces": "Tutti gli spazi",
     "refresh": "Aggiorna il briefing",

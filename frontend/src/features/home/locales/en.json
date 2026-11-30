@@ -194,6 +194,9 @@
     "undo": "Undo"
   },
   "briefing": {
+    "loading": "Updating the briefing…",
+    "failed": "Couldn’t load the briefing.",
+    "retry": "Try again",
     "updated": "Updated at {{time}} · {{scope}}",
     "allSpaces": "All workspaces",
     "refresh": "Refresh the briefing",

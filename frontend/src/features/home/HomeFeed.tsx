@@ -117,26 +117,33 @@ export function HomeFeed({
   // The briefing hides until tomorrow through the same per-person store as snoozed items.
   const { hidden: snoozed, hide, today } = useInboxVisibility(userId)
   const actions = useHomeActions(userId)
-  const queries = [query, everywhere, ...(personal ? [inbox] : []), favourites]
+  const queries = [query, ...(personal ? [inbox] : []), favourites]
   const failed = queries.find((q) => q.isError)
-  const refresh = () => [...queries, live].forEach((q) => void q.refetch())
+  const refresh = () => [...queries, live, everywhere].forEach((q) => void q.refetch())
   if (failed) return <LoadError error={failed.error} onRetry={refresh} />
-  if (!query.data || !everywhere.data || queries.some((q) => q.isPending))
-    return <ListLoading rows={4} />
+  if (!query.data || queries.some((q) => q.isPending)) return <ListLoading rows={4} />
   const { recent, queue } = homeItems(query.data, selected, personal ? (inbox.data ?? []) : [])
-  const brief = briefing(homeItems(everywhere.data, spaces, []), today, snoozed, briefExpanded)
+  // A retry of a failed briefing shows it loading again, not still failed.
+  const status = everywhere.data
+    ? 'ready'
+    : everywhere.isError && !everywhere.isFetching
+      ? 'error'
+      : 'loading'
+  const brief = everywhere.data
+    ? briefing(homeItems(everywhere.data, spaces, []), today, snoozed, briefExpanded)
+    : undefined
+  const groups = brief?.groups ?? []
   const hidden = BRIEFING in snoozed
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
   return (
     <>
       <Briefing
-        groups={brief.groups}
-        total={brief.total}
+        status={status}
+        groups={groups}
+        total={brief?.total ?? 0}
         today={today}
-        workspaces={
-          new Set(brief.groups.flatMap(([, items]) => items.map((i) => i.workspace.id))).size
-        }
+        workspaces={new Set(groups.flatMap(([, items]) => items.map((i) => i.workspace.id))).size}
         updatedAt={everywhere.dataUpdatedAt}
         expanded={briefExpanded}
         onExpand={() => setBriefExpanded(!briefExpanded)}
@@ -144,11 +151,15 @@ export function HomeFeed({
         onHide={() => hide(BRIEFING, localDay(tomorrow))}
         onRestore={() => hide(BRIEFING)}
         refresh={refresh}
-        busy={live.isFetching || queries.some((q) => q.isFetching)}
+        busy={everywhere.isFetching || live.isFetching || queries.some((q) => q.isFetching)}
         actions={actions}
       />
       <HomeQueue
-        items={hidden ? queue : queue.filter((item) => !brief.keys.has(eventKey(item)))}
+        items={
+          status === 'ready' && !hidden && brief
+            ? queue.filter((item) => !brief.keys.has(eventKey(item)))
+            : queue
+        }
         userId={userId}
         expanded={expanded}
         onExpand={() => setExpanded(!expanded)}

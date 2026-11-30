@@ -449,3 +449,60 @@ it('discards the first Home response when a message is deleted while it is loadi
   expect(screen.queryByText('The salary offer')).not.toBeInTheDocument()
   client.clear()
 })
+
+it('keeps scoped Home visible while the briefing loads, fails and retries', async () => {
+  await i18n.changeLanguage('en')
+  const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const club = { id: 'club', slug: 'club', name: 'Club', kind: 'company' } as Workspace
+  const mention = {
+    id: 'm1',
+    workspace_id: studio.id,
+    kind: 'mention',
+    source: { type: 'conversation', id: 'launch' },
+    target: { type: 'message', id: 'm1' },
+    place: '#launch',
+    excerpt: 'Ready to launch?',
+    path: '/w/studio/messages/launch?message=m1',
+    created_at: '2026-11-23T08:00:00Z',
+  }
+  const page = {
+    id: 'plan',
+    workspace_id: studio.id,
+    project_slug: 'general',
+    project_name: 'General',
+    title: 'Launch plan',
+    updated_at: mention.created_at,
+  }
+  let fail = true
+  let finish!: () => void
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  const client = renderHome(
+    [studio, club],
+    async (url) => {
+      if (url.searchParams.get('workspace_id') === studio.id)
+        return Response.json({ ...empty, mentions: [mention], recent: [page] })
+      await pending
+      return fail
+        ? Response.json({}, { status: 500 })
+        : Response.json({ ...empty, mentions: [mention] })
+    },
+    studio.id,
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  const queue = within(screen.getByRole('region', { name: 'Do now' }))
+  expect(brief.getByRole('status')).toHaveTextContent('Updating the briefing…')
+  expect(brief.getByRole('button', { name: 'Refresh the briefing' })).toBeDisabled()
+  expect(queue.getByText(mention.excerpt)).toBeVisible()
+  finish()
+  expect(await brief.findByText('Couldn’t load the briefing.')).toBeVisible()
+  expect(queue.getByText(mention.excerpt)).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Recently updated' })).toHaveTextContent(page.title)
+  expect(screen.getByRole('region', { name: 'Favourites' })).toBeVisible()
+  fail = false
+  fireEvent.click(brief.getByRole('button', { name: 'Try again' }))
+  expect(await brief.findByText(mention.excerpt)).toBeVisible()
+  expect(queue.queryByText(mention.excerpt)).not.toBeInTheDocument()
+  client.clear()
+})
