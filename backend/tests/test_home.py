@@ -1,10 +1,19 @@
 """Home uses each source's current project, clearance, audience and role."""
 
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.connections.models import Connection, ConnectionState
+from syna.pages.models import Page
+
 from .conftest import Actor, World
+from .connection_fakes import Scenario, install
 from .database_support import add_property, create_database, create_row
-from .messaging import create_channel, join, mention, post
+from .messaging import create_channel, join, mention, open_direct, post
+from .test_connections_api import create
 from .test_favourites import page
 from .test_memory_api import extracted, imported, queue_reviews
 
@@ -80,3 +89,63 @@ async def test_reviews_and_mentions_follow_current_source_visibility(
     assert (await home(world.editor, world.other))["mentions"] == []
     await world.editor.client.post("/notifications/read", json={})
     assert (await home(world.editor))["mentions"] == []
+
+
+async def test_changes_leave_out_own_old_and_unreadable_edits(
+    world: World, db: AsyncSession
+) -> None:
+    await page(world.owner, world.general, "Theirs", level_rank=0)
+    await page(world.editor, world.general, "Mine", level_rank=0)
+    await page(world.owner, world.general, "Above clearance", level_rank=20)
+    old = await page(world.owner, world.general, "Last week", level_rank=0)
+    await db.execute(
+        update(Page)
+        .where(Page.id == uuid.UUID(old["id"]))
+        .values(updated_at=datetime.now(UTC) - timedelta(days=5))
+    )
+    await db.commit()
+    assert [p["title"] for p in (await home(world.editor))["changes"]] == ["Theirs"]
+    assert [p["title"] for p in (await home(world.viewer))["changes"]] == ["Mine", "Theirs"]
+
+
+async def test_replies_hold_unread_direct_messages_apart_from_mentions(world: World) -> None:
+    direct = await open_direct(world.owner, world.acme, world.editor)
+    await post(world.owner, direct, "Can you check the quote?")
+    channel = await create_channel(world.owner, world.general, "updates", level_rank=0)
+    await join(world.editor, channel)
+    await post(world.owner, channel, f"{mention(world.editor)} please confirm")
+    data = await home(world.editor)
+    assert [(r["kind"], r["excerpt"]) for r in data["replies"]] == [
+        ("direct_message", "Can you check the quote?")
+    ]
+    assert [m["place"] for m in data["mentions"]] == ["#updates"]
+    assert (await home(world.owner))["replies"] == []
+    assert (await home(world.editor, world.other))["replies"] == []
+
+
+async def test_sources_needing_attention_follow_who_sees_them(
+    world: World, db: AsyncSession, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario())
+    hidden = await create(world.owner, world.acme, project_id=world.general, level_rank=20)
+    failing = await create(world.owner, world.acme, project_id=world.general, level_rank=0)
+    await create(world.owner, world.acme, project_id=world.general, level_rank=0)
+    await db.execute(
+        update(Connection)
+        .where(Connection.id == uuid.UUID(hidden["id"]))
+        .values(state=ConnectionState.ERROR)
+    )
+    await db.execute(
+        update(Connection)
+        .where(Connection.id == uuid.UUID(failing["id"]))
+        .values(state=ConnectionState.ACTIVE, consecutive_failures=2)
+    )
+    await db.commit()
+    assert {s["id"] for s in (await home(world.owner))["sources"]} == {
+        hidden["id"],
+        failing["id"],
+    }
+    sources = (await home(world.editor))["sources"]
+    assert [(s["id"], s["state"]) for s in sources] == [(failing["id"], "active")]
+    assert (await home(world.viewer))["sources"] == []
+    assert (await home(world.editor, world.other))["sources"] == []

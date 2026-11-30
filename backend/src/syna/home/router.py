@@ -1,14 +1,16 @@
 """Personal Home projections. Each source is filtered before ordering or deriving a title."""
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from syna import permissions
 from syna.auth.principal import PrincipalDep
+from syna.connections import service as connections
+from syna.connections.models import Connection, ConnectionState
 from syna.databases.assigned import HomeAssignedRow, HomePageItem, assigned_rows
 from syna.db import SessionDep
 from syna.memory.models import MemoryItem, ReviewStatus
@@ -20,6 +22,12 @@ from syna.workspaces.models import Project
 
 router = APIRouter(tags=["home"])
 
+#: Changes by others over a weekend still reach Monday's briefing.
+CHANGES_SINCE = timedelta(days=3)
+#: Unread replies and direct messages shown, newest first.
+REPLIES = 10
+REPLY_KINDS = ("direct_message", "thread_reply", "comment_reply")
+
 
 class HomeReview(BaseModel):
     id: uuid.UUID
@@ -29,11 +37,31 @@ class HomeReview(BaseModel):
     raised_at: datetime
 
 
+class HomeSource(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_slug: str
+    project_name: str
+    name: str
+    state: ConnectionState
+    last_success_at: datetime | None
+    updated_at: datetime
+
+
 class HomeFeed(BaseModel):
     recent: list[HomePageItem]
+    changes: list[HomePageItem] = Field(
+        description="Pages someone else changed in the last three days, newest first."
+    )
     assigned: list[HomeAssignedRow]
     reviews: list[HomeReview]
     mentions: list[notifications.NotificationItem]
+    replies: list[notifications.NotificationItem] = Field(
+        description="Unread direct messages and replies to the caller, newest first."
+    )
+    sources: list[HomeSource] = Field(
+        description="Sources the caller sees that are stopped by an error or failing."
+    )
 
 
 @router.get("/me/home")
@@ -41,7 +69,7 @@ async def get_home(
     principal: PrincipalDep, session: SessionDep, workspace_id: uuid.UUID | None = None
 ) -> HomeFeed:
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
-    pages = (
+    readable = (
         select(
             Page.id,
             Page.workspace_id,
@@ -58,7 +86,27 @@ async def get_home(
         .join(Project, Project.id == Page.project_id)
         .where(Page.trashed_at.is_(None))
         .order_by(Page.updated_at.desc(), Page.id)
-        .limit(6)
+    )
+    pages = readable.limit(6)
+    changes = readable.where(
+        Page.updated_by_id.is_distinct_from(principal.user_id),
+        Page.updated_at > func.now() - CHANGES_SINCE,
+    ).limit(10)
+    sources = (
+        select(
+            Connection.id,
+            Connection.workspace_id,
+            Project.slug.label("project_slug"),
+            Project.name.label("project_name"),
+            Connection.name,
+            Connection.state,
+            Connection.last_success_at,
+            Connection.updated_at,
+        )
+        .join_from(Connection, scope, connections.needs_attention(principal, scope))
+        .join(Project, Project.id == Connection.project_id)
+        .order_by(Connection.updated_at.desc(), Connection.id)
+        .limit(10)
     )
     reviews, raised_at = _review_inbox(principal, workspace_id, None, require_evidence=True)
     reviews = reviews.with_only_columns(
@@ -70,7 +118,8 @@ async def get_home(
         (MemoryItem.review_status.is_not_distinct_from(ReviewStatus.PENDING)).label("pending"),
         raised_at.label("raised_at"),
     ).order_by(raised_at.desc(), MemoryItem.id)
-    mentions = []
+    mentions: list[Notification] = []
+    replies: list[Notification] = []
     for visible in notifications.visible(principal, workspace_id, targets=True):
         mentions.extend(
             await session.scalars(
@@ -81,14 +130,34 @@ async def get_home(
                 )
             )
         )
-    rendered = await notifications.render(session, principal, mentions)
+        replies.extend(
+            await session.scalars(
+                select(Notification)
+                .where(
+                    visible,
+                    Notification.kind.in_(REPLY_KINDS),
+                    Notification.read_at.is_(None),
+                )
+                .order_by(Notification.created_at.desc(), Notification.id)
+                .limit(REPLIES)
+            )
+        )
+    replies = sorted(replies, key=lambda n: n.created_at, reverse=True)
+    rendered = await notifications.render(session, principal, [*mentions, *replies])
+
+    def shown(entries: list[Notification]) -> list[notifications.NotificationItem]:
+        return [
+            notifications.item(n, rendered[n.id])
+            for n in entries
+            if n.id in rendered and not rendered[n.id].withheld
+        ]
+
     return HomeFeed(
         recent=[HomePageItem(**row) for row in (await session.execute(pages)).mappings()],
+        changes=[HomePageItem(**row) for row in (await session.execute(changes)).mappings()],
         assigned=await assigned_rows(session, principal, scope),
         reviews=[HomeReview(**row) for row in (await session.execute(reviews)).mappings()],
-        mentions=[
-            notifications.item(n, rendered[n.id])
-            for n in mentions
-            if n.id in rendered and not rendered[n.id].withheld
-        ],
+        mentions=shown(mentions),
+        replies=shown(replies)[:REPLIES],
+        sources=[HomeSource(**row) for row in (await session.execute(sources)).mappings()],
     )
