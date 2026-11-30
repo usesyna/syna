@@ -50,6 +50,8 @@ export function preloadInitialQueries(client: QueryClient, pathname: string, sig
         const scope = readSoloSidebar(userId) ? workspace.id : undefined
         if (home) {
           void client.prefetchQuery(homeFeedQuery(userId, scope))
+          // The briefing reads every workspace even when Home is filtered to one.
+          if (scope) void client.prefetchQuery(homeFeedQuery(userId))
           void client.prefetchQuery(sidebarSectionQuery('navigation', userId, scope))
         } else {
           const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
