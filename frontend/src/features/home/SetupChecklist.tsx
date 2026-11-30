@@ -12,8 +12,9 @@ import {
   Users,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { hasCapability, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
@@ -21,12 +22,18 @@ import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useTokens } from '@/features/account/tokens'
 import { useConversations } from '@/features/ask/api'
+import { importPaths } from '@/features/imports/paths'
+import { useCreatePage } from '@/features/pages/api'
+import { pagePaths } from '@/features/pages/paths'
 import { usePagesProbe } from '@/features/pages/ProjectPages'
+import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { canEditIn } from '@/features/pages/roles'
 import { useInvites, useMembers } from '@/features/people/api'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { useConnections } from '@/features/sources/api'
 import { useModels, useWorkspaceRules } from '@/features/settings/api'
 import { sourcePaths } from '@/features/sources/paths'
+import { errorMessage } from '@/api/errors'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -61,6 +68,10 @@ export function SetupChecklist({
   quiet?: boolean
 }) {
   const { t } = useTranslation('home')
+  const { t: tPages } = useTranslation('pages')
+  const navigate = useNavigate()
+  const workspaceLabel = useWorkspaceLabel()
+  const [creatingProject, setCreatingProject] = useState(false)
   const me = useMe().data
   const userId = me?.user.id ?? ''
   const [hidden, hide, show] = useChecklistDismissed(userId, workspace.id)
@@ -100,6 +111,7 @@ export function SetupChecklist({
   const writable = (projects.data ?? []).filter(canEditIn)
   // Where the first content goes: the project the person made, else the one they can write to.
   const working = writable.find((project) => !project.is_default) ?? writable[0]
+  const createPage = useCreatePage(working?.id ?? '')
   const all = buildChecklist({
     kind: workspace.kind,
     audience,
@@ -179,6 +191,25 @@ export function SetupChecklist({
   }
   const next = core.find((step) => !step.done && !step.wait)
 
+  // The named task itself, not a page that lists where to do it.
+  const writePage = () => {
+    if (!working) return
+    createPage.mutate(
+      { parent_id: null, title: '', kind: 'doc', private: false },
+      {
+        onSuccess: (page) =>
+          void navigate(pagePaths.page(workspace.slug, working.slug, page.id), {
+            state: { created: true },
+          }),
+        onError: (error) =>
+          notify({
+            tone: 'error',
+            title: tPages('create.failed'),
+            description: errorMessage(error),
+          }),
+      },
+    )
+  }
   const where: Record<StepId, string> = {
     project: paths.projects(workspace.slug),
     content: working ? paths.project(workspace.slug, working.slug) : paths.projects(workspace.slug),
@@ -191,6 +222,34 @@ export function SetupChecklist({
       : paths.sources(workspace.slug),
     invite: paths.people(workspace.slug),
     agent: paths.connectAgent(workspace.slug),
+  }
+  const importFrom = working ? importPaths.start(workspace.slug, working.slug) : where.content
+
+  // Most steps lead to a place; creating a project or a page starts the work right here.
+  const action = (step: Step, isNext: boolean) => {
+    const variant = isNext && !quiet ? 'primary' : 'secondary'
+    const label = t(`checklist.steps.${step.id}.action`)
+    const arrow = isNext ? <ArrowRight aria-hidden /> : null
+    if (step.id === 'project' || (step.id === 'content' && working)) {
+      return (
+        <Button
+          variant={variant}
+          loading={step.id === 'content' && createPage.isPending}
+          onClick={step.id === 'project' ? () => setCreatingProject(true) : writePage}
+        >
+          {label}
+          {arrow}
+        </Button>
+      )
+    }
+    return (
+      <Button asChild variant={variant}>
+        <Link to={where[step.id]} onClick={step.id === 'browse' ? markBrowsed : undefined}>
+          {label}
+          {arrow}
+        </Link>
+      </Button>
+    )
   }
 
   const row = (step: Step & { done: boolean }, withBody: boolean) => {
@@ -234,15 +293,10 @@ export function SetupChecklist({
             </span>
           ) : (
             <>
-              <Button asChild variant={isNext && !quiet ? 'primary' : 'secondary'}>
-                <Link to={where[step.id]} onClick={step.id === 'browse' ? markBrowsed : undefined}>
-                  {t(`checklist.steps.${step.id}.action`)}
-                  {isNext ? <ArrowRight aria-hidden /> : null}
-                </Link>
-              </Button>
+              {action(step, isNext)}
               {step.id === 'content' ? (
                 <Link
-                  to={where.source}
+                  to={importFrom}
                   className="text-sm font-semibold underline underline-offset-4"
                 >
                   {t('checklist.steps.content.alt')}
@@ -307,6 +361,14 @@ export function SetupChecklist({
       <p className="border-t border-border px-5 py-2.5 text-sm text-fg-muted">
         {t('checklist.foot')}
       </p>
+      {creatingProject ? (
+        <CreateProjectDialog
+          workspace={workspace}
+          workspaceLabel={workspaceLabel(workspace)}
+          open
+          onOpenChange={setCreatingProject}
+        />
+      ) : null}
     </section>
   )
 }

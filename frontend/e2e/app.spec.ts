@@ -111,7 +111,8 @@ test('create a company workspace and a project in it', async () => {
   await page.getByRole('button', { name: 'Only Acme Corp', exact: true }).click()
   await expect(page.getByRole('button', { name: /current: Acme Corp/ })).toBeVisible()
 
-  await page.getByRole('button', { name: 'New project' }).click()
+  // The sidebar and the first steps both start a project: either opens the same dialog.
+  await page.getByRole('button', { name: 'New project' }).first().click()
   const projectDialog = page.getByRole('dialog', { name: 'New project' })
   await projectDialog.getByRole('textbox', { name: 'Project name' }).fill('Atlas')
   await projectDialog.getByRole('radio', { name: /Only people you add/ }).check()

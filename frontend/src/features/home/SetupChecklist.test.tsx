@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
 import i18n from '@/i18n'
@@ -16,7 +16,10 @@ let memory: {
   author_user_id?: string
 }[] = []
 
+let posted: string[] = []
+
 afterEach(() => {
+  posted = []
   memory = []
   vi.unstubAllGlobals()
   localStorage.clear()
@@ -32,9 +35,17 @@ const workspace = {
 
 const project = { id: 'general', slug: 'general', name: 'General', is_default: true, role: 'owner' }
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>
+}
+
 function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
+    if (request.method === 'POST' && url.pathname.endsWith('/pages')) {
+      posted.push(url.pathname)
+      return Response.json({ ...page, project_id: 'notes', parent_id: null })
+    }
     if (!url.pathname.endsWith('/memory/items')) return fetcher(url)
     const author = url.searchParams.get('author_user_id')
     const items = author ? memory.filter((item) => item.author_user_id === author) : memory
@@ -46,6 +57,7 @@ function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <Toaster>
+          <Where />
           <SetupChecklist workspace={who} />
         </Toaster>
       </MemoryRouter>
@@ -293,8 +305,54 @@ it('leaves a new editor to write their own page in a populated workspace', async
   memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
   const unmount = mount((url) => quiet(url), editor)
   try {
-    expect(await screen.findByRole('link', { name: /Write a page/ })).toBeVisible()
+    expect(await screen.findByRole('button', { name: /Write a page/ })).toBeVisible()
     expect(screen.getByText('0 of 2 done')).toBeVisible()
+  } finally {
+    unmount()
+  }
+})
+
+const withNotes = (url: URL) =>
+  url.pathname.endsWith('/projects')
+    ? Response.json([
+        project,
+        { id: 'notes', slug: 'notes', name: 'Notes', is_default: false, role: 'owner' },
+      ])
+    : quiet(url)
+
+it('starts a page in the project and opens it, not the project overview', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount(withNotes)
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: /Write a page/ }))
+    await waitFor(() =>
+      expect(screen.getByTestId('where').textContent).toBe('/w/studio/p/notes/pages/p1'),
+    )
+    expect(posted).toEqual(['/api/v1/projects/notes/pages'])
+  } finally {
+    unmount()
+  }
+})
+
+it('opens the import of the project from the content step', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount(withNotes)
+  try {
+    expect(await screen.findByRole('link', { name: 'Import' })).toHaveAttribute(
+      'href',
+      '/w/studio/p/notes/import',
+    )
+  } finally {
+    unmount()
+  }
+})
+
+it('opens the new project dialog from the project step', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount(quiet)
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: /New project/ }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
   } finally {
     unmount()
   }
