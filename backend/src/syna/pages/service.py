@@ -1143,6 +1143,11 @@ async def _carry_files(
     return [*carried.files, *moved]
 
 
+async def _lock_cover(session: AsyncSession, page: Page) -> None:
+    """Lock the page row and read it again, so a cover changed meanwhile is the one seen."""
+    await session.get(Page, page.id, with_for_update=True, populate_existing=True)
+
+
 async def _drop_cover_image(session: AsyncSession, page: Page) -> None:
     """Let go of the image of the cover: the page owns its attachment, which goes with it."""
     if page.cover_attachment_id is not None:
@@ -1191,6 +1196,7 @@ async def set_cover_image(
     """
     found = await lock_for_content(session, found)
     page = found.page
+    await _lock_cover(session, page)
     if page.kind is not PageKind.DOC:
         raise _conflict("Only a doc page has a cover")
     level_rank = project_attachment_level(page, None)
@@ -1260,6 +1266,8 @@ async def update_page(
     (``advance_row_version``): a write made from before the rename is then refused."""
     found = await lock_for_content(session, found)
     page = found.page
+    if "cover" in changes:
+        await _lock_cover(session, page)
     title = changes.get("title")
     renamed = title is not None and title != page.title
     if renamed:

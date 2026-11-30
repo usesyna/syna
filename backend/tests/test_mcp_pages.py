@@ -1,12 +1,15 @@
 """Organising pages and reading their history through the MCP server, exactly as far as the
 pages API lets the same token go."""
 
+import asyncio
 import re
 import uuid
+from pathlib import Path
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.config import get_settings
 from syna.mcp import pages as pages_tools
 from syna.mcp.server import rate_limit
 from syna.pages import mirror
@@ -15,7 +18,7 @@ from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_mcp_conversations import revoke
-from .test_page_covers import set_image
+from .test_page_covers import PNG, set_image
 from .test_pages import write
 from .test_whiteboard_cards import board, card, draw
 from .test_whiteboards_nesting import page
@@ -29,6 +32,12 @@ WRITE_TOOLS = {
     "trash_page",
     "restore_page",
 }
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    return tmp_path / "blobs"
 
 
 @pytest.fixture(autouse=True)
@@ -284,6 +293,48 @@ async def test_an_image_cover_moves_without_replacing_the_image(api: Api, world:
                 }
             )
             assert f"Cover: image {cover['attachment_id']} at {offset}%" in read.text
+
+
+async def test_a_trashed_image_cover_is_not_named(api: Api, world: World) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    page_id = handbook["id"]
+    cover = (await set_image(world.editor, page_id))["cover"]
+    async with connect(await token(api, world.editor)) as client:
+        shown = await ok(client, "get_page", id=page_id)
+        assert shown.data["page"]["cover"]["attachment_id"] == cover["attachment_id"]
+        trashed = await world.editor.client.delete(f"/attachments/{cover['attachment_id']}")
+        assert trashed.status_code == 204, trashed.text
+        hidden = await ok(client, "get_page", id=page_id)
+    assert hidden.data["page"]["cover"] is None
+    assert cover["attachment_id"] not in hidden.text
+    assert "Cover:" not in hidden.text
+
+
+async def test_a_clear_racing_an_upload_leaves_no_readable_image_behind(
+    api: Api, world: World
+) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    page_id = handbook["id"]
+    await set_image(world.editor, page_id)
+    async with connect(await token(api, world.editor)) as client:
+        for _ in range(3):
+            uploaded, cleared = await asyncio.gather(
+                world.editor.client.post(
+                    f"/pages/{page_id}/cover", files={"file": ("cover.png", PNG, "image/png")}
+                ),
+                call(client, "set_page_cover", id=page_id),
+            )
+            assert uploaded.status_code == 200, uploaded.text
+            assert not cleared.is_error
+            current = (await world.editor.client.get(f"/pages/{page_id}")).json()["cover"]
+            readable = {
+                attachment["id"]
+                for attachment in (
+                    await world.editor.client.get(f"/projects/{world.general}/attachments")
+                ).json()
+            }
+            expected = {current["attachment_id"]} if current else set()
+            assert readable == expected
 
 
 async def test_invalid_cover_arguments_are_refused(api: Api, world: World) -> None:
