@@ -65,6 +65,7 @@ test('first run: setup creates the admin and lands in a personal workspace', asy
   await expect(page).toHaveURL(new RegExp(`/w/${personal.slug}$`))
   await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeVisible()
   // Nobody to invite in a personal workspace, and no roles on show.
+  await expect(page.getByRole('region', { name: 'First steps' })).toBeVisible()
   await expect(page.getByText('Invite your team')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'People' })).toHaveCount(0)
   await expect(
@@ -104,7 +105,9 @@ test('create a company workspace and a project in it', async () => {
   await workspaceDialog.getByRole('button', { name: 'Create workspace' }).click()
 
   await expect(page).toHaveURL(/\/w\/acme-corp$/)
-  await expect(page.getByText('Invite your team')).toBeVisible()
+  const steps = page.getByRole('region', { name: 'First steps' })
+  await steps.getByText('Do it when you like').click()
+  await expect(steps.getByRole('heading', { name: 'Invite your team' })).toBeVisible()
   await page.getByRole('button', { name: 'Only Acme Corp', exact: true }).click()
   await expect(page.getByRole('button', { name: /current: Acme Corp/ })).toBeVisible()
 
@@ -155,7 +158,8 @@ test('invite a second person, who joins from another browser', async ({ browser 
 
   await expect(bobPage).toHaveURL(/\/w\/acme-corp$/)
   await expect(bobPage.getByRole('heading', { name: 'Welcome, Bob' })).toBeVisible()
-  // Editors don't invite people: their checklist starts with sources.
+  // Editors don't invite people: their first steps stay about contributing.
+  await expect(bobPage.getByRole('region', { name: 'First steps' })).toBeVisible()
   await expect(bobPage.getByText('Invite your team')).toHaveCount(0)
 
   // An invitation for somebody else is explained, not accepted.

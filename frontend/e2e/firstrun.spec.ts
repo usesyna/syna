@@ -35,24 +35,31 @@ test('a fresh workspace says what Syna is and offers three ways to begin', async
   await expect(page.getByRole('heading', { name: 'Connect a first source' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Write a first page' })).toBeVisible()
 
-  // The checklist reflects what the instance really has: no model provider yet, nobody invited.
-  const checklist = page.getByRole('region', { name: 'Set up Syna' })
-  await expect(checklist.getByRole('heading', { name: 'Add a model provider' })).toBeVisible()
-  await expect(checklist.getByRole('heading', { name: 'Invite your team' })).toBeVisible()
-  // The source card already offers a source, and only the sample card has a filled button.
-  await expect(checklist.getByRole('heading', { name: 'Connect a source' })).toHaveCount(0)
-  await expect(checklist.getByRole('link', { name: 'Choose a provider' })).toHaveAttribute(
+  // The first steps reflect what the instance really has: no model provider yet, nobody invited.
+  const checklist = page.getByRole('region', { name: 'First steps' })
+  await expect(checklist.getByRole('heading', { name: 'Prepare Ask' })).toBeVisible()
+  await expect(checklist.getByRole('link', { name: 'Open models' })).toHaveAttribute(
     'href',
     '/settings/w/first-run/models',
   )
+  // The optional steps sit in a disclosure that opens on request.
+  await checklist.getByText('Do it when you like').click()
+  await expect(checklist.getByRole('heading', { name: 'Invite your team' })).toBeVisible()
+  // The source card already offers a source, and only the sample card has a filled button.
+  await expect(checklist.getByRole('heading', { name: 'Connect a source' })).toHaveCount(0)
 })
 
-test('the checklist stays away once it is hidden', async () => {
+test('the checklist stays away once it is hidden, and comes back with undo', async () => {
+  const checklist = page.getByRole('region', { name: 'First steps' })
   await page.getByRole('button', { name: 'Hide', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Set up Syna' })).toHaveCount(0)
+  await expect(checklist).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(checklist).toBeVisible()
+  await page.getByRole('button', { name: 'Hide', exact: true }).click()
+  await expect(checklist).toHaveCount(0)
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Explore a sample company' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Set up Syna' })).toHaveCount(0)
+  await expect(checklist).toHaveCount(0)
 })
 
 test('loading the sample company lands in a workspace with pages', async () => {

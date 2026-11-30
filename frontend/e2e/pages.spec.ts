@@ -178,7 +178,7 @@ test('create a page, write in it, and find the text after a reload', async () =>
   // Home lists recent work even while there is more to set up.
   await page.goto(`/w/${workspaceSlug}`)
   const recent = page.getByRole('region', { name: 'Recently updated' })
-  const checklist = page.getByRole('region', { name: 'Set up Syna' })
+  const checklist = page.getByRole('region', { name: 'First steps' })
   await expect(checklist).toBeVisible()
   await expect(recent.getByRole('link', { name: /Onboarding guide/ })).toBeVisible()
   await checklist.getByRole('button', { name: 'Hide' }).click()
