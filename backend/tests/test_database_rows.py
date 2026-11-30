@@ -724,6 +724,7 @@ async def rollup_setup(world: World) -> dict:
         await create_row(world.editor, tasks, title, values=values)
     return {
         "projects": projects,
+        "tasks": tasks,
         "partner": partner,
         "alpha": alpha,
         "props": {"Hours": hours, "Due": due, "Done": done, "Tags": tags, "Name": {"id": "title"}},
@@ -763,6 +764,28 @@ async def test_rollups(
 
     cell = (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
     assert cell == expected
+
+
+async def test_a_rollup_can_sum_a_formula(world: World, rollup_setup: dict) -> None:
+    double = await add_property(
+        world.editor,
+        rollup_setup["tasks"],
+        "Double",
+        "formula",
+        expression='prop("Hours") * 2',
+    )
+    prop = await add_property(
+        world.editor,
+        rollup_setup["projects"],
+        "Roll",
+        "rollup",
+        relation_property_id=rollup_setup["partner"]["id"],
+        target_property_id=double["id"],
+        function="sum",
+    )
+
+    cell = (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
+    assert cell == {"type": "number", "value": 10}
 
 
 async def test_rollup_functions_must_fit_the_target(world: World, rollup_setup: dict) -> None:
