@@ -261,6 +261,7 @@ function CreateProjectForm({
             variant="ghost"
             onClick={() => {
               setBlank(true)
+              setVisibility('workspace')
               setStep('configure')
             }}
           >
@@ -271,6 +272,8 @@ function CreateProjectForm({
             disabled={!selected}
             onClick={() => {
               setBlank(false)
+              // A project made from a template starts private: people are added once it is ready.
+              setVisibility('private')
               setStep('configure')
             }}
           >

@@ -122,6 +122,7 @@ describe('the new project dialog', () => {
     await user.click(gallery.getByRole('button', { name: /Customize/ }))
 
     const dialog = within(screen.getByRole('dialog', { name: 'Customize project' }))
+    expect(dialog.getByRole('radio', { name: /Only people you add/ })).toBeChecked()
     const plan = within(dialog.getByRole('region', { name: 'Will be created' }))
     expect(plan.getByText('Meeting notes')).toBeVisible()
     expect(dialog.getByRole('checkbox', { name: /Project one-pager/ })).toBeDisabled()
@@ -138,7 +139,7 @@ describe('the new project dialog', () => {
         params: { path: { workspace_id: 'w1' } },
         body: {
           name: 'Riva',
-          visibility: 'workspace',
+          visibility: 'private',
           default_level_rank: 10,
           fact_review_mode: 'auto',
           template: { id: 'client', language: 'en', skip: ['meeting-notes', 'database'] },
@@ -178,6 +179,8 @@ describe('the new project dialog', () => {
     await user.type(dialog.getByRole('textbox', { name: 'Project name' }), 'Riva')
     await user.click(dialog.getByRole('button', { name: 'Create project' }))
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
-    expect(post.mock.calls[0]?.[1]).toMatchObject({ body: { name: 'Riva', template: null } })
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      body: { name: 'Riva', visibility: 'workspace', template: null },
+    })
   })
 })
