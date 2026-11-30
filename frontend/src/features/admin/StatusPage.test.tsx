@@ -70,6 +70,17 @@ describe('StatusPage', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument()
   })
 
+  it('keeps the status hidden after a refusal followed by a transient failure', async () => {
+    await i18n.changeLanguage('en')
+    const view = show({ isError: true, error: new ApiError(403) })
+    query.current = { ...query.current, error: new ApiError(503) }
+    view.rerender(<StatusPage />)
+    expect(screen.queryByText('Acme')).toBeNull()
+    query.current = { ...query.current, isError: false, error: null }
+    view.rerender(<StatusPage />)
+    expect(screen.getByText('Acme')).toBeInTheDocument()
+  })
+
   it('shows the error alone when there is no status yet', async () => {
     await i18n.changeLanguage('en')
     show({ isError: true, error: new ApiError(503), data: undefined })

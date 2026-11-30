@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, RefreshCw, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, unwrap } from '@/api/client'
@@ -34,6 +35,11 @@ function isAuthorizationError(error: unknown): boolean {
 export function StatusPage() {
   const { t, i18n } = useTranslation('admin')
   const status = useInstanceStatus()
+  // The cache keeps the last good snapshot across failures: once access was refused, a later
+  // transient error must not bring it back before a refresh succeeds.
+  const [refused, setRefused] = useState(false)
+  if (isAuthorizationError(status.error) && !refused) setRefused(true)
+  else if (refused && !status.isError && !status.isPending) setRefused(false)
   return (
     <AdminPage
       title={t('status.title')}
@@ -47,7 +53,7 @@ export function StatusPage() {
     >
       {status.isPending ? (
         <ListLoading rows={6} />
-      ) : status.isError && (!status.data || isAuthorizationError(status.error)) ? (
+      ) : status.isError && (!status.data || refused) ? (
         <LoadError error={status.error} onRetry={status.refetch} className="p-0 sm:p-0" />
       ) : (
         <>
