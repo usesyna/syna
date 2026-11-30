@@ -46,7 +46,7 @@ interface MessageListProps {
   /** Messages after this sequence are marked as new; null: none. */
   unreadAfter: number | null | Record<string, number | null>
   joins: Join[]
-  loadOlder: () => Promise<void>
+  loadOlder: (beforePrepend: () => void) => Promise<void>
   loadNewer: () => Promise<void>
   loadLatest: () => Promise<void>
   /** A message to bring into view and highlight, from a link. */
@@ -98,6 +98,7 @@ export function MessageList({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [highlight, setHighlight] = useState<string | null>(null)
   const anchor = useRef<{ key: string; delta: number } | null>(null)
+  const loadingOlder = useRef(false)
   const ready = useRef(false)
   // Opened at the first unread message: the way to the latest stays offered until it is reached.
   const keepLatest = useRef(false)
@@ -180,18 +181,19 @@ export function MessageList({
 
   /** The first row in view and how far it sits from the top, to keep it in place. */
   const rowsRef = useRef(rows)
-  useEffect(() => {
+  useLayoutEffect(() => {
     rowsRef.current = rows
-  })
+  }, [rows])
   const captureAnchor = useCallback(() => {
     const element = scrollRef.current
     const content = contentRef.current
     if (!element || !content) return null
     // Read from the page itself: what the person sees is what stays put.
-    const top = element.getBoundingClientRect().top
+    const { top, bottom } = element.getBoundingClientRect()
     for (const child of Array.from(content.children) as HTMLElement[]) {
       const box = child.getBoundingClientRect()
       if (box.bottom <= top + 1) continue
+      if (box.top >= bottom) break
       const row = rowsRef.current[Number(child.dataset.index)]
       // The rows at the very top give way to the older messages: hold on to a message.
       if (!row || row.kind === 'older' || row.kind === 'start') continue
@@ -302,7 +304,7 @@ export function MessageList({
     if (!saved) return
     anchor.current = null
     restoreAnchor(saved)
-  }, [firstKey, restoreAnchor])
+  }, [firstKey, timeline.hasOlder, restoreAnchor])
 
   // Newer messages at the end: follow them while at the end.
   const lastKey = rows.at(-1)?.key
@@ -347,18 +349,16 @@ export function MessageList({
     if (up && !atBottom.current) onLeaveEnd()
     if (distance < EDGE_PX) keepLatest.current = false
     setShowLatest(distance > element.clientHeight || timeline.hasNewer || keepLatest.current)
-    if (element.scrollTop < LOAD_AHEAD_PX && timeline.hasOlder && !anchor.current) {
-      anchor.current = captureAnchor()
-      void loadOlder()
+    if (element.scrollTop < LOAD_AHEAD_PX && timeline.hasOlder && !loadingOlder.current) {
+      loadingOlder.current = true
+      // Use the rows the reader is looking at when the response arrives.
+      void loadOlder(() => {
+        anchor.current = captureAnchor()
+      })
         .catch(() => {})
-        // The rows render after the page arrives: let them take the anchor first.
-        .finally(() =>
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => {
-              anchor.current = null
-            }),
-          ),
-        )
+        .finally(() => {
+          loadingOlder.current = false
+        })
     }
     if (distance < LOAD_AHEAD_PX && timeline.hasNewer) void loadNewer()
     readIfAtEnd()

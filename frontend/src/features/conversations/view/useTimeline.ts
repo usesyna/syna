@@ -82,20 +82,30 @@ export function useTimeline(conversationId: string, sourceKey: string) {
   const [loadingNewer, setLoadingNewer] = useState(false)
   const busy = useRef({ older: false, newer: false })
 
-  const loadOlder = useCallback(async () => {
-    const current = queryClient.getQueryData<Timeline>(key)
-    const first = current?.items.find((item) => !item.outgoing)
-    if (!current?.hasOlder || !first || busy.current.older) return
-    busy.current.older = true
-    setLoadingOlder(true)
-    try {
-      const page = await fetchGlobalMessages(conversationId, { before: first.id })
-      queryClient.setQueryData<Timeline>(key, (latest) => latest && prependOlder(latest, page))
-    } finally {
-      busy.current.older = false
-      setLoadingOlder(false)
-    }
-  }, [queryClient, conversationId, key])
+  const loadOlder = useCallback(
+    async (beforePrepend: () => void) => {
+      const current = queryClient.getQueryData<Timeline>(key)
+      const first = current?.items.find((item) => !item.outgoing)
+      if (!current?.hasOlder || !first || busy.current.older) return
+      busy.current.older = true
+      setLoadingOlder(true)
+      try {
+        const page = await fetchGlobalMessages(conversationId, { before: first.id })
+        queryClient.setQueryData<Timeline>(key, (latest) => {
+          if (!latest) return latest
+          const next = prependOlder(latest, page)
+          if (latest.items[0]?.id !== next.items[0]?.id || latest.hasOlder !== next.hasOlder) {
+            beforePrepend()
+          }
+          return next
+        })
+      } finally {
+        busy.current.older = false
+        setLoadingOlder(false)
+      }
+    },
+    [queryClient, conversationId, key],
+  )
 
   const loadNewer = useCallback(async () => {
     const current = queryClient.getQueryData<Timeline>(key)
