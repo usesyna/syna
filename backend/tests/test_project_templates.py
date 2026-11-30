@@ -53,12 +53,25 @@ async def test_catalog_lists_the_parts_of_each_template_in_the_chosen_language(
             "layout": "list",
             "group": None,
             "date": None,
-            "filter": "Riesaminare il",
+            "filter": {
+                "field": "Riesaminare il",
+                "operator": "on_or_before",
+                "options": [],
+                "value": "today",
+            },
         },
     ]
     assert database["automations"] == ["Il giorno del riesame, avvisa chi ha deciso."]
     board = catalog["release"]["database"]["views"][1]
     assert (board["layout"], board["group"]) == ("board", "Stato")
+    # Options the filter matches are named, so the preview shows the whole condition.
+    at_risk = catalog["planning"]["database"]["views"][1]
+    assert at_risk["filter"] == {
+        "field": "Stato",
+        "operator": "is_any_of",
+        "options": ["A rischio", "Fuori strada"],
+        "value": None,
+    }
 
 
 async def test_project_starts_with_the_chosen_parts_and_paused_automations(

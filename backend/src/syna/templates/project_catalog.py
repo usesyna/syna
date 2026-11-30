@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, Field
 
 from syna.databases.models import DatabaseViewLayout
-from syna.databases.preset_catalog import PRESETS, DatabasePreset, Preset
+from syna.databases.preset_catalog import PRESETS, DatabasePreset, Filter, Preset
 from syna.databases.properties import PropertyType
 from syna.pages.template_catalog import BUILT_INS, Language
 from syna.workspaces.schemas import ProjectTemplateId
@@ -67,12 +67,22 @@ class ProjectTemplateFieldOut(BaseModel):
     options: list[str]
 
 
+class ProjectTemplateFilterOut(BaseModel):
+    field: str = Field(description="Name of the field the view filters on.")
+    operator: str = Field(description="A filter operator, such as `is_any_of`.")
+    options: list[str] = Field(description="Names of the options the filter matches.")
+    value: str | None = Field(
+        description="A keyword the filter matches instead of options: `me` for the person "
+        "viewing, or a relative date such as `today`."
+    )
+
+
 class ProjectTemplateViewOut(BaseModel):
     name: str
     layout: DatabaseViewLayout
     group: str | None = Field(description="Name of the field the view groups by.")
     date: str | None = Field(description="Name of the date field the view places rows by.")
-    filter: str | None = Field(description="Name of the field the view filters on.")
+    filter: ProjectTemplateFilterOut | None = Field(description="The condition rows must meet.")
 
 
 class ProjectTemplateDatabaseOut(BaseModel):
@@ -99,6 +109,18 @@ def _sections(body: str) -> list[str]:
     return [line[3:] for line in body.splitlines() if line.startswith("## ")]
 
 
+def _filter(spec: Filter, preset: Preset, lang: int) -> ProjectTemplateFilterOut:
+    key, operator, value = spec
+    column = next(column for column in preset.columns if column.key == key)
+    indexes = value if isinstance(value, list) else [value] if isinstance(value, int) else []
+    return ProjectTemplateFilterOut(
+        field=column.name[lang],
+        operator=operator,
+        options=[column.options[index][lang] for index in indexes],
+        value=value if isinstance(value, str) else None,
+    )
+
+
 def _database(preset: Preset, lang: int) -> ProjectTemplateDatabaseOut:
     names = {column.key: column.name[lang] for column in preset.columns}
     return ProjectTemplateDatabaseOut(
@@ -120,7 +142,7 @@ def _database(preset: Preset, lang: int) -> ProjectTemplateDatabaseOut:
                 layout=view.layout,
                 group=names[view.group] if view.group else None,
                 date=names[view.date] if view.date else None,
-                filter=names[view.filter[0]] if view.filter else None,
+                filter=_filter(view.filter, preset, lang) if view.filter else None,
             )
             for view in preset.views
         ],
