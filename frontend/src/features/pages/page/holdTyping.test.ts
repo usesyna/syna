@@ -85,12 +85,34 @@ describe('useTitleFocus', () => {
     expect(press('x').defaultPrevented).toBe(false)
   })
 
-  it.each(['pointerdown', 'blur', 'timeout'])('cancels on %s', (reason) => {
+  it('keeps holding the keys through a slow sync', () => {
     vi.useFakeTimers()
     const { result, title } = setup()
     result.current.requestFocus(title)
-    if (reason === 'timeout') vi.advanceTimersByTime(10_000)
-    else window.dispatchEvent(new Event(reason))
+    press('a')
+    vi.advanceTimersByTime(60_000)
+    expect(press('b').defaultPrevented).toBe(true)
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).toHaveBeenCalledExactlyOnceWith('ab')
+  })
+
+  it('gives the keys back to the title on Escape', () => {
+    const { result, title } = setup()
+    result.current.requestFocus(title)
+    press('a')
+    press('Escape')
+    expect(document.activeElement).toBe(title)
+    expect(press('b').defaultPrevented).toBe(false)
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).not.toHaveBeenCalled()
+  })
+
+  it.each(['pointerdown', 'blur'])('cancels on %s', (reason) => {
+    const { result, title } = setup()
+    result.current.requestFocus(title)
+    window.dispatchEvent(new Event(reason))
     expect(press('x').defaultPrevented).toBe(false)
     const focusStart = vi.fn()
     result.current.onEditorReady(focusStart)
