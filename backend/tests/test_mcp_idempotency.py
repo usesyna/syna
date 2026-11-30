@@ -163,6 +163,35 @@ async def test_an_expired_key_is_not_replayed_while_its_deletion_is_rolled_back(
     assert kept["page"]["id"] == again.data["page"]["id"]
 
 
+async def test_a_key_that_expires_while_a_retry_waits_is_not_replayed(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, token = await api.token(world.editor)
+    arguments = {"project_id": world.general, "title": "Waited", "idempotency_key": "k"}
+    lock = func.hashtextextended(f"mcp.idempotency:{token['id']}:k", 0)
+    async with connect(token["token"]) as client:
+        await ok(client, "create_page", **arguments)
+        async with engine.connect() as holder, asyncio.timeout(20):
+            await holder.execute(select(func.pg_advisory_xact_lock(lock)))
+            retried = asyncio.create_task(call(client, "create_page", **arguments))
+            await wait_for_waiters(1)
+            # Still within the window when the retry began, past it once it gets the lock.
+            await holder.execute(
+                update(McpIdempotencyKey).values(
+                    created_at=func.clock_timestamp()
+                    - func.make_interval(0, 0, 0, 1)
+                    + func.make_interval(0, 0, 0, 0, 0, 0, 1)
+                )
+            )
+            await asyncio.sleep(2)
+            await holder.commit()
+            again = await retried
+
+    assert not again.is_error, again.text
+    assert "replayed" not in again.data
+    assert await _pages(db, "Waited") == 2
+
+
 async def test_expired_keys_are_pruned_whether_their_token_is_used_again_or_not(
     api: Api, world: World, db: AsyncSession
 ) -> None:

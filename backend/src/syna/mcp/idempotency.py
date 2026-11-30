@@ -76,7 +76,8 @@ async def claim(call: Call) -> Outcome | None:
             select(_KEYS.c.tool, _KEYS.c.result).where(
                 _KEYS.c.token_id == token_id,
                 _KEYS.c.key == key,
-                _KEYS.c.created_at >= func.now() - WINDOW,
+                # When the lock is held, not when the call began: it may have waited long.
+                _KEYS.c.created_at >= func.statement_timestamp() - WINDOW,
             )
         )
     ).one_or_none()
