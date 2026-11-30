@@ -28,10 +28,20 @@ describe('ask scope', () => {
     expect(read('project=release')).toEqual({ kind: 'project', workspace: north, project: release })
     expect(read('project=migration')).toBeNull()
     expect(read('project_id=p2')).toEqual({ kind: 'project', workspace: south, project: migration })
+    expect(read('workspace_id=w2')).toEqual({ kind: 'workspace', workspace: south })
+    expect(read('workspace_id=w2&project_id=p2')).toEqual({
+      kind: 'project',
+      workspace: south,
+      project: migration,
+    })
   })
 
   it('never names a workspace or project the person does not read', () => {
     expect(read('workspace=elsewhere')).toBeNull()
+    expect(read('workspace_id=w9')).toBeNull()
+    // The parts of a scope must belong together.
+    expect(read('workspace=north&project_id=p2')).toBeNull()
+    expect(read('workspace_id=w1&project_id=p2')).toBeNull()
     expect(read('project_id=p9')).toBeNull()
     expect(scopeOfConversation({ workspace_id: 'w9', project_id: null }, places)).toBeNull()
   })

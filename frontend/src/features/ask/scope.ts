@@ -74,13 +74,14 @@ export function scopeOf(
 }
 
 /** The params that name a scope; `scope=all` keeps its meaning in links made before. */
-export const SCOPE_PARAMS = ['scope', 'workspace', 'project', 'project_id'] as const
+export const SCOPE_PARAMS = ['scope', 'workspace', 'workspace_id', 'project', 'project_id'] as const
 
 /**
- * The scope in the address. A project is named by its slug, in the named workspace or the
- * one in the path; saved conversations can carry its ID. Without any of them, the default:
- * every workspace, unless the sidebar shows one workspace only. Null while what the
- * address names cannot be found among what the person reads (yet).
+ * The scope in the address. A workspace is named by its slug, or by its ID for a saved
+ * conversation; a project by its slug, in the named workspace or the one in the path, or
+ * by its ID. Without any of them, the default: every workspace, unless the sidebar shows
+ * one workspace only. Null while what the address names cannot be found among what the
+ * person reads (yet), or when its parts do not belong together.
  */
 export function scopeFromParams(
   params: URLSearchParams,
@@ -89,10 +90,16 @@ export function scopeFromParams(
   allByDefault: boolean,
 ): Scope | null {
   if (params.get('scope') === 'all') return { kind: 'all' }
-  const id = params.get('project_id')
-  if (id) return scopeOf(places, null, id)
   const named = params.get('workspace')
-  const workspace = named ? places.workspaces.find((item) => item.slug === named) : current
+  const byId = params.get('workspace_id')
+  const workspace = named
+    ? places.workspaces.find((item) => item.slug === named)
+    : byId
+      ? places.workspaces.find((item) => item.id === byId)
+      : current
+  if ((named || byId) && (!workspace || (byId && workspace.id !== byId))) return null
+  const id = params.get('project_id')
+  if (id) return scopeOf(places, named || byId ? workspace!.id : null, id)
   const slug = params.get('project')
   if (slug) {
     const project = places.projects.find(
@@ -100,7 +107,7 @@ export function scopeFromParams(
     )
     return workspace && project ? { kind: 'project', workspace, project } : null
   }
-  if (named) return workspace ? { kind: 'workspace', workspace } : null
+  if (named || byId) return { kind: 'workspace', workspace: workspace! }
   return allByDefault ? { kind: 'all' } : { kind: 'workspace', workspace: current }
 }
 
