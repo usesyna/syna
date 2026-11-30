@@ -26186,13 +26186,20 @@
             "title": "Automations",
             "type": "array"
           },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectTemplateFieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
           },
           "views": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ProjectTemplateViewOut"
             },
             "title": "Views",
             "type": "array"
@@ -26200,10 +26207,36 @@
         },
         "required": [
           "title",
+          "fields",
           "views",
           "automations"
         ],
         "title": "ProjectTemplateDatabaseOut",
+        "type": "object"
+      },
+      "ProjectTemplateFieldOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "type": {
+            "$ref": "#/components/schemas/PropertyType"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "options"
+        ],
+        "title": "ProjectTemplateFieldOut",
         "type": "object"
       },
       "ProjectTemplateOut": {
@@ -26259,6 +26292,14 @@
             "title": "Id",
             "type": "string"
           },
+          "sections": {
+            "description": "Headings the page starts with.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -26266,9 +26307,66 @@
         },
         "required": [
           "id",
-          "title"
+          "title",
+          "sections"
         ],
         "title": "ProjectTemplatePageOut",
+        "type": "object"
+      },
+      "ProjectTemplateViewOut": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the date field the view places rows by.",
+            "title": "Date"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the field the view filters on.",
+            "title": "Filter"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the field the view groups by.",
+            "title": "Group"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/DatabaseViewLayout"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "layout",
+          "group",
+          "date",
+          "filter"
+        ],
+        "title": "ProjectTemplateViewOut",
         "type": "object"
       },
       "ProjectUpdate": {
