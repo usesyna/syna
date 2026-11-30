@@ -511,6 +511,34 @@ async def test_site_does_not_expose_edits_to_unpublished_fields(world: World, ap
     assert (await anon.get(PUBLIC)).content != before.content
 
 
+async def test_a_site_keeps_the_icon_and_colour_of_a_callout_and_drops_unknown_ones(
+    world: World, api: Api
+):
+    await allow(world)
+    home = await page(world.editor, world.general, "Home", level_rank=0)
+
+    def callout(tone: str, **extra: str) -> dict:
+        return {
+            "type": "blockContainer",
+            "attrs": {"id": str(uuid.uuid4())},
+            "content": [{"type": "callout", "attrs": {"tone": tone, **extra}, "content": [t("x")]}],
+        }
+
+    await store(
+        home["id"],
+        callout("warning", icon="star", color="blue", onclick="steal()"),
+        callout("decision", icon="lightbulb", color="pink"),
+    )
+    await publish(world)
+    index = await api.client().get(PUBLIC, params={"item": home["id"]})
+    assert index.status_code == 200, index.text
+    shown = [n["attrs"] for n in _nodes(index.json()["item"]["content"]) if n["type"] == "callout"]
+    assert shown == [
+        {"tone": "warning", "icon": "star", "color": "blue"},
+        {"tone": "decision"},
+    ]
+
+
 async def test_search_stops_rendering_database_rows_after_a_complete_excerpt(
     world: World,
     api: Api,

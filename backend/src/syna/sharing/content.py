@@ -446,6 +446,7 @@ def _site_reference(node: Json, attrs: Json, context: _Context) -> Json | None:
 def _node(node: Json, context: _Context) -> Json | None:
     node_type = node.get("type")
     attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
+    original = attrs
     if context.site is not None and (reference := _site_reference(node, attrs, context)):
         return reference
     if node_type == document.MEMORY_CITATION:
@@ -480,7 +481,7 @@ def _node(node: Json, context: _Context) -> Json | None:
         result["text"] = node.get("text") if isinstance(node.get("text"), str) else ""
     if node_type == CALLOUT:
         # Its tone, icon and colour, and nothing else.
-        result["attrs"] = callout_attrs(attrs)
+        result["attrs"] = callout_attrs(original)
     elif attrs:
         result["attrs"] = _attrs(attrs, context)
     marks = [kept for mark in node.get("marks") or [] if (kept := _mark(mark, context))]
