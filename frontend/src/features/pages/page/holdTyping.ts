@@ -106,6 +106,7 @@ export function useTitleFocus(active = true) {
     // Focus went elsewhere: the keys go with it, the text already typed stays for the body.
     const leave = (event: Event) => {
       if (event.type === 'focusin' && event.target === input) return
+      if (event.type === 'blur' && event.target !== event.currentTarget) return
       handoff.typed = input.value
       handoff.input = null
       detach()
@@ -118,6 +119,7 @@ export function useTitleFocus(active = true) {
       input.removeEventListener('compositionend', onCompositionEnd)
       document.removeEventListener('focusin', leave, true)
       window.removeEventListener('pointerdown', leave, true)
+      window.removeEventListener('blur', leave)
     }
     const handoff: Handoff = {
       title,
@@ -140,6 +142,7 @@ export function useTitleFocus(active = true) {
     input.addEventListener('compositionend', onCompositionEnd)
     document.addEventListener('focusin', leave, true)
     window.addEventListener('pointerdown', leave, true)
+    window.addEventListener('blur', leave)
   }
 
   const onEditorReady = useCallback(

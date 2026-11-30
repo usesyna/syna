@@ -128,6 +128,28 @@ describe('useTitleFocus', () => {
     expect(focusStart).toHaveBeenCalledExactlyOnceWith('a', false)
   })
 
+  it('keeps typed text without taking focus back when the window loses focus', async () => {
+    const { result, title, user } = setup()
+    result.current.requestFocus(title)
+    title.dispatchEvent(new Event('blur', { bubbles: true }))
+    await user.keyboard('a')
+    window.dispatchEvent(new Event('blur'))
+    expect(document.querySelector('input')).toBeNull()
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).toHaveBeenCalledExactlyOnceWith('a', false)
+  })
+
+  it('ends an empty handoff when the window loses focus', () => {
+    const { result, title } = setup()
+    result.current.requestFocus(title)
+    window.dispatchEvent(new Event('blur'))
+    expect(document.querySelector('input')).toBeNull()
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).not.toHaveBeenCalled()
+  })
+
   it('returns focus to the title when the body turns out to be read-only', async () => {
     const { result, title, user } = setup()
     result.current.requestFocus(title)
