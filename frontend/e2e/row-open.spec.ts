@@ -50,10 +50,7 @@ async function createProject(request: APIRequestContext, name: string) {
   return { project, base: `/w/${workspace.slug}/p/${project.slug}/pages` }
 }
 
-// Times out on CI runners: see issue #95.
-test.fixme('view modes, width, keyboard navigation and returning from a row page', async ({
-  page,
-}) => {
+test('view modes, width, keyboard navigation and returning from a row page', async ({ page }) => {
   const request = page.request
   const { project, base } = await createProject(request, 'Row opening')
   const database = await create<{ id: string }>(request, `projects/${project.id}/databases`, {
@@ -69,7 +66,7 @@ test.fixme('view modes, width, keyboard navigation and returning from a row page
     title: 'Second task',
   })
   const databaseUrl = `${base}/${database.id}`
-  await page.goto(databaseUrl)
+  await page.goto(databaseUrl, { waitUntil: 'domcontentloaded' })
   await setMode(page, 'Side panel')
 
   const scroller = page.locator('[data-database-scroller]')
@@ -79,22 +76,22 @@ test.fixme('view modes, width, keyboard navigation and returning from a row page
   const side = page.getByRole('complementary', { name: 'Open row' })
   await expect(side.getByRole('textbox', { name: 'Title' })).toHaveValue('First task')
   await expect(tableRow(page, first.id)).toHaveAttribute('data-row-open', 'true')
-  expect((await scroller.boundingBox())!.width).toBeLessThan(originalWidth)
+  await expect.poll(async () => (await scroller.boundingBox())!.width).toBeLessThan(originalWidth)
   const handle = side.getByRole('separator', { name: 'Row panel width' })
   const start = (await handle.boundingBox())!
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
   await page.mouse.down()
   await page.mouse.move(start.x - 72, start.y + start.height / 2)
   await page.mouse.up()
+  await expect.poll(async () => (await side.boundingBox())!.width).toBeGreaterThan(520)
   const resized = (await side.boundingBox())!.width
-  expect(resized).toBeGreaterThan(520)
   await page.keyboard.press('ArrowDown')
   await expect(side.getByRole('textbox', { name: 'Title' })).toHaveValue('Second task')
   await page.keyboard.press('Escape')
   await expect(side).toHaveCount(0)
-  await page.reload()
+  await page.reload({ waitUntil: 'domcontentloaded' })
   await openRow(page, first.id)
-  expect((await side.boundingBox())!.width).toBeCloseTo(resized, 0)
+  await expect.poll(async () => (await side.boundingBox())?.width ?? 0).toBeCloseTo(resized, 0)
 
   await setMode(page, 'Center')
   const center = page.getByRole('dialog', { name: 'Open row' })
@@ -115,7 +112,10 @@ test.fixme('view modes, width, keyboard navigation and returning from a row page
   await page.keyboard.press('Escape')
   await expect(center).toHaveCount(0)
 
-  await page.goto(`${databaseUrl}?v=${secondView.id}`)
+  const secondTab = page.getByRole('tab', { name: 'Second view', exact: true })
+  await secondTab.click()
+  await expect(secondTab).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(`${databaseUrl}?v=${secondView.id}`)
   await setMode(page, 'Side panel')
   await openRow(page, first.id)
   await expect(side).toBeVisible()
@@ -126,8 +126,11 @@ test.fixme('view modes, width, keyboard navigation and returning from a row page
   await openRow(page, second.id)
   await expect(page).toHaveURL(`${base}/${second.id}`)
 
+  await page.getByRole('link', { name: 'Back to table' }).click()
+  const firstTab = page.getByRole('tab', { name: 'Table', exact: true })
+  await firstTab.click()
+  await expect(firstTab).toHaveAttribute('aria-selected', 'true')
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(databaseUrl)
   await openRow(page, first.id)
   await expect(page).toHaveURL(`${base}/${first.id}`)
   await expect(center).toHaveCount(0)
