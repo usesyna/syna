@@ -9,7 +9,8 @@ token and the key (an advisory lock): a second call with the key waits until the
 ends. It then reads the result the first one kept, if it was kept within the window; a key
 past it counts as never used, whether or not it was deleted yet. The result is kept in the
 transaction of the write, so a first call rolled back (a refusal, an error) keeps none and
-the second runs the tool.
+the second runs the tool. Expired keys are deleted in the background, whatever the token
+does next (``syna.mcp.tasks``).
 
 A replay shows ids only, and only while the caller still reads everything they name: with
 the call's final check, every id of the result is read again with the caller's access as it
@@ -30,6 +31,7 @@ from pydantic_core import to_json
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.ask.provenance import SourceKind, readable_rows
@@ -126,6 +128,12 @@ async def record(call: Call, key: str, outcome: Outcome) -> None:
                     },
                 )
             )
+
+
+async def prune(session: AsyncSession) -> int:
+    """Delete the keys past the window, of every token; returns how many."""
+    deleted = await session.execute(_KEYS.delete().where(_KEYS.c.created_at < func.now() - WINDOW))
+    return deleted.rowcount
 
 
 def _ids(replay: ReplayIds | list[Any] | str, value: Any) -> Any:

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import engine
 from syna.mcp import idempotency, tools
+from syna.mcp import tasks as mcp_tasks
 from syna.mcp.models import McpIdempotencyKey
 from syna.pages.models import Page
 
@@ -155,6 +156,24 @@ async def test_an_expired_key_is_not_replayed_while_its_deletion_is_rolled_back(
     assert await _pages(db, "Expired") == 2
     kept = await db.scalar(select(McpIdempotencyKey.result))
     assert kept["page"]["id"] == again.data["page"]["id"]
+
+
+async def test_expired_keys_are_pruned_whether_their_token_is_used_again_or_not(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, idle = await api.token(world.editor)
+    _, active = await api.token(world.editor)
+    for token in (idle, active):
+        async with connect(token["token"]) as client:
+            await ok(
+                client, "create_page", project_id=world.general, title="x", idempotency_key="k"
+            )
+    await _age(db, idle["id"])
+
+    await mcp_tasks.prune_idempotency_keys.func()
+
+    kept = await db.scalars(select(McpIdempotencyKey.token_id))
+    assert list(kept) == [uuid.UUID(active["id"])]
 
 
 async def test_two_calls_at_the_same_time_with_one_key_create_once(
