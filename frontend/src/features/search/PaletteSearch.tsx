@@ -11,6 +11,7 @@ import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { paths } from '@/lib/paths'
 import { suggestionPlace, useDebouncedValue, useSuggestions } from './api'
 import { useTargetLinks } from './links'
+import { searchParamsFor } from './params'
 import { recentSearches, rememberSearch } from './recent'
 
 // Fast enough to follow typing, slow enough to skip most keystrokes.
@@ -31,6 +32,11 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
   const items = settled ? suggestions.data : undefined
   const loading = Boolean(typed) && (settled !== typed || suggestions.isFetching)
 
+  // Typed operators (kind:fact) become filters, as they do on the search screen.
+  const searchHref = (text: string) => {
+    const params = searchParamsFor(text).toString()
+    return params ? `${paths.search(workspace.slug)}?${params}` : paths.search(workspace.slug)
+  }
   const results = (() => {
     const go = (href: string) => () => void navigate(href)
     if (!typed) {
@@ -39,8 +45,8 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
         label: value,
         group: t('palette.recentSearches'),
         icon: <History aria-hidden />,
-        href: paths.search(workspace.slug, value),
-        onSelect: go(paths.search(workspace.slug, value)),
+        href: searchHref(value),
+        onSelect: go(searchHref(value)),
       }))
       commands.push({
         id: 'search-open',
@@ -90,7 +96,7 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
         onSelect: go(href),
       })
     }
-    const everywhere = paths.search(workspace.slug, typed)
+    const everywhere = searchHref(typed)
     const footer: PaletteCommand = {
       id: 'search-everywhere',
       label: t('palette.everywhere', { query: typed }),

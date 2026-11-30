@@ -165,3 +165,9 @@ export function withOperators(state: SearchState): string {
   ]
   return [state.q.trim(), ...operators].filter(Boolean).join(' ')
 }
+
+/** The search screen params for typed text, its operators as filters. */
+export function searchParamsFor(text: string): URLSearchParams {
+  const { q, filters } = parseOperators(text)
+  return writeSearch(new URLSearchParams(), { q, all: false, verified: false, ...filters })
+}

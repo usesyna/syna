@@ -3,6 +3,7 @@ import {
   activeFilters,
   parseOperators,
   readSearch,
+  searchParamsFor,
   toQuery,
   withOperators,
   withoutFilters,
@@ -127,5 +128,10 @@ describe('operators written back', () => {
       date: 'month',
       verified: true,
     })
+  })
+
+  it('turns typed text into the params of the search screen', () => {
+    expect(searchParamsFor('okta kind:fact').toString()).toBe('q=okta&kind=fact')
+    expect(searchParamsFor('').toString()).toBe('')
   })
 })
