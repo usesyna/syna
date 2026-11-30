@@ -39,15 +39,31 @@
     "untitled": "Senza titolo"
   },
   "checklist": {
-    "title": "Configura Syna",
+    "title": "Primi passi",
     "progress": "{{done}} di {{total}} completati",
     "done": "Fatto",
     "hide": "Nascondi",
     "steps": {
+      "project": {
+        "title": "Crea un progetto",
+        "body": "Raccogli pagine e fonti del team in un progetto.",
+        "action": "Nuovo progetto"
+      },
+      "content": {
+        "title": "Aggiungi il primo contenuto",
+        "body": "Scrivi una pagina o importa materiale che hai già.",
+        "action": "Scrivi una pagina",
+        "alt": "Importa"
+      },
       "model": {
-        "title": "Aggiungi un provider di modelli",
-        "body": "Chiedi e i blocchi vivi ne hanno bisogno per scrivere le risposte. La ricerca funziona anche senza.",
-        "action": "Scegli un provider"
+        "title": "Prepara Chiedi",
+        "body": "Verifica un modello per le risposte.",
+        "action": "Apri Modelli"
+      },
+      "answer": {
+        "title": "Ottieni la tua prima risposta",
+        "body": "Fai una domanda e apri il riferimento con cui verificare la risposta.",
+        "action": "Apri Chiedi"
       },
       "source": {
         "title": "Collega una fonte",
@@ -69,6 +85,14 @@
         "body": "Lascia che il tuo assistente di programmazione cerchi ciò che sai, con solo l'accesso che scegli tu.",
         "action": "Collega un agente"
       }
+    },
+    "lead": "Dai primi contenuti a una risposta che puoi verificare.",
+    "optional": "Da fare quando vuoi",
+    "optionalHint": "Questi passaggi restano disponibili anche dopo la tua prima risposta.",
+    "foot": "I passaggi si aggiornano mentre lavori.",
+    "waits": {
+      "model": "Serve il modello per le risposte",
+      "content": "Serve contenuto leggibile"
     }
   },
   "sample": {

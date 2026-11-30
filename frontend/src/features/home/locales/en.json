@@ -39,15 +39,31 @@
     "untitled": "Untitled"
   },
   "checklist": {
-    "title": "Set up Syna",
+    "title": "First steps",
     "progress": "{{done}} of {{total}} done",
     "done": "Done",
     "hide": "Hide",
     "steps": {
+      "project": {
+        "title": "Create a project",
+        "body": "Gather the pages and sources of your team in a project.",
+        "action": "New project"
+      },
+      "content": {
+        "title": "Add the first content",
+        "body": "Write a page or import material you already have.",
+        "action": "Write a page",
+        "alt": "Import"
+      },
       "model": {
-        "title": "Add a model provider",
-        "body": "Ask and living blocks need one to write answers. Search works without it.",
-        "action": "Choose a provider"
+        "title": "Prepare Ask",
+        "body": "Check that a model is available for answers.",
+        "action": "Open models"
+      },
+      "answer": {
+        "title": "Get your first answer",
+        "body": "Ask a question and open the source to check the answer.",
+        "action": "Open Ask"
       },
       "source": {
         "title": "Connect a source",
@@ -69,6 +85,14 @@
         "body": "Let your coding assistant search what you know, with only the access you choose.",
         "action": "Connect an agent"
       }
+    },
+    "lead": "From first content to an answer you can check.",
+    "optional": "Do it when you like",
+    "optionalHint": "These steps stay available after your first answer.",
+    "foot": "Steps update as you work.",
+    "waits": {
+      "model": "Needs a model for answers",
+      "content": "Needs readable content"
     }
   },
   "sample": {
