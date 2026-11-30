@@ -74,7 +74,12 @@ export default function RowPeek({
   const frame = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     // Another row in the side panel: the control that had focus went with the previous one.
-    if (mode === 'side') frame.current?.focus({ preventScroll: true })
+    const element = frame.current
+    const active = document.activeElement
+    if (mode !== 'side' || !element) return
+    if (active === document.body || active === element.closest('aside')) {
+      element.focus({ preventScroll: true })
+    }
   }, [mode])
   const levelRef = useRef(0)
   const level = page.data?.level_rank ?? 0
