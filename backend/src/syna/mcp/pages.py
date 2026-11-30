@@ -29,7 +29,7 @@ from syna.mcp.tools import (
     _audit_write,
     _lines,
     _page_line,
-    _page_summary,
+    _readable_summary,
     _render,
     tool,
 )
@@ -100,7 +100,7 @@ async def set_page_icon(call: Call, args: SetPageIcon) -> Outcome:
     page = await _fresh(call, args.id)
     names = await _names(call, page)
     return Outcome(
-        {"page": _page_summary(page, names)},
+        {"page": await _readable_summary(call, page, names)},
         f"{'Set the icon of' if args.icon else 'Removed the icon of'} the page: "
         f"{_page_line(page, names)}",
     )
@@ -146,7 +146,9 @@ async def set_page_cover(call: Call, args: SetPageCover) -> Outcome:
         action = f"Moved the image cover to {args.offset}%"
     else:
         action = "Removed the cover"
-    return Outcome({"page": _page_summary(page, names)}, f"{action}: {_page_line(page, names)}")
+    return Outcome(
+        {"page": await _readable_summary(call, page, names)}, f"{action}: {_page_line(page, names)}"
+    )
 
 
 # --- Moving --------------------------------------------------------------------
@@ -223,7 +225,7 @@ async def move_page(call: Call, args: MovePage) -> Outcome:
         )
     return Outcome(
         {
-            "page": _page_summary(page, names),
+            "page": await _readable_summary(call, page, names),
             "files_staying": [file.model_dump(mode="json") for file in staying],
         },
         text,
@@ -290,7 +292,7 @@ async def duplicate_page(call: Call, args: DuplicatePage) -> Outcome:
     lines = [f"- {item['kind']} {item['uri'] or item['id']}: {item['reason']}" for item in skipped]
     return Outcome(
         {
-            "page": _page_summary(page, names),
+            "page": await _readable_summary(call, page, names),
             "copied_pages": done.pages,
             "copied_rows": done.rows,
             "skipped": skipped,
@@ -340,7 +342,11 @@ async def trash_page(call: Call, args: PageRef) -> Outcome:
     page = await _fresh(call, args.id)
     names = await _names(call, page)
     return Outcome(
-        {"page": _page_summary(page, names), "in_trash": True, "trashed_pages": len(trashed)},
+        {
+            "page": await _readable_summary(call, page, names),
+            "in_trash": True,
+            "trashed_pages": len(trashed),
+        },
         f"Moved to the trash with {len(trashed) - 1} sub-pages: {_page_line(page, names)}",
     )
 
@@ -371,7 +377,7 @@ async def restore_page(call: Call, args: PageRef) -> Outcome:
     page = await _fresh(call, args.id)
     names = await _names(call, page)
     return Outcome(
-        {"page": _page_summary(page, names), "restored_pages": len(restored)},
+        {"page": await _readable_summary(call, page, names), "restored_pages": len(restored)},
         f"Restored with {len(restored) - 1} sub-pages: {_page_line(page, names)}",
     )
 

@@ -385,6 +385,28 @@ def _page_summary(page: Page, names: Names) -> Json:
     }
 
 
+async def _readable_summary(call: Call, page: Page, names: Names) -> Json:
+    """The summary of a page, naming an image cover only when the caller can open the image."""
+    summary = _page_summary(page, names)
+    if page.cover_attachment_id is not None:
+        # An image the caller cannot open (trashed on its own) is not named.
+        try:
+            image, _ = await storage.get_visible(
+                call.session, call.principal, page.cover_attachment_id
+            )
+        except ApiError:
+            summary["cover"] = None
+        else:
+            call.authorization.depend(
+                Attachment,
+                image.id,
+                workspace_id=image.workspace_id,
+                project_id=image.project_id,
+                level_rank=image.level_rank,
+            )
+    return summary
+
+
 def _page_line(page: Page, names: Names) -> str:
     level = names.level_name(page.workspace_id, page.level_rank)
     return (
@@ -1410,7 +1432,8 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
     )
     citations = [_item_summary(items[item_id], names) for item_id in sorted(items)]
     mentions = [
-        _page_summary(mentioned[page_id], names) for page_id in sorted(mentioned.keys() - {page.id})
+        await _readable_summary(call, mentioned[page_id], names)
+        for page_id in sorted(mentioned.keys() - {page.id})
     ]
     whiteboards = [
         {
@@ -1498,23 +1521,7 @@ async def read_page(call: Call, page_id: uuid.UUID) -> Outcome:
     if has_inserted_answer:
         body = mark_inserted_answer(body)
         markdown = mark_inserted_answer(markdown)
-    summary = _page_summary(page, names)
-    if page.cover_attachment_id is not None:
-        # An image the caller cannot open (trashed on its own) is not named.
-        try:
-            image, _ = await storage.get_visible(
-                call.session, call.principal, page.cover_attachment_id
-            )
-        except ApiError:
-            summary["cover"] = None
-        else:
-            call.authorization.depend(
-                Attachment,
-                image.id,
-                workspace_id=image.workspace_id,
-                project_id=image.project_id,
-                level_rank=image.level_rank,
-            )
+    summary = await _readable_summary(call, page, names)
     data = {
         "page": {
             **summary,
@@ -1680,7 +1687,7 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
     data: Json = {"subject": subject}
     lines = []
     for key, group in related_pages.items():
-        data[key] = [_page_summary(p, names) for p in group]
+        data[key] = [await _readable_summary(call, p, names) for p in group]
         lines += [f"{key}:", *[f"- {_page_line(p, names)}" for p in group]] if group else []
     for key, group in related_items.items():
         data[key] = [_item_summary(i, names) for i in group]
@@ -2058,7 +2065,7 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
                     "type": "page",
                     "change": change,
                     "at": at,
-                    **_page_summary(entry, names),
+                    **await _readable_summary(call, entry, names),
                     "updated_at": at,
                 }
             )
@@ -2404,7 +2411,7 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     return Outcome(
-        {"page": {**_page_summary(page, names), "version": version}},
+        {"page": {**await _readable_summary(call, page, names), "version": version}},
         f"Created the page: {_page_line(page, names)} (version {version})",
     )
 
@@ -2486,7 +2493,7 @@ async def create_page_from_template(call: Call, args: CreatePageFromTemplate) ->
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     return Outcome(
-        {"page": {**_page_summary(page, names), "version": revision.page_version}},
+        {"page": {**await _readable_summary(call, page, names), "version": revision.page_version}},
         f"Created the page: {_page_line(page, names)} (version {revision.page_version})",
     )
 
@@ -2581,7 +2588,10 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         names = await Names.load(session, [page.workspace_id], [page.project_id])
         verb = "Appended to" if args.mode == "append" else "Replaced the content of"
         result = Outcome(
-            {"page": {**_page_summary(page, names), "version": version}, "mode": args.mode},
+            {
+                "page": {**await _readable_summary(call, page, names), "version": version},
+                "mode": args.mode,
+            },
             f"{verb} the page: {_page_line(page, names)} (now version {version})",
         )
 

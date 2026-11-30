@@ -310,6 +310,27 @@ async def test_a_trashed_image_cover_is_not_named(api: Api, world: World) -> Non
     assert "Cover:" not in hidden.text
 
 
+async def test_a_trashed_image_cover_is_not_named_in_mentions_or_after_a_move(
+    api: Api, world: World
+) -> None:
+    covered = await page(world.editor, world.general, "Covered", level_rank=0)
+    other = await page(world.editor, world.general, "Other", level_rank=0)
+    cover = (await set_image(world.editor, covered["id"]))["cover"]
+    link = f"[Covered](syna://page/{covered['id']})"
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "update_page", id=other["id"], markdown=f"See {link}", base_version=0)
+        shown = await ok(client, "get_page", id=other["id"])
+        assert shown.data["mentions"][0]["cover"]["attachment_id"] == cover["attachment_id"]
+        trashed = await world.editor.client.delete(f"/attachments/{cover['attachment_id']}")
+        assert trashed.status_code == 204, trashed.text
+        hidden = await ok(client, "get_page", id=other["id"])
+        moved = await ok(client, "set_page_cover", id=covered["id"], offset=10)
+    assert hidden.data["mentions"][0]["id"] == covered["id"]
+    assert hidden.data["mentions"][0]["cover"] is None
+    assert moved.data["page"]["cover"] is None
+    assert cover["attachment_id"] not in hidden.text + moved.text
+
+
 async def test_a_clear_racing_an_upload_leaves_no_readable_image_behind(
     api: Api, world: World
 ) -> None:
