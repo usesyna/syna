@@ -11,6 +11,7 @@ const workspace = { id: 'studio', name: 'Studio', slug: 'studio', kind: 'company
 function mention(id: string): HomeItem {
   return {
     kind: 'mention',
+    from: 'conversation:c',
     id,
     at: '2026-11-21',
     title: 'Mention ' + id,

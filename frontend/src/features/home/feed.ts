@@ -13,8 +13,8 @@ type Source =
   | { kind: 'task'; row: Assigned }
   | { kind: 'review'; pending: boolean }
   | { kind: 'capture'; capture: Capture }
-  | { kind: 'mention' }
-  | { kind: 'reply' }
+  | { kind: 'mention'; from: string }
+  | { kind: 'reply'; from: string }
   | { kind: 'source'; since: string | null }
   | { kind: 'page' }
 
@@ -96,6 +96,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
     if (workspace && href)
       queue.push({
         kind: 'mention',
+        from: mention.source.type + ':' + mention.source.id,
         id: mention.id,
         workspace,
         title: mention.excerpt || mention.place || '',
@@ -110,6 +111,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
     if (workspace && href)
       replies.push({
         kind: 'reply',
+        from: reply.source.type + ':' + reply.source.id,
         id: reply.id,
         workspace,
         title: reply.excerpt || reply.place || '',
@@ -182,7 +184,8 @@ export const BRIEF_ROWS = 5
 
 /**
  * What the morning briefing lists: rows due today or overdue, pages others changed,
- * what waits for review (facts and failing sources) and messages for the person.
+ * what waits for review (facts and failing sources) and messages for the person, the
+ * newest of each conversation or page.
  * Collapsed, it shows the first item of each group in turn, up to five rows.
  */
 export function briefing(
@@ -201,11 +204,18 @@ export function briefing(
   const sorted = (list: HomeItem[]) =>
     list.filter((item) => waiting(item) && !listed.has(item.id)).sort(newest)
   const of = (kind: HomeItem['kind']) => items.queue.filter((item) => item.kind === kind)
+  const places = new Set<string>()
+  const newestOfPlace = (item: HomeItem) => {
+    if (item.kind !== 'mention' && item.kind !== 'reply') return true
+    if (places.has(item.from)) return false
+    places.add(item.from)
+    return true
+  }
   const groups: [BriefGroup, HomeItem[]][] = [
     ['due', due],
     ['change', sorted(items.changes)],
     ['review', sorted([...of('review'), ...items.sources])],
-    ['message', sorted([...of('mention'), ...items.replies])],
+    ['message', sorted([...of('mention'), ...items.replies]).filter(newestOfPlace)],
   ]
   const total = groups.reduce((sum, [, list]) => sum + list.length, 0)
   const picked = new Set<HomeItem>()

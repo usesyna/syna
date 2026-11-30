@@ -49,6 +49,7 @@ describe('Home sources', () => {
   it('excludes snoozed items from counts until their return date', () => {
     const item: HomeItem = {
       kind: 'mention',
+      from: 'conversation:c',
       id: 'm',
       workspace: acme,
       title: 'Read this',
@@ -62,14 +63,16 @@ describe('Home sources', () => {
 
 describe('Morning briefing', () => {
   const today = '2026-11-23'
-  const item = (kind: 'mention' | 'reply' | 'page', id: string, at: string): HomeItem => ({
-    kind,
-    id,
-    workspace: acme,
-    title: id,
-    href: '/w/acme',
-    at,
-  })
+  const item = (kind: 'mention' | 'reply' | 'page', id: string, at: string, from = id) =>
+    ({
+      kind,
+      from,
+      id,
+      workspace: acme,
+      title: id,
+      href: '/w/acme',
+      at,
+    }) as HomeItem
   const task = (id: string, due: string | null) =>
     ({ ...source, id, due, updated_at: '2026-11-20' }) as Assigned
   const failing = {
@@ -127,5 +130,23 @@ describe('Morning briefing', () => {
       ['review', ['jira']],
       ['message', ['m2']],
     ])
+  })
+
+  it('keeps the newest message of each conversation or page', () => {
+    const items = {
+      queue: [
+        item('mention', 'm1', '2026-11-23T07:00', 'conversation:launch'),
+        item('mention', 'm2', '2026-11-23T08:00', 'page:plan'),
+      ],
+      changes: [],
+      sources: [],
+      replies: Array.from({ length: 10 }, (_, i) =>
+        item('reply', 'r' + i, `2026-11-23T09:0${i}`, 'conversation:busy'),
+      ),
+    }
+    const messages = briefing(items, today, {}, true).groups.find(([g]) => g === 'message')
+    expect(messages?.[1].map((i) => i.id)).toEqual(['r9', 'm2', 'm1'])
+    const snoozed = briefing(items, today, { r9: '2026-11-24' }, true).groups
+    expect(snoozed.find(([g]) => g === 'message')?.[1][0]?.id).toBe('r8')
   })
 })

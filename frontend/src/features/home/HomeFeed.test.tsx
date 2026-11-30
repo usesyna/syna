@@ -53,6 +53,7 @@ it('lists the briefing by topic, keeps its rows out of the queue and hides it un
     id,
     workspace_id: workspace.id,
     kind: 'mention',
+    source: { type: 'conversation', id: 'c' + id },
     place: '#launch',
     excerpt,
     path: '/messages/c?message=' + id,
