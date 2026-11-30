@@ -247,7 +247,8 @@ export function AskPage() {
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
     if (fresh && !options.scope && unresolved) return
-    const target = options.scope ?? scope
+    // A fresh question asks where the address says, even from a saved conversation's page.
+    const target = options.scope ?? (fresh ? (addressScope ?? fallback) : scope)
     if (fresh && conversationId) {
       ownNavigation.current = true
       void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), target)}`, {

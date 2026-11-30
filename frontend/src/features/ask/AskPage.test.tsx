@@ -234,3 +234,43 @@ it('keeps a saved conversation in its own scope, never the default, when that is
     'The requested workspace or project is unavailable.',
   )
 })
+
+it('asks a handed question where the address says, even on a saved conversation page', async () => {
+  await i18n.changeLanguage('en')
+  const north = { id: 'w1', slug: 'north', name: 'North', kind: 'company', role: 'viewer' }
+  const south = { id: 'w2', slug: 'south', name: 'South', kind: 'company', role: 'editor' }
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(queryKeys.me, { user: { id: 'me', name: 'Ada' }, workspaces: [north, south] })
+  client.setQueryData(queryKeys.instance, {})
+  client.setQueryData(queryKeys.projects('w1'), [])
+  client.setQueryData(queryKeys.projects('w2'), [])
+  client.setQueryData(api.askKeys.preferences, { log_questions: false })
+  // The conversation never finishes loading.
+  vi.spyOn(api, 'getConversation').mockReturnValue(new Promise(() => {}))
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation(() => new Promise(() => {}))
+  const router = createMemoryRouter([{ path: '/w/:workspace/ask/*', element: <AskPage /> }], {
+    initialEntries: ['/w/north/ask/c1?workspace=south&q=hello'],
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <ShellPageContext.Provider
+          value={{
+            workspace: north as Workspace,
+            setTitle: () => {},
+            topBarSlots: { actions: document.body, level: null, presence: null },
+            allWorkspaces: true,
+          }}
+        >
+          <RouterProvider router={router} />
+        </ShellPageContext.Provider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  expect(ask.mock.calls[0]![0]).toMatchObject({ question: 'hello', workspace_id: 'w2' })
+})
