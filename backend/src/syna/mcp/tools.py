@@ -205,10 +205,14 @@ IDEMPOTENCY_KEY_SCHEMA: Json = {
     ),
 }
 
-# The ids a retry answers with, where the result holds them: a dict names the keys kept, a
-# one-item list applies its item to every element, a string is the kind of the id there
+# The ids a retry answers with, where the result holds them: a dict names the keys kept (with
+# the one key :data:`EVERY`, every key, as the result names it), a one-item list applies its
+# item to every element, a string is the kind of the id there
 # (``syna.mcp.idempotency.KINDS``), kept as the result gives it.
 type ReplayIds = dict[str, Any]
+# A replay dict with this one key: the result's dict names its keys itself (the nodes of a
+# diagram, by the names the caller gave them).
+EVERY = "*"
 
 # A page, a database or a row, as a summary of it holds its ids.
 PAGE_IDS: ReplayIds = {

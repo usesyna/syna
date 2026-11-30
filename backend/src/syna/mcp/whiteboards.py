@@ -47,6 +47,7 @@ from syna.mcp.drawing import (
     new_id,
 )
 from syna.mcp.tools import (
+    EVERY,
     Arguments,
     Call,
     Id,
@@ -564,11 +565,18 @@ async def restore_whiteboard(call: Call, args: WhiteboardRef) -> Outcome:
 # --- Drawing ---------------------------------------------------------------------
 
 
-async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board], T]) -> Json:
+async def _draw[T](
+    call: Call,
+    whiteboard_id: uuid.UUID,
+    change: Callable[[Board], T],
+    report: Callable[[Json, T], Outcome] | None = None,
+) -> Json:
     """Change the elements of a board through its room, as one edit; returns what to report.
 
     ``change`` runs on the document as it is at that moment, under the room's lock: what it
     checks still holds when the change is written. A refusal leaves the board as it was.
+    ``report`` answers from the board's id and version and what ``change`` returned, once the
+    room committed it: kept for a retry with the call's key in the room's transaction.
     """
     found: WhiteboardAccess = await service.get_whiteboard(
         call.session, call.principal, whiteboard_id, Role.EDITOR, in_trash=False
@@ -595,6 +603,11 @@ async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board
                 "elements": len(result["written"]),
                 "derived_elements": result["written"],
             },
+            committed_result=None
+            if report is None
+            else lambda version: report(
+                {"id": str(found.whiteboard.id), "version": version}, result["value"]
+            ),
         )
     except DocumentTooLarge as too_large:
         raise ToolError(
@@ -699,6 +712,7 @@ class AddElements(Arguments):
     AddElements,
     target="whiteboard",
     writes=True,
+    replay={"whiteboard": {"id": "whiteboard"}, "created": [{"id": "part", "ref": "part"}]},
     description=(
         "Draw elements on a whiteboard you can edit, on top of what is there, in one change. "
         "It needs no base_version. Kinds and fields are in the schema. "
@@ -752,20 +766,23 @@ async def add_whiteboard_elements(call: Call, args: AddElements) -> Outcome:
             for element in args.elements
         ]
 
-    drawn = await _draw(call, args.whiteboard_id, change)
-    lines = [
-        f"- {item['id']} {item['kind']}" + (f" (ref {item['ref']})" if "ref" in item else "")
-        for item in drawn["value"]
-    ]
-    return Outcome(
-        {"whiteboard": drawn["whiteboard"], "created": drawn["value"]},
-        _lines(
-            f"Added to the whiteboard {content.whiteboard_uri(args.whiteboard_id)} "
-            f"(now version {drawn['whiteboard']['version']}):",
-            lines,
-            "Nothing was added.",
-        ),
-    )
+    def report(whiteboard: Json, created: list[Json]) -> Outcome:
+        lines = [
+            f"- {item['id']} {item['kind']}" + (f" (ref {item['ref']})" if "ref" in item else "")
+            for item in created
+        ]
+        return Outcome(
+            {"whiteboard": whiteboard, "created": created},
+            _lines(
+                f"Added to the whiteboard {content.whiteboard_uri(args.whiteboard_id)} "
+                f"(now version {whiteboard['version']}):",
+                lines,
+                "Nothing was added.",
+            ),
+        )
+
+    drawn = await _draw(call, args.whiteboard_id, change, report)
+    return report(drawn["whiteboard"], drawn["value"])
 
 
 def _frame(board: Board, created: list[tuple[NewElement, Json]], resolve: Callable) -> None:
@@ -971,6 +988,11 @@ class AddDiagram(Arguments):
     AddDiagram,
     target="whiteboard",
     writes=True,
+    replay={
+        "whiteboard": {"id": "whiteboard"},
+        "nodes": {EVERY: "part"},
+        "edges": [{"id": "part", "from": "part", "to": "part"}],
+    },
     description=(
         "Draw a diagram on a whiteboard you can edit from nodes and edges: the server lays it "
         "out in layers (top-down or left-right), sizes the nodes to their labels and draws "
@@ -1027,16 +1049,18 @@ async def add_whiteboard_diagram(call: Call, args: AddDiagram) -> Outcome:
             edges.append({"id": arrow["id"], "from": edge.from_, "to": edge.to})
         return {"nodes": made, "edges": edges}
 
-    drawn = await _draw(call, args.whiteboard_id, change)
-    value = drawn["value"]
-    lines = [f"- node {key}: {element_id}" for key, element_id in value["nodes"].items()]
-    lines += [f"- edge {edge['from']} -> {edge['to']}: {edge['id']}" for edge in value["edges"]]
-    return Outcome(
-        {"whiteboard": drawn["whiteboard"], **value},
-        _lines(
-            f"Drew the diagram on the whiteboard {content.whiteboard_uri(args.whiteboard_id)} "
-            f"(now version {drawn['whiteboard']['version']}):",
-            lines,
-            "Nothing was drawn.",
-        ),
-    )
+    def report(whiteboard: Json, value: Json) -> Outcome:
+        lines = [f"- node {key}: {element_id}" for key, element_id in value["nodes"].items()]
+        lines += [f"- edge {edge['from']} -> {edge['to']}: {edge['id']}" for edge in value["edges"]]
+        return Outcome(
+            {"whiteboard": whiteboard, **value},
+            _lines(
+                f"Drew the diagram on the whiteboard {content.whiteboard_uri(args.whiteboard_id)} "
+                f"(now version {whiteboard['version']}):",
+                lines,
+                "Nothing was drawn.",
+            ),
+        )
+
+    drawn = await _draw(call, args.whiteboard_id, change, report)
+    return report(drawn["whiteboard"], drawn["value"])

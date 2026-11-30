@@ -577,3 +577,77 @@ async def test_a_reply_to_a_deleted_root_with_replies_is_replayed(api: Api, worl
             assert again.data["replayed"] is True, name
             assert again.data[field]["id"] == first.data[field]["id"], name
             assert again.data[field]["thread_root_id"] == root["id"], name
+
+
+async def test_drawing_on_a_whiteboard_is_done_once_per_key(api: Api, world: World) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        board = (await ok(client, "create_whiteboard", project_id=world.general, title="W")).data[
+            "whiteboard"
+        ]
+        elements = {
+            "whiteboard_id": board["id"],
+            "elements": [
+                {"kind": "rectangle", "ref": "box", "x": 0, "y": 0, "text": "Box"},
+                {"kind": "text", "x": 0, "y": 100, "text": "Note"},
+            ],
+            "idempotency_key": "e",
+        }
+        diagram = {
+            "whiteboard_id": board["id"],
+            "nodes": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
+            "edges": [{"from": "a", "to": "b"}],
+            "idempotency_key": "d",
+        }
+        added = await ok(client, "add_whiteboard_elements", **elements)
+        drawn = await ok(client, "add_whiteboard_diagram", **diagram)
+        count = (await ok(client, "get_whiteboard", whiteboard_id=board["id"])).data[
+            "element_count"
+        ]
+        added_again = await ok(client, "add_whiteboard_elements", **elements)
+        drawn_again = await ok(client, "add_whiteboard_diagram", **diagram)
+        read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
+
+    assert added_again.data["replayed"] is True
+    assert added_again.data["whiteboard"] == {"id": board["id"]}
+    assert added_again.data["created"] == [
+        {key: item[key] for key in ("id", "ref") if key in item} for item in added.data["created"]
+    ]
+    assert drawn_again.data["replayed"] is True
+    assert drawn_again.data["nodes"] == drawn.data["nodes"]
+    assert drawn_again.data["edges"] == drawn.data["edges"]
+    assert read.data["element_count"] == count
+    assert read.data["whiteboard"]["version"] == drawn.data["whiteboard"]["version"]
+
+
+async def test_a_drawing_lost_after_its_room_commit_is_replayed(api: Api, world: World) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        board = (await ok(client, "create_whiteboard", project_id=world.general, title="W")).data[
+            "whiteboard"
+        ]
+    arguments = {
+        "whiteboard_id": board["id"],
+        "elements": [{"kind": "sticky", "ref": "s", "x": 0, "y": 0, "text": "Lost"}],
+        "idempotency_key": "w",
+    }
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(token["id"]))
+    assert principal is not None
+
+    async def lose_the_process(call: tools.Call, outcome: tools.Outcome) -> None:
+        # The room committed the elements; the call's own transaction never does.
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await invoke(
+            principal, tools.MCP, "add_whiteboard_elements", arguments, after=lose_the_process
+        )
+    async with connect(token["token"]) as client:
+        again = await ok(client, "add_whiteboard_elements", **arguments)
+        read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
+
+    assert again.data["replayed"] is True
+    assert read.data["element_count"] == 1
+    [element] = read.data["elements"]
+    assert again.data["created"] == [{"id": element["id"], "ref": "s"}]
