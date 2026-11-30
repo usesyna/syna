@@ -16,8 +16,9 @@ function setup() {
 /** The field that takes the keys while the body loads. */
 function holder() {
   const element = document.activeElement
-  expect(element).toBeInstanceOf(HTMLInputElement)
-  return element as HTMLInputElement
+  expect(element).toBeInstanceOf(HTMLTextAreaElement)
+  expect(element?.previousElementSibling).toBeInstanceOf(HTMLTextAreaElement)
+  return element as HTMLTextAreaElement
 }
 
 describe('useTitleFocus', () => {
@@ -33,7 +34,7 @@ describe('useTitleFocus', () => {
     result.current.onEditorReady(focusStart)
     result.current.requestFocus(title)
     expect(focusStart).toHaveBeenCalledExactlyOnceWith('', true)
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
   })
 
   it('holds typing until the editor is ready', async () => {
@@ -45,7 +46,17 @@ describe('useTitleFocus', () => {
     const focusStart = vi.fn()
     result.current.onEditorReady(focusStart)
     expect(focusStart).toHaveBeenCalledExactlyOnceWith('# Ok', true)
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
+  })
+
+  it('keeps paragraph breaks typed or pasted before the editor is ready', async () => {
+    const { result, title, user } = setup()
+    result.current.requestFocus(title)
+    await user.keyboard('first{Enter}second')
+    await user.paste('one\ntwo')
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).toHaveBeenCalledExactlyOnceWith('first\nsecondone\ntwo', true)
   })
 
   it('keeps typing in order when Enter is pressed in the same title again', async () => {
@@ -110,7 +121,7 @@ describe('useTitleFocus', () => {
     result.current.requestFocus(title)
     await user.keyboard('a')
     search.focus()
-    expect(document.querySelectorAll('input')).toHaveLength(1)
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
     const focusStart = vi.fn()
     result.current.onEditorReady(focusStart)
     expect(focusStart).toHaveBeenCalledExactlyOnceWith('a', false)
@@ -122,7 +133,7 @@ describe('useTitleFocus', () => {
     result.current.requestFocus(title)
     await user.keyboard('a')
     window.dispatchEvent(new Event('pointerdown'))
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
     const focusStart = vi.fn()
     result.current.onEditorReady(focusStart)
     expect(focusStart).toHaveBeenCalledExactlyOnceWith('a', false)
@@ -134,7 +145,7 @@ describe('useTitleFocus', () => {
     title.dispatchEvent(new Event('blur', { bubbles: true }))
     await user.keyboard('a')
     window.dispatchEvent(new Event('blur'))
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
     const focusStart = vi.fn()
     result.current.onEditorReady(focusStart)
     expect(focusStart).toHaveBeenCalledExactlyOnceWith('a', false)
@@ -144,7 +155,7 @@ describe('useTitleFocus', () => {
     const { result, title } = setup()
     result.current.requestFocus(title)
     window.dispatchEvent(new Event('blur'))
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
     const focusStart = vi.fn()
     result.current.onEditorReady(focusStart)
     expect(focusStart).not.toHaveBeenCalled()
@@ -157,7 +168,7 @@ describe('useTitleFocus', () => {
     result.current.onEditorReady(null)
     expect(document.activeElement).toBe(title)
     expect(title).toHaveValue('')
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
   })
 
   it('drops held keys when the title is removed', async () => {
@@ -168,7 +179,7 @@ describe('useTitleFocus', () => {
     const focusStart = vi.fn()
     result.current.onEditorReady(focusStart)
     expect(focusStart).not.toHaveBeenCalled()
-    expect(document.querySelector('input')).toBeNull()
+    expect(document.querySelector('textarea')).toBeNull()
   })
 
   it('ends the handoff when the body can no longer be edited', async () => {
@@ -177,7 +188,7 @@ describe('useTitleFocus', () => {
     await user.keyboard('x')
     // The server refused the session before the body synced: the body never becomes ready.
     rerender({ active: false })
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
     expect(document.activeElement).toBe(title)
     await user.keyboard('y')
     expect(title).toHaveValue('y')
@@ -191,7 +202,7 @@ describe('useTitleFocus', () => {
     await user.keyboard('x')
     title.remove()
     rerender({ active: false })
-    expect(document.querySelector('input')).toBeNull()
+    expect(document.querySelector('textarea')).toBeNull()
     expect(document.activeElement).toBe(document.body)
   })
 
@@ -199,7 +210,7 @@ describe('useTitleFocus', () => {
     const { result, title, unmount } = setup()
     result.current.requestFocus(title)
     unmount()
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
   })
 
   it('keeps holding the keys through a slow sync', () => {
@@ -227,7 +238,7 @@ describe('useTitleFocus', () => {
     expect(escape).toBe(false)
     expect(outer).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(title)
-    expect(document.querySelector('input')).toBeNull()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
     const focusStart = vi.fn()
     result.current.onEditorReady(focusStart)
     expect(focusStart).not.toHaveBeenCalled()

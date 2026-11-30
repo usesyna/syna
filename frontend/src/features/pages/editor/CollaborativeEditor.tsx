@@ -104,7 +104,17 @@ type View = NonNullable<PageEditor['prosemirrorView']>
  */
 function typeInto(view: View | undefined, text: string) {
   if (!view) return
-  for (const character of text) {
+  for (const character of text.replace(/\r\n?/g, '\n')) {
+    if (character === '\n') {
+      const handled = view.someProp('handleKeyDown', (handle) =>
+        handle(view, new KeyboardEvent('keydown', { key: 'Enter' })),
+      )
+      if (!handled) {
+        const tr = view.state.tr.deleteSelection()
+        view.dispatch(tr.split(tr.selection.from))
+      }
+      continue
+    }
     const { from, to } = view.state.selection
     const handled = view.someProp('handleTextInput', (handle) =>
       handle(view, from, to, character, () => view.state.tr.insertText(character, from, to)),

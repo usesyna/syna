@@ -9,7 +9,7 @@ type FocusStart = (typed: string, focus: boolean) => void
 interface Handoff {
   title: HTMLTextAreaElement
   /** Takes the keys until the body is ready; null once focus moved elsewhere. */
-  input: HTMLInputElement | null
+  input: HTMLTextAreaElement | null
   /** What was typed before focus moved elsewhere, still for the body. */
   typed: string
   composing: boolean
@@ -78,8 +78,8 @@ export function useTitleFocus(active = true) {
     }
     if (!activeRef.current) return
 
-    const input = document.createElement('input')
-    input.type = 'text'
+    const input = document.createElement('textarea')
+    input.rows = 1
     input.value = typed
     input.autocomplete = 'off'
     input.spellcheck = false
