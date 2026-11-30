@@ -15545,7 +15545,7 @@ export interface components {
       recent: components['schemas']['HomePageItem'][]
       /**
        * Replies
-       * @description Unread direct messages and replies to the caller, newest first.
+       * @description The newest unread direct message or reply to the caller in each conversation or page, newest first.
        */
       replies: components['schemas']['NotificationItem'][]
       /** Reviews */
