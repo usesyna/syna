@@ -351,6 +351,8 @@ test('older history loads upwards and the messages in view stay in place', async
   await scroller.evaluate((element) => element.scrollTo(0, 450))
   try {
     await requested.promise
+    // Read on while the page is on its way: the rows in view when it arrives are the ones kept.
+    await scroller.evaluate((element) => element.scrollBy(0, 160))
     const before = await scroller.evaluate((element) => {
       const top = element.getBoundingClientRect().top
       const first = [...element.querySelectorAll('article[data-message-id]')].find(
