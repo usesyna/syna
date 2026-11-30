@@ -8535,6 +8535,14 @@
       "ContentMoveChange": {
         "description": "Who gains access when content moves to another project (pages, whiteboards).",
         "properties": {
+          "files_staying": {
+            "description": "Files the moved pages show that stay in the project they leave, because pages that stay or other content there use them. The others move with the pages.",
+            "items": {
+              "$ref": "#/components/schemas/StayingFile"
+            },
+            "title": "Files Staying",
+            "type": "array"
+          },
           "from_project_id": {
             "format": "uuid",
             "title": "From Project Id",
@@ -8574,7 +8582,8 @@
           "items",
           "gained_total",
           "gained_access",
-          "widening"
+          "widening",
+          "files_staying"
         ],
         "title": "ContentMoveChange",
         "type": "object"
@@ -33944,6 +33953,35 @@
           }
         },
         "title": "StatusUpdate",
+        "type": "object"
+      },
+      "StayingFile": {
+        "description": "A file of the project left that the moved pages show, but that other content uses.",
+        "properties": {
+          "id": {
+            "description": "The attachment, as in the file blocks of the pages.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a file kept to the audience of its source.",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "StayingFile",
         "type": "object"
       },
       "StorageUsage": {

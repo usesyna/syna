@@ -12680,6 +12680,11 @@ export interface components {
      */
     ContentMoveChange: {
       /**
+       * Files Staying
+       * @description Files the moved pages show that stay in the project they leave, because pages that stay or other content there use them. The others move with the pages.
+       */
+      files_staying: components['schemas']['StayingFile'][]
+      /**
        * From Project Id
        * Format: uuid
        */
@@ -22981,6 +22986,23 @@ export interface components {
       expires_at?: string | null
       /** Text */
       text?: string
+    }
+    /**
+     * StayingFile
+     * @description A file of the project left that the moved pages show, but that other content uses.
+     */
+    StayingFile: {
+      /**
+       * Id
+       * Format: uuid
+       * @description The attachment, as in the file blocks of the pages.
+       */
+      id: string
+      /**
+       * Name
+       * @description Null for a file kept to the audience of its source.
+       */
+      name: string | null
     }
     /** StorageUsage */
     StorageUsage: {
