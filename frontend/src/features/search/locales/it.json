@@ -6,7 +6,7 @@
     "label": "Cerca nelle pagine e nella memoria",
     "placeholder": "Cerca nelle pagine e nella memoria",
     "clear": "Cancella la ricerca",
-    "help": "I risultati compaiono mentre scrivi. Premi la freccia giù per spostarti sui risultati."
+    "help": "I risultati compaiono mentre scrivi. Premi la freccia giù per spostarti sui risultati. Per restringere scrivi kind:fact, source:jira, date:month o verified:yes."
   },
   "scope": {
     "label": "Dove cercare",

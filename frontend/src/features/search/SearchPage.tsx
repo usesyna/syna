@@ -28,6 +28,7 @@ import {
   DATE_RANGES,
   KINDS,
   activeFilters,
+  parseOperators,
   readSearch,
   toQuery,
   withoutFilters,
@@ -77,14 +78,19 @@ export function SearchPage() {
   const type = (value: string) => {
     setDraft(value)
     clearTimeout(typingTimer.current)
-    typingTimer.current = setTimeout(() => update({ q: value.trim() }), TYPING_MS)
+    typingTimer.current = setTimeout(() => {
+      const { q, filters } = parseOperators(value, false)
+      if (Object.keys(filters).length) setDraft(q)
+      update({ q: q.trim(), ...filters })
+    }, TYPING_MS)
   }
   /** Searches for a value at once: Enter, a recent search, an example, clearing. */
   const commit = (value: string) => {
     clearTimeout(typingTimer.current)
-    setDraft(value)
-    update({ q: value.trim() }, { push: true })
-    if (value.trim()) setRecent(rememberSearch(workspace.id, value))
+    const { q, filters } = parseOperators(value)
+    setDraft(q)
+    update({ q, ...filters }, { push: true })
+    if (q) setRecent(rememberSearch(workspace.id, q))
   }
 
   const query = toQuery(state, workspace.id)

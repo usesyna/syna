@@ -6,7 +6,7 @@
     "label": "Search pages and memory",
     "placeholder": "Search pages and memory",
     "clear": "Clear the search",
-    "help": "Results appear as you type. Press the down arrow to move to them."
+    "help": "Results appear as you type. Press the down arrow to move to them. Narrow it by typing kind:fact, source:jira, date:month or verified:yes."
   },
   "scope": {
     "label": "Where to search",
