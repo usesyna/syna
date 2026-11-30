@@ -318,12 +318,24 @@ def _candidate(row) -> _Candidate:
 
 
 async def _workspaces(
-    session: AsyncSession, principal: Principal, workspace_ids: Sequence[uuid.UUID] | None
+    session: AsyncSession,
+    principal: Principal,
+    workspace_ids: Sequence[uuid.UUID] | None,
+    project_ids: Sequence[uuid.UUID] | None = None,
 ) -> list[Workspace]:
+    """The workspaces searched: reachable, named, and owning a named project.
+
+    Only they choose the embedding models the query is sent to: a search of one
+    project never reaches the provider of another workspace.
+    """
     reachable = permissions.workspace_scope(principal).subquery()
     stmt = select(Workspace).where(Workspace.id.in_(select(reachable.c.workspace_id)))
     if workspace_ids is not None:
         stmt = stmt.where(Workspace.id.in_(list(workspace_ids)))
+    if project_ids is not None:
+        stmt = stmt.where(
+            Workspace.id.in_(select(Project.workspace_id).where(Project.id.in_(list(project_ids))))
+        )
     return list(await session.scalars(stmt.order_by(Workspace.id)))
 
 
@@ -877,7 +889,7 @@ async def search(
         match,
     )
     offset = _decode_cursor(cursor, fingerprint) if cursor else 0
-    workspaces = await _workspaces(session, principal, workspace_ids)
+    workspaces = await _workspaces(session, principal, workspace_ids, project_ids)
     if not query or not workspaces:
         mode, notice = "text", None
         return SearchResults([], mode, notice, None, Facets())
@@ -1100,7 +1112,7 @@ async def retrieve(
     :class:`Rewritten`). With ``lexical_only`` the search skips query embedding.
     """
     query = _clean(query)
-    workspaces = await _workspaces(session, principal, workspace_ids)
+    workspaces = await _workspaces(session, principal, workspace_ids, project_ids)
     if not query or not workspaces:
         return []
     return await _passages(
@@ -1468,7 +1480,7 @@ async def suggest(
     and project: the caller reads the item, so reaches both.
     """
     prefixes = prefix_query(text[:MAX_QUERY_LENGTH])
-    workspaces = await _workspaces(session, principal, workspace_ids)
+    workspaces = await _workspaces(session, principal, workspace_ids, project_ids)
     if prefixes is None or not workspaces:
         return []
     filters = SearchFilters(kinds=tuple(kinds or ()))

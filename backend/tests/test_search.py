@@ -916,6 +916,28 @@ async def test_a_new_model_re_embeds_while_search_keeps_working(
     assert titles(await search(world.editor.client, "payment")) == ["Invoice process"]
 
 
+async def test_a_project_search_sends_the_query_only_to_its_workspace_provider(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    response = await world.owner.client.put(
+        f"/workspaces/{world.other}/models/embedding",
+        json={"provider": "openai_compatible", "model": "text-embedding-3-large"},
+    )
+    assert response.status_code == 200, response.text
+    await note(db, world.editor, world.general, "Invoice process", "Send it monthly")
+    await run_jobs()
+    sent = len(embedder.models)
+
+    # No workspace named: the project's own workspace chooses the provider.
+    page = await search(world.editor.client, "payment", project_id=world.general)
+    assert (page["mode"], titles(page)) == ("hybrid", ["Invoice process"])
+    assert embedder.models[sent:] == ["text-embedding-3-small"]
+
+    sent = len(embedder.models)
+    page = await search(world.editor.client, "payment")
+    assert sorted(embedder.models[sent:]) == ["text-embedding-3-large", "text-embedding-3-small"]
+
+
 async def test_provider_errors_fall_back_to_words_and_are_retried(
     db: AsyncSession, world: World, embedder: FakeEmbeddings
 ) -> None:
