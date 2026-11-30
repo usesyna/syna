@@ -695,7 +695,7 @@ async def _room_write(
     capture_result: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
     has_inserted_answer: bool = False,
     draft_change: DraftChange | None = None,
-    committed_result: Callable[[], Outcome] | None = None,
+    committed_result: Callable[[int], Outcome] | None = None,
 ) -> tuple[int, bool]:
     """Change a page or a board through its room; returns the version and whether it changed.
 
@@ -708,13 +708,14 @@ async def _room_write(
     target may be out of reach by then (``syna.mcp.server``). ``metadata`` gives what the
     entry records, once the change is made. ``capture_result`` reads response data in
     the same transaction as the write. ``committed_result`` can supply a fallback
-    containing only identifiers when a write creates more than one object.
+    containing only identifiers, given the version, when a write creates more than one
+    object.
     """
     recorded: list[bool] = []
 
     def answer(version: int) -> Outcome:
         if committed_result is not None:
-            return committed_result()
+            return committed_result(version)
         label = target_type.replace("_", " ")
         return Outcome(
             {target_type: {"id": str(target_id), "version": version}},

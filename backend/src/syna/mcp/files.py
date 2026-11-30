@@ -272,7 +272,7 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
             editor_id=found.access.user_id,
             agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
             draft_change=insert,
-            committed_result=lambda: result,
+            committed_result=lambda _: result,
         )
     except document.AnchorError as exc:
         raise ApiError(404, "page.block_not_found", str(exc)) from exc
