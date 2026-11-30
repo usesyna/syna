@@ -1,23 +1,48 @@
-import { ArrowRight, History, MessageCircle, Search, SearchX, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  ChevronDown,
+  History,
+  Lock,
+  MessageCircle,
+  Search,
+  SearchX,
+  X,
+} from 'lucide-react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { KeyboardEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { isAdminRole, useWorkspaces } from '@/api/hooks'
+import type { Workspace } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Chip } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm, iconXs } from '@/components/ui/icon'
-import { Kbd } from '@/components/ui/Kbd'
-import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
 import { askPaths } from '@/features/ask/paths'
+import { scopeOf, scopeParams, useScopePlaces } from '@/features/ask/scope'
+import type { Scope } from '@/features/ask/scope'
+import { ScopeIcon, ScopePicker, useScopeName } from '@/features/ask/ScopePicker'
+import { isScopeShortcut } from '@/features/ask/shortcut'
 import { FilterMenu } from '@/features/memories/FilterBar'
 import { useSourceName } from '@/features/memories/marks'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
 import { DockedPanel } from '@/features/shell/DockedPanel'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import {
+  ShellPageContext,
+  useCurrentWorkspace,
+  usePageTitle,
+} from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
@@ -30,6 +55,7 @@ import {
   activeFilters,
   parseOperators,
   readSearch,
+  searchesAll,
   toQuery,
   withOperators,
   withoutFilters,
@@ -136,7 +162,29 @@ export function SearchPage() {
     if (q) setRecent(rememberSearch(workspace.id, withOperators({ ...state, ...change })))
   }
 
-  const query = toQuery(state, workspace.id)
+  const [scopeOpen, setScopeOpen] = useState(false)
+  const {
+    scope,
+    everywhere,
+    lost,
+    label: scopeLabel,
+    allByDefault,
+  } = useSearchScope(state, workspace)
+  // Ask Syna takes the question where the search looked.
+  const askHref = `${askPaths.question(workspace.slug, state.q)}&${scopeParams(new URLSearchParams(), scope ?? { kind: 'all' })}`
+  const pickScope = (next: Scope) =>
+    update(
+      next.kind === 'all'
+        ? { all: true, workspace: undefined, project: undefined }
+        : {
+            all: false,
+            workspace: next.workspace.id,
+            project: next.kind === 'project' ? next.project.id : undefined,
+          },
+      { push: true },
+    )
+
+  const query = lost ? null : toQuery(state, workspace.id, undefined, allByDefault)
   const search = useSearch(query)
   const hits = useMemo(() => search.data?.pages.flatMap((page) => page.hits) ?? [], [search.data])
   const first: SearchResults | undefined = search.data?.pages[0]
@@ -186,9 +234,14 @@ export function SearchPage() {
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, hits.length])
 
-  // "/" puts the keyboard back in the field from anywhere on the page.
+  // "/" puts the keyboard back in the field from anywhere on the page; ⌘/ changes where to search.
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (isScopeShortcut(event)) {
+        event.preventDefault()
+        setScopeOpen(true)
+        return
+      }
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
@@ -277,26 +330,30 @@ export function SearchPage() {
         <p id="search-help" className="sr-only">
           {t('field.help')}
         </p>
-        {multipleWorkspaces || state.q || filters.length ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {multipleWorkspaces ? (
-              <SegmentedControl
-                label={t('scope.label')}
-                value={state.all ? 'all' : 'here'}
-                onValueChange={(scope) =>
-                  update({ all: scope === 'all', workspace: undefined, project: undefined })
-                }
-                options={[
-                  { value: 'here', label: t('scope.here') },
-                  { value: 'all', label: t('scope.all') },
-                ]}
-              />
-            ) : null}
-            {state.q || filters.length ? (
-              <FilterChips state={state} facets={first?.facets} onChange={update} />
-            ) : null}
-          </div>
-        ) : null}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <ScopePicker
+            value={scope}
+            onChange={pickScope}
+            open={scopeOpen}
+            onOpenChange={setScopeOpen}
+            tooltip={{ content: t('scope.label'), shortcut: `${modKeyLabel()}/` }}
+            afterChoose={() => inputRef.current?.focus()}
+          >
+            <Button
+              size="sm"
+              aria-label={t('scope.change', { name: scopeLabel })}
+              className="max-w-full min-w-0"
+            >
+              <ScopeIcon scope={scope} />
+              <span className="truncate">{scopeLabel}</span>
+              <ChevronDown aria-hidden className={cn(iconXs, 'shrink-0 text-fg-subtle')} />
+            </Button>
+          </ScopePicker>
+          {state.q || filters.length ? (
+            <FilterChips state={state} facets={first?.facets} onChange={update} />
+          ) : null}
+          <span className="ml-auto text-xs text-fg-subtle max-sm:hidden">{t('scope.forThis')}</span>
+        </div>
       </header>
 
       <div aria-live="polite" className="sr-only">
@@ -307,11 +364,19 @@ export function SearchPage() {
           : ''}
       </div>
 
-      {state.q ? (
-        <AskRow query={state.q} href={askPaths.question(workspace.slug, state.q)} />
-      ) : null}
+      {state.q && !lost ? <AskRow query={state.q} href={askHref} /> : null}
 
-      {!state.q && !draft.trim() ? (
+      {lost ? (
+        <div className="px-4 py-10 sm:px-8">
+          <EmptyState
+            icon={Lock}
+            titleAs="h2"
+            title={t('scope.lost')}
+            description={t('scope.lostBody')}
+            actions={<Button onClick={() => setScopeOpen(true)}>{t('scope.choose')}</Button>}
+          />
+        </div>
+      ) : !state.q && !draft.trim() ? (
         <FirstUse
           recent={recent}
           onPick={(value) => commit(value, true)}
@@ -341,7 +406,7 @@ export function SearchPage() {
                 words={words}
                 hrefFor={hrefFor}
                 selectedId={selectedId}
-                showWorkspace={state.all}
+                showWorkspace={everywhere}
                 onOpen={remember}
                 inputRef={inputRef}
                 listRef={listRef}
@@ -367,7 +432,7 @@ export function SearchPage() {
             <NoResults
               state={state}
               filters={filters}
-              multipleWorkspaces={multipleWorkspaces}
+              canWiden={multipleWorkspaces && !everywhere}
               onChange={update}
             />
           )}
@@ -388,6 +453,31 @@ export function SearchPage() {
       ) : null}
     </div>
   )
+}
+
+/**
+ * Where the search looks: what the address names, else every workspace the person reads,
+ * unless the sidebar shows only one. Null, and lost, when the address names a workspace or
+ * project the person does not read.
+ */
+function useSearchScope(state: SearchState, workspace: Workspace) {
+  const { t } = useTranslation('search')
+  const allByDefault = useContext(ShellPageContext)?.allWorkspaces === true
+  const places = useScopePlaces()
+  const name = useScopeName()
+  const everywhere = searchesAll(state, allByDefault)
+  const here = state.workspace ?? workspace.id
+  const scope: Scope | null = everywhere
+    ? { kind: 'all' }
+    : (scopeOf(places, here, state.project) ??
+      (here === workspace.id && !state.project ? { kind: 'workspace', workspace } : null))
+  return {
+    scope,
+    everywhere,
+    allByDefault,
+    lost: scope === null && !places.pending,
+    label: scope ? name(scope) : t('scope.lost'),
+  }
 }
 
 /** Hands the query over to Ask Syna: the one coral thing on the screen. */
@@ -476,30 +566,6 @@ function FilterChips({
         options={options(facets?.source_types, state.source, (value) => sourceName(value))}
         onChange={(source) => onChange({ source })}
       />
-      {state.all && ((facets?.workspaces.length ?? 0) > 1 || state.workspace) ? (
-        <FilterMenu
-          label={t('filters.workspace')}
-          value={state.workspace}
-          options={options(
-            facets?.workspaces,
-            state.workspace,
-            (_value, facet) => facet?.label ?? t('filters.thisOne'),
-          )}
-          onChange={(workspace) => onChange({ workspace, project: undefined })}
-        />
-      ) : null}
-      {(facets?.projects.length ?? 0) > 1 || state.project ? (
-        <FilterMenu
-          label={t('filters.project')}
-          value={state.project}
-          options={options(
-            facets?.projects,
-            state.project,
-            (_value, facet) => facet?.label ?? t('filters.thisOne'),
-          )}
-          onChange={(project) => onChange({ project })}
-        />
-      ) : null}
       <FilterMenu
         label={t('filters.date')}
         value={state.date}
@@ -639,12 +705,13 @@ function FirstUse({
 function NoResults({
   state,
   filters,
-  multipleWorkspaces,
+  canWiden,
   onChange,
 }: {
   state: SearchState
   filters: FilterName[]
-  multipleWorkspaces: boolean
+  /** Not every workspace was searched, and there are others. */
+  canWiden: boolean
   onChange: (change: Partial<SearchState>) => void
 }) {
   const { t } = useTranslation('search')
@@ -671,8 +738,10 @@ function NoResults({
                 {t('empty.clearFilters')}
               </Button>
             ) : null}
-            {multipleWorkspaces && !state.all ? (
-              <Button onClick={() => onChange({ all: true, project: undefined })}>
+            {canWiden ? (
+              <Button
+                onClick={() => onChange({ all: true, workspace: undefined, project: undefined })}
+              >
                 {t('empty.searchAll')}
               </Button>
             ) : null}

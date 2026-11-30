@@ -10,18 +10,18 @@
   },
   "scope": {
     "label": "Where to search",
-    "here": "This workspace",
-    "all": "All my workspaces"
+    "change": "Search in: {{name}}. Change",
+    "forThis": "Scope for this search",
+    "lost": "Scope unavailable",
+    "lostBody": "Choose where to search to continue.",
+    "choose": "Choose where to search"
   },
   "filters": {
     "label": "Narrow the results",
     "kind": "Kind",
     "source": "Source",
-    "project": "Project",
-    "workspace": "Workspace",
     "date": "Date",
-    "verified": "Verified",
-    "thisOne": "Chosen earlier"
+    "verified": "Verified"
   },
   "kinds": {
     "page": "Pages",

@@ -7,35 +7,35 @@ export type DateRange = (typeof DATE_RANGES)[number]
 
 export interface SearchState {
   q: string
-  /** Every workspace of the person, not only the current one. */
+  /** Every workspace of the person, said in the address (`scope=all`). */
   all: boolean
   kind?: MemoryKind
   /** A source type, such as jira or page. */
   source?: string
-  /** A project id. */
+  /** A project id: only this project is searched. */
   project?: string
-  /** A workspace id, when searching all of them. */
+  /** A workspace id: only this workspace is searched. */
   workspace?: string
   date?: DateRange
   verified: boolean
 }
 
-export type FilterName = 'kind' | 'source' | 'project' | 'workspace' | 'date' | 'verified'
-export const FILTERS: FilterName[] = ['kind', 'source', 'project', 'workspace', 'date', 'verified']
+/** What narrows the results; where to search is the scope, chosen apart. */
+export type FilterName = 'kind' | 'source' | 'date' | 'verified'
+export const FILTERS: FilterName[] = ['kind', 'source', 'date', 'verified']
 
 const DAYS: Record<DateRange, number> = { week: 7, month: 31, year: 366 }
 
 export function readSearch(params: URLSearchParams): SearchState {
   const kind = params.get('kind')
   const date = params.get('date')
-  const all = params.get('scope') === 'all'
   return {
     q: params.get('q') ?? '',
-    all,
+    all: params.get('scope') === 'all',
     kind: KINDS.includes(kind as MemoryKind) ? (kind as MemoryKind) : undefined,
     source: params.get('source') || undefined,
     project: params.get('project') || undefined,
-    workspace: (all && params.get('workspace')) || undefined,
+    workspace: params.get('workspace') || undefined,
     date: DATE_RANGES.includes(date as DateRange) ? (date as DateRange) : undefined,
     verified: params.get('verified') === '1',
   }
@@ -50,7 +50,7 @@ export function writeSearch(params: URLSearchParams, state: SearchState): URLSea
     kind: state.kind,
     source: state.source,
     project: state.project,
-    workspace: state.all ? state.workspace : undefined,
+    workspace: state.workspace,
     date: state.date,
     verified: state.verified ? '1' : undefined,
   }
@@ -65,18 +65,29 @@ export function activeFilters(state: SearchState): FilterName[] {
   return FILTERS.filter((name) => Boolean(state[name]))
 }
 
-/** The same search without any filter; every filter is named, so that merging it clears them. */
+/**
+ * The same search without any filter, in the same place; every filter is named, so that
+ * merging it clears them.
+ */
 export function withoutFilters(state: SearchState): SearchState {
   return {
     q: state.q,
     all: state.all,
     kind: undefined,
     source: undefined,
-    project: undefined,
-    workspace: undefined,
+    project: state.project,
+    workspace: state.workspace,
     date: undefined,
     verified: false,
   }
+}
+
+/**
+ * Whether every workspace the person reads is searched: asked in the address, or by
+ * default when the sidebar shows them all and no workspace or project is named.
+ */
+export function searchesAll(state: SearchState, allByDefault = false): boolean {
+  return !state.workspace && !state.project && (state.all || allByDefault)
 }
 
 /** The request for the state; dates are rounded to the hour so the cache keeps working. */
@@ -84,6 +95,7 @@ export function toQuery(
   state: SearchState,
   currentWorkspaceId: string,
   now = Date.now(),
+  allByDefault = false,
 ): SearchQuery | null {
   const q = state.q.trim()
   if (!q) return null
@@ -91,7 +103,8 @@ export function toQuery(
   const since = state.date
     ? new Date(Math.floor(now / hour) * hour - DAYS[state.date] * 86_400_000).toISOString()
     : undefined
-  const workspace = state.all ? state.workspace : currentWorkspaceId
+  const workspace =
+    state.workspace ?? (state.all || allByDefault || state.project ? undefined : currentWorkspaceId)
   return {
     q,
     workspace_id: workspace ? [workspace] : undefined,

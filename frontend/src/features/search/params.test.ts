@@ -5,6 +5,7 @@ import {
   readSearch,
   savedSearch,
   searchParamsFor,
+  searchesAll,
   toQuery,
   withOperators,
   withoutFilters,
@@ -31,15 +32,34 @@ describe('search params', () => {
     expect(written.toString()).toBe('item=1&q=okta&source=jira&date=month&verified=1')
   })
 
-  it('keeps a workspace filter only when searching every workspace', () => {
-    expect(readSearch(new URLSearchParams('workspace=w2')).workspace).toBeUndefined()
-    expect(readSearch(new URLSearchParams('scope=all&workspace=w2')).workspace).toBe('w2')
+  it('reads any workspace or project as where to search', () => {
+    const state = readSearch(new URLSearchParams('q=a&workspace=w2&project=p2'))
+    expect(state).toMatchObject({ all: false, workspace: 'w2', project: 'p2' })
+    expect(toQuery(state, 'w1')).toMatchObject({ workspace_id: ['w2'], project_id: ['p2'] })
+    expect(writeSearch(new URLSearchParams(), state).toString()).toBe('q=a&project=p2&workspace=w2')
   })
 
   it('lists and clears the active filters, keeping the query and the scope', () => {
-    const state = readSearch(new URLSearchParams('q=a&scope=all&project=p&verified=1'))
-    expect(activeFilters(state)).toEqual(['project', 'verified'])
-    expect(withoutFilters(state)).toEqual({ q: 'a', all: true, verified: false })
+    const state = readSearch(new URLSearchParams('q=a&workspace=w2&project=p&verified=1'))
+    expect(activeFilters(state)).toEqual(['verified'])
+    expect(withoutFilters(state)).toEqual({
+      q: 'a',
+      all: false,
+      workspace: 'w2',
+      project: 'p',
+      verified: false,
+    })
+  })
+
+  it('searches every workspace by default when the sidebar shows them all', () => {
+    const plain = readSearch(new URLSearchParams('q=okta'))
+    expect(searchesAll(plain, true)).toBe(true)
+    expect(searchesAll(plain, false)).toBe(false)
+    expect(toQuery(plain, 'w1', undefined, true)?.workspace_id).toBeUndefined()
+    expect(toQuery(plain, 'w1', undefined, false)?.workspace_id).toEqual(['w1'])
+    const named = readSearch(new URLSearchParams('q=okta&workspace=w1'))
+    expect(searchesAll(named, true)).toBe(false)
+    expect(toQuery(named, 'w1', undefined, true)?.workspace_id).toEqual(['w1'])
   })
 
   it('builds the request: the current workspace unless every one is searched', () => {

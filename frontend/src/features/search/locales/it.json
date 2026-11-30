@@ -10,18 +10,18 @@
   },
   "scope": {
     "label": "Dove cercare",
-    "here": "Questo spazio di lavoro",
-    "all": "Tutti i miei spazi"
+    "change": "Cerca in: {{name}}. Cambia",
+    "forThis": "Ambito per questa ricerca",
+    "lost": "Ambito non disponibile",
+    "lostBody": "Scegli dove cercare per continuare.",
+    "choose": "Scegli dove cercare"
   },
   "filters": {
     "label": "Restringi i risultati",
     "kind": "Tipo",
     "source": "Fonte",
-    "project": "Progetto",
-    "workspace": "Spazio di lavoro",
     "date": "Data",
-    "verified": "Verificati",
-    "thisOne": "Scelto prima"
+    "verified": "Verificati"
   },
   "kinds": {
     "page": "Pagine",

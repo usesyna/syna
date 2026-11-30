@@ -8,9 +8,17 @@ vi.mock('@/api/hooks', () => ({
   isAdminRole: () => false,
   useWorkspaces: () => [{ id: 'w1' }],
 }))
-vi.mock('@/features/shell/WorkspaceContext', () => ({
-  useCurrentWorkspace: () => ({ id: 'w1', slug: 'acme', role: 'member' }),
+vi.mock('@/features/shell/WorkspaceContext', async () => ({
+  ShellPageContext: (await import('react')).createContext(null),
+  useCurrentWorkspace: () => ({ id: 'w1', slug: 'acme', name: 'Acme', role: 'member' }),
   usePageTitle: () => {},
+}))
+vi.mock('@/features/shell/workspaceLabel', () => ({
+  useWorkspaceLabel: () => (workspace: { name: string }) => workspace.name,
+}))
+vi.mock('@/features/ask/scope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/ask/scope')>()),
+  useScopePlaces: () => ({ workspaces: [], projects: [], pending: false }),
 }))
 vi.mock('@/features/memories/MemoryDetail', () => ({ MemoryDetail: () => null }))
 vi.mock('./links', () => ({ useTargetLinks: () => () => '/' }))
