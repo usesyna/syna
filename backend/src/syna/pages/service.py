@@ -1601,9 +1601,13 @@ async def move_page(
                 **({"page_ids": affected, "whiteboard_ids": boards_moved} if affected else {}),
             },
             # Content derived from the files and items that went along is withdrawn too,
-            # except what went along with its inputs (checked readable where it went).
+            # except what went along with its inputs (checked readable where it went):
+            # them, the pages and the whiteboards.
             payload=_with_boards(
-                {"source_ids": sources, "retained_ids": sources} if sources else {},
+                {
+                    **({"source_ids": sources} if sources else {}),
+                    **({"retained_ids": [*sources, *affected, *boards_moved]} if affected else {}),
+                },
                 boards_moved,
             ),
         )

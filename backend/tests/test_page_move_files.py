@@ -635,3 +635,32 @@ async def test_a_fact_that_would_expose_an_input_raised_by_the_move_blocks_it(
         assert response.json()["code"] == "content.source_audience"
     assert await where(db, raised["attachment_id"]) == (world.general, 0)
     assert str((await item(db, derived)).project_id) == world.general
+
+
+async def test_a_saved_page_moving_with_its_source_stays_and_one_left_behind_is_withdrawn(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [report] = await upload(world.owner.client, world.general, ("report.txt", b"r"), level_rank="0")
+    answer = await create(world.owner, world.general, "Answer", level_rank=0)
+    child = await create(world.owner, world.general, "Child", parent_id=answer["id"], level_rank=0)
+    behind = await create(world.owner, world.general, "Behind", level_rank=0)
+    for saved in (answer, behind):
+        await dependencies.record(
+            db,
+            uuid.UUID(world.acme),
+            "page",
+            uuid.UUID(saved["id"]),
+            [uuid.UUID(report["item"]["id"])],
+        )
+    await db.commit()
+    await store(answer["id"], shows(report["attachment_id"]))
+
+    await move(world.owner, answer["id"], lab)
+
+    assert (await where(db, report["attachment_id"]))[0] == lab
+    assert (await world.editor.client.get(f"/pages/{answer['id']}")).status_code == 200
+    moved_child = await world.editor.client.get(f"/pages/{child['id']}")
+    assert moved_child.status_code == 200, moved_child.text
+    assert moved_child.json()["parent_id"] == answer["id"]
+    assert (await world.editor.client.get(f"/pages/{behind['id']}")).status_code in (403, 404)
