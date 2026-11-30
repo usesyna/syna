@@ -15,7 +15,7 @@ export type AgentUnavailable = 'disabled' | 'scope' | 'model'
  * `enabled` is the instance's `ask_agent_mode`.
  */
 export function agentUnavailable(
-  scope: Scope,
+  scope: Pick<Scope, 'kind'>,
   chatTools: boolean | undefined,
   enabled = true,
 ): AgentUnavailable | null {
@@ -44,7 +44,7 @@ export function requestMode(
  * or does not accept them). Undefined when it says nothing.
  */
 export function learnedTools(
-  scope: Scope,
+  scope: Pick<Scope, 'kind'>,
   request: AskRequest,
   turn: AskTurn,
 ): boolean | undefined {

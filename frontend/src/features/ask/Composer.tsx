@@ -1,27 +1,17 @@
-import { ArrowUp, Building2, ChevronDown, FolderClosed, Layers, Lock, Square } from 'lucide-react'
+import { ArrowUp, ChevronDown, Lock, Square } from 'lucide-react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import type { Project } from '@/api/hooks'
-import { Avatar } from '@/components/ui/Avatar'
 import { Button, IconButton } from '@/components/ui/Button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/DropdownMenu'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import type { AgentUnavailable } from './agentMode'
 import type { Scope } from './scope'
+import { ScopeIcon, ScopePicker, useScopeName } from './ScopePicker'
 import type { AskNotice } from './useLiveAnswer'
 
 interface ComposerProps {
@@ -48,6 +38,8 @@ interface ComposerProps {
   onLeave?: () => void
   /** Shows what answers use under the field; it is read to screen readers either way. */
   note?: boolean
+  /** In a conversation, the note says that its scope is kept. */
+  savedScope?: boolean
   /** The agent mode switch; without it, the composer has none. */
   agent?: AgentControl
 }
@@ -83,6 +75,7 @@ export function Composer({
   hints,
   onLeave,
   note = true,
+  savedScope = false,
   agent,
 }: ComposerProps) {
   const { t } = useTranslation('ask')
@@ -216,8 +209,12 @@ export function Composer({
       </form>
       <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-2xs text-fg-subtle max-md:sr-only">
         {/* Said once, on a new question; later it stays for screen readers only. */}
-        <p id="ask-composer-help" className={note ? undefined : 'sr-only'}>
-          {sourcesOnly ? t('composer.sourcesOnlyOn') : t('composer.honest')}
+        <p id="ask-composer-help" className={note || savedScope ? undefined : 'sr-only'}>
+          {sourcesOnly
+            ? t('composer.sourcesOnlyOn')
+            : savedScope
+              ? t('scope.saved')
+              : t('composer.honest')}
           <span className="sr-only">
             {' '}
             ↵ {t('composer.keySend')}, ⇧↵ {t('composer.keyNewline')}
@@ -356,15 +353,17 @@ function formatWait(
 interface ScopeMenuProps {
   scope: Scope
   onChange: (scope: Scope) => void
-  workspaceName: string
-  workspaceIcon?: string | null
-  projects: Project[]
   /** In a conversation the scope is fixed. */
   locked: boolean
+  /** What the address asked for is not available. */
   unresolved?: boolean
-  /** The menu opened by its shortcut as well as by a click. */
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
+  /** The picker opened by its shortcut as well as by a click. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** What the highlighted scope means for the answer. */
+  details?: (scope: Scope) => ReactNode
+  /** Where the keyboard goes once a scope is chosen. */
+  afterChoose?: () => void
 }
 
 /** The id of the scope token, which its shortcut focuses when the scope is fixed. */
@@ -372,113 +371,61 @@ export const SCOPE_ID = 'ask-scope'
 
 // The first token inside the composer: where the question is asked.
 const tokenClasses = cn(
-  'inline-flex h-(--control-sm) min-w-0 max-w-56 items-center gap-1.5 rounded-sm px-1.5 text-sm font-semibold text-fg',
+  'inline-flex h-(--control-sm) min-w-0 max-w-72 items-center gap-1.5 rounded-sm px-1.5 text-sm font-semibold text-fg max-sm:max-w-44',
   'bg-glass-hover shadow-[inset_0_0_0_1px_var(--glass-divider)] outline-none focus-visible:shadow-focus',
 )
 
 export function ScopeMenu({
   scope,
   onChange,
-  workspaceName,
-  workspaceIcon,
-  projects,
   locked,
   unresolved,
   open,
   onOpenChange,
+  details,
+  afterChoose,
 }: ScopeMenuProps) {
   const { t } = useTranslation('ask')
-  const name = unresolved
-    ? t('scope.projects')
-    : scope.kind === 'all'
-      ? t('scope.all')
-      : scope.kind === 'project'
-        ? scope.project.name
-        : workspaceName
-  const project =
-    scope.kind === 'project' ? projects.find((item) => item.id === scope.project.id) : undefined
-  const icon = unresolved ? (
-    <FolderClosed aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
-  ) : scope.kind === 'all' ? (
-    <Layers aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
-  ) : scope.kind === 'project' ? (
-    <Avatar name={name} icon={project?.icon} shape="square" size="xs" decorative />
-  ) : workspaceIcon ? (
-    <Avatar name={workspaceName} icon={workspaceIcon} shape="square" size="xs" decorative />
-  ) : (
-    <Building2 aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
-  )
+  const scopeName = useScopeName()
+  const name = unresolved ? t('scope.lost') : scopeName(scope)
 
   if (locked) {
     return (
       <Tooltip content={t('scope.locked')}>
         <span id={SCOPE_ID} tabIndex={0} className={cn(tokenClasses, 'font-medium text-fg-muted')}>
-          {icon}
+          <Lock aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
           <span className="sr-only">{t('scope.label')}</span>
-          <span className="truncate">{name}</span>
-          <Lock aria-hidden className={cn(iconXs, 'shrink-0 text-fg-subtle')} />
+          <span className="truncate" title={name}>
+            {name}
+          </span>
         </span>
       </Tooltip>
     )
   }
 
-  const value = scope.kind === 'project' ? `project:${scope.project.id}` : scope.kind
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <Tooltip content={t('scope.label')} shortcut={`${modKeyLabel()}/`}>
-        <DropdownMenuTrigger asChild>
-          <button
-            id={SCOPE_ID}
-            type="button"
-            aria-label={t('scope.change', { name })}
-            className={cn(
-              tokenClasses,
-              'cursor-pointer transition-colors duration-(--duration-fast) ease-out hover:bg-glass-active data-[state=open]:bg-glass-active',
-            )}
-          >
-            {icon}
-            <span className="truncate">{name}</span>
-            <ChevronDown aria-hidden className={cn(iconXs, 'shrink-0 text-fg-subtle')} />
-          </button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
-        <DropdownMenuLabel>{t('scope.label')}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          value={unresolved ? undefined : value}
-          onValueChange={(next) => {
-            if (next === 'all') onChange({ kind: 'all' })
-            else if (next === 'workspace') onChange({ kind: 'workspace' })
-            else {
-              const project = projects.find((item) => `project:${item.id}` === next)
-              if (project) onChange({ kind: 'project', project })
-            }
-          }}
-        >
-          <DropdownMenuRadioItem value="all" icon={<Layers aria-hidden />}>
-            {t('scope.all')}
-          </DropdownMenuRadioItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuRadioItem value="workspace" icon={<Building2 aria-hidden />}>
-            {t('scope.workspace', { name: workspaceName })}
-          </DropdownMenuRadioItem>
-          {projects.length > 1 ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>{t('scope.projects')}</DropdownMenuLabel>
-              {projects.map((project) => (
-                <DropdownMenuRadioItem
-                  key={project.id}
-                  value={`project:${project.id}`}
-                  icon={<FolderClosed aria-hidden />}
-                >
-                  {project.name}
-                </DropdownMenuRadioItem>
-              ))}
-            </>
-          ) : null}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <ScopePicker
+      value={unresolved ? null : scope}
+      onChange={onChange}
+      open={open}
+      onOpenChange={onOpenChange}
+      tooltip={{ content: t('scope.label'), shortcut: `${modKeyLabel()}/` }}
+      details={details}
+      afterChoose={afterChoose}
+    >
+      <button
+        id={SCOPE_ID}
+        type="button"
+        aria-label={t('scope.change', { name })}
+        className={cn(
+          tokenClasses,
+          'cursor-pointer transition-colors duration-(--duration-fast) ease-out hover:bg-glass-active data-[state=open]:bg-glass-active',
+        )}
+      >
+        <ScopeIcon scope={unresolved ? null : scope} />
+        <span className="truncate">{name}</span>
+        <ChevronDown aria-hidden className={cn(iconXs, 'shrink-0 text-fg-subtle')} />
+      </button>
+    </ScopePicker>
   )
 }

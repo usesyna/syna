@@ -46,12 +46,35 @@
   "scope": {
     "label": "Search in",
     "change": "Search in: {{name}}. Change",
-    "workspace": "All of {{name}}",
-    "projects": "One project",
-    "loading": "Loading the requested project…",
-    "unavailable": "The requested project is unavailable. Choose where to search.",
+    "loading": "Loading the requested workspace or project…",
+    "unavailable": "The requested workspace or project is unavailable. Choose where to search.",
+    "lost": "Scope unavailable",
     "all": "All my workspaces",
-    "locked": "A conversation keeps searching where it started. Start a new question to search elsewhere."
+    "locked": "A conversation keeps searching where it started. Start a new question to search elsewhere.",
+    "saved": "Scope saved with the conversation"
+  },
+  "picker": {
+    "filter": "Filter workspaces and projects",
+    "places": "Where to search",
+    "workspaces": "Workspaces",
+    "expand": "Show the projects of {{name}}",
+    "collapse": "Hide the projects of {{name}}",
+    "none": "No workspace or project matches.",
+    "here": "The scope applies here.",
+    "choose": "choose",
+    "projects": "projects",
+    "confirm": "confirm",
+    "close": "Close"
+  },
+  "policy": {
+    "allTitle": "Answers from passages",
+    "allBody": "Each workspace applies its own access and sending rules.",
+    "allAgent": "To use the agent, choose a workspace or a project.",
+    "agent": "Agent available",
+    "agentMaybe": "Agent where the chat model accepts tools",
+    "noAgent": "Agent not available",
+    "rules": "Questions use the models and rules of {{name}}.",
+    "model": "Model: {{model}}"
   },
   "turn": {
     "searching": "Looking through what you can access…",

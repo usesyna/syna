@@ -1,55 +1,132 @@
-/** Where a question is asked: one project, the current workspace, or every workspace. */
+/**
+ * Where a question is asked or a search looks: every workspace the person reads, one of
+ * them, or one project of one of them. Search and Ask Syna share it, and its picker.
+ */
+import { useQueries } from '@tanstack/react-query'
+import { projectQuery, useProjectNames, useWorkspaces } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import type { AskRequest, Conversation } from './api'
 
 export type Scope =
-  | { kind: 'project'; project: Pick<Project, 'id' | 'name' | 'slug'> }
-  | { kind: 'workspace' }
   | { kind: 'all' }
+  | { kind: 'workspace'; workspace: Workspace }
+  | { kind: 'project'; workspace: Workspace; project: Project }
 
-/** The scope in the address. Saved conversations can carry a project ID before its slug loads. */
-export function scopeFromParams(params: URLSearchParams, projects: Project[] | undefined): Scope {
+/** The workspaces and projects a scope can be: only what the person reads, never more. */
+export interface ScopePlaces {
+  /** The workspaces the person is a member of; a guest reads none of a workspace's memory. */
+  workspaces: Workspace[]
+  /** The projects the person reads, in every one of those workspaces. */
+  projects: Project[]
+  /** Some workspace's projects are still loading. */
+  pending: boolean
+}
+
+export function useScopePlaces(): ScopePlaces {
+  const workspaces = useWorkspaces().filter((workspace) => workspace.role !== 'guest')
+  const names = useProjectNames()
+  const results = useQueries({
+    queries: workspaces.map((workspace) => ({ ...projectQuery(workspace.id), select: names })),
+  })
+  return {
+    workspaces,
+    projects: results.flatMap((result) => result.data ?? []),
+    pending: results.some((result) => result.isPending),
+  }
+}
+
+/** The workspace a scope belongs to; every workspace has none. */
+export function scopeWorkspace(scope: Scope): Workspace | undefined {
+  return scope.kind === 'all' ? undefined : scope.workspace
+}
+
+/** A stable key of a scope, for options and comparisons. */
+export function scopeKey(scope: Scope): string {
+  if (scope.kind === 'all') return 'all'
+  return scope.kind === 'project'
+    ? `project:${scope.project.id}`
+    : `workspace:${scope.workspace.id}`
+}
+
+/** The scope of a workspace or project id, when the person reads it. */
+export function scopeOf(
+  places: Pick<ScopePlaces, 'workspaces' | 'projects'>,
+  workspaceId: string | null | undefined,
+  projectId?: string | null,
+): Scope | null {
+  if (projectId) {
+    const project = places.projects.find((item) => item.id === projectId)
+    const workspace = places.workspaces.find((item) => item.id === project?.workspace_id)
+    return project && workspace ? { kind: 'project', workspace, project } : null
+  }
+  const workspace = places.workspaces.find((item) => item.id === workspaceId)
+  return workspace ? { kind: 'workspace', workspace } : null
+}
+
+/** The params that name a scope; `scope=all` keeps its meaning in links made before. */
+export const SCOPE_PARAMS = ['scope', 'workspace', 'project', 'project_id'] as const
+
+/**
+ * The scope in the address. A project is named by its slug, in the named workspace or the
+ * one in the path; saved conversations can carry its ID. Without any of them, the default:
+ * every workspace, unless the sidebar shows one workspace only. Null while what the
+ * address names cannot be found among what the person reads (yet).
+ */
+export function scopeFromParams(
+  params: URLSearchParams,
+  places: Pick<ScopePlaces, 'workspaces' | 'projects'>,
+  current: Workspace,
+  allByDefault: boolean,
+): Scope | null {
   if (params.get('scope') === 'all') return { kind: 'all' }
   const id = params.get('project_id')
+  if (id) return scopeOf(places, null, id)
+  const named = params.get('workspace')
+  const workspace = named ? places.workspaces.find((item) => item.slug === named) : current
   const slug = params.get('project')
-  const project = projects?.find((item) => (id !== null ? item.id === id : item.slug === slug))
-  return project ? { kind: 'project', project } : { kind: 'workspace' }
+  if (slug) {
+    const project = places.projects.find(
+      (item) => item.workspace_id === workspace?.id && item.slug === slug,
+    )
+    return workspace && project ? { kind: 'project', workspace, project } : null
+  }
+  if (named) return workspace ? { kind: 'workspace', workspace } : null
+  return allByDefault ? { kind: 'all' } : { kind: 'workspace', workspace: current }
 }
 
 export function scopeParams(params: URLSearchParams, scope: Scope): URLSearchParams {
   const next = new URLSearchParams(params)
-  next.delete('scope')
-  next.delete('project')
-  next.delete('project_id')
+  for (const name of SCOPE_PARAMS) next.delete(name)
   if (scope.kind === 'all') next.set('scope', 'all')
+  else next.set('workspace', scope.workspace.slug)
   if (scope.kind === 'project') next.set('project', scope.project.slug)
   return next
 }
 
-/** The scope a saved conversation keeps. */
+/** The scope a saved conversation keeps; null while its workspace or project is unknown. */
 export function scopeOfConversation(
   conversation: Pick<Conversation, 'workspace_id' | 'project_id'>,
-  projects: Project[] | undefined,
-): Scope {
+  places: Pick<ScopePlaces, 'workspaces' | 'projects'>,
+): Scope | null {
   if (!conversation.workspace_id) return { kind: 'all' }
-  const project = projects?.find((item) => item.id === conversation.project_id)
-  if (conversation.project_id && project) return { kind: 'project', project }
-  return { kind: 'workspace' }
+  return scopeOf(places, conversation.workspace_id, conversation.project_id)
 }
 
-export function scopeRequest(
-  scope: Scope,
-  workspace: Workspace,
-): Pick<AskRequest, 'workspace_id' | 'project_id'> {
+export function scopeRequest(scope: Scope): Pick<AskRequest, 'workspace_id' | 'project_id'> {
   if (scope.kind === 'all') return {}
-  if (scope.kind === 'project') return { workspace_id: workspace.id, project_id: scope.project.id }
-  return { workspace_id: workspace.id }
+  if (scope.kind === 'project') {
+    return { workspace_id: scope.workspace.id, project_id: scope.project.id }
+  }
+  return { workspace_id: scope.workspace.id }
 }
 
 /**
  * Whether a question that ends unanswered is logged for knowledge health: never
  * for questions asked of every workspace, and never when the person turned it off.
  */
-export function logsUnanswered(scope: Scope, logQuestions: boolean | undefined): boolean {
+export function logsUnanswered(
+  scope: Pick<Scope, 'kind'>,
+  logQuestions: boolean | undefined,
+): boolean {
   return scope.kind !== 'all' && logQuestions !== false
 }

@@ -1,0 +1,113 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { queryKeys } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import i18n from '@/i18n'
+import type { Scope } from './scope'
+import { ScopePicker } from './ScopePicker'
+
+const north = { id: 'w1', slug: 'north', name: 'North', kind: 'company', role: 'viewer' }
+const south = { id: 'w2', slug: 'south', name: 'South', kind: 'company', role: 'editor' }
+const guest = { id: 'w3', slug: 'guest', name: 'Visited', kind: 'company', role: 'guest' }
+const project = (id: string, name: string, workspace: string, isDefault = false) =>
+  ({ id, slug: id, name, workspace_id: workspace, is_default: isDefault }) as Project
+
+function renderPicker(value: Scope | null) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(queryKeys.me, {
+    user: { id: 'me', name: 'Ada' },
+    workspaces: [north, south, guest],
+  })
+  client.setQueryData(queryKeys.projects('w1'), [project('p0', 'Only one', 'w1', true)])
+  client.setQueryData(queryKeys.projects('w2'), [
+    project('p1', 'General', 'w2', true),
+    project('p2', 'Migration', 'w2'),
+  ])
+  client.setQueryData(queryKeys.projects('w3'), [project('p9', 'Hidden', 'w3')])
+  const onChange = vi.fn()
+  function Harness() {
+    const [open, setOpen] = useState(true)
+    return (
+      <ScopePicker value={value} onChange={onChange} open={open} onOpenChange={setOpen}>
+        <button type="button">Scope</button>
+      </ScopePicker>
+    )
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <Harness />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+  return {
+    onChange,
+    filter: screen.getByRole('combobox', { name: 'Filter workspaces and projects' }),
+  }
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+})
+
+it('lists every workspace the person reads and none they only visit as a guest', () => {
+  renderPicker({ kind: 'all' })
+  const list = screen.getByRole('listbox', { name: 'Where to search' })
+  const options = within(list).getAllByRole('option')
+  expect(options.map((option) => option.textContent)).toEqual([
+    'All my workspaces',
+    'North',
+    'South',
+  ])
+  expect(options[0]).toHaveAttribute('aria-selected', 'true')
+  expect(screen.queryByText('Visited')).toBeNull()
+})
+
+it('opens a workspace onto its projects and chooses one from the keyboard', () => {
+  const { onChange, filter } = renderPicker({ kind: 'all' })
+  // A workspace with only its first project has nothing narrower to offer.
+  expect(screen.queryByRole('button', { name: 'Show the projects of North' })).toBeNull()
+  fireEvent.keyDown(filter, { key: 'ArrowDown' })
+  fireEvent.keyDown(filter, { key: 'ArrowDown' })
+  fireEvent.keyDown(filter, { key: 'ArrowRight' })
+  expect(screen.getByRole('option', { name: 'Migration' })).toBeInTheDocument()
+  fireEvent.keyDown(filter, { key: 'ArrowRight' })
+  fireEvent.keyDown(filter, { key: 'ArrowDown' })
+  fireEvent.keyDown(filter, { key: 'Enter' })
+  expect(onChange).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: 'project',
+      workspace: expect.objectContaining({ id: 'w2' }),
+      project: expect.objectContaining({ id: 'p2' }),
+    }),
+  )
+})
+
+it('filters workspaces and projects, naming the workspace of a project', () => {
+  const { onChange, filter } = renderPicker(null)
+  fireEvent.change(filter, { target: { value: 'nothing' } })
+  expect(screen.getByRole('status')).toHaveTextContent('No workspace or project matches.')
+  fireEvent.change(filter, { target: { value: 'migr' } })
+  const options = screen.getAllByRole('option')
+  expect(options.map((option) => option.textContent)).toEqual(['MigrationSouth'])
+  fireEvent.keyDown(filter, { key: 'Enter' })
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ kind: 'project' }))
+})
+
+it('shows the chosen project inside its open workspace', () => {
+  renderPicker({
+    kind: 'project',
+    workspace: south as Workspace,
+    project: project('p2', 'Migration', 'w2'),
+  })
+  expect(screen.getByRole('option', { name: 'Migration' })).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('button', { name: 'Hide the projects of South' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
+})

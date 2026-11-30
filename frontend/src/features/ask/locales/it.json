@@ -46,12 +46,35 @@
   "scope": {
     "label": "Cerca in",
     "change": "Cerca in: {{name}}. Cambia",
-    "workspace": "Tutto {{name}}",
-    "projects": "Un progetto",
-    "loading": "Caricamento del progetto richiesto…",
-    "unavailable": "Il progetto richiesto non è disponibile. Scegli dove cercare.",
+    "loading": "Caricamento dello spazio o del progetto richiesto…",
+    "unavailable": "Lo spazio o il progetto richiesto non è disponibile. Scegli dove cercare.",
+    "lost": "Ambito non disponibile",
     "all": "Tutti i miei spazi",
-    "locked": "Una conversazione continua a cercare dove è iniziata. Fai una nuova domanda per cercare altrove."
+    "locked": "Una conversazione continua a cercare dove è iniziata. Fai una nuova domanda per cercare altrove.",
+    "saved": "Ambito salvato con la conversazione"
+  },
+  "picker": {
+    "filter": "Filtra spazi e progetti",
+    "places": "Dove cercare",
+    "workspaces": "Spazi",
+    "expand": "Mostra i progetti di {{name}}",
+    "collapse": "Nascondi i progetti di {{name}}",
+    "none": "Nessuno spazio o progetto corrisponde.",
+    "here": "L’ambito vale qui.",
+    "choose": "scegli",
+    "projects": "progetti",
+    "confirm": "conferma",
+    "close": "Chiudi"
+  },
+  "policy": {
+    "allTitle": "Risposta dai passaggi",
+    "allBody": "Ogni spazio applica le proprie regole di accesso e invio.",
+    "allAgent": "Per usare l’agente, scegli uno spazio o un progetto.",
+    "agent": "Agente disponibile",
+    "agentMaybe": "Agente dove il modello di chat accetta strumenti",
+    "noAgent": "Agente non disponibile",
+    "rules": "Le domande usano i modelli e le regole di {{name}}.",
+    "model": "Modello: {{model}}"
   },
   "turn": {
     "searching": "Sto guardando tra ciò a cui hai accesso…",

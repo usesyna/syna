@@ -121,3 +121,60 @@ it('keeps a new question separate when a stopped first reply finishes saving', a
   expect(nextRequest).toMatchObject({ question: nextQuestion, workspace_id: workspace.id })
   expect(nextRequest).not.toHaveProperty('conversation_id')
 })
+
+it.each([
+  ['', true, {}],
+  ['', false, { workspace_id: 'w1' }],
+  ['?workspace=south&project=migration', true, { workspace_id: 'w2', project_id: 'p2' }],
+] as const)(
+  'asks every workspace by default, or any readable one without switching (%s, all: %s)',
+  async (search, allWorkspaces, scope) => {
+    await i18n.changeLanguage('en')
+    const north = { id: 'w1', slug: 'north', name: 'North', kind: 'company', role: 'viewer' }
+    const south = { id: 'w2', slug: 'south', name: 'South', kind: 'company', role: 'editor' }
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    })
+    client.setQueryData(queryKeys.me, {
+      user: { id: 'me', name: 'Ada' },
+      workspaces: [north, south],
+    })
+    client.setQueryData(queryKeys.instance, {})
+    client.setQueryData(queryKeys.projects('w1'), [])
+    client.setQueryData(queryKeys.projects('w2'), [
+      { id: 'p1', slug: 'general', name: 'General', workspace_id: 'w2', is_default: true },
+      { id: 'p2', slug: 'migration', name: 'Migration', workspace_id: 'w2', is_default: false },
+    ])
+    client.setQueryData(api.askKeys.preferences, { log_questions: false })
+    vi.stubGlobal('fetch', async () => Response.json({ show_intro: false }))
+    const ask = vi.spyOn(stream, 'askStream').mockImplementation(() => new Promise(() => {}))
+    const router = createMemoryRouter([{ path: '/w/:workspace/ask/*', element: <AskPage /> }], {
+      initialEntries: [`/w/north/ask${search}`],
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <ShellPageContext.Provider
+            value={{
+              workspace: north as Workspace,
+              setTitle: () => {},
+              topBarSlots: { actions: document.body, level: null, presence: null },
+              allWorkspaces,
+            }}
+          >
+            <RouterProvider router={router} />
+          </ShellPageContext.Provider>
+        </TooltipProvider>
+      </QueryClientProvider>,
+    )
+
+    const composer = screen.getByRole('textbox', { name: 'Your question' })
+    fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+    const request = ask.mock.calls[0]![0]
+    expect(request).toMatchObject(scope)
+    if (!('workspace_id' in scope)) expect(request).not.toHaveProperty('workspace_id')
+    expect(router.state.location.pathname).toBe('/w/north/ask')
+  },
+)

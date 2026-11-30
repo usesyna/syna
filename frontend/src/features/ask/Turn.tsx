@@ -63,6 +63,8 @@ export interface TurnContext {
   /** Whether asking of every workspace could widen this question. */
   canWiden: boolean
   isAdmin: boolean
+  /** The slug of the workspace asked, when it is not the one in the address. */
+  home?: string
   /** Whether this person sees the unanswered questions of this scope. */
   seesHealth: boolean
   /** Whether a question that ends unanswered here is logged. */
@@ -337,7 +339,7 @@ function TurnBody({
               <RotateCcw aria-hidden />
               {t('actions.tryAgain')}
             </Button>
-            {context.isAdmin && !turn.retryable ? <ModelSettingsLink /> : null}
+            {context.isAdmin && !turn.retryable ? <ModelSettingsLink home={context.home} /> : null}
           </>
         }
       >
@@ -470,7 +472,7 @@ function NotCovered({ turn, context }: { turn: AskTurn; context: TurnContext }) 
         <p className="mt-1.5 text-xs text-fg-subtle">
           {t('notCovered.logged')}{' '}
           <Link
-            to={askPaths.unanswered(workspace.slug)}
+            to={askPaths.unanswered(context.home ?? workspace.slug)}
             className="rounded-xs font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
           >
             {t('notCovered.seeList')}
@@ -481,12 +483,12 @@ function NotCovered({ turn, context }: { turn: AskTurn; context: TurnContext }) 
   )
 }
 
-function ModelSettingsLink() {
+function ModelSettingsLink({ home }: { home?: string }) {
   const { t } = useTranslation('ask')
   const workspace = useCurrentWorkspace()
   return (
     <Button asChild size="sm">
-      <Link to={paths.settings(workspace.slug, 'models')}>{t('noModel.settings')}</Link>
+      <Link to={paths.settings(home ?? workspace.slug, 'models')}>{t('noModel.settings')}</Link>
     </Button>
   )
 }
@@ -512,7 +514,7 @@ function NoModel({
       <Notice
         icon={Info}
         title={t('noModel.title')}
-        actions={context.isAdmin ? <ModelSettingsLink /> : undefined}
+        actions={context.isAdmin ? <ModelSettingsLink home={context.home} /> : undefined}
       >
         {t('noModel.body')} {context.isAdmin ? t('noModel.admin') : t('noModel.member')}
       </Notice>

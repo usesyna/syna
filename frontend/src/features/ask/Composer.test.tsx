@@ -48,9 +48,9 @@ function renderComposer(
 }
 
 it.each([
-  ['loading', 'status', 'Loading the requested project'],
-  ['unavailable', 'alert', 'The requested project is unavailable'],
-] as const)('blocks form submission while the project is %s', async (state, role, message) => {
+  ['loading', 'status', 'Loading the requested workspace or project'],
+  ['unavailable', 'alert', 'The requested workspace or project is unavailable'],
+] as const)('blocks form submission while the scope is %s', async (state, role, message) => {
   await i18n.changeLanguage('en')
   const { onSubmit } = renderComposer({}, false, state)
   const composer = screen.getByRole('textbox', { name: 'Your question' })

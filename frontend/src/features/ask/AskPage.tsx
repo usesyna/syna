@@ -1,17 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Layers, MessageSquareOff, PanelLeft, Pencil, SquarePen } from 'lucide-react'
+import { ArrowUpRight, MessageSquareOff, PanelLeft, Pencil, SquarePen } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useMatch, useNavigate, useNavigation, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
-import {
-  isAdminRole,
-  useDefaultProject,
-  useInstance,
-  useProjects,
-  useWorkspaces,
-} from '@/api/hooks'
+import { isAdminRole, useInstance, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
@@ -26,8 +20,12 @@ import { canEdit } from '@/features/pages/roles'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useShell } from '@/features/shell/ShellContext'
 import { ToolPage } from '@/features/shell/ToolPage'
-import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
-import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import {
+  ShellPageContext,
+  TopBarSlot,
+  useCurrentWorkspace,
+  usePageTitle,
+} from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { askKeys, useClaimIntro, useConversation, usePreferences } from './api'
@@ -39,12 +37,16 @@ import { agentUnavailable, learnedTools, requestMode } from './agentMode'
 import { PrivacyDialog } from './PrivacyDialog'
 import {
   logsUnanswered,
+  SCOPE_PARAMS,
   scopeFromParams,
   scopeOfConversation,
   scopeParams,
   scopeRequest,
+  useScopePlaces,
 } from './scope'
 import type { Scope } from './scope'
+import { ScopeIcon, useScopeName } from './ScopePicker'
+import { ScopeDetails } from './ScopeDetails'
 import { isHistoryShortcut, isScopeShortcut, NEW_QUESTION_ID } from './shortcut'
 import { useSourceTargets } from './sourceLinks'
 import { focusAnswer, Thread, useFollowAnswer } from './Thread'
@@ -56,12 +58,11 @@ export function AskPage() {
   const { t } = useTranslation('ask')
   const conversationId = useMatch('/w/:workspace/ask/:conversationId')?.params.conversationId
   const workspace = useCurrentWorkspace()
-  const labelWorkspace = useWorkspaceLabel()
-  const workspaceName = labelWorkspace(workspace)
-  const projectsQuery = useProjects(workspace.id)
-  const projects = projectsQuery.data
-  const workspaces = useWorkspaces()
-  const defaultProject = useDefaultProject(workspace.id)
+  const projects = useProjects(workspace.id).data
+  const places = useScopePlaces()
+  const scopeName = useScopeName()
+  // The sidebar's view sets where a new question looks: every workspace, or the one it shows.
+  const allByDefault = useContext(ShellPageContext)?.allWorkspaces === true
   const [params, setParams] = useSearchParams()
   const { pathname } = useLocation()
   const destination = useNavigation().location?.pathname ?? pathname
@@ -74,21 +75,25 @@ export function AskPage() {
   const conversation = useConversation(conversationId)
   usePageTitle(t('title'))
 
-  const addressScope = scopeFromParams(params, projects)
-  const unresolvedProject =
-    addressScope.kind === 'workspace' && (params.has('project_id') || params.has('project'))
-  const projectLoading = unresolvedProject && projectsQuery.isFetching
+  const fallback: Scope = allByDefault ? { kind: 'all' } : { kind: 'workspace', workspace }
+  const addressScope = scopeFromParams(params, places, workspace, allByDefault)
+  const unresolved = addressScope === null
+  const scopeLoading = unresolved && places.pending
   const scopeState =
-    !conversationId && unresolvedProject ? (projectLoading ? 'loading' : 'unavailable') : undefined
-  const scope = conversation.data ? scopeOfConversation(conversation.data, projects) : addressScope
-  const isAdmin = isAdminRole(workspace.role)
+    !conversationId && unresolved ? (scopeLoading ? 'loading' : 'unavailable') : undefined
+  const scope =
+    (conversation.data ? scopeOfConversation(conversation.data, places) : addressScope) ?? fallback
+  // The workspace the question is asked in: its models, rules and admins, wherever this page is.
+  const home = scope.kind === 'all' ? workspace : scope.workspace
+  const isAdmin = isAdminRole(home.role)
   // The instance admin may have turned agent mode off for everyone.
   const agentEnabled = useInstance().data?.ask_agent_mode !== false
   const editsProjects = (projects ?? []).some((project) => canEdit(project.role))
-  const seesHealth = isAdmin || editsProjects
-  const seesHealthHere =
-    isAdmin ||
-    (scope.kind === 'project' && canEdit(projects?.find((p) => p.id === scope.project.id)?.role))
+  const seesHealth = isAdminRole(workspace.role) || editsProjects
+  const seesHealthHere = isAdmin || (scope.kind === 'project' && canEdit(scope.project.role))
+  const defaultProject = places.projects.find(
+    (project) => project.workspace_id === home.id && project.is_default,
+  )
 
   const [draft, setDraft] = useState('')
   const [sourcesOnly, setSourcesOnly] = useState(false)
@@ -97,10 +102,8 @@ export function AskPage() {
   // Whether the chat model of a workspace accepts tools, as the latest answer there told.
   const [learned, setLearned] = useState<Record<string, boolean>>({})
   // Admins know it before asking, from the workspace's models.
-  const chatSlot = useModels(workspace.id, isAdminRole(workspace.role)).data?.find(
-    (slot) => slot.slot === 'chat',
-  )
-  const chatTools = learned[workspace.id] ?? (chatSlot ? chatSlot.tools : undefined)
+  const chatSlot = useModels(home.id, isAdmin).data?.find((slot) => slot.slot === 'chat')
+  const chatTools = learned[home.id] ?? (chatSlot ? chatSlot.tools : undefined)
   const [historyOpen, setHistoryOpen] = useState(false)
   const historyButton = useRef<HTMLButtonElement>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
@@ -132,7 +135,7 @@ export function AskPage() {
   const onResult = (turn: AskTurn, live: LiveTurn, request: AskRequest) => {
     setKept((current) => ({ ...current, [turn.id]: live.key }))
     const tools = learnedTools(scope, request, turn)
-    if (tools !== undefined) setLearned((current) => ({ ...current, [workspace.id]: tools }))
+    if (tools !== undefined) setLearned((current) => ({ ...current, [home.id]: tools }))
     const id = turn.conversation_id
     queryClient.setQueryData<ConversationDetail>(askKeys.conversation(id), (detail) =>
       detail
@@ -184,17 +187,6 @@ export function AskPage() {
     `${savedTurns}:${live.live?.phase ?? ''}:${live.live?.sources?.length ?? -1}:${live.live?.text.length ?? 0}`,
   )
 
-  // A conversation of another workspace opens there, where its sources and scope belong.
-  const conversationWorkspace = workspaces.find(
-    (item) => item.id === conversation.data?.workspace_id,
-  )
-  const elsewhere = conversationWorkspace?.id === workspace.id ? undefined : conversationWorkspace
-  useEffect(() => {
-    if (elsewhere && conversationId) {
-      void navigate(askPaths.conversation(elsewhere.slug, conversationId), { replace: true })
-    }
-  }, [elsewhere, conversationId, navigate])
-
   // Opening another conversation leaves the one being answered, and shows its newest answer.
   // A new page starts at the top of the sheet (the shell scrolls it there before this runs):
   // the conversation an answer just created keeps the place it was read at instead.
@@ -214,7 +206,7 @@ export function AskPage() {
     const question = text.trim()
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
-    if (fresh && !options.scope && unresolvedProject) return
+    if (fresh && !options.scope && unresolved) return
     const target = options.scope ?? scope
     if (fresh && conversationId) {
       ownNavigation.current = true
@@ -229,7 +221,7 @@ export function AskPage() {
       question,
       mode: requestMode(sourcesOnly, agentOn, agentUnavailable(target, chatTools, agentEnabled)),
       // A conversation keeps its own scope: only new ones say where to search.
-      ...(fresh ? scopeRequest(target, workspace) : { conversation_id: conversationId }),
+      ...(fresh ? scopeRequest(target) : { conversation_id: conversationId }),
     })
   }
 
@@ -249,7 +241,7 @@ export function AskPage() {
   const handed = params.get('q')
   const handledHanded = useRef<string | null>(null)
   useEffect(() => {
-    if (!handed || projectLoading) return
+    if (!handed || scopeLoading) return
     // After mounting has settled, so that a remount does not stop the question.
     const timer = window.setTimeout(() => {
       if (handledHanded.current === handed) return
@@ -257,12 +249,12 @@ export function AskPage() {
       const next = new URLSearchParams(params)
       next.delete('q')
       setParams(next, { replace: true })
-      if (unresolvedProject) setDraft(handed)
+      if (unresolved) setDraft(handed)
       else ask(handed, { fresh: true })
     })
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handed, projectLoading, projects, unresolvedProject])
+  }, [handed, scopeLoading, unresolved])
 
   const turns = conversationId ? (conversation.data?.turns ?? []) : []
   const views: TurnView[] = turns.map((turn) => ({
@@ -302,13 +294,17 @@ export function AskPage() {
     reset()
     if (!keepHistory) setHistoryOpen(false)
     setDraft('')
-    const savedProjectId = conversation.data?.project_id
-    const next = savedProjectId
-      ? new URLSearchParams({ project_id: savedProjectId })
-      : scopeParams(new URLSearchParams(), scope)
-    if (!conversationId && unresolvedProject) {
-      const key = params.has('project_id') ? 'project_id' : 'project'
-      next.set(key, params.get(key) ?? '')
+    // A new question looks where this one did, or where the address asks, once that is known.
+    let next = new URLSearchParams()
+    if (!conversationId && unresolved) {
+      for (const name of SCOPE_PARAMS) {
+        const value = params.get(name)
+        if (value !== null) next.set(name, value)
+      }
+    } else if (conversation.data && !scopeOfConversation(conversation.data, places)) {
+      if (conversation.data.project_id) next.set('project_id', conversation.data.project_id)
+    } else {
+      next = scopeParams(next, scope)
     }
     // Outside a transition: the composer that takes the keyboard is the new one.
     void navigate(`${paths.ask(workspace.slug)}?${next}`, {
@@ -321,13 +317,14 @@ export function AskPage() {
     conversationId: conversationId ?? null,
     canWiden: scope.kind !== 'all',
     isAdmin,
+    home: home.slug,
     seesHealth: seesHealthHere,
     logs: logsUnanswered(scope, preferences?.log_questions),
     answerActions:
       scope.kind === 'all'
         ? null
         : {
-            workspaceId: workspace.id,
+            workspaceId: home.id,
             projectId: scope.kind === 'project' ? scope.project.id : defaultProject?.id,
           },
     onAskAgain: (question) => ask(question),
@@ -429,7 +426,7 @@ export function AskPage() {
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-5 pb-10 sm:px-8 sm:pt-6">
-            <ServiceNotice kind="model.ask" workspace={workspace} className="mb-6" />
+            <ServiceNotice kind="model.ask" workspace={home} className="mb-6" />
             {notFound ? (
               <EmptyState
                 icon={MessageSquareOff}
@@ -452,16 +449,8 @@ export function AskPage() {
                   <ConversationHeader
                     key={conversation.data.id}
                     conversation={conversation.data}
-                    place={
-                      !conversation.data.workspace_id
-                        ? t('scope.all')
-                        : scope.kind === 'project'
-                          ? `${workspaceName} · ${scope.project.name}`
-                          : conversationWorkspace
-                            ? labelWorkspace(conversationWorkspace)
-                            : null
-                    }
-                    allWorkspaces={!conversation.data.workspace_id}
+                    scope={scopeOfConversation(conversation.data, places)}
+                    place={scopeOfConversation(conversation.data, places) ? scopeName(scope) : null}
                   />
                 ) : null}
                 <Thread views={views} context={context} />
@@ -500,15 +489,17 @@ export function AskPage() {
                     scope={scope}
                     locked={Boolean(conversationId)}
                     unresolved={scopeState !== undefined}
-                    workspaceName={workspaceName}
-                    workspaceIcon={workspace.icon}
-                    projects={projects ?? []}
                     open={scopeOpen}
                     onOpenChange={setScopeOpen}
-                    onChange={(next) => {
-                      setParams(scopeParams(params, next), { replace: true })
-                      focusComposer()
-                    }}
+                    onChange={(next) => setParams(scopeParams(params, next), { replace: true })}
+                    afterChoose={() => focusComposer()}
+                    details={(highlighted) => (
+                      <ScopeDetails
+                        scope={highlighted}
+                        learned={learned}
+                        agentEnabled={agentEnabled}
+                      />
+                    )}
                   />
                 }
                 hints={
@@ -527,12 +518,13 @@ export function AskPage() {
                 }
                 onLeave={answers ? () => focusAnswer(views.at(-1)!.key) : undefined}
                 note={!answers || sourcesOnly}
+                savedScope={Boolean(conversationId)}
                 agent={{
                   on: agentOn,
                   onChange: setAgentOn,
                   unavailable: agentUnavailable(scope, chatTools, agentEnabled),
                   explain: !answers,
-                  settingsHref: isAdmin ? paths.settings(workspace.slug, 'models') : undefined,
+                  settingsHref: isAdmin ? paths.settings(home.slug, 'models') : undefined,
                 }}
               />
             </div>
@@ -610,12 +602,12 @@ function ThreadSkeleton() {
 
 function ConversationHeader({
   conversation,
+  scope,
   place,
-  allWorkspaces,
 }: {
   conversation: Conversation
+  scope: Scope | null
   place: string | null
-  allWorkspaces: boolean
 }) {
   const { t } = useTranslation('ask')
   const [renaming, setRenaming] = useState(false)
@@ -643,7 +635,7 @@ function ConversationHeader({
       </div>
       {place ? (
         <p className="mt-1 flex items-center gap-1.5 text-sm text-fg-muted">
-          {allWorkspaces ? <Layers aria-hidden className="size-4 shrink-0" /> : null}
+          <ScopeIcon scope={scope} />
           <span className="min-w-0 truncate" title={place}>
             {place}
           </span>
