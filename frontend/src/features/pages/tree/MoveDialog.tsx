@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { RadioGroup } from 'radix-ui'
 import { useState } from 'react'
@@ -24,6 +25,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { invalidateFiles } from '@/features/files/library/api'
 import { previewWhiteboardMove, useMoveWhiteboard } from '@/features/whiteboards/api'
 import { isPageNode, usePageChildren, useMovePage, useMovePreview, wideningOf } from '../api'
 import type { PageNode } from '../api'
@@ -58,6 +60,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
   const { t } = useTranslation(isBoard ? 'whiteboards' : 'pages')
   const { t: tCommon } = useTranslation()
   const notify = useToast()
+  const queryClient = useQueryClient()
   const projects = useProjects(workspace.id)
   const levels = useLevels(workspace.id)
   const movePage = useMovePage()
@@ -85,6 +88,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
   // A refusal at the last moment carries the fresh change: it replaces what was shown.
   const refused = wideningOf(move.error)
   const change = refused ?? preview.data?.move_change
+  const staying = change?.files_staying ?? []
   const raisedTo =
     choice?.levelRank != null && choice.levelRank > page.level_rank && workspace.kind !== 'personal'
       ? levels.data?.find((level) => level.rank === choice.levelRank)
@@ -95,6 +99,11 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
     // The person read who gains access; a change since then asks again.
     const confirmWidening = Boolean(change?.widening)
     const onSuccess = () => {
+      // Files shown by the pages go along with them.
+      if (crossing) {
+        invalidateFiles(queryClient, project.id)
+        invalidateFiles(queryClient, choice.projectId)
+      }
       notify({ title: t('move.moved', { title, destination: choice.name }) })
       onClose()
     }
@@ -171,6 +180,12 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
               loading={preview.isPending}
               error={preview.error}
             />
+          ) : null}
+          {crossing && staying.length > 0 ? (
+            <Callout tone="warning">
+              {tPages('move.filesStay', { count: staying.length, project: project.name })}{' '}
+              {staying.map((file) => file.name ?? tPages('move.privateFile')).join(', ')}
+            </Callout>
           ) : null}
           {raisedTo ? (
             <Callout tone="warning">

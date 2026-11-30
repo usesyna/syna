@@ -1,0 +1,78 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { Project, Workspace } from '@/api/hooks'
+import type { Schemas } from '@/api/client'
+import { MoveDialog } from './MoveDialog'
+
+const general = { id: 'p1', name: 'General', role: 'editor' } as Project
+const lab = { id: 'p2', name: 'Lab', role: 'editor' } as Project
+const workspace = { id: 'w1', kind: 'company' } as Workspace
+
+const change: Schemas['ContentMoveChange'] = {
+  from_project_id: general.id,
+  to_project_id: lab.id,
+  items: 1,
+  gained_total: 0,
+  gained_access: [],
+  widening: false,
+  files_staying: [
+    { id: 'a1', name: 'shared.pdf' },
+    { id: 'a2', name: null },
+  ],
+}
+
+vi.mock('@/api/hooks', () => ({
+  useProjects: () => ({ data: [general, lab], isPending: false }),
+  useLevels: () => ({ data: [] }),
+}))
+
+vi.mock('@/components/AudienceGain', () => ({ MoveAudience: () => null }))
+
+vi.mock('@/features/whiteboards/api', () => ({
+  previewWhiteboardMove: vi.fn(),
+  useMoveWhiteboard: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+}))
+
+vi.mock('../api', () => ({
+  isPageNode: () => true,
+  usePageChildren: () => ({ data: [], isPending: false, isError: false }),
+  useMovePage: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useMovePreview: (_pageId: string, target: unknown) =>
+    target
+      ? { data: { move_change: change }, isPending: false, error: null }
+      : { isPending: false },
+  wideningOf: () => null,
+}))
+
+function renderDialog() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MoveDialog
+        workspace={workspace}
+        project={general}
+        page={{ id: 'pg1', title: 'Plan', parent_id: null, level_rank: 0, has_children: false }}
+        onClose={() => {}}
+      />
+    </QueryClientProvider>,
+  )
+}
+
+describe('MoveDialog', () => {
+  it('names the files that stay behind in a move to another project', async () => {
+    renderDialog()
+    expect(screen.queryByText(/stay in General/)).toBeNull()
+
+    await userEvent.click(screen.getByText('Top level of Lab'))
+
+    const note = await screen.findByText(/2 files stay in General/)
+    expect(note).toHaveTextContent('shared.pdf, a private file')
+  })
+
+  it('says nothing about files within the same project', async () => {
+    renderDialog()
+    await userEvent.click(screen.getByText('Top level of General'))
+    expect(screen.queryByText(/stay in General/)).toBeNull()
+  })
+})
