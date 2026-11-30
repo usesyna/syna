@@ -745,8 +745,8 @@ async def test_a_callout_is_public_with_its_text_and_its_tone_only(
             url="https://evil.example.com",
             backgroundColor="red",
         ),
-        callout("decision", t("Shipped")),
-        callout("sparkle", t("Unknown tone")),
+        callout("decision", t("Shipped"), icon="idea", color="blue"),
+        callout("sparkle", t("Unknown tone"), icon="sparkle", color="pink"),
     )
     token = (await publish(world.owner, root["id"]))["link"]["token"]
     served = (await read(anonymous, token)).json()
@@ -755,7 +755,7 @@ async def test_a_callout_is_public_with_its_text_and_its_tone_only(
     shown = [block["content"][0] for block in blocks]
     assert [(node["type"], node["attrs"]) for node in shown] == [
         ("callout", {"tone": "warning"}),
-        ("callout", {"tone": "decision"}),
+        ("callout", {"tone": "decision", "icon": "idea", "color": "blue"}),
         ("callout", {"tone": "note"}),
     ]
     assert shown[0]["content"] == [t("Mind the "), t("gap", {"type": "bold"})]

@@ -39,9 +39,11 @@ def block(kind: str, *inline: dict | str, children: list[dict] | None = None, **
     return container(content, children)
 
 
-def callout(*inline: dict | str, children: list[dict] | None = None, tone: str = "note") -> dict:
+def callout(
+    *inline: dict | str, children: list[dict] | None = None, tone: str = "note", **look: str
+) -> dict:
     nodes = [text(part) if isinstance(part, str) else part for part in inline]
-    content: dict[str, Any] = {"type": "callout", "attrs": {"tone": tone}}
+    content: dict[str, Any] = {"type": "callout", "attrs": {"tone": tone, **look}}
     if nodes:
         content["content"] = nodes
     return container(content, children)
@@ -157,6 +159,25 @@ def test_callouts_keep_their_tone_and_text() -> None:
             ":::callout empty\n:::\n"
         ),
     )
+
+
+def test_callouts_keep_their_icon_and_colour() -> None:
+    round_trip(
+        callout("Idea", icon="idea"),
+        callout("Risk", tone="warning", icon="alert", color="red"),
+        callout("Blue", color="blue", children=[block("paragraph", "Inside")]),
+        markdown=(
+            ":::callout icon=idea\nIdea\n:::\n\n"
+            ":::callout tone=warning icon=alert color=red\nRisk\n:::\n\n"
+            ":::callout color=blue\nBlue\n\nInside\n:::\n"
+        ),
+    )
+
+
+def test_a_callout_icon_or_colour_that_is_unknown_falls_back_to_the_tone() -> None:
+    content = markdown_to_page_content(":::callout icon=sparkle color=pink\nText\n:::\n")
+    attrs = content["content"][0]["content"][0]["content"][0]["attrs"]
+    assert attrs == {"tone": "note"}
 
 
 def test_a_callout_keeps_its_line_breaks() -> None:

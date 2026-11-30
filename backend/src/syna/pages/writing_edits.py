@@ -48,7 +48,7 @@ _NODE_DEFAULTS = {
     "tableCell": {"colspan": 1, "rowspan": 1},
     "tableHeader": {"colspan": 1, "rowspan": 1},
     "image": {"name": "", "url": "", "caption": "", "showPreview": True},
-    "callout": {"tone": "note"},
+    "callout": {"tone": "note", "icon": "", "color": ""},
     "memoryCitation": {"itemId": ""},
     "pageMention": {"pageId": ""},
     "userMention": {"userId": ""},

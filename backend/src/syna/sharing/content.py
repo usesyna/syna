@@ -25,8 +25,9 @@ what is served.
   of a database in the publication can use the rows the same link serves.
   The list of child pages goes through as an empty block: the reader
   shows in its place the sub-pages the link serves (the pages of the publication), never
-  a title from the document. A callout keeps its text and its tone (note, decision or
-  warning), no other attribute. Columns keep their layout and are made safe like the rest:
+  a title from the document. A callout keeps its text, its tone (note, decision or
+  warning), and its icon and colour when they are known ones, no other attribute.
+  Columns keep their layout and are made safe like the rest:
   a column left with nothing (it held only blocks that are left out or
   emptied) is dropped, a column list left without columns too, and a width
   that is not a positive number is removed. A link or
@@ -61,7 +62,7 @@ from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.pages import dependencies, document
 from syna.pages.display import inherited_value
 from syna.pages.document import attachment_ids
-from syna.pages.markdown import CALLOUT, CALLOUT_TONES
+from syna.pages.markdown import CALLOUT, callout_attrs
 from syna.pages.models import Page, PageKind
 from syna.sharing.models import PublicLink, PublicLinkStatus
 from syna.storage.models import Attachment
@@ -478,9 +479,8 @@ def _node(node: Json, context: _Context) -> Json | None:
     if node_type == "text":
         result["text"] = node.get("text") if isinstance(node.get("text"), str) else ""
     if node_type == CALLOUT:
-        # Its tone and nothing else: the one prop of the block.
-        tone = attrs.get("tone")
-        result["attrs"] = {"tone": tone if tone in CALLOUT_TONES else CALLOUT_TONES[0]}
+        # Its tone, icon and colour, and nothing else.
+        result["attrs"] = callout_attrs(attrs)
     elif attrs:
         result["attrs"] = _attrs(attrs, context)
     marks = [kept for mark in node.get("marks") or [] if (kept := _mark(mark, context))]

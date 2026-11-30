@@ -17,6 +17,8 @@ so they travel as fenced directives, one per block, closed by a line of at least
 
     :::callout tone=warning
     Text of the callout. Tones: note (the default), decision and warning.
+    Optional icon=note|flag|alert|idea|info|check|star|question and
+    color=gray|green|amber|red|blue|orange replace what the tone shows.
     :::
 
     ::::columns
@@ -87,6 +89,20 @@ TOGGLE = "toggleListItem"
 CALLOUT = "callout"
 CHILD_PAGES = "childPages"
 CALLOUT_TONES = ("note", "decision", "warning")
+# An icon and a colour of its own: both empty (the default) follow the tone.
+CALLOUT_ICONS = ("note", "flag", "alert", "idea", "info", "check", "star", "question")
+CALLOUT_COLORS = ("gray", "green", "amber", "red", "blue", "orange")
+
+
+def callout_attrs(raw: dict[str, object]) -> dict[str, str]:
+    """The props of a callout kept from ``raw``: a known tone, and an icon and colour when set."""
+    tone = raw.get("tone")
+    attrs = {"tone": tone if tone in CALLOUT_TONES else "note"}
+    for key, known in (("icon", CALLOUT_ICONS), ("color", CALLOUT_COLORS)):
+        if raw.get(key) in known:
+            attrs[key] = raw[key]  # type: ignore[assignment]
+    return attrs
+
 
 _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
@@ -401,11 +417,7 @@ class _Converter:
             if name != "callout":
                 own = _block(TOGGLE if name == "toggle" else "paragraph", inline)
             else:
-                tone = attributes.get("tone")
-                own = {
-                    "type": CALLOUT,
-                    "attrs": {"tone": tone if tone in CALLOUT_TONES else "note"},
-                }
+                own = {"type": CALLOUT, "attrs": callout_attrs(attributes)}
                 if inline:
                     own["content"] = inline
             return [_container(own, self.blocks(children))]
@@ -794,9 +806,11 @@ def _text_directive(block: Json, nested: Json | None) -> str:
     children = _group_markdown(nested, True) if nested is not None else ""
     name = {TOGGLE: "toggle", CALLOUT: "callout", "paragraph": "paragraph"}[block["type"]]
     header = [name]
-    tone = (block.get("attrs") or {}).get("tone")
-    if name == "callout" and tone in CALLOUT_TONES and tone != "note":
-        header.append(f"tone={tone}")
+    if name == "callout":
+        attrs = callout_attrs(block.get("attrs") or {})
+        if attrs["tone"] != "note":
+            header.append(f"tone={attrs['tone']}")
+        header.extend(f"{key}={attrs[key]}" for key in ("icon", "color") if key in attrs)
     if not inline:
         header.append("empty")
     body = "\n\n".join(part for part in (inline, children) if part)
