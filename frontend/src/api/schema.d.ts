@@ -19885,10 +19885,20 @@ export interface components {
        * @description Created paused.
        */
       automations: string[]
+      /** Fields */
+      fields: components['schemas']['ProjectTemplateFieldOut'][]
       /** Title */
       title: string
       /** Views */
-      views: string[]
+      views: components['schemas']['ProjectTemplateViewOut'][]
+    }
+    /** ProjectTemplateFieldOut */
+    ProjectTemplateFieldOut: {
+      /** Name */
+      name: string
+      /** Options */
+      options: string[]
+      type: components['schemas']['PropertyType']
     }
     /** ProjectTemplateOut */
     ProjectTemplateOut: {
@@ -19909,8 +19919,34 @@ export interface components {
     ProjectTemplatePageOut: {
       /** Id */
       id: string
+      /**
+       * Sections
+       * @description Headings the page starts with.
+       */
+      sections: string[]
       /** Title */
       title: string
+    }
+    /** ProjectTemplateViewOut */
+    ProjectTemplateViewOut: {
+      /**
+       * Date
+       * @description Name of the date field the view places rows by.
+       */
+      date: string | null
+      /**
+       * Filter
+       * @description Name of the field the view filters on.
+       */
+      filter: string | null
+      /**
+       * Group
+       * @description Name of the field the view groups by.
+       */
+      group: string | null
+      layout: components['schemas']['DatabaseViewLayout']
+      /** Name */
+      name: string
     }
     /**
      * ProjectUpdate
