@@ -40,6 +40,7 @@ DEPENDENCY_PARENT = "293f75cd8af6"
 PUBLIC_SITES = "6ef935ec145b"
 REMINDERS_REVISION = "a820fa6e3101"
 REMINDERS_PARENT = "73a8da5c18b4"
+REDEEMED_UPLOAD_LINKS_PARENT = "e65ee18b7d27"
 
 
 def head_revision() -> str:
@@ -100,6 +101,39 @@ async def test_reminder_migration_downgrade(world: World, db: AsyncSession, pend
                     await connection.scalar(text("SELECT to_regclass('message_reminders')")) is None
                 )
     finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+@pytest.mark.parametrize("claims", ["empty", "expired", "pending"])
+async def test_redeemed_upload_links_migration_downgrade(db: AsyncSession, claims: str) -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    if claims != "empty":
+        await db.execute(
+            text("""
+                INSERT INTO redeemed_upload_links (expires_at)
+                VALUES (now() + :minutes * interval '1 minute')
+            """),
+            {"minutes": 15 if claims == "pending" else -1},
+        )
+        await db.commit()
+
+    try:
+        if claims == "pending":
+            with pytest.raises(DBAPIError, match="Wait for redeemed upload links to expire"):
+                await asyncio.to_thread(command.downgrade, config, REDEEMED_UPLOAD_LINKS_PARENT)
+            assert (
+                await db.scalar(text("SELECT version_num FROM alembic_version")) == head_revision()
+            )
+            assert await db.scalar(text("SELECT count(*) FROM redeemed_upload_links")) == 1
+        else:
+            await asyncio.to_thread(command.downgrade, config, REDEEMED_UPLOAD_LINKS_PARENT)
+            assert (
+                await db.scalar(text("SELECT version_num FROM alembic_version"))
+                == REDEEMED_UPLOAD_LINKS_PARENT
+            )
+            assert await db.scalar(text("SELECT to_regclass('redeemed_upload_links')")) is None
+    finally:
+        await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
 
 

@@ -31,4 +31,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("LOCK TABLE redeemed_upload_links IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM redeemed_upload_links WHERE expires_at > now()) THEN
+                RAISE EXCEPTION
+                    'Wait for redeemed upload links to expire (up to 15 minutes), then retry';
+            END IF;
+        END
+        $$
+        """)
     op.drop_table("redeemed_upload_links")
