@@ -153,3 +153,48 @@ it('keeps Home visible and refreshes starred DMs after a conversations failure',
     client.clear()
   }
 })
+
+it('keeps the briefing across every workspace when Home is filtered to one', async () => {
+  await i18n.changeLanguage('en')
+  const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const club = { id: 'club', slug: 'club', name: 'Club', kind: 'company' } as Workspace
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [studio, club] })
+  const reply = {
+    id: 'dm',
+    workspace_id: club.id,
+    kind: 'direct_message',
+    source: { type: 'conversation', id: 'grace' },
+    place: null,
+    excerpt: 'Can you check the quote?',
+    path: '/w/club/messages/grace',
+    created_at: '2026-11-23T08:00:00Z',
+  }
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname.endsWith('/me/home'))
+      return Response.json(
+        url.searchParams.get('workspace_id') ? empty : { ...empty, replies: [reply] },
+      )
+    if (url.pathname.endsWith('/capture/inbox')) return Response.json([])
+    if (url.searchParams.get('section') === 'navigation')
+      return Response.json({ projects: [], favourites: [] })
+    return Response.json({ conversations: [] })
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <MemoryRouter>
+          <HomeFeed spaces={[studio, club]} workspaceId={studio.id} userId="ada" />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  expect(brief.getByRole('link', { name: /Can you check the quote\?/ })).toHaveAttribute(
+    'href',
+    '/w/club/messages/grace',
+  )
+  expect(brief.getByText(/All workspaces/)).toBeVisible()
+  client.clear()
+})

@@ -93,13 +93,13 @@ function Row({ item, today }: { item: HomeItem; today: string }) {
 
 /**
  * The morning briefing of Home: at most five rows by topic, each one a link to its
- * source, from what the person can read now. It can be hidden until tomorrow.
+ * source, from what the person can read now in every workspace. It can be hidden until
+ * tomorrow.
  */
 export function Briefing({
   groups,
   total,
   today,
-  scope,
   workspaces,
   updatedAt,
   expanded,
@@ -113,7 +113,6 @@ export function Briefing({
   groups: (readonly [BriefGroup, HomeItem[]])[]
   total: number
   today: string
-  scope: string
   workspaces: number
   updatedAt: number
   expanded: boolean
@@ -189,7 +188,7 @@ export function Briefing({
           {title}
           <p className="mt-1 text-xs text-fg-subtle">
             <time dateTime={new Date(updatedAt).toISOString()}>
-              {t('briefing.updated', { time, scope })}
+              {t('briefing.updated', { time, scope: t('briefing.allSpaces') })}
             </time>
           </p>
         </div>

@@ -60,9 +60,10 @@ export function HomeFeed({
   userId: string
 }) {
   const { t } = useTranslation('home')
-  const label = useWorkspaceLabel()
   const client = useQueryClient()
   const query = useQuery(homeFeedQuery(userId, workspaceId))
+  // The briefing is personal: the workspace filter narrows only the queue, pages and favourites.
+  const everywhere = useQuery(homeFeedQuery(userId))
   const refreshHome = () => void client.invalidateQueries({ queryKey: ['home', userId] })
   useRealtime('notification.created', refreshHome)
   useRealtime('notification.read', refreshHome)
@@ -85,19 +86,15 @@ export function HomeFeed({
   const [briefExpanded, setBriefExpanded] = useState(false)
   // The briefing hides until tomorrow through the same per-person store as snoozed items.
   const { hidden: snoozed, hide, today } = useInboxVisibility(userId)
-  const queries = [query, ...(personal ? [inbox] : []), favourites]
+  const queries = [query, everywhere, ...(personal ? [inbox] : []), favourites]
   const failed = queries.find((q) => q.isError)
   const refresh = () => [...queries, live].forEach((q) => void q.refetch())
   if (failed) return <LoadError error={failed.error} onRetry={refresh} />
-  if (!query.data || queries.some((q) => q.isPending)) return <ListLoading rows={4} />
-  const { recent, queue, ...more } = homeItems(
-    query.data,
-    selected,
-    personal ? (inbox.data ?? []) : [],
-  )
-  const brief = briefing({ queue, ...more }, today, snoozed, briefExpanded)
+  if (!query.data || !everywhere.data || queries.some((q) => q.isPending))
+    return <ListLoading rows={4} />
+  const { recent, queue } = homeItems(query.data, selected, personal ? (inbox.data ?? []) : [])
+  const brief = briefing(homeItems(everywhere.data, spaces, []), today, snoozed, briefExpanded)
   const hidden = BRIEFING in snoozed
-  const scope = workspaceId ? selected[0] : undefined
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
   return (
@@ -106,11 +103,10 @@ export function HomeFeed({
         groups={brief.groups}
         total={brief.total}
         today={today}
-        scope={scope ? label(scope) : t('briefing.allSpaces')}
         workspaces={
           new Set(brief.groups.flatMap(([, items]) => items.map((i) => i.workspace.id))).size
         }
-        updatedAt={Math.max(query.dataUpdatedAt, personal ? inbox.dataUpdatedAt : 0)}
+        updatedAt={everywhere.dataUpdatedAt}
         expanded={briefExpanded}
         onExpand={() => setBriefExpanded(!briefExpanded)}
         hidden={hidden}
