@@ -10,13 +10,19 @@ from syna.db import SessionDep
 from syna.pages import service as pages
 from syna.pages.schemas import PageOut
 from syna.pages.template_catalog import Language
-from syna.permissions import ProjectAccess, require_project_role
-from syna.templates import service
+from syna.permissions import (
+    ProjectAccess,
+    WorkspaceAccess,
+    require_project_role,
+    require_workspace_role,
+)
+from syna.templates import project_catalog, service
 from syna.templates.service import CreateFromPageTemplate, PageTemplateOut, SavePageTemplate
 from syna.workspaces.models import Role
 
 router = APIRouter(tags=["page templates"])
 AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
+AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
 
 
 @router.get("/workspaces/{workspace_id}/page-templates")
@@ -24,6 +30,14 @@ async def list_page_templates(
     workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep, language: Language = "en"
 ) -> list[PageTemplateOut]:
     return await service.list_page_templates(session, principal, workspace_id, language)
+
+
+@router.get("/workspaces/{workspace_id}/project-templates")
+async def list_project_templates(
+    access: AsWorkspaceMember, language: Language = "en"
+) -> list[project_catalog.ProjectTemplateOut]:
+    """Built-in project templates: the pages and the database a new project can start with."""
+    return project_catalog.catalog(language)
 
 
 @router.post("/pages/{page_id}/templates", status_code=status.HTTP_201_CREATED)

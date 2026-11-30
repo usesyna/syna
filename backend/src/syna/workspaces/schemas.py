@@ -218,6 +218,22 @@ class ProjectOut(BaseModel):
     role: Role = Field(description="Role of the caller in the project.")
 
 
+ProjectTemplateId = Literal["client", "release", "planning"]
+
+
+class UseProjectTemplate(BaseModel):
+    id: ProjectTemplateId
+    language: Literal["en", "it"] = "en"
+    skip: list[str] = Field(
+        default_factory=list,
+        max_length=16,
+        description=(
+            "Parts to leave out: page ids after the first, `database` or `automations`. "
+            "The first page is always created."
+        ),
+    )
+
+
 class ProjectCreate(BaseModel):
     name: Name
     slug: Slug | None = Field(default=None, description="Derived from the name when omitted.")
@@ -225,6 +241,9 @@ class ProjectCreate(BaseModel):
     visibility: ProjectVisibility = ProjectVisibility.WORKSPACE
     default_level_rank: int = Field(description="Rank of an existing level.")
     fact_review_mode: FactReviewMode = FactReviewMode.AUTO
+    template: UseProjectTemplate | None = Field(
+        default=None, description="Start the project with the parts of a built-in template."
+    )
 
 
 class ProjectUpdate(BaseModel):

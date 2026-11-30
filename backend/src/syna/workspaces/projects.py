@@ -23,6 +23,7 @@ from syna.permissions import (
     require_project_role,
     require_workspace_role,
 )
+from syna.templates.projects import apply_project_template
 from syna.workspaces import activity, project_merge, service
 from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.schemas import (
@@ -151,7 +152,7 @@ async def list_projects(
     responses=responses(409),
 )
 async def create_project(
-    payload: ProjectCreate, access: AsWorkspaceAdmin, session: SessionDep
+    payload: ProjectCreate, access: AsWorkspaceAdmin, principal: PrincipalDep, session: SessionDep
 ) -> ProjectOut:
     project = await service.create_project(
         session,
@@ -163,6 +164,12 @@ async def create_project(
         fact_review_mode=payload.fact_review_mode,
         icon=payload.icon,
     )
+    if payload.template is not None:
+        # The whole project, with its template parts, is created or nothing is.
+        project_access = await permissions.require_project_access(
+            session, principal, project.id, Role.EDITOR
+        )
+        await apply_project_template(session, principal, project_access, payload.template)
     await session.commit()
     return service.project_out(project, access.role)
 

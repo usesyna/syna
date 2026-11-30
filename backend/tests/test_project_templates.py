@@ -1,0 +1,112 @@
+"""Starting a project from a built-in project template."""
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.automations.models import AutomationRule
+from syna.workspaces.models import Project
+
+from .conftest import World
+
+
+async def root_pages(world: World, project_id: str) -> list[tuple[str, str]]:
+    response = await world.admin.client.get(f"/projects/{project_id}/pages")
+    assert response.status_code == 200, response.text
+    return [(page["title"], page["kind"]) for page in response.json()]
+
+
+async def test_catalog_lists_the_parts_of_each_template_in_the_chosen_language(
+    world: World,
+) -> None:
+    response = await world.viewer.client.get(
+        f"/workspaces/{world.acme}/project-templates", params={"language": "it"}
+    )
+    assert response.status_code == 200, response.text
+    catalog = {item["id"]: item for item in response.json()}
+    assert list(catalog) == ["client", "release", "planning"]
+    client = catalog["client"]
+    assert client["name"] == "Progetto cliente"
+    assert [page["title"] for page in client["pages"]] == [
+        "One-pager di progetto",
+        "Verbale di riunione",
+    ]
+    assert client["database"]["title"] == "Decisioni"
+    assert client["database"]["views"]
+    assert client["database"]["automations"]
+
+
+async def test_project_starts_with_the_chosen_parts_and_paused_automations(
+    world: World, db: AsyncSession
+) -> None:
+    response = await world.admin.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={
+            "name": "Officina Riva",
+            "default_level_rank": 10,
+            "visibility": "private",
+            "template": {"id": "client", "language": "en"},
+        },
+    )
+    assert response.status_code == 201, response.text
+    project = response.json()["id"]
+    assert await root_pages(world, project) == [
+        ("Project one-pager", "doc"),
+        ("Meeting notes", "doc"),
+        ("Decisions", "database"),
+    ]
+    rules = list(
+        await db.scalars(
+            select(AutomationRule).where(AutomationRule.project_id == uuid.UUID(project))
+        )
+    )
+    assert rules
+    assert not any(rule.enabled for rule in rules)
+
+
+async def test_skipped_parts_are_left_out(world: World, db: AsyncSession) -> None:
+    response = await world.admin.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={
+            "name": "Spring launch",
+            "default_level_rank": 0,
+            "template": {
+                "id": "release",
+                "language": "it",
+                "skip": ["retrospective", "automations"],
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    project = response.json()["id"]
+    assert await root_pages(world, project) == [
+        ("Piano di lancio", "doc"),
+        ("Issue tracker", "database"),
+    ]
+    rules = await db.scalars(
+        select(AutomationRule.id).where(AutomationRule.project_id == uuid.UUID(project))
+    )
+    assert list(rules) == []
+
+
+async def test_the_first_page_cannot_be_skipped_and_nothing_is_created(
+    world: World, db: AsyncSession
+) -> None:
+    response = await world.admin.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={
+            "name": "No brief",
+            "default_level_rank": 0,
+            "template": {"id": "planning", "skip": ["project", "database"]},
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "project_template.part"
+    assert response.json()["params"] == {"parts": ["project"]}
+    created = await db.scalar(
+        select(Project.id).where(
+            Project.workspace_id == uuid.UUID(world.acme), Project.name == "No brief"
+        )
+    )
+    assert created is None
