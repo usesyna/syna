@@ -37,6 +37,8 @@ export function TitleField({
   const update = useUpdatePage()
   const field = useRef<HTMLTextAreaElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The title on its way to the server: Enter saves it and the blur that follows must not again.
+  const saving = useRef<string | null>(null)
   const history = useRef(new TypingHistory())
   const [draft, setDraft] = useState(page.title)
   const [focused, setFocused] = useState(false)
@@ -150,12 +152,17 @@ export function TitleField({
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
     const title = value.trim()
-    if (title === page.title) return
+    if (title === page.title || title === saving.current) return
+    saving.current = title
     update.mutate(
       { pageId: page.id, title },
       {
         onError: (error) =>
           notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) }),
+        // A failed save can be tried again.
+        onSettled: () => {
+          if (saving.current === title) saving.current = null
+        },
       },
     )
   }

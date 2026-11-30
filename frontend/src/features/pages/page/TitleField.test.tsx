@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { deferred } from '@/test-utils'
 import { pageKeys, usePage } from '../api'
 import type { PageOut } from '../api'
+import { useTitleFocus } from './holdTyping'
 import { TitleField } from './TitleField'
 
 const notify = vi.hoisted(() => vi.fn())
@@ -33,7 +34,11 @@ function setup(write: (body: unknown) => Promise<void>) {
 
   function PageTitle() {
     const { data: page } = usePage('note')
-    return <TitleField page={page!} editable onEnter={vi.fn()} onPendingChange={onPendingChange} />
+    // Enter hands the cursor to a body that is still loading, as on a page.
+    const { requestFocus } = useTitleFocus()
+    return (
+      <TitleField page={page!} editable onEnter={requestFocus} onPendingChange={onPendingChange} />
+    )
   }
 
   render(
@@ -76,6 +81,7 @@ it('keeps a reversal in the title while the earlier rename is still saving', asy
   fireEvent.change(title, { target: { value: 'Revised' } })
   fireEvent.keyDown(title, { key: 'Enter' })
   await act(() => vi.advanceTimersByTimeAsync(5))
+  act(() => title.focus())
   fireEvent.change(title, { target: { value: 'Original' } })
   act(() => title.blur())
   expect(write.mock.calls).toEqual([[{ title: 'Revised' }]])
@@ -92,4 +98,30 @@ it('keeps a reversal in the title while the earlier rename is still saving', asy
   expect(onPendingChange).toHaveBeenLastCalledWith(false)
   expect(client.getQueryData(key)).toMatchObject({ title: 'Original' })
   expect(title).toHaveValue('Original')
+})
+
+it('saves a rename once when Enter hands the cursor to the body before the autosave', async () => {
+  const write = vi.fn().mockResolvedValue(undefined)
+  const { title, onPendingChange, client, key } = setup(write)
+  fireEvent.change(title, { target: { value: 'Revised' } })
+  fireEvent.keyDown(title, { key: 'Enter' })
+  expect(document.activeElement).not.toBe(title)
+  await act(() => vi.advanceTimersByTimeAsync(601))
+  expect(write.mock.calls).toEqual([[{ title: 'Revised' }]])
+  expect(onPendingChange).toHaveBeenLastCalledWith(false)
+  expect(client.getQueryData(key)).toMatchObject({ title: 'Revised' })
+})
+
+it('tries a failed rename again after Enter handed the cursor on', async () => {
+  const write = vi.fn().mockRejectedValueOnce(new Error('Connection dropped'))
+  const { title, client, key } = setup(write)
+  fireEvent.change(title, { target: { value: 'Revised' } })
+  fireEvent.keyDown(title, { key: 'Enter' })
+  await act(() => vi.advanceTimersByTimeAsync(5))
+  expect(notify).toHaveBeenCalledTimes(1)
+  act(() => title.focus())
+  act(() => title.blur())
+  await act(() => vi.advanceTimersByTimeAsync(5))
+  expect(write.mock.calls).toEqual([[{ title: 'Revised' }], [{ title: 'Revised' }]])
+  expect(client.getQueryData(key)).toMatchObject({ title: 'Revised' })
 })
