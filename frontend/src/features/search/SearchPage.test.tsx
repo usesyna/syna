@@ -123,4 +123,15 @@ describe('search page operators', () => {
     expect(input.value).toBe('okta source:jira ')
     expect(input.selectionStart).toBe(14)
   })
+
+  it('remembers a search with its typed operators so it replays them', () => {
+    localStorage.clear()
+    const input = renderPage()
+    typeAt(input, 'okta kind:fact', 14)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(url().get('kind')).toBe('fact')
+    expect(JSON.parse(localStorage.getItem('syna.recentSearches.w1') ?? '[]')).toEqual([
+      'okta kind:fact',
+    ])
+  })
 })

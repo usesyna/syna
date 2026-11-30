@@ -31,6 +31,7 @@ import {
   parseOperators,
   readSearch,
   toQuery,
+  withOperators,
   withoutFilters,
   writeSearch,
 } from './params'
@@ -116,7 +117,7 @@ export function SearchPage() {
     const { q, filters } = parseOperators(value)
     setDraft(q)
     update({ q, ...filters }, { push: true })
-    if (q) setRecent(rememberSearch(workspace.id, q))
+    if (q) setRecent(rememberSearch(workspace.id, withOperators({ ...state, q, ...filters })))
   }
 
   const query = toQuery(state, workspace.id)
@@ -128,7 +129,7 @@ export function SearchPage() {
   const hrefLinks = useTargetLinks(hits.map((hit) => hit.workspace_id))
   const words = useMemo(() => queryWords(state.q), [state.q])
 
-  const remember = () => setRecent(rememberSearch(workspace.id, state.q))
+  const remember = () => setRecent(rememberSearch(workspace.id, withOperators(state)))
 
   const panelHref = (itemId: string) => {
     const next = new URLSearchParams(params)

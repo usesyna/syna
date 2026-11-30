@@ -154,3 +154,14 @@ export function parseOperators(
   const q = out.join('').trim()
   return { q: final ? q : q + (/\s$/.test(text) && q ? ' ' : ''), filters }
 }
+
+/** The query with its filters written back as operators, so a recent search replays them. */
+export function withOperators(state: SearchState): string {
+  const operators = [
+    state.kind && `kind:${state.kind}`,
+    state.source && `source:${state.source}`,
+    state.date && `date:${state.date}`,
+    state.verified && 'verified:yes',
+  ]
+  return [state.q.trim(), ...operators].filter(Boolean).join(' ')
+}

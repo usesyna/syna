@@ -4,6 +4,7 @@ import {
   parseOperators,
   readSearch,
   toQuery,
+  withOperators,
   withoutFilters,
   writeSearch,
 } from './params'
@@ -111,5 +112,20 @@ describe('typed operators', () => {
     const start = performance.now()
     expect(parseOperators(text).filters).toEqual({ kind: 'fact' })
     expect(performance.now() - start).toBeLessThan(500)
+  })
+})
+
+describe('operators written back', () => {
+  it('writes the filters a search can type after its query', () => {
+    const state = readSearch(
+      new URLSearchParams('q=okta&kind=fact&source=jira&date=month&verified=1&project=p1'),
+    )
+    expect(withOperators(state)).toBe('okta kind:fact source:jira date:month verified:yes')
+    expect(parseOperators(withOperators(state)).filters).toEqual({
+      kind: 'fact',
+      source: 'jira',
+      date: 'month',
+      verified: true,
+    })
   })
 })
