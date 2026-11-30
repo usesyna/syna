@@ -34,6 +34,7 @@ from .database_support import create_database, create_row
 from .mcp_support import MCP_URL, call, connect, http_client, ok
 from .messaging import create_channel
 from .search_support import imported, note
+from .test_database_memory import sync_marked
 from .test_guests import invite_guest
 from .test_mcp_conversations import CONVERSATION_READ_TOOLS, CONVERSATION_TOOLS, revoke
 from .test_whiteboards_nesting import board
@@ -751,6 +752,53 @@ async def test_read_tools(api: Api, world: World, db: AsyncSession) -> None:
         invalid = await call(client, "search", query="")
         assert invalid.error["code"] == "request.invalid"
         assert "query" in invalid.error["message"]
+
+
+async def test_search_max_level_is_inclusive_and_respects_token_clearance(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    for rank in (0, 10, 20):
+        await imported(db, world.general, f"Inventory {rank}", level_rank=rank)
+
+    async with connect(await token(api, world.owner)) as client:
+        unfiltered = await ok(client, "search", query="inventory")
+        capped = await ok(client, "search", query="inventory", max_level=10)
+    assert {hit["title"] for hit in unfiltered.data["hits"]} == {
+        "Inventory 0",
+        "Inventory 10",
+        "Inventory 20",
+    }
+    assert {hit["title"] for hit in capped.data["hits"]} == {"Inventory 0", "Inventory 10"}
+
+    async with connect(await token(api, world.owner, max_level_rank=0)) as client:
+        above_clearance = await ok(client, "search", query="inventory", max_level=20)
+    assert [hit["title"] for hit in above_clearance.data["hits"]] == ["Inventory 0"]
+
+
+async def test_search_database_id_returns_only_matching_rows(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    pumps = await create_database(world.owner, world.general, "Pump catalog", level_rank=0)
+    other = await create_database(world.owner, world.general, "Spares", level_rank=0)
+    public = await create_row(world.owner, pumps, "Pump A", level_rank=0)
+    internal = await create_row(world.owner, pumps, "Pump B", level_rank=10)
+    await create_row(world.owner, other, "Pump C")
+    await sync_marked(db)
+    await imported(db, world.general, "Pump issue", external_id=public["id"])
+
+    async with connect(await token(api, world.owner)) as client:
+        unfiltered = await ok(client, "search", query="pump")
+        rows = await ok(client, "search", query="pump", database_id=pumps["id"])
+        public_rows = await ok(client, "search", query="pump", database_id=pumps["id"], max_level=0)
+    assert {hit["title"] for hit in unfiltered.data["hits"]} == {
+        "Pump catalog",
+        "Pump A",
+        "Pump B",
+        "Pump C",
+        "Pump issue",
+    }
+    assert {hit["page_id"] for hit in rows.data["hits"]} == {public["id"], internal["id"]}
+    assert [hit["page_id"] for hit in public_rows.data["hits"]] == [public["id"]]
 
 
 async def test_several_memory_items_are_read_in_one_call(

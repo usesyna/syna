@@ -820,6 +820,12 @@ class Search(Arguments):
     query: str = Field(min_length=1, max_length=500, description="Words or a question.")
     workspace_id: Id | None = Field(default=None, description="Search only this workspace.")
     project_id: Id | None = Field(default=None, description="Search only this project.")
+    max_level: int | None = Field(
+        default=None,
+        ge=0,
+        description="Confidentiality level rank from list_workspaces. Hits above it are excluded.",
+    )
+    database_id: Id | None = Field(default=None, description="Search only rows of this database.")
     kinds: list[Literal["source", "fact", "page"]] | None = Field(
         default=None,
         description=(
@@ -864,6 +870,8 @@ async def search(call: Call, args: Search) -> Outcome:
         project_ids=[args.project_id] if args.project_id else None,
         filters=search_service.SearchFilters(
             kinds=tuple(MemoryKind(kind) for kind in args.kinds or ()),
+            max_level_rank=args.max_level,
+            database_id=args.database_id,
             since=args.since,
             until=args.until,
         ),
