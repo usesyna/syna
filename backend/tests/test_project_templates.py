@@ -39,9 +39,26 @@ async def test_catalog_lists_the_parts_of_each_template_in_the_chosen_language(
         "One-pager di progetto",
         "Verbale di riunione",
     ]
-    assert client["database"]["title"] == "Decisioni"
-    assert client["database"]["views"]
-    assert client["database"]["automations"]
+    assert client["pages"][0]["sections"] == ["Obiettivo", "Perimetro", "Persone", "Tappe"]
+    database = client["database"]
+    assert database["title"] == "Decisioni"
+    assert database["fields"][:2] == [
+        {"name": "Decisione", "type": "title", "options": []},
+        {"name": "Stato", "type": "status", "options": ["Proposta", "Presa", "Superata"]},
+    ]
+    assert database["views"] == [
+        {"name": "Registro", "layout": "table", "group": None, "date": None, "filter": None},
+        {
+            "name": "Da riesaminare",
+            "layout": "list",
+            "group": None,
+            "date": None,
+            "filter": "Riesaminare il",
+        },
+    ]
+    assert database["automations"] == ["Il giorno del riesame, avvisa chi ha deciso."]
+    board = catalog["release"]["database"]["views"][1]
+    assert (board["layout"], board["group"]) == ("board", "Stato")
 
 
 async def test_project_starts_with_the_chosen_parts_and_paused_automations(

@@ -4,7 +4,9 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
-from syna.databases.preset_catalog import PRESETS, DatabasePreset
+from syna.databases.models import DatabaseViewLayout
+from syna.databases.preset_catalog import PRESETS, DatabasePreset, Preset
+from syna.databases.properties import PropertyType
 from syna.pages.template_catalog import BUILT_INS, Language
 from syna.workspaces.schemas import ProjectTemplateId
 
@@ -56,11 +58,27 @@ PROJECT_TEMPLATES: dict[ProjectTemplateId, ProjectTemplate] = {
 class ProjectTemplatePageOut(BaseModel):
     id: str
     title: str
+    sections: list[str] = Field(description="Headings the page starts with.")
+
+
+class ProjectTemplateFieldOut(BaseModel):
+    name: str
+    type: PropertyType
+    options: list[str]
+
+
+class ProjectTemplateViewOut(BaseModel):
+    name: str
+    layout: DatabaseViewLayout
+    group: str | None = Field(description="Name of the field the view groups by.")
+    date: str | None = Field(description="Name of the date field the view places rows by.")
+    filter: str | None = Field(description="Name of the field the view filters on.")
 
 
 class ProjectTemplateDatabaseOut(BaseModel):
     title: str
-    views: list[str]
+    fields: list[ProjectTemplateFieldOut]
+    views: list[ProjectTemplateViewOut]
     automations: list[str] = Field(description="Created paused.")
 
 
@@ -77,27 +95,57 @@ def optional_parts(template: ProjectTemplate) -> set[str]:
     return {*template.pages[1:], *database}
 
 
+def _sections(body: str) -> list[str]:
+    return [line[3:] for line in body.splitlines() if line.startswith("## ")]
+
+
+def _database(preset: Preset, lang: int) -> ProjectTemplateDatabaseOut:
+    names = {column.key: column.name[lang] for column in preset.columns}
+    return ProjectTemplateDatabaseOut(
+        title=preset.name[lang],
+        fields=[
+            ProjectTemplateFieldOut(name=preset.title[lang], type=PropertyType.TITLE, options=[]),
+            *(
+                ProjectTemplateFieldOut(
+                    name=column.name[lang],
+                    type=column.type,
+                    options=[option[lang] for option in column.options],
+                )
+                for column in preset.columns
+            ),
+        ],
+        views=[
+            ProjectTemplateViewOut(
+                name=view.name[lang],
+                layout=view.layout,
+                group=names[view.group] if view.group else None,
+                date=names[view.date] if view.date else None,
+                filter=names[view.filter[0]] if view.filter else None,
+            )
+            for view in preset.views
+        ],
+        automations=[suggestion.name[lang] for suggestion in preset.suggestions],
+    )
+
+
 def catalog(language: Language) -> list[ProjectTemplateOut]:
     lang = int(language == "it")
     result = []
     for key, template in PROJECT_TEMPLATES.items():
-        preset = PRESETS[template.database] if template.database else None
         result.append(
             ProjectTemplateOut(
                 id=key,
                 name=template.name[lang],
                 description=template.description[lang],
                 pages=[
-                    ProjectTemplatePageOut(id=page, title=BUILT_INS[page][language][0])
+                    ProjectTemplatePageOut(
+                        id=page,
+                        title=BUILT_INS[page][language][0],
+                        sections=_sections(BUILT_INS[page][language][2]),
+                    )
                     for page in template.pages
                 ],
-                database=ProjectTemplateDatabaseOut(
-                    title=preset.name[lang],
-                    views=[view.name[lang] for view in preset.views],
-                    automations=[suggestion.name[lang] for suggestion in preset.suggestions],
-                )
-                if preset
-                else None,
+                database=_database(PRESETS[template.database], lang) if template.database else None,
             )
         )
     return result
