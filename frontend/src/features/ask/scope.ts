@@ -3,6 +3,8 @@
  * them, or one project of one of them. Search and Ask Syna share it, and its picker.
  */
 import { useQueries } from '@tanstack/react-query'
+import type { UseQueryResult } from '@tanstack/react-query'
+import { createContext, useMemo } from 'react'
 import { projectQuery, useProjectNames, useWorkspaces } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import type { AskRequest, Conversation } from './api'
@@ -22,23 +24,27 @@ export interface ScopePlaces {
   pending: boolean
 }
 
-export function useScopePlaces(): ScopePlaces {
-  const workspaces = useWorkspaces().filter((workspace) => workspace.role !== 'guest')
-  const names = useProjectNames()
-  const results = useQueries({
-    queries: workspaces.map((workspace) => ({ ...projectQuery(workspace.id), select: names })),
-  })
+// Outside the hook, so that the combined result keeps its identity while nothing changes.
+function combineProjects(results: UseQueryResult<Project[]>[]) {
   return {
-    workspaces,
     projects: results.flatMap((result) => result.data ?? []),
     pending: results.some((result) => result.isPending),
   }
 }
 
-/** The workspace a scope belongs to; every workspace has none. */
-export function scopeWorkspace(scope: Scope): Workspace | undefined {
-  return scope.kind === 'all' ? undefined : scope.workspace
+export function useScopePlaces(): ScopePlaces {
+  const all = useWorkspaces()
+  const workspaces = useMemo(() => all.filter((workspace) => workspace.role !== 'guest'), [all])
+  const names = useProjectNames()
+  const projects = useQueries({
+    queries: workspaces.map((workspace) => ({ ...projectQuery(workspace.id), select: names })),
+    combine: combineProjects,
+  })
+  return useMemo(() => ({ workspaces, ...projects }), [workspaces, projects])
 }
+
+/** The places of the screen, read once for its many source rows. */
+export const ScopePlacesContext = createContext<ScopePlaces | null>(null)
 
 /** A stable key of a scope, for options and comparisons. */
 export function scopeKey(scope: Scope): string {

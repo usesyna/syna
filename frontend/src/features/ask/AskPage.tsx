@@ -41,6 +41,7 @@ import {
   scopeFromParams,
   scopeOfConversation,
   scopeParams,
+  ScopePlacesContext,
   scopeRequest,
   useScopePlaces,
 } from './scope'
@@ -414,196 +415,200 @@ export function AskPage() {
   )
 
   return (
-    <ToolPage mode="scroll" className="[overflow-anchor:none]">
-      <TopBarSlot slot="actions">
-        <Tooltip content={t('list.title')} shortcut={`${modKeyLabel()}⇧Y`}>
-          <Button
-            ref={historyButton}
-            variant="ghost"
-            size="sm"
-            aria-expanded={listOpen}
-            aria-controls={listOpen ? 'ask-history' : undefined}
-            aria-haspopup={phone ? 'dialog' : undefined}
-            aria-keyshortcuts="Meta+Shift+Y Control+Shift+Y"
-            onClick={toggleHistory}
-          >
-            <PanelLeft aria-hidden />
-            {t('list.title')}
-          </Button>
-        </Tooltip>
-        <Tooltip content={t('list.new')} shortcut={`${modKeyLabel()}J`}>
-          <Button
-            id={NEW_QUESTION_ID}
-            variant="ghost"
-            size="sm"
-            disabled={Boolean(conversationId && conversation.isPending)}
-            onClick={() => startNew()}
-          >
-            <SquarePen aria-hidden />
-            <span className="max-sm:sr-only">{t('list.new')}</span>
-          </Button>
-        </Tooltip>
-      </TopBarSlot>
+    <ScopePlacesContext.Provider value={places}>
+      <ToolPage mode="scroll" className="[overflow-anchor:none]">
+        <TopBarSlot slot="actions">
+          <Tooltip content={t('list.title')} shortcut={`${modKeyLabel()}⇧Y`}>
+            <Button
+              ref={historyButton}
+              variant="ghost"
+              size="sm"
+              aria-expanded={listOpen}
+              aria-controls={listOpen ? 'ask-history' : undefined}
+              aria-haspopup={phone ? 'dialog' : undefined}
+              aria-keyshortcuts="Meta+Shift+Y Control+Shift+Y"
+              onClick={toggleHistory}
+            >
+              <PanelLeft aria-hidden />
+              {t('list.title')}
+            </Button>
+          </Tooltip>
+          <Tooltip content={t('list.new')} shortcut={`${modKeyLabel()}J`}>
+            <Button
+              id={NEW_QUESTION_ID}
+              variant="ghost"
+              size="sm"
+              disabled={Boolean(conversationId && conversation.isPending)}
+              onClick={() => startNew()}
+            >
+              <SquarePen aria-hidden />
+              <span className="max-sm:sr-only">{t('list.new')}</span>
+            </Button>
+          </Tooltip>
+        </TopBarSlot>
 
-      <div className="flex flex-1">
-        {listOpen && !phone ? (
-          <aside
-            id="ask-history"
-            aria-label={t('list.title')}
-            className="sticky top-(--topbar-height) flex h-[calc(100dvh-var(--topbar-height)-2*var(--shell-gap))] w-64 shrink-0 self-start overflow-hidden border-r border-border bg-subtle xl:w-72"
-          >
-            {list}
-          </aside>
-        ) : null}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-5 pb-10 sm:px-8 sm:pt-6">
-            <ServiceNotice kind="model.ask" workspace={home} className="mb-6" />
-            {notFound ? (
-              <EmptyState
-                icon={MessageSquareOff}
-                titleAs="h2"
-                title={t('notFound.title')}
-                description={t('notFound.body')}
-                actions={
-                  <Button variant="primary" onClick={() => startNew()}>
-                    {t('list.new')}
-                  </Button>
-                }
-              />
-            ) : conversationId && conversation.isError ? (
-              <LoadError error={conversation.error} onRetry={() => void conversation.refetch()} />
-            ) : (conversationId && conversation.isPending && !live.live) || handed ? (
-              <ThreadSkeleton />
-            ) : views.length || conversation.data ? (
-              <>
-                {conversation.data ? (
-                  <ConversationHeader
-                    key={conversation.data.id}
-                    conversation={conversation.data}
-                    scope={saved ?? null}
-                    place={saved ? scopeName(saved) : null}
-                  />
-                ) : null}
-                <Thread views={views} context={context} />
-              </>
-            ) : (
-              <Welcome
-                onPick={(text) => {
-                  setDraft(text)
-                  focusComposer()
-                }}
-              />
-            )}
-          </div>
+        <div className="flex flex-1">
+          {listOpen && !phone ? (
+            <aside
+              id="ask-history"
+              aria-label={t('list.title')}
+              className="sticky top-(--topbar-height) flex h-[calc(100dvh-var(--topbar-height)-2*var(--shell-gap))] w-64 shrink-0 self-start overflow-hidden border-r border-border bg-subtle xl:w-72"
+            >
+              {list}
+            </aside>
+          ) : null}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-5 pb-10 sm:px-8 sm:pt-6">
+              <ServiceNotice kind="model.ask" workspace={home} className="mb-6" />
+              {notFound ? (
+                <EmptyState
+                  icon={MessageSquareOff}
+                  titleAs="h2"
+                  title={t('notFound.title')}
+                  description={t('notFound.body')}
+                  actions={
+                    <Button variant="primary" onClick={() => startNew()}>
+                      {t('list.new')}
+                    </Button>
+                  }
+                />
+              ) : conversationId && conversation.isError ? (
+                <LoadError error={conversation.error} onRetry={() => void conversation.refetch()} />
+              ) : (conversationId && conversation.isPending && !live.live) || handed ? (
+                <ThreadSkeleton />
+              ) : views.length || conversation.data ? (
+                <>
+                  {conversation.data ? (
+                    <ConversationHeader
+                      key={conversation.data.id}
+                      conversation={conversation.data}
+                      scope={saved ?? null}
+                      place={saved ? scopeName(saved) : null}
+                    />
+                  ) : null}
+                  <Thread views={views} context={context} />
+                </>
+              ) : (
+                <Welcome
+                  onPick={(text) => {
+                    setDraft(text)
+                    focusComposer()
+                  }}
+                />
+              )}
+            </div>
 
-          {/* Pinned to the bottom of the sheet: the thread scrolls under the glass and fades out
-        under the hints, so that they never sit on top of the text. */}
-          <div className="sticky bottom-0 z-(--z-bar) bg-linear-to-t from-surface from-40% to-transparent px-2 pt-6 pb-2 sm:px-8 sm:pb-3">
-            <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--space-6))]">
-              <Composer
-                inputRef={inputRef}
-                value={draft}
-                onChange={setDraft}
-                onSubmit={() => ask(draft)}
-                onStop={live.stop}
-                busy={live.busy && !live.saving}
-                saving={live.saving}
-                scopeState={scopeState}
-                onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
-                sourcesOnly={sourcesOnly}
-                onSourcesOnly={setSourcesOnly}
-                notice={live.notice}
-                onNoticeDone={live.clearNotice}
-                placeholder={views.length ? t('composer.followUp') : t('composer.placeholder')}
-                scope={
-                  <ScopeMenu
-                    scope={tokenScope ?? scope}
-                    locked={Boolean(conversationId)}
-                    unresolved={scopeState !== undefined || tokenScope === null}
-                    open={scopeOpen}
-                    onOpenChange={setScopeOpen}
-                    onChange={(next) => setParams(scopeParams(params, next), { replace: true })}
-                    afterChoose={() => focusComposer()}
-                    details={(highlighted) => (
-                      <ScopeDetails
-                        scope={highlighted}
-                        learned={learned}
-                        agentEnabled={agentEnabled}
-                      />
-                    )}
-                  />
-                }
-                hints={
-                  <>
-                    {answers ? (
-                      <>
-                        <KeyHint keys={['J', 'K']}>{t('composer.hintMove')}</KeyHint>
-                        <KeyHint keys={['1', <span key="to">–</span>, '9']}>
-                          {t('composer.hintSource')}
-                        </KeyHint>
-                        <KeyHint keys={['C']}>{t('composer.hintCopy')}</KeyHint>
-                      </>
-                    ) : null}
-                    <KeyHint keys={[modKeyLabel().trim(), '/']}>{t('composer.hintScope')}</KeyHint>
-                  </>
-                }
-                onLeave={answers ? () => focusAnswer(views.at(-1)!.key) : undefined}
-                note={!answers || sourcesOnly}
-                savedScope={Boolean(conversationId)}
-                agent={{
-                  on: agentOn,
-                  onChange: setAgentOn,
-                  unavailable: agentBlocked(scope, !conversationId),
-                  explain: !answers,
-                  settingsHref: isAdmin ? paths.settings(home.slug, 'models') : undefined,
-                }}
-              />
+            {/* Pinned to the bottom of the sheet: the thread scrolls under the glass and fades out
+          under the hints, so that they never sit on top of the text. */}
+            <div className="sticky bottom-0 z-(--z-bar) bg-linear-to-t from-surface from-40% to-transparent px-2 pt-6 pb-2 sm:px-8 sm:pb-3">
+              <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--space-6))]">
+                <Composer
+                  inputRef={inputRef}
+                  value={draft}
+                  onChange={setDraft}
+                  onSubmit={() => ask(draft)}
+                  onStop={live.stop}
+                  busy={live.busy && !live.saving}
+                  saving={live.saving}
+                  scopeState={scopeState}
+                  onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
+                  sourcesOnly={sourcesOnly}
+                  onSourcesOnly={setSourcesOnly}
+                  notice={live.notice}
+                  onNoticeDone={live.clearNotice}
+                  placeholder={views.length ? t('composer.followUp') : t('composer.placeholder')}
+                  scope={
+                    <ScopeMenu
+                      scope={tokenScope ?? scope}
+                      locked={Boolean(conversationId)}
+                      unresolved={scopeState !== undefined || tokenScope === null}
+                      open={scopeOpen}
+                      onOpenChange={setScopeOpen}
+                      onChange={(next) => setParams(scopeParams(params, next), { replace: true })}
+                      afterChoose={() => focusComposer()}
+                      details={(highlighted) => (
+                        <ScopeDetails
+                          scope={highlighted}
+                          learned={learned}
+                          agentEnabled={agentEnabled}
+                        />
+                      )}
+                    />
+                  }
+                  hints={
+                    <>
+                      {answers ? (
+                        <>
+                          <KeyHint keys={['J', 'K']}>{t('composer.hintMove')}</KeyHint>
+                          <KeyHint keys={['1', <span key="to">–</span>, '9']}>
+                            {t('composer.hintSource')}
+                          </KeyHint>
+                          <KeyHint keys={['C']}>{t('composer.hintCopy')}</KeyHint>
+                        </>
+                      ) : null}
+                      <KeyHint keys={[modKeyLabel().trim(), '/']}>
+                        {t('composer.hintScope')}
+                      </KeyHint>
+                    </>
+                  }
+                  onLeave={answers ? () => focusAnswer(views.at(-1)!.key) : undefined}
+                  note={!answers || sourcesOnly}
+                  savedScope={Boolean(conversationId)}
+                  agent={{
+                    on: agentOn,
+                    onChange: setAgentOn,
+                    unavailable: agentBlocked(scope, !conversationId),
+                    explain: !answers,
+                    settingsHref: isAdmin ? paths.settings(home.slug, 'models') : undefined,
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {phone ? (
-        <Dialog open={listOpen} onOpenChange={setHistoryOpen}>
-          <DialogContent
-            id="ask-history"
-            aria-describedby={undefined}
-            className="top-0 left-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
-              if (!privacyOpen) historyButton.current?.focus()
-            }}
-          >
-            <DialogPrimitive.Title className="sr-only">{t('list.title')}</DialogPrimitive.Title>
-            {list}
-          </DialogContent>
-        </Dialog>
-      ) : null}
-
-      {/* A source opens beside the answer, in place of the conversations. */}
-      <DockedPanel
-        label={t('sources.panel')}
-        open={Boolean(panelItem) && !narrow}
-        onOpenChange={(open) => {
-          if (!open) closePanel()
-        }}
-      >
-        {panelItem ? (
-          <MemoryDetail
-            key={panelItem}
-            itemId={panelItem}
-            variant="panel"
-            hrefFor={(itemId) => paths.memory(workspace.slug, itemId)}
-            onClose={closePanel}
-          />
+        {phone ? (
+          <Dialog open={listOpen} onOpenChange={setHistoryOpen}>
+            <DialogContent
+              id="ask-history"
+              aria-describedby={undefined}
+              className="top-0 left-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none"
+              onCloseAutoFocus={(event) => {
+                event.preventDefault()
+                if (!privacyOpen) historyButton.current?.focus()
+              }}
+            >
+              <DialogPrimitive.Title className="sr-only">{t('list.title')}</DialogPrimitive.Title>
+              {list}
+            </DialogContent>
+          </Dialog>
         ) : null}
-      </DockedPanel>
 
-      <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
-      <div aria-live="polite" className="sr-only">
-        {announcement}
-      </div>
-    </ToolPage>
+        {/* A source opens beside the answer, in place of the conversations. */}
+        <DockedPanel
+          label={t('sources.panel')}
+          open={Boolean(panelItem) && !narrow}
+          onOpenChange={(open) => {
+            if (!open) closePanel()
+          }}
+        >
+          {panelItem ? (
+            <MemoryDetail
+              key={panelItem}
+              itemId={panelItem}
+              variant="panel"
+              hrefFor={(itemId) => paths.memory(workspace.slug, itemId)}
+              onClose={closePanel}
+            />
+          ) : null}
+        </DockedPanel>
+
+        <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
+        <div aria-live="polite" className="sr-only">
+          {announcement}
+        </div>
+      </ToolPage>
+    </ScopePlacesContext.Provider>
   )
 }
 
