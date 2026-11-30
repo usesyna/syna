@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { deferred } from '@/test-utils'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { databaseKeys } from '@/features/databases/api'
-import { pageKeys, useTrashPage, useUpdatePage } from './api'
+import { pageKeys, pageQueryOptions, usePage, useTrashPage, useUpdatePage } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -100,4 +101,51 @@ it('keeps a newer rename in the page and sidebar while the first rename resolves
     await second
   })
   expectTitle('First')
+})
+
+it('opens a renamed page with the confirmed title after a stale navigation prefetch', async () => {
+  const original = { ...child, title: 'Original' }
+  const { client, wrapper } = setup()
+  let server = original
+  const writeStarted = deferred()
+  const releaseWrite = deferred()
+  const readStarted = deferred()
+  const releaseRead = deferred()
+  let readCount = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      if (request.method === 'PATCH') {
+        writeStarted.resolve()
+        await releaseWrite.promise
+        server = child
+        return Response.json(server)
+      }
+      if (++readCount === 1) {
+        readStarted.resolve()
+        await releaseRead.promise
+        return Response.json(original)
+      }
+      return Response.json(server)
+    }),
+  )
+
+  const { result } = renderHook(() => useUpdatePage(), { wrapper })
+  let save!: Promise<unknown>
+  act(() => {
+    save = result.current.mutateAsync({ pageId: child.id, title: child.title })
+  })
+  await writeStarted.promise
+  const prefetch = client.prefetchQuery(pageQueryOptions(child.id))
+  await readStarted.promise
+  await act(async () => {
+    releaseWrite.resolve()
+    await save
+    releaseRead.resolve()
+    await prefetch
+  })
+
+  const opened = renderHook(() => usePage(child.id), { wrapper })
+  expect(opened.result.current.data?.title).toBe(child.title)
+  expect(client.getQueryData(pageKeys.page(child.id))).toEqual(child)
 })

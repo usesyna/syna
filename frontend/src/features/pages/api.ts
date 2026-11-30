@@ -253,8 +253,14 @@ export function useUpdatePage() {
     onMutate: ({ pageId, title, icon }) => {
       const isCurrent = guardHistoryAccount(queryClient)
       if (title == null && icon === undefined) return { isCurrent }
-      void queryClient.cancelQueries({ queryKey: pageKeys.page(pageId), exact: true })
-      void queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
+      // Leave first reads alone: only cached data that is about to be patched needs protecting.
+      const cached = ({ state }: { state: { data: unknown } }) => state.data !== undefined
+      void queryClient.cancelQueries({
+        queryKey: pageKeys.page(pageId),
+        exact: true,
+        predicate: cached,
+      })
+      void queryClient.cancelQueries({ queryKey: ['pages', 'children'], predicate: cached })
       let all = pageEdits.get(queryClient)
       if (!all) {
         all = new Map()
@@ -316,9 +322,12 @@ export function useUpdatePage() {
         },
       }
     },
-    onSuccess: (page, { title, icon }, context) => {
+    onSuccess: async (page, { title, icon }, context) => {
       context?.settle?.(page)
       if (!context?.isCurrent()) return
+      // A navigation or prefetch may have started a read while the write was in flight.
+      await queryClient.cancelQueries({ queryKey: pageKeys.page(page.id), exact: true })
+      if (!context.isCurrent()) return
       queryClient.setQueryData(pageKeys.page(page.id), applyPageEdits(queryClient, page))
       projectActivityEdited(page.project_id)
       if (page.kind === 'row' && title != null) {
