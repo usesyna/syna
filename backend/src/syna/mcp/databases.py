@@ -1069,6 +1069,8 @@ VALUES_HELP = (
     "checkbox: true or false; select and status: an option name or id; multi_select: a list "
     "of them; date: an ISO date or date-time, or {start, end}; person: a list of user ids "
     "(from list_members) or unambiguous display names in the workspace; "
+    "files: a list of attachment ids (attachment_id from upload_file or the PUT to a link "
+    'from create_upload_link), for example {"Files": ["<attachment_id>"]}; '
     "relation: a list of row ids of the related database. null empties a value (a status "
     "given as null on create_rows stays empty instead of taking its default when an "
     "agent calls it; a row Ask Syna proposes takes the default once confirmed). The title "
