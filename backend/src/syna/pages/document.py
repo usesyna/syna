@@ -614,6 +614,62 @@ def append_content(doc: Doc, content: Json) -> None:
                 _append(group, [node])
 
 
+def top_level_nodes(content: Json) -> list[Json]:
+    """The top-level blocks of a ProseMirror JSON document: blocks and rows of columns."""
+    nodes: list[Json] = []
+    for node in content.get("content", []):
+        if node.get("type") == "blockGroup":
+            nodes.extend(node.get("content", []))
+        else:
+            nodes.append(node)
+    return nodes
+
+
+def _top_level_block(doc: Doc, block_id: str) -> tuple[XmlElement, int]:
+    """The group holding a top-level block of the page and the block's position in it."""
+    for group in _fragment(doc).children:
+        if not isinstance(group, XmlElement) or group.tag != "blockGroup":
+            continue
+        for index, child in enumerate(group.children):
+            if isinstance(child, XmlElement) and child.attributes.get("id") == block_id:
+                return group, index
+    raise AnchorError("The block is not a top-level block of the page")
+
+
+def replace_block(doc: Doc, block_id: str, content: Json) -> None:
+    """Put the blocks of a ProseMirror JSON document in place of one top-level block (with
+    the blocks nested in it), as one change. The rest of the page is left untouched."""
+    group, index = _top_level_block(doc, block_id)
+    with doc.transaction():
+        del group.children[index]
+        for offset, node in enumerate(top_level_nodes(content)):
+            insert_node(group, index + offset, node)
+
+
+def insert_after_block(doc: Doc, block_id: str, content: Json) -> None:
+    """Add the blocks of a ProseMirror JSON document right after one top-level block."""
+    group, index = _top_level_block(doc, block_id)
+    with doc.transaction():
+        for offset, node in enumerate(top_level_nodes(content), start=1):
+            insert_node(group, index + offset, node)
+
+
+def delete_block(doc: Doc, block_id: str) -> None:
+    """Remove one top-level block, with the blocks nested in it. A page left with no block
+    gets an empty paragraph, as the editor always holds one."""
+    group, index = _top_level_block(doc, block_id)
+    with doc.transaction():
+        del group.children[index]
+        if not any(isinstance(child, XmlElement) for child in group.children):
+            paragraph = {"type": "paragraph", "attrs": dict(_PARAGRAPH_ATTRIBUTES)}
+            container = {
+                "type": "blockContainer",
+                "attrs": {"id": str(uuid.uuid4())},
+                "content": [paragraph],
+            }
+            insert_node(group, 0, container)
+
+
 def node_json(node: XmlElement) -> Json:
     """One element of the document as ProseMirror JSON."""
     return _element(node)
