@@ -106,6 +106,8 @@ export function toQuery(
 export type OperatorFilters = Partial<Pick<SearchState, 'kind' | 'source' | 'date' | 'verified'>>
 
 const YES = ['yes', 'true', '1']
+// The grammar of a connector key, which a source type is.
+const SOURCE = /^[a-z][a-z0-9_]*$/
 
 // A word is a run of text with quoted phrases kept whole; an open quote runs to the end.
 const TOKEN = /\s+|(?:"[^"]*(?:"|$)|[^\s"])+/g
@@ -137,7 +139,7 @@ export function parseOperators(
       if (name === 'kind' && KINDS.includes(value as MemoryKind)) filters.kind = value as MemoryKind
       else if (name === 'date' && DATE_RANGES.includes(value as DateRange))
         filters.date = value as DateRange
-      else if (name === 'source') filters.source = value
+      else if (name === 'source' && SOURCE.test(value)) filters.source = value
       else if (name === 'verified' && YES.includes(value)) filters.verified = true
       else taken = false
       if (taken) {

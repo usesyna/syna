@@ -70,6 +70,10 @@ describe('typed operators', () => {
       q: 'kind:note date:never verified:no tag:x',
       filters: {},
     })
+    expect(parseOperators('okta source:jira, source:9x')).toEqual({
+      q: 'okta source:jira, source:9x',
+      filters: {},
+    })
   })
 
   it('leaves the word still being typed alone', () => {
