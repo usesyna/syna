@@ -4,7 +4,8 @@ import { deferred } from '@/test-utils'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { databaseKeys } from '@/features/databases/api'
-import { pageKeys, pageQueryOptions, usePage, useTrashPage, useUpdatePage } from './api'
+import { fileLibraryKeys } from '@/features/files/library/api'
+import { pageKeys, pageQueryOptions, useMovePage, usePage, useTrashPage, useUpdatePage } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -148,4 +149,37 @@ it('opens a renamed page with the confirmed title after a stale navigation prefe
   const opened = renderHook(() => usePage(child.id), { wrapper })
   expect(opened.result.current.data?.title).toBe(child.title)
   expect(client.getQueryData(pageKeys.page(child.id))).toEqual(child)
+})
+
+it('refreshes the files of both projects after a page moves between them', async () => {
+  const change = {
+    from_project_id: 'general',
+    to_project_id: 'lab',
+    items: 1,
+    gained_total: 0,
+    gained_access: [],
+    widening: false,
+    files_staying: [],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ id: 'page', project_id: 'lab', applied: true, move_change: change }),
+      ),
+  )
+  const { client, wrapper } = setup()
+  const lists = ['general', 'lab', 'other'].map((id) => fileLibraryKeys.project(id))
+  for (const key of lists) client.setQueryData(key, {})
+  const { result } = renderHook(() => useMovePage(), { wrapper })
+
+  await act(() =>
+    result.current.mutateAsync({
+      pageId: 'page',
+      target: { projectId: 'lab', parentId: null, beforeId: null },
+    }),
+  )
+
+  expect(lists.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, false])
 })

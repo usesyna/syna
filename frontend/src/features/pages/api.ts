@@ -13,6 +13,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useInvalidateRules } from '@/features/automations/api'
+import { invalidateFiles } from '@/features/files/library/api'
 import {
   beginRowMetadataEdit,
   databaseKeys,
@@ -421,6 +422,16 @@ export function wideningOf(error: unknown): Schemas['ContentMoveChange'] | null 
   return change && typeof change === 'object' ? (change as Schemas['ContentMoveChange']) : null
 }
 
+/** The files the pages show go along with them to another project: both lists change. */
+function invalidateMovedFiles(
+  queryClient: QueryClient,
+  change: Schemas['ContentMoveChange'] | null | undefined,
+) {
+  if (!change) return
+  invalidateFiles(queryClient, change.from_project_id)
+  invalidateFiles(queryClient, change.to_project_id)
+}
+
 export function useMovePage() {
   const queryClient = useQueryClient()
   const invalidateRules = useInvalidateRules()
@@ -449,8 +460,9 @@ export function useMovePage() {
       moveTreeNode(queryClient, pageId, target)
       return isCurrent
     },
-    onSuccess: ({ undo_token: token }, { pageId, target }, isCurrent) => {
+    onSuccess: ({ undo_token: token, move_change: change }, { pageId, target }, isCurrent) => {
       if (!isCurrent?.()) return
+      invalidateMovedFiles(queryClient, change)
       void invalidateSubpageValues(queryClient)
       if (target.projectId) void invalidateRules()
       const scope = sidebarUndoKey(queryClient)
@@ -470,6 +482,7 @@ export function useMovePage() {
             )
             if (!isCurrent()) return false
             rememberUndoReplay(queryClient, scope, moved.undo_replay)
+            invalidateMovedFiles(queryClient, moved.move_change)
             void invalidateSubpageValues(queryClient)
             if (target.projectId) void invalidateRules()
             if (moved.undo_token) return replay(moved.undo_token)
