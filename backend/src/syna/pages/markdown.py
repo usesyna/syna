@@ -153,8 +153,8 @@ class Image:
     name: str = ""
 
 
-# ``link(target, wiki)`` returns the href to keep, or None to keep only the text.
-LinkResolver = Callable[[str, bool], str | None]
+# A link resolves to an href, a reference atom, or just its label (None).
+LinkResolver = Callable[[str, bool], str | Json | None]
 # ``image(target, wiki)`` returns the image to show, or None when it is not one; it also
 # decides the targets of file blocks.
 ImageResolver = Callable[[str, bool], Image | None]
@@ -340,9 +340,7 @@ class _Converter:
             elif kind == "s":
                 out.extend(self.inline(child, _add(marks, {"type": "strike"})))
             elif kind == "link":
-                href = self.resolve_link(str(child.attrs.get("href", "")), False)
-                inner = _add(marks, {"type": "link", "attrs": {"href": href}}) if href else marks
-                out.extend(self.inline(child, inner))
+                out.extend(self._link(str(child.attrs.get("href", "")), False, child, marks))
             elif kind == "image":
                 out.append(self._image(str(child.attrs.get("src", "")), _alt(child), False, marks))
             elif kind == "wikilink":
@@ -351,26 +349,38 @@ class _Converter:
                 out.append(_text(child.content, marks))
         return out
 
+    def _link(
+        self, target: str, wiki: bool, label: SyntaxTreeNode | str, marks: list[Json]
+    ) -> list[Json]:
+        resolved = self.resolve_link(target, wiki)
+        if isinstance(resolved, str) and resolved:
+            marks = _add(marks, {"type": "link", "attrs": {"href": resolved}})
+        runs = (
+            self.inline(label, marks)
+            if isinstance(label, SyntaxTreeNode)
+            else [_text(label, marks)]
+        )
+        if isinstance(resolved, dict):
+            # An atom takes the formatting of its first run, never the supplied title.
+            first = next((run for run in runs if run.get("text")), None)
+            styles = first.get("marks", []) if first else marks
+            styles = [mark for mark in styles if mark["type"] != "link"]
+            return [{**resolved, "marks": styles} if styles else resolved]
+        return runs
+
     def _image(self, src: str, alt: str, wiki: bool, marks: list[Json]) -> Json:
         image = self.resolve_image(src, wiki)
         if image is not None:
             return {"type": "image", "url": image.url, "name": image.name or alt, "marks": marks}
         # Not an image we can show: a link to it, or its text.
-        href = self.resolve_link(src, wiki)
-        label = alt or src
-        if href:
-            return _text(label, _add(marks, {"type": "link", "attrs": {"href": href}}))
-        return _text(label, marks)
+        return self._link(src, wiki, alt or src, marks)[0]
 
     def _wikilink(self, meta: dict[str, Any], marks: list[Json]) -> Json:
         target, alias = meta["target"], meta["alias"]
         if meta["embed"]:
             return self._image(target, alias or "", True, marks)
         label = alias or target.split("#", 1)[0] or target
-        href = self.resolve_link(target, True)
-        if href:
-            return _text(label, _add(marks, {"type": "link", "attrs": {"href": href}}))
-        return _text(label, marks)
+        return self._link(target, True, label, marks)[0]
 
     @staticmethod
     def _flatten(nodes: list[Json]) -> list[Json]:
@@ -738,7 +748,7 @@ def _closer(mark: Json) -> str:
     return _MARK_DELIMITERS[mark["type"]][1]
 
 
-def _inline_markdown(nodes: list[Json]) -> str:
+def _inline_markdown(nodes: list[Json], *, in_table: bool = False) -> str:
     out = ""
     stack: list[Json] = []
 
@@ -752,7 +762,7 @@ def _inline_markdown(nodes: list[Json]) -> str:
             out += _closer(stack.pop())
         out += trailing
 
-    for node in nodes:
+    for index, node in enumerate(nodes):
         if node.get("type") == "hardBreak":
             close_to(0)
             out += "\\\n"
@@ -767,6 +777,13 @@ def _inline_markdown(nodes: list[Json]) -> str:
             out += text
             continue
         wanted = [marks[name] for name in _MARK_ORDER if name in marks]
+        if "link" in marks and len(wanted) > 1:
+            # Brackets and parentheses are punctuation. Against a word an emphasis
+            # delimiter outside the link cannot open or close respectively.
+            before = nodes[index - 1].get("text", "")[-1:] if index else ""
+            after = nodes[index + 1].get("text", "")[:1] if index + 1 < len(nodes) else ""
+            if (before and not before.isspace()) or (after and not after.isspace()):
+                wanted = [marks["link"], *wanted[:-1]]
         keep = 0
         while keep < min(len(stack), len(wanted)) and stack[keep] == wanted[keep]:
             keep += 1
@@ -774,9 +791,17 @@ def _inline_markdown(nodes: list[Json]) -> str:
         leading = text[: len(text) - len(text.lstrip(" "))] if not code else ""
         out += leading
         for mark in wanted[keep:]:
+            if mark["type"] == "link" and out.endswith("!"):
+                # A literal exclamation mark next to the label would open an image.
+                out = out[:-1] + r"\!"
             out += _opener(mark)
             stack.append(mark)
-        out += _code_span(text) if code else _escape(text[len(leading) :])
+        if code:
+            out += _code_span(text.replace("|", r"\|") if in_table else text)
+        else:
+            out += _escape(text[len(leading) :])
+        if node.get("atom"):
+            close_to(0)
     close_to(0)
     return out
 
@@ -807,7 +832,8 @@ def _table_markdown(table: Json) -> str:
     rows = [
         [
             _inline_markdown(
-                [n for paragraph in cell.get("content", []) for n in paragraph.get("content", [])]
+                [n for paragraph in cell.get("content", []) for n in paragraph.get("content", [])],
+                in_table=True,
             ).replace("\n", " ")
             or " "
             for cell in row.get("content", [])

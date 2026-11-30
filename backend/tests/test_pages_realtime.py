@@ -1666,6 +1666,32 @@ async def test_frames_recheck_access_with_a_delayed_privacy_listener(world, serv
     await author.leave()
 
 
+async def test_get_page_keeps_reference_formatting_after_editor_sync(
+    world: World, api: Api, server: Server
+) -> None:
+    target = await create(world.editor, world.general, "Handbook")
+    uri = f"syna://page/{target['id']}"
+    _, token = await api.token(world.editor)
+    async with connect_mcp(token["token"]) as client:
+        created = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title="Index",
+            markdown=f"[**see**]({uri})",
+        )
+        host = created.data["page"]
+        peer = await Collaborator.join(server, world.editor, host)
+        try:
+            await peer.synced.wait()
+            await peer.type("Edited")
+        finally:
+            await peer.leave()
+        await eventually(lambda: uuid.UUID(host["id"]) not in rooms.open_pages)
+        reread = await ok(client, "get_page", id=host["id"])
+        assert reread.data["markdown"] == f"**[Handbook]({uri})**\n\nEdited"
+
+
 async def test_sync_omits_a_private_page_mention(world, server):
     from .test_page_memory import settle
 

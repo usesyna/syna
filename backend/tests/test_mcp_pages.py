@@ -128,6 +128,82 @@ async def test_update_page_preserves_marks_on_mentions_and_citations(
     assert [citation["uri"] for citation in read.data["citations"]] == [memory_uri]
 
 
+async def test_replacing_a_table_keeps_a_restricted_code_reference_private(
+    api: Api, world: World
+) -> None:
+    target = await page(world.owner, world.general, "Legal | Personnel", level_rank=20)
+    uri = f"syna://page/{target['id']}"
+    async with connect(await token(api, world.owner)) as client:
+        host = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title="Directory",
+            level_rank=0,
+            markdown=f"| Team | Status |\n|---|---|\n| [`team`]({uri}) | Active |",
+        )
+        host_id = host.data["page"]["id"]
+        read = await ok(client, "get_page", id=host_id)
+        await ok(
+            client,
+            "update_page",
+            id=host_id,
+            mode="replace",
+            markdown=read.data["markdown"],
+            base_version=read.data["page"]["version"],
+        )
+        again = await ok(client, "get_page", id=host_id)
+        assert f"[`Legal \\| Personnel`]({uri}) | Active |" in again.data["markdown"]
+        assert [m["id"] for m in again.data["mentions"]] == [target["id"]]
+
+    async with connect(await token(api, world.viewer, read_only=True)) as reader:
+        low = await ok(reader, "get_page", id=host_id)
+    cells = low.data["markdown"].splitlines()[-1].split("|")[1:-1]
+    assert [cell.strip() for cell in cells] == ["", "Active"]
+    assert low.data["mentions"] == []
+    for restricted in ("Legal", "Personnel", target["id"]):
+        assert restricted not in low.dump()
+
+
+async def test_adjacent_marked_links_keep_each_reference_and_its_formatting(
+    api: Api, world: World
+) -> None:
+    target = await page(world.editor, world.general, "Handbook")
+    uri = f"syna://page/{target['id']}"
+    async with connect(await token(api, world.editor)) as client:
+        note = await ok(client, "create_note", project_id=world.general, title="Memo", text="Notes")
+        memory = note.data["item"]["uri"]
+        host = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title="Links",
+            markdown=f"pre[**first** run]({uri})[*second*]({uri})[*third*]({uri})post"
+            f"\n\npre[***note***]({memory})post\n\n\\![**note**]({memory})post",
+        )
+        host_id = host.data["page"]["id"]
+        read = await ok(client, "get_page", id=host_id)
+        await ok(
+            client,
+            "update_page",
+            id=host_id,
+            markdown=read.data["markdown"],
+            base_version=read.data["page"]["version"],
+        )
+
+    stored = (await world.editor.client.get(f"/pages/{host_id}/content")).json()["content"]
+    paragraphs = [c["content"][0]["content"] for c in stored["content"][0]["content"]]
+    for nodes, prefix, kind, expected in (
+        (paragraphs[0], "pre", "pageMention", [["bold"], ["italic"], ["italic"]]),
+        (paragraphs[1], "pre", "memoryCitation", [["bold", "italic"]]),
+        (paragraphs[2], "!", "memoryCitation", [["bold"]]),
+    ):
+        assert nodes[0] == {"type": "text", "text": prefix}
+        assert nodes[-1] == {"type": "text", "text": "post"}
+        assert [n["type"] for n in nodes[1:-1]] == [kind] * len(expected)
+        assert [[m["type"] for m in n["marks"]] for n in nodes[1:-1]] == expected
+
+
 @pytest.mark.parametrize("icon", ["star", ":party-parrot:", "A🙂", "1", "📄 📄", "é", "x" * 65])
 async def test_only_a_standard_emoji_is_an_icon(api: Api, world: World, icon: str) -> None:
     handbook = await page(world.editor, world.general, "Handbook", level_rank=0)

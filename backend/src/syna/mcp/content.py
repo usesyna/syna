@@ -229,6 +229,8 @@ def to_markdown(
             return {
                 "type": "text",
                 "text": text,
+                # End this link even if the next atom has the same target and marks.
+                "atom": True,
                 "marks": [*node.get("marks", []), _link_mark(href)],
             }
         return node
@@ -249,7 +251,7 @@ def from_markdown(markdown: str, attachments: Collection[uuid.UUID] = ()) -> Jso
         return None if on_site(target) else safe_image(target)
 
     page = markdown_to_page_content(markdown, link=_keep_addresses, image=embed)
-    return _with_references(page)
+    return _map_inline(page, lambda node: _embedded_block(node) or _without_block_link(node))
 
 
 async def readable_attachments(
@@ -303,23 +305,17 @@ def _attachment_path(attachment_id: uuid.UUID) -> str:
     return f"/api/v1/attachments/{attachment_id}/content"
 
 
-def _keep_addresses(target: str, wiki: bool = False) -> str | None:
-    if not wiki and (parse_uri(target) is not None or _block_of_address(target) is not None):
+def _keep_addresses(target: str, wiki: bool = False) -> str | Json | None:
+    if not wiki and (address := parse_uri(target)) is not None:
+        kind, attribute = _REFERENCE_NODES[address[0]]
+        return {"type": kind, "attrs": {attribute: str(address[1])}}
+    if not wiki and _block_of_address(target) is not None:
         return target.strip()
     return safe_link(target, wiki)
 
 
 def _link_mark(href: str) -> Json:
     return {"type": "link", "attrs": {"href": href}}
-
-
-def _address(node: Json) -> tuple[str, uuid.UUID] | None:
-    if node.get("type") != "text":
-        return None
-    for mark in node.get("marks") or []:
-        if mark.get("type") == "link":
-            return parse_uri(str((mark.get("attrs") or {}).get("href") or ""))
-    return None
 
 
 def _link_href(node: Json) -> str | None:
@@ -350,34 +346,6 @@ def _without_block_link(node: Json) -> Json:
         return node
     marks = [mark for mark in node.get("marks") or [] if mark.get("type") != "link"]
     return {**node, "marks": marks} if marks else {"type": "text", "text": node.get("text", "")}
-
-
-def _with_references(node: Json) -> Json:
-    children = node.get("content")
-    if not isinstance(children, list):
-        return node
-    out: list[Json] = []
-    previous: tuple[str, uuid.UUID] | None = None
-    for child in children:
-        if isinstance(child, dict) and (block := _embedded_block(child)) is not None:
-            out.append(block)
-            previous = None
-            continue
-        if isinstance(child, dict):
-            child = _without_block_link(child)
-        address = _address(child)
-        if address is None:
-            out.append(_with_references(child))
-        elif address != previous:
-            # One node per link, with the formatting of its first text run.
-            node_type, attribute = _REFERENCE_NODES[address[0]]
-            reference = {"type": node_type, "attrs": {attribute: str(address[1])}}
-            marks = [mark for mark in child["marks"] if mark["type"] != "link"]
-            if marks:
-                reference["marks"] = marks
-            out.append(reference)
-        previous = address
-    return {**node, "content": out}
 
 
 def _map_inline(node: Json, change: Any) -> Json:
