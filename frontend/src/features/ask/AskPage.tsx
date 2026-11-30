@@ -76,8 +76,13 @@ export function AskPage() {
   const conversation = useConversation(conversationId)
   usePageTitle(t('title'))
 
-  const fallback: Scope = allByDefault ? { kind: 'all' } : { kind: 'workspace', workspace }
   const addressScope = scopeFromParams(params, places, workspace, allByDefault)
+  // Until what the address names is found, its workspace stands in: never every workspace.
+  const named = places.workspaces.find((item) => item.slug === params.get('workspace'))
+  const fallback: Scope =
+    addressScope === null || !allByDefault
+      ? { kind: 'workspace', workspace: named ?? workspace }
+      : { kind: 'all' }
   const unresolved = addressScope === null
   const scopeLoading = unresolved && places.pending
   const scopeState =
