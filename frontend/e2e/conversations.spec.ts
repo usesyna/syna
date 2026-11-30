@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { deferred } from '../src/test-utils'
 import type { Browser, BrowserContext, Locator, Page, WebSocketRoute } from '@playwright/test'
 import { watchConsole } from './support'
 
@@ -317,52 +318,72 @@ test('files are uploaded with the message and shown in it', async () => {
   ).toBeVisible()
 })
 
-// Times out on CI runners: see issue #95.
-test.fixme('older history loads upwards and the messages in view stay in place', async ({
-  browser,
-}) => {
-  const history = (
-    await (
-      await adaContext.request.post(`/api/v1/projects/${projectId}/channels`, {
-        data: { name: 'history' },
-      })
-    ).json()
-  ).id as string
-  // Three people share the writing: each may post 60 messages a minute.
-  const linusContext = await signedIn(browser, linus)
-  const writers = [adaContext, graceContext, linusContext]
-  const ids: string[] = []
-  for (let index = 1; index <= 100; index += 1) {
-    ids.push((await post(writers[index % 3]!, history, `History line ${index}`)).id)
-  }
-  await linusContext.close()
-  // Read up to the end: the conversation opens on its newest messages.
-  await adaContext.request.post(`/api/v1/conversations/${history}/read`, { data: {} })
-  await ada1.goto(`/w/${slug}/c/${history}`)
-  await expect(messages(ada1).getByText('History line 100', { exact: true })).toBeVisible()
-  const scroller = messages(ada1).locator('xpath=..')
-  // Up through the newest page: only the rows near the view are drawn.
-  const anchor = messages(ada1).getByText('History line 56', { exact: true })
-  for (let step = 0; step < 40 && !(await anchor.count()); step += 1) {
-    await scroller.evaluate((element) => element.scrollBy(0, -300))
-    await ada1.waitForTimeout(50)
-  }
-  const older = ada1.waitForResponse((response) => response.url().includes('before='))
-  // Bringing it into view reaches the top of what is loaded: the page before is asked for.
-  const before = await anchor.evaluate((element) => {
-    element.scrollIntoView({ block: 'center' })
-    return element.getBoundingClientRect().top
+test('older history loads upwards and the messages in view stay in place', async () => {
+  const created = await adaContext.request.post(`/api/v1/projects/${projectId}/channels`, {
+    data: { name: 'history' },
   })
-  await older
-  await ada1.waitForTimeout(400)
-  const after = await anchor.evaluate((element) => element.getBoundingClientRect().top)
-  expect(Math.abs(after - before)).toBeLessThan(4)
-  await scroller.evaluate((element) => element.scrollTo(0, 0))
-  await expect(messages(ada1).getByText('History line 1', { exact: true })).toBeVisible()
+  expect(created.ok()).toBe(true)
+  const { id: history } = (await created.json()) as { id: string }
+  const ids: string[] = []
+  // Leave a partial older page. Alternating authors keeps each person below the posting limit.
+  for (let index = 1; index <= 65; index += 1) {
+    const writer = index % 2 ? adaContext : graceContext
+    ids.push((await post(writer, history, `History line ${index}`)).id)
+  }
+  expect(
+    (await adaContext.request.post(`/api/v1/conversations/${history}/read`, { data: {} })).ok(),
+  ).toBe(true)
+
+  const olderPath = (url: URL) =>
+    url.pathname.endsWith(`/conversations/${history}/messages`) && url.searchParams.has('before')
+  const requested = deferred()
+  const release = deferred()
+  await ada1.route(olderPath, async (route) => {
+    requested.resolve()
+    await release.promise
+    await route.continue()
+  })
+
+  const log = messages(ada1)
+  const scroller = log.locator('xpath=..')
+  await ada1.goto(`/w/${slug}/c/${history}`)
+  await expect(log.getByText('History line 65', { exact: true })).toBeInViewport()
+  await scroller.evaluate((element) => element.scrollTo(0, 450))
+  try {
+    await requested.promise
+    const before = await scroller.evaluate((element) => {
+      const top = element.getBoundingClientRect().top
+      const first = [...element.querySelectorAll('article[data-message-id]')].find(
+        (row) => row.getBoundingClientRect().bottom > top + 1,
+      )!
+      return {
+        id: first.getAttribute('data-message-id'),
+        top: first.getBoundingClientRect().top,
+        height: element.scrollHeight,
+      }
+    })
+    const anchor = log.locator(`article[data-message-id="${before.id}"]`)
+    release.resolve()
+    await expect
+      .poll(() => scroller.evaluate((element) => element.scrollHeight))
+      .toBeGreaterThan(before.height)
+    await expect(anchor).toBeInViewport()
+    await expect
+      .poll(async () => Math.abs((await anchor.boundingBox())!.y - before.top))
+      .toBeLessThan(4)
+  } finally {
+    release.resolve()
+    await ada1.unroute(olderPath)
+  }
+
+  // A wheel scroll hands control back to the reader after the prepend.
+  await scroller.hover()
+  await ada1.mouse.wheel(0, -10_000)
+  await expect(log.getByText('History line 1', { exact: true })).toBeInViewport()
 
   // A link to an old message opens the conversation there.
   await ada1.goto(`/w/${slug}/c/${history}?message=${ids[4]}`)
-  await expect(messages(ada1).getByText('History line 5', { exact: true })).toBeInViewport()
+  await expect(log.getByText('History line 5', { exact: true })).toBeInViewport()
 })
 
 test('after the stream drops, what was missed arrives without a reload', async () => {
