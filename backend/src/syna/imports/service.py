@@ -831,10 +831,16 @@ async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
     page_ids = event.payload.get("page_ids")
     if page_ids is not None:
         conditions.append(Page.id.in_(page_ids))
+    # A move keeps the level the files that went along were given: it never goes down.
+    level = (
+        func.greatest(Attachment.level_rank, Page.level_rank)
+        if event.action == "page.move"
+        else Page.level_rank
+    )
     await session.execute(
         update(Attachment)
         .where(*conditions)
-        .values(level_rank=Page.level_rank, project_id=Page.project_id, trashed_at=Page.trashed_at)
+        .values(level_rank=level, project_id=Page.project_id, trashed_at=Page.trashed_at)
         .execution_options(synchronize_session=False)
     )
 

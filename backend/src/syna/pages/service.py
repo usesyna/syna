@@ -965,14 +965,16 @@ async def _carried_files(
     """The files of the project that pages leaving it show, and what goes along with them.
 
     ``page_levels`` are the pages that leave, at their level in the target. A page shows the
-    files of its blocks and of the Files cells of a row. A file stays when anything else
-    holds it in the project: a page that stays (or one of another project) shows or cites
-    it in its stored content, a row that stays has it in a cell, or its memory item stays
+    files of its blocks, of the Files cells of a row and the ones imported into it. A file
+    stays when anything else holds it in the project: a page that stays (or one of another
+    project) shows or cites it in its stored content, a row that stays has it in a cell, an
+    import gave it to a page that stays, or its memory item stays
     (``memory.plan_sources_move``). The usage is read from the stored content in one
     statement, not from the references derived from it later. The rows are locked, items
     first as their own changes do, until the move ends. Nothing is changed.
     """
     from syna.databases.models import Database, DatabaseRow
+    from syna.imports.models import ImportAsset
 
     page_ids = list(page_levels)
     shown: dict[uuid.UUID, set[uuid.UUID]] = {}
@@ -984,6 +986,12 @@ async def _carried_files(
     ):
         for attachment_id in document.attachment_ids(content) | _files_in(values, properties):
             shown.setdefault(attachment_id, set()).add(page_id)
+    for page_id, attachment_id in await session.execute(
+        select(ImportAsset.page_id, ImportAsset.attachment_id).where(
+            ImportAsset.page_id.in_(page_ids)
+        )
+    ):
+        shown.setdefault(attachment_id, set()).add(page_id)
     if not shown:
         return _Carried({}, {}, [])
     candidates = (
@@ -1011,9 +1019,11 @@ async def _carried_files(
                 MemoryItem.id.label("item_id"),
                 MemoryItem.audience_id,
                 memory.tied_to_project().label("tied"),
+                ImportAsset.page_id.label("owner_id"),
             )
             .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)
             .outerjoin(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+            .outerjoin(ImportAsset, ImportAsset.attachment_id == Attachment.id)
             .where(Attachment.id.in_(candidates))
             .order_by(Attachment.id)
             .with_for_update(of=Attachment)
@@ -1022,7 +1032,7 @@ async def _carried_files(
     if not rows:
         return _Carried({}, {}, [])
     item_of = {row.item_id: row.id for row in rows if row.item_id is not None}
-    used: set[uuid.UUID] = set()
+    used = {row.id for row in rows if row.owner_id is not None and row.owner_id not in page_levels}
     # Pages and rows of the workspace that mention a file or its item, as stored now.
     mentions = [str(row.id) for row in rows] + [str(item_id) for item_id in item_of]
     staying_page = aliased(Page)
@@ -1085,14 +1095,34 @@ async def _carry_files(
     target_id: uuid.UUID,
 ) -> list[uuid.UUID]:
     """Move what :func:`_carried_files` found to the project of the pages: the files at
-    least at the level given (no level goes down) and the memory items. Returns the ids of
-    the files and items moved."""
+    least at the level given (no level goes down) and the memory items. An imported file
+    that stays leaves the page it was imported into: it is a file of its project from then
+    on, and no longer follows that page. Returns the ids of the files and items moved."""
+    from syna.imports.models import ImportAsset
+
     for floor in set(carried.files.values()):
         await storage.align_attachments(
             session,
             [attachment_id for attachment_id, rank in carried.files.items() if rank == floor],
             project_id=target_id,
             level_rank=floor,
+        )
+    left = list(
+        await session.scalars(
+            delete(ImportAsset)
+            .where(
+                ImportAsset.attachment_id.in_([file.id for file in carried.staying]),
+                ImportAsset.page_id.in_(page_ids),
+            )
+            .returning(ImportAsset.attachment_id)
+        )
+    )
+    if left:
+        await session.execute(
+            update(Attachment)
+            .where(Attachment.id.in_(left))
+            .values(purpose=AttachmentPurpose.PAGE)
+            .execution_options(synchronize_session=False)
         )
     moved = await memory.move_planned(session, source_id, target_id, carried.items)
     return [*carried.files, *moved]

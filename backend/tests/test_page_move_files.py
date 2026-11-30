@@ -9,11 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
 from syna.db import SessionLocal
+from syna.imports.models import Import, ImportAsset, ImportState
+from syna.imports.plan import ImportFormat
 from syna.memory import service as memory
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import document, service
 from syna.pages.models import Page, PageReference
-from syna.storage.models import Attachment
+from syna.storage.models import Attachment, AttachmentPurpose
 
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row
@@ -378,6 +380,70 @@ async def test_a_file_a_staying_page_shows_or_cites_stays_whatever_its_reference
     ]
     for attachment in (shown, cited):
         assert (await where(db, attachment["attachment_id"]))[0] == world.general
+
+
+async def imported(db: AsyncSession, world: World, page_id: str, attachment_id: str) -> None:
+    """Make a file one an import stored for a page."""
+    run = Import(
+        workspace_id=uuid.UUID(world.acme),
+        project_id=uuid.UUID(world.general),
+        format=ImportFormat.NOTION,
+        file_name="export.zip",
+        size_bytes=1,
+        sha256="0" * 64,
+        level_rank=0,
+        state=ImportState.DONE,
+        analysis={},
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        ImportAsset(
+            import_id=run.id,
+            workspace_id=run.workspace_id,
+            page_id=uuid.UUID(page_id),
+            attachment_id=uuid.UUID(attachment_id),
+        )
+    )
+    await db.execute(
+        update(Attachment)
+        .where(Attachment.id == uuid.UUID(attachment_id))
+        .values(purpose=AttachmentPurpose.IMPORT_ASSET)
+    )
+    await db.commit()
+
+
+async def test_imported_files_follow_the_move_decision_and_keep_their_level(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    shared = await paste(
+        world.owner, world.general, "shared.png", b"s", "image/png", level_rank="0"
+    )
+    high = await paste(world.owner, world.general, "high.png", b"h", "image/png", level_rank="30")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    other = await create(world.owner, world.general, "Other", level_rank=0)
+    await store(plan["id"], shows(shared["id"], "image"), shows(high["id"], "image"))
+    await store(other["id"], shows(shared["id"], "image"))
+    await imported(db, world, plan["id"], shared["id"])
+    await imported(db, world, plan["id"], high["id"])
+
+    preview = await move(world.owner, plan["id"], lab, dry_run=True)
+    assert preview["move_change"]["files_staying"] == [{"id": shared["id"], "name": "shared.png"}]
+    await move(world.owner, plan["id"], lab)
+
+    assert await where(db, shared["id"]) == (world.general, 0)
+    assert await where(db, high["id"]) == (lab, 30)
+    # The file that stayed no longer follows the page it was imported into.
+    owner = await db.scalar(
+        select(ImportAsset.page_id).where(ImportAsset.attachment_id == uuid.UUID(shared["id"]))
+    )
+    assert owner is None
+    level = await world.owner.client.put(
+        f"/pages/{plan['id']}/level", json={"level_rank": 20, "dry_run": False}
+    )
+    assert level.status_code == 200, level.text
+    assert await where(db, shared["id"]) == (world.general, 0)
 
 
 async def test_files_are_raised_to_a_more_confidential_parent_and_never_lowered(
