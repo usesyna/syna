@@ -37,6 +37,7 @@ test('compare saved and current versions, then restore one block', async ({ page
   await page.goto(`/w/${workspace.slug}/p/${project.slug}/pages/${doc.id}`)
 
   const documentEditor = page.locator('.bn-editor')
+  await expect(documentEditor).toHaveAttribute('contenteditable', 'true')
   const changes: [string, string][] = [
     ['Launch in April', 'Launch in May'],
     ['Keep the checklist.', 'Keep the updated checklist.'],
@@ -53,12 +54,11 @@ test('compare saved and current versions, then restore one block', async ({ page
     })
     await page.keyboard.insertText(newText)
   }
-  await expect
-    .poll(async () => {
-      const content = await (await page.request.get(`${api}/content`)).json()
-      return content.text
-    })
-    .toBe('Launch in May\nKeep the updated checklist.')
+  // Reading content flushes the room. Let both edits reach the same saved version first.
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
+  const stored = await page.request.get(`${api}/content`)
+  expect(stored.ok()).toBe(true)
+  expect((await stored.json()).text).toBe('Launch in May\nKeep the updated checklist.')
   const newerResponse = await page.request.post(`${api}/revisions`, {
     data: { label: 'After the rewrite' },
   })
