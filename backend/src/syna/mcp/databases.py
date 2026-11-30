@@ -698,6 +698,15 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
     )
 
 
+PROPERTY_TYPES = (
+    "text, number, select, multi_select, status, date, checkbox, url, email, phone, person, "
+    "files, relation, rollup, formula, created_time, created_by, last_edited_time, "
+    "last_edited_by, unique_id, button, sub_pages"
+)
+ROLLUP_FUNCTIONS = (
+    "count, count_values, count_unique, sum, average, min, max, earliest, latest, "
+    "percent_checked, show_original"
+)
 FORMULA_HELP = (
     'Formula language: numbers, text in quotes, true and false; prop("Name") reads a '
     "property of the same row by its literal name; operators + - * / % ^, comparisons "
@@ -706,7 +715,8 @@ FORMULA_HELP = (
     "if, and, or, not, concat, length, contains, lower, upper, replace, round, floor, "
     "ceil, abs, min, max, now, today, dateAdd, dateBetween, formatDate, empty, toNumber, "
     "format. A rollup or formula can read another formula or rollup. Errors are returned "
-    "per cell, and a formula or rollup that reads a failed value can fail too."
+    "per cell, and a formula or rollup that reads a failed value can fail too. Rollup "
+    f"functions: {ROLLUP_FUNCTIONS}."
 )
 
 
@@ -720,9 +730,9 @@ class GetDatabase(Arguments):
     target="database",
     description=(
         "Read a database's structure: its description, its properties (id, name, type and "
-        "configuration, such as the options of a select; types include text, number, select, "
-        "status, date, checkbox, relation, rollup and formula, the last two computed from "
-        "other values) and its saved views (layout, "
+        "configuration, such as the options of a select; types are "
+        + PROPERTY_TYPES
+        + ", where rollup and formula are computed from other values) and its saved views (layout, "
         "filter, sorts, grouping, visible properties, calculations). Its rows are read with "
         "query_database. " + FORMULA_HELP
     ),
@@ -1410,10 +1420,11 @@ CONFIG_HELP = (
     '{"database_id", "two_way", "related_property_name"}; rollup: {"relation_property_id", '
     '"target_property_id" (ids or names), "function"}, where function is count, count_values, '
     "count_unique, sum, average, min, max, earliest, latest, percent_checked or "
-    "show_original (sum and average need a number, or a formula or rollup that gives numbers; "
-    "min and max numbers, dates, created_time or last_edited_time; earliest and latest dates, "
-    "created_time or last_edited_time; percent_checked a checkbox or a formula that gives "
-    "true or false); formula: "
+    "show_original. Every function accepts a formula or rollup as target when you "
+    "configure it; what the target must give is checked per row when it is read: sum and "
+    "average numbers; min and max numbers or dates; earliest and latest dates (a formula "
+    "returning today() works); percent_checked true or false values; other functions "
+    "anything. Formula: "
     '{"expression"}, see the formula language in add_property; unique_id: '
     '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
     "it; an option left out is removed from every row."
@@ -1615,9 +1626,7 @@ class AddProperty(Arguments):
     description=(
         "Add a property (a column) to a database you can edit. A two-way relation also adds "
         "its other side to the related database, where you need to be able to edit too. "
-        "Property types: text, number, select, multi_select, status, date, checkbox, "
-        "url, email, phone, person, files, relation, rollup, formula, created_time, "
-        "created_by, last_edited_time, last_edited_by, unique_id, button, sub_pages "
+        "Property types: " + PROPERTY_TYPES + " "
         "(the title property is built in and cannot be added; a database can have only one "
         "sub_pages property). " + FORMULA_HELP
     ),

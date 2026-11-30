@@ -2066,5 +2066,8 @@ def test_read_only_tools_carry_the_formula_reference() -> None:
         assert "Formula language" in description
         assert "&&, || and !" in description
         assert "per cell" in description
+    read_only = tools.TOOLS["get_database"].description
+    for name in ("percent_checked", "show_original", "count_unique", "sub_pages", "button"):
+        assert name in read_only
     assert "cannot be added" in tools.TOOLS["add_property"].description
     assert tools.TOOLS["get_database"].writes is False
