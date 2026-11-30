@@ -26247,6 +26247,48 @@
         "title": "ProjectTemplateFieldOut",
         "type": "object"
       },
+      "ProjectTemplateFilterOut": {
+        "properties": {
+          "field": {
+            "description": "Name of the field the view filters on.",
+            "title": "Field",
+            "type": "string"
+          },
+          "operator": {
+            "description": "A filter operator, such as `is_any_of`.",
+            "title": "Operator",
+            "type": "string"
+          },
+          "options": {
+            "description": "Names of the options the filter matches.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A keyword the filter matches instead of options: `me` for the person viewing, or a relative date such as `today`.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field",
+          "operator",
+          "options",
+          "value"
+        ],
+        "title": "ProjectTemplateFilterOut",
+        "type": "object"
+      },
       "ProjectTemplateOut": {
         "properties": {
           "database": {
@@ -26338,14 +26380,13 @@
           "filter": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ProjectTemplateFilterOut"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Name of the field the view filters on.",
-            "title": "Filter"
+            "description": "The condition rows must meet."
           },
           "group": {
             "anyOf": [
