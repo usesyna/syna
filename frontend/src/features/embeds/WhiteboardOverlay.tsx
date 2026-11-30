@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { Suspense, useCallback, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -64,6 +65,10 @@ export function WhiteboardOverlay() {
         <DialogPrimitive.Content
           ref={contentRef}
           aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            contentRef.current?.focus({ preventScroll: true })
+          }}
           onEscapeKeyDown={(event) => {
             // Escape belongs to the board first: it ends typing a label, a selection or a
             // tool. Once the board has nothing to let go of, Escape closes it.
@@ -79,7 +84,7 @@ export function WhiteboardOverlay() {
           className="glass-modal fixed inset-0 z-(--z-modal) flex flex-col overflow-hidden text-fg outline-none data-[state=open]:anim-rise sm:inset-3 sm:rounded-xl"
         >
           {board.data ? (
-            <Board board={board.data} onClose={close} />
+            <Board board={board.data} focusFrom={contentRef} onClose={close} />
           ) : (
             <>
               <DialogPrimitive.Title className="sr-only">
@@ -101,7 +106,15 @@ function BoardTitleFallback() {
   return <>{t('whiteboard.loading')}</>
 }
 
-function Board({ board, onClose }: { board: Whiteboard; onClose: () => void }) {
+function Board({
+  board,
+  focusFrom,
+  onClose,
+}: {
+  board: Whiteboard
+  focusFrom: RefObject<HTMLElement | null>
+  onClose: () => void
+}) {
   const { t } = useTranslation('embeds')
   const { t: tBoards } = useTranslation('whiteboards')
   const host = useHost()
@@ -180,6 +193,7 @@ function Board({ board, onClose }: { board: Whiteboard; onClose: () => void }) {
             hasPreview={board.has_preview}
             snapshot={trashed}
             autoFocus
+            focusFrom={focusFrom}
             user={{ id: me.user.id, name: me.user.name }}
             canEdit={canEdit}
             editable={canEdit && !isStopped(status)}

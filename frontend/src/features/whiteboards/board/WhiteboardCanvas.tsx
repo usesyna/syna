@@ -239,6 +239,7 @@ function BoundCanvas({
   onDownload,
   controlsRef,
   autoFocus,
+  focusFrom,
   onOpenCard,
 }: WhiteboardCanvasProps & { session: RealtimeSession }) {
   const { t, i18n } = useTranslation('whiteboards')
@@ -248,13 +249,25 @@ function BoundCanvas({
   const { resolvedTheme } = useTheme()
   const { doc, provider } = session
   const [excalidraw, setExcalidraw] = useState<ExcalidrawImperativeAPI | null>(null)
+  const [ready, setReady] = useState(() => provider.synced)
+  const container = useRef<HTMLDivElement>(null)
+  const opening = useRef(true)
+  useLayoutEffect(() => {
+    if (!excalidraw || !ready || !opening.current) return
+    opening.current = false
+    const active = document.activeElement
+    if (autoFocus && (active === document.body || active === focusFrom?.current)) {
+      container.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')?.focus()
+    }
+  }, [excalidraw, ready, autoFocus, focusFrom])
   const binding = useRef<BoardBinding | null>(null)
-  const cards = useCardsHost({ whiteboardId, excalidraw, editable, onOpenCard })
-  const writable = useRef(editable)
+  const canDraw = ready && editable
+  const cards = useCardsHost({ whiteboardId, excalidraw, editable: canDraw, onOpenCard })
+  const writable = useRef(canDraw)
   const needsOpeningPreview = useRef(!hasPreview)
   useEffect(() => {
-    writable.current = editable
-  }, [editable])
+    writable.current = canDraw
+  }, [canDraw])
 
   // Connection and saving, reported to the chrome around the canvas.
   useEffect(() => {
@@ -372,6 +385,7 @@ function BoundCanvas({
     const fit = (synced: boolean) => {
       if (!synced || fitted) return
       fitted = true
+      setReady(true)
       requestAnimationFrame(() => requestAnimationFrame(() => fitContent(excalidraw)))
       if (canEdit && needsOpeningPreview.current) {
         needsOpeningPreview.current = false
@@ -475,6 +489,8 @@ function BoundCanvas({
   return (
     <CardsContext.Provider value={cards.value}>
       <div
+        ref={container}
+        style={{ visibility: ready ? undefined : 'hidden' }}
         className="syna-board h-full w-full"
         data-card-selected={cards.cardSelected || undefined}
         {...cards.wrapperProps}
@@ -487,11 +503,10 @@ function BoundCanvas({
           onChange={onChange}
           onPointerUpdate={onPointerUpdate}
           isCollaborating
-          viewModeEnabled={!editable}
+          viewModeEnabled={!canDraw}
           theme={resolvedTheme}
           langCode={i18n.resolvedLanguage === 'it' ? 'it-IT' : 'en'}
           UIOptions={UI}
-          autoFocus={autoFocus}
           handleKeyboardGlobally={false}
         >
           <MainMenu>

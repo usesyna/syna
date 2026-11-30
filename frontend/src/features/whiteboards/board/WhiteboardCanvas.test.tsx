@@ -1,6 +1,6 @@
 import type { ExcalidrawProps } from '@excalidraw/excalidraw/types'
-import { act, cleanup, render } from '@testing-library/react'
-import { createRef, useLayoutEffect } from 'react'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { createRef, useLayoutEffect, useRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { fetchScene, uploadPreview } from '../api'
 import { bindBoard } from './bindBoard'
@@ -13,13 +13,25 @@ const canvas = {
   getFiles: vi.fn(),
   updateScene: vi.fn(),
 }
+const provider = vi.hoisted(() => ({
+  synced: true,
+  on: vi.fn(),
+  off: vi.fn(),
+}))
 const reference = { attachmentId: 'attachment', mimeType: 'image/png', created: 0 }
 
 vi.mock('@excalidraw/excalidraw', () => {
   const empty = () => null
   return {
     CaptureUpdateAction: { NEVER: 'NEVER' },
-    Excalidraw: ({ excalidrawAPI }: Pick<ExcalidrawProps, 'excalidrawAPI'>) => {
+    Excalidraw: ({
+      excalidrawAPI,
+      autoFocus,
+    }: Pick<ExcalidrawProps, 'excalidrawAPI' | 'autoFocus'>) => {
+      const element = useRef<HTMLDivElement>(null)
+      useLayoutEffect(() => {
+        if (autoFocus) element.current?.focus()
+      }, [autoFocus])
       useLayoutEffect(() => {
         excalidrawAPI?.(canvas as unknown as Parameters<NonNullable<typeof excalidrawAPI>>[0])
         return () => {
@@ -27,7 +39,7 @@ vi.mock('@excalidraw/excalidraw', () => {
           canvas.getFiles.mockReturnValue({})
         }
       }, [excalidrawAPI])
-      return null
+      return <div className="excalidraw" tabIndex={0} ref={element} data-testid="canvas" />
     },
     FONT_FAMILY: { Nunito: 1 },
     MainMenu: Object.assign(empty, {
@@ -39,7 +51,7 @@ vi.mock('@excalidraw/excalidraw', () => {
 })
 vi.mock('@/features/embeds/TargetPicker', () => ({ TargetPicker: () => null }))
 vi.mock('@/features/pages/editor/realtimeSession', () => {
-  const session = { doc: {}, provider: { synced: true, off: vi.fn() } }
+  const session = { doc: {}, provider }
   return { realtimeSessions: () => ({ getSession: () => session, holdSession: () => () => {} }) }
 })
 vi.mock('@/features/pages/page/watchSync', () => ({
@@ -66,8 +78,45 @@ vi.mock('./images', () => ({ previewOf: vi.fn() }))
 
 afterEach(() => {
   cleanup()
+  provider.synced = true
   vi.useRealTimers()
   vi.clearAllMocks()
+})
+
+it('leaves focus on the board title when the canvas finishes syncing', () => {
+  provider.synced = false
+  render(
+    <>
+      <input aria-label="Board title" autoFocus />
+      <WhiteboardCanvas
+        whiteboardId="board"
+        hasPreview
+        user={{ id: 'editor', name: 'Editor' }}
+        canEdit
+        editable
+        autoFocus
+        onStatus={vi.fn()}
+        onPeople={vi.fn()}
+        onUploadProgress={vi.fn()}
+        onUploadFailed={vi.fn()}
+        onPreviewChanged={vi.fn()}
+        onDownload={vi.fn()}
+        controlsRef={createRef<BoardControls>()}
+      />
+    </>,
+  )
+  const title = screen.getByRole('textbox', { name: 'Board title' })
+  expect(title).toHaveFocus()
+  expect(screen.getByTestId('canvas')).not.toBeVisible()
+
+  act(() => vi.mocked(bindBoard).mock.calls[0]![0].onReady())
+  const [, sync] = provider.on.mock.calls.find(([name]) => name === 'sync')!
+  act(() => {
+    provider.synced = true
+    sync(true)
+  })
+  expect(screen.getByTestId('canvas')).toBeVisible()
+  expect(title).toHaveFocus()
 })
 
 const previewScenarios = [

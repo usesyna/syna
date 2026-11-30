@@ -20,8 +20,10 @@ export interface WhiteboardCanvasProps {
   canEdit: boolean
   /** False while the connection cannot be trusted with changes, or in the trash. */
   editable: boolean
-  /** Take the keyboard once loaded; not while a new board's title is being typed. */
+  /** Take the keyboard once loaded if the person has left focus at the opening position. */
   autoFocus: boolean
+  /** The initial focus target when the board opens in a dialog. */
+  focusFrom?: RefObject<HTMLElement | null>
   /** Show the stored scene without joining the session: the board is in the trash. */
   snapshot?: boolean
   onStatus: (status: SyncStatus) => void
