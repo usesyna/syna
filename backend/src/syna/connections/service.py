@@ -23,7 +23,7 @@ from typing import Any, Literal
 import httpx
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import CTE, ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
 
@@ -174,6 +174,36 @@ def _can_see(
     if connection.scope is ConnectionScope.PERSONAL:
         return connection.owner_id == principal.user_id
     return project.role.at_least(Role.EDITOR)
+
+
+def needs_attention(principal: Principal, scope: CTE) -> ColumnElement[bool]:
+    """Condition between ``Connection`` and an access scope: a source the caller sees that is
+    stopped by an error, or failing between two attempts."""
+    editors = [role for role in Role if role.at_least(Role.EDITOR)]
+    return and_(
+        permissions.content_visible(
+            principal,
+            scope,
+            Connection.project_id,
+            Connection.level_rank,
+            audience_id=Connection.audience_id,
+        ),
+        or_(
+            and_(
+                Connection.scope == ConnectionScope.PERSONAL,
+                Connection.owner_id == principal.user_id,
+            ),
+            and_(Connection.scope != ConnectionScope.PERSONAL, scope.c.role.in_(editors)),
+        ),
+        or_(
+            Connection.state == ConnectionState.ERROR,
+            and_(
+                Connection.state == ConnectionState.ACTIVE,
+                Connection.consecutive_failures > 0,
+                or_(Connection.lease_until.is_(None), Connection.lease_until <= func.now()),
+            ),
+        ),
+    )
 
 
 async def _audiences(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:

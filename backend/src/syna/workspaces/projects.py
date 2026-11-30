@@ -11,7 +11,8 @@ from sqlalchemy.exc import OperationalError
 
 from syna import permissions, realtime
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
-from syna.connections.models import Connection, ConnectionScope, ConnectionState
+from syna.connections import service as connections
+from syna.connections.models import Connection
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.memory.models import MemoryItem
@@ -83,30 +84,7 @@ async def project_directory(
     source_attention = (
         select(1)
         .select_from(Connection)
-        .where(
-            permissions.content_visible(
-                principal,
-                scope,
-                Connection.project_id,
-                Connection.level_rank,
-                audience_id=Connection.audience_id,
-            ),
-            or_(
-                and_(
-                    Connection.scope == ConnectionScope.PERSONAL,
-                    Connection.owner_id == principal.user_id,
-                ),
-                and_(Connection.scope != ConnectionScope.PERSONAL, scope.c.role.in_(editors)),
-            ),
-            or_(
-                Connection.state == ConnectionState.ERROR,
-                and_(
-                    Connection.state == ConnectionState.ACTIVE,
-                    Connection.consecutive_failures > 0,
-                    or_(Connection.lease_until.is_(None), Connection.lease_until <= func.now()),
-                ),
-            ),
-        )
+        .where(connections.needs_attention(principal, scope))
         .correlate(scope)
         .exists()
     )
