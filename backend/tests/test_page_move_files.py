@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.memory import service as memory
-from syna.memory.models import FactEvidence, FactOrigin, MemoryItem
+from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import document, service
 from syna.storage.models import Attachment
 
@@ -214,29 +214,103 @@ async def test_a_file_whose_source_is_part_of_a_tree_of_items_stays(
     assert {(await where(db, f["attachment_id"]))[0] for f in (mail, attached)} == {world.general}
 
 
-async def test_a_fact_resting_on_evidence_that_stays_stays_with_it(
+async def test_a_source_a_staying_fact_needs_stays_with_its_evidence_also_after_undo(
     api: Api, world: World, db: AsyncSession
 ) -> None:
     lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
-    [moving, kept] = await upload(
-        world.owner.client, world.general, ("moving.txt", b"m"), ("kept.txt", b"k")
+    [shared, kept] = await upload(
+        world.owner.client, world.general, ("shared.txt", b"m"), ("kept.txt", b"k")
     )
-    both = await fact(db, moving["item"]["id"], kept["item"]["id"])
-    alone = await fact(db, moving["item"]["id"])
+    both = await fact(db, shared["item"]["id"], kept["item"]["id"])
     plan = await create(world.owner, world.general, "Plan", level_rank=0)
-    await store(plan["id"], shows(moving["attachment_id"]))
+    await store(plan["id"], shows(shared["attachment_id"]))
+    edges = {(shared["item"]["id"], world.general), (kept["item"]["id"], world.general)}
 
-    await move(world.owner, plan["id"], lab)
+    moved = await move(world.owner, plan["id"], lab, remember=True)
 
-    assert str((await item(db, moving["item"]["id"])).project_id) == lab
-    assert str((await item(db, kept["item"]["id"])).project_id) == world.general
-    # The fact stays with the evidence that stays, and loses only the one that left.
+    # The fact rests on evidence that stays: the source it shares stays too, with its file.
+    assert moved["move_change"]["files_staying"] == [
+        {"id": shared["attachment_id"], "name": "shared.txt"}
+    ]
+    assert (await where(db, shared["attachment_id"]))[0] == world.general
+    assert str((await item(db, shared["item"]["id"])).project_id) == world.general
     mixed = await item(db, both)
     assert str(mixed.project_id) == world.general
     assert mixed.evidence_lost is False
-    assert await evidence(db, both) == {(kept["item"]["id"], world.general)}
-    assert str((await item(db, alone)).project_id) == lab
-    assert await evidence(db, alone) == {(moving["item"]["id"], lab)}
+    assert await evidence(db, both) == edges
+
+    undone = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"parent_id": None, "undo_token": moved["undo_token"]}
+    )
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["project_id"] == world.general
+    assert await evidence(db, both) == edges
+    assert (await item(db, both)).evidence_lost is False
+
+
+async def test_a_fact_resting_on_a_file_and_its_page_goes_with_both(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [report] = await upload(world.owner.client, world.general, ("report.txt", b"r"))
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(report["attachment_id"]))
+    mirror = await db.scalar(
+        select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == plan["id"]
+        )
+    )
+    derived = await fact(db, report["item"]["id"], str(mirror))
+
+    await move(world.owner, plan["id"], lab)
+
+    moved = await item(db, derived)
+    assert moved is not None
+    assert str(moved.project_id) == lab
+    assert moved.evidence_lost is False
+    assert await evidence(db, derived) == {(report["item"]["id"], lab), (str(mirror), lab)}
+    assert str((await item(db, mirror)).project_id) == lab
+
+
+@pytest.mark.parametrize("through", ["browser", "mcp"])
+async def test_a_pending_fact_stays_when_more_editors_would_review_it(
+    api: Api, world: World, db: AsyncSession, through: str
+) -> None:
+    # The viewer of General edits Secret: in its review inbox the fact would reach them.
+    response = await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.viewer.id), "role": "editor"},
+    )
+    assert response.status_code in (200, 201), response.text
+    [report] = await upload(world.owner.client, world.general, ("report.txt", b"r"), level_rank="0")
+    pending = await fact(db, report["item"]["id"])
+    await db.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == pending)
+        .values(review_status=ReviewStatus.PENDING, level_rank=0)
+    )
+    await db.commit()
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(report["attachment_id"]))
+    staying = [{"id": report["attachment_id"], "name": "report.txt"}]
+
+    preview = await move(world.owner, plan["id"], world.secret, dry_run=True)
+    assert preview["move_change"]["files_staying"] == staying
+    assert preview["move_change"]["widening"] is False
+    if through == "mcp":
+        _, created = await api.token(world.owner)
+        async with connect(created["token"]) as client:
+            moved = await ok(client, "move_page", id=plan["id"], project_id=world.secret)
+        assert moved.data["files_staying"] == staying
+    else:
+        assert (await move(world.owner, plan["id"], world.secret))["move_change"][
+            "files_staying"
+        ] == staying
+
+    assert str((await item(db, pending)).project_id) == world.general
+    assert (await where(db, report["attachment_id"]))[0] == world.general
+    inbox = await world.viewer.client.get(f"/memory/items/{pending}")
+    assert inbox.status_code in (403, 404)
 
 
 async def test_files_are_raised_to_a_more_confidential_parent_and_never_lowered(

@@ -26,6 +26,7 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory.access import (
     CONVERSATION_SOURCE_TYPE,
+    EDITOR_ROLES,
     ReferenceState,
     audience_size,
     evidence_of,
@@ -386,9 +387,16 @@ async def _restore(session: AsyncSession, item: MemoryItem) -> None:
 
 
 async def _detach_derived_facts(
-    session: AsyncSession, source_ids: Collection[uuid.UUID], reason: str
+    session: AsyncSession,
+    source_ids: Collection[uuid.UUID],
+    reason: str,
+    *,
+    keep: Collection[uuid.UUID] = (),
 ) -> int:
-    """These items stop being evidence: purge their unverified auto facts, flag the others."""
+    """These items stop being evidence: purge their unverified auto facts, flag the others.
+
+    The facts in ``keep`` keep them as evidence.
+    """
     private_evidence = select(MemoryItem.id).where(
         MemoryItem.id.in_(source_ids), MemoryItem.audience_id.is_not(None)
     )
@@ -399,7 +407,7 @@ async def _detach_derived_facts(
     )
     doomed = []
     for fact in await _derived_facts(session, source_ids):
-        if fact.id in source_ids:
+        if fact.id in source_ids or fact.id in keep:
             continue
         if (
             reason == "source_withdrawn"
@@ -410,7 +418,11 @@ async def _detach_derived_facts(
         else:
             fact.evidence_lost = True
     await session.flush()
-    await session.execute(delete(FactEvidence).where(FactEvidence.source_id.in_(source_ids)))
+    await session.execute(
+        delete(FactEvidence).where(
+            FactEvidence.source_id.in_(source_ids), FactEvidence.fact_id.not_in(list(keep))
+        )
+    )
     return await _delete(session, doomed, reason)
 
 
@@ -1689,33 +1701,72 @@ def tied_to_project() -> ColumnElement[bool]:
     )
 
 
-async def move_sources(
+@dataclass
+class SourcesMove:
+    """What goes with files to another project: the items that move, at their level there,
+    and the sources that stay because something that stays needs them."""
+
+    levels: dict[uuid.UUID, int]
+    staying: set[uuid.UUID]
+
+
+async def _editors_gain(
+    session: AsyncSession, workspace_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID
+) -> set[tuple[int, int]]:
+    """The clearances, in the source and in the target project, of the editors of the target
+    who are not editors at that clearance in the source: content only editors see gains
+    readers by moving when its level is above the first and up to the second."""
+    overview = permissions.workspace_access_overview(workspace_id).subquery()
+    rows = (
+        await session.execute(
+            select(overview.c.user_id, overview.c.project_id, overview.c.clearance_rank).where(
+                overview.c.project_id.in_((source_id, target_id)),
+                overview.c.role.in_(EDITOR_ROLES),
+            )
+        )
+    ).all()
+    before = {row.user_id: row.clearance_rank for row in rows if row.project_id == source_id}
+    return {
+        (before.get(row.user_id, -1), row.clearance_rank)
+        for row in rows
+        if row.project_id == target_id and before.get(row.user_id, -1) < row.clearance_rank
+    }
+
+
+async def plan_sources_move(
     session: AsyncSession,
+    workspace_id: uuid.UUID,
     source_id: uuid.UUID,
     target_id: uuid.UUID,
-    level_ranks: Mapping[uuid.UUID, int],
-) -> list[uuid.UUID]:
-    """Move sources of a project to another one, with the facts derived only from them.
+    sources: Mapping[uuid.UUID, int],
+    mirrors: Mapping[uuid.UUID, int],
+) -> SourcesMove:
+    """Which sources of a project move to another one with the facts derived from them.
 
-    For the files that follow the pages showing them. A source ends at least at the level
-    given for it and a fact at least at the level of its evidence: no level goes down. A
-    fact that also rests on evidence that stays, or that is tied to its project
-    (:func:`tied_to_project`), stays: its evidence from the moving sources goes, and it
-    is flagged when none is left. Items and evidence move in one statement, so the
-    composite foreign keys hold. Returns the ids of the items moved.
+    For the files that follow the pages showing them: ``sources`` are their items, with
+    the level of the pages, and ``mirrors`` the mirrors of the pages that move, at their
+    level. A fact moves when all its evidence moves; a fact that cannot (it rests on
+    evidence that stays, is tied to its project (:func:`tied_to_project`), or only editors
+    read it and more of them would) keeps its sources in place, and so on until nothing
+    changes: no evidence is lost. A source ends at least at the level given for it and a
+    fact at least at the level of its evidence: no level goes down. Nothing is changed.
     """
-    if not level_ranks:
-        return []
-    sources = list(
+    if not sources:
+        return SourcesMove({}, set())
+    rows = list(
         await session.scalars(
             select(MemoryItem)
-            .where(MemoryItem.id.in_(level_ranks), MemoryItem.project_id == source_id)
+            .where(MemoryItem.id.in_(sources), MemoryItem.project_id == source_id)
             .order_by(MemoryItem.id)
             .with_for_update()
         )
     )
-    levels = {item.id: max(item.level_rank, level_ranks[item.id]) for item in sources}
-    facts = [fact for fact in await _derived_facts(session, list(levels)) if fact.id not in levels]
+    levels = {item.id: max(item.level_rank, sources[item.id]) for item in rows}
+    facts = [
+        fact
+        for fact in await _derived_facts(session, list(levels))
+        if fact.id not in levels and fact.id not in mirrors
+    ]
     evidence: dict[uuid.UUID, set[uuid.UUID]] = {}
     for fact_id, evidence_id in await session.execute(
         select(FactEvidence.fact_id, FactEvidence.source_id).where(
@@ -1730,35 +1781,73 @@ async def move_sources(
             )
         )
     )
-    staying = []
-    for fact in facts:
-        if fact.id in tied or not evidence[fact.id] <= levels.keys():
-            staying.append(fact)
-            continue
-        levels[fact.id] = max(fact.level_rank, *(levels[i] for i in evidence[fact.id]))
-    moving = list(levels)
-    await session.execute(
-        delete(FactEvidence).where(
-            FactEvidence.source_id.in_(moving), FactEvidence.fact_id.not_in(moving)
+    gains = await _editors_gain(session, workspace_id, source_id, target_id)
+
+    def widens(item: MemoryItem, level: int) -> bool:
+        editors_only = item.trashed_at is not None or (
+            item.kind is MemoryKind.FACT and item.review_status is not ReviewStatus.APPROVED
+        )
+        return editors_only and any(low < level <= high for low, high in gains)
+
+    staying = {item.id for item in rows if widens(item, levels[item.id])}
+    moving: dict[uuid.UUID, int] = {}
+    while True:
+        present = {**{i: r for i, r in levels.items() if i not in staying}, **mirrors}
+        moving = {}
+        held = set()
+        for fact in facts:
+            level = max(fact.level_rank, *(present.get(i, 0) for i in evidence[fact.id]))
+            if fact.id in tied or not evidence[fact.id] <= present.keys() or widens(fact, level):
+                held |= evidence[fact.id] & levels.keys()
+            else:
+                moving[fact.id] = level
+        if held <= staying:
+            break
+        staying |= held
+    needed = {i for fact_id in moving for i in evidence[fact_id] if i in mirrors}
+    return SourcesMove(
+        {
+            **{i: rank for i, rank in levels.items() if i not in staying},
+            **{i: mirrors[i] for i in needed},
+            **moving,
+        },
+        staying,
+    )
+
+
+async def move_planned(
+    session: AsyncSession,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    levels: Mapping[uuid.UUID, int],
+) -> list[uuid.UUID]:
+    """Move the items of a :func:`plan_sources_move` to their project and level, with their
+    evidence. A page mirror among them leaves the facts that stay as moving its page would
+    (they are detached); the rest of its facts go with it. Items and evidence move in one
+    statement, so the composite foreign keys hold. Returns the ids of the items moved."""
+    if not levels:
+        return []
+    mirrors = list(
+        await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.id.in_(list(levels)), MemoryItem.kind == MemoryKind.PAGE
+            )
         )
     )
-    for fact in staying:
-        if evidence[fact.id] <= levels.keys():
-            fact.evidence_lost = True
-    await session.flush()
+    await _detach_derived_facts(session, mirrors, "evidence_moved", keep=set(levels))
     moved_evidence = (
         update(FactEvidence)
-        .where(FactEvidence.fact_id.in_(moving))
+        .where(FactEvidence.fact_id.in_(list(levels)))
         .values(project_id=target_id)
         .cte("moved_evidence")
     )
     moved = list(
         await session.scalars(
             update(MemoryItem)
-            .where(MemoryItem.id.in_(moving))
+            .where(MemoryItem.id.in_(list(levels)), MemoryItem.project_id == source_id)
             .values(
                 project_id=target_id,
-                level_rank=case(levels, value=MemoryItem.id, else_=MemoryItem.level_rank),
+                level_rank=case(dict(levels), value=MemoryItem.id, else_=MemoryItem.level_rank),
                 updated_at=MemoryItem.updated_at,
             )
             .add_cte(moved_evidence)

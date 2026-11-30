@@ -933,17 +933,31 @@ async def _follow_covers(session: AsyncSession, page_ids: Sequence[uuid.UUID]) -
         await storage.set_attachment_level(session, [attachment_id], level_rank=level_rank)
 
 
-async def _carried_files(
-    session: AsyncSession, page: Page, page_ids: Sequence[uuid.UUID]
-) -> tuple[dict[uuid.UUID, set[uuid.UUID]], list[StayingFile]]:
-    """The files of the project that pages leaving it show: the ones that go with them (by
-    the pages that show each) and the ones that stay.
+@dataclass
+class _Carried:
+    """What goes along with pages to another project, each at its level there: the files
+    they show and the memory items with them. ``staying`` names the files that stay."""
 
-    A file stays when anything else holds it in the project: a page that stays (or one of
-    another project) shows or cites it, or its memory item is tied to the project
-    (``memory.tied_to_project``). A page whose references are not derived yet counts by its
-    content. The rows are locked, items first as their own changes do, until the move ends.
+    files: dict[uuid.UUID, int]
+    items: dict[uuid.UUID, int]
+    staying: list[StayingFile]
+
+
+async def _carried_files(
+    session: AsyncSession,
+    page: Page,
+    page_levels: Mapping[uuid.UUID, int],
+    target_id: uuid.UUID,
+) -> _Carried:
+    """The files of the project that pages leaving it show, and what goes along with them.
+
+    ``page_levels`` are the pages that leave, at their level in the target. A file stays
+    when anything else holds it in the project: a page that stays (or one of another
+    project) shows or cites it, or its memory item stays (``memory.plan_sources_move``). A
+    page whose references are not derived yet counts by its content. The rows are locked,
+    items first as their own changes do, until the move ends. Nothing is changed.
     """
+    page_ids = list(page_levels)
     shown: dict[uuid.UUID, set[uuid.UUID]] = {}
     for page_id, content in await session.execute(
         select(Page.id, Page.content_json).where(Page.id.in_(page_ids))
@@ -951,7 +965,7 @@ async def _carried_files(
         for attachment_id in document.attachment_ids(content):
             shown.setdefault(attachment_id, set()).add(page_id)
     if not shown:
-        return {}, []
+        return _Carried({}, {}, [])
     candidates = (
         select(Attachment.id)
         .where(
@@ -973,6 +987,7 @@ async def _carried_files(
             select(
                 Attachment.id,
                 Attachment.file_name,
+                Attachment.level_rank,
                 MemoryItem.id.label("item_id"),
                 MemoryItem.audience_id,
                 memory.tied_to_project().label("tied"),
@@ -985,7 +1000,7 @@ async def _carried_files(
         )
     ).all()
     if not rows:
-        return {}, []
+        return _Carried({}, {}, [])
     item_of = {row.item_id: row.id for row in rows if row.item_id is not None}
     used = {
         item_of.get(target_id, target_id)
@@ -1014,64 +1029,60 @@ async def _carried_files(
         )
     ):
         used |= document.attachment_ids(content)
-    moving: dict[uuid.UUID, set[uuid.UUID]] = {}
-    staying = []
-    for row in rows:
-        if row.id in used or row.tied:
-            staying.append(
-                StayingFile(id=row.id, name=row.file_name if row.audience_id is None else None)
+    moving = {
+        row.id: max(row.level_rank, *(page_levels[page_id] for page_id in shown[row.id]))
+        for row in rows
+        if row.id not in used and not row.tied
+    }
+    plan = await memory.plan_sources_move(
+        session,
+        page.workspace_id,
+        page.project_id,
+        target_id,
+        {item_id: moving[file_id] for item_id, file_id in item_of.items() if file_id in moving},
+        {
+            mirror_id: page_levels[uuid.UUID(external_id)]
+            for mirror_id, external_id in await session.execute(
+                select(MemoryItem.id, MemoryItem.external_id).where(
+                    MemoryItem.kind == MemoryKind.PAGE,
+                    MemoryItem.project_id == page.project_id,
+                    MemoryItem.external_id.in_([str(page_id) for page_id in page_ids]),
+                )
             )
-        else:
-            moving[row.id] = shown[row.id]
-    return moving, staying
+        },
+    )
+    for item_id in plan.staying:
+        moving.pop(item_of[item_id], None)
+    return _Carried(
+        moving,
+        plan.levels,
+        [
+            StayingFile(id=row.id, name=row.file_name if row.audience_id is None else None)
+            for row in rows
+            if row.id not in moving
+        ],
+    )
 
 
 async def _carry_files(
     session: AsyncSession,
-    files: Mapping[uuid.UUID, set[uuid.UUID]],
+    carried: _Carried,
+    page_ids: Collection[uuid.UUID],
     source_id: uuid.UUID,
     target_id: uuid.UUID,
-) -> None:
-    """Move the files that went with pages to their project, with their memory items and the
-    facts derived only from them. A file ends at least as confidential as the most
-    confidential page that shows it; no level goes down."""
-    if not files:
-        return
-    levels = dict(
-        (
-            await session.execute(
-                select(Page.id, Page.level_rank).where(
-                    Page.id.in_({page_id for pages in files.values() for page_id in pages})
-                )
-            )
-        ).all()
-    )
-    floors = {
-        attachment_id: max(levels[page_id] for page_id in pages)
-        for attachment_id, pages in files.items()
-    }
-    for floor in set(floors.values()):
+) -> list[uuid.UUID]:
+    """Move what :func:`_carried_files` found to the project of the pages: the files at
+    least at the level given (no level goes down) and the memory items. Returns the ids of
+    the files and items moved."""
+    for floor in set(carried.files.values()):
         await storage.align_attachments(
             session,
-            [attachment_id for attachment_id, rank in floors.items() if rank == floor],
+            [attachment_id for attachment_id, rank in carried.files.items() if rank == floor],
             project_id=target_id,
             level_rank=floor,
         )
-    items = dict(
-        (
-            await session.execute(
-                select(MemoryFile.item_id, MemoryFile.attachment_id).where(
-                    MemoryFile.attachment_id.in_(list(floors))
-                )
-            )
-        ).all()
-    )
-    await memory.move_sources(
-        session,
-        source_id,
-        target_id,
-        {item_id: floors[attachment_id] for item_id, attachment_id in items.items()},
-    )
+    moved = await memory.move_planned(session, source_id, target_id, carried.items)
+    return [*carried.files, *moved]
 
 
 async def _drop_cover_image(session: AsyncSession, page: Page) -> None:
@@ -1384,7 +1395,7 @@ async def move_page(
         before_id = await sibling_before(session, principal, before_id, target_project, parent_id)
 
     change = None
-    carried: dict[uuid.UUID, set[uuid.UUID]] = {}
+    carried = _Carried({}, {}, [])
     if target_project != page.project_id:
         if page.audience_id is not None:
             raise _private_move()
@@ -1401,6 +1412,7 @@ async def move_page(
             raise _tree_forbidden() if whole_tree else move_history_changed()
         floor = parent.level_rank if parent is not None else 0
         levels = []
+        page_levels = {}
         for model, ids in [(Page, moving), (Whiteboard, moving_boards)]:
             for id_, rank in await session.execute(
                 select(model.id, model.level_rank).where(model.id.in_(ids))
@@ -1409,17 +1421,27 @@ async def move_page(
                     session, principal, id_, page.workspace_id, target_project, max(rank, floor)
                 )
                 levels.append(rank)
+                if model is Page:
+                    page_levels[id_] = max(rank, floor)
+        # A project merge brings all the files of the project along on its own.
+        if not whole_tree:
+            carried = await _carried_files(
+                session,
+                page,
+                page_levels,
+                target_project,
+            )
         change = await move_change(
             session,
             page.workspace_id,
             page.project_id,
             target_project,
-            {max(rank, floor) for rank in levels},
+            {max(rank, floor) for rank in levels}
+            | set(carried.files.values())
+            | set(carried.items.values()),
             len(levels),
         )
-        # A project merge brings all the files of the project along on its own.
-        if not whole_tree:
-            carried, change.files_staying = await _carried_files(session, page, moving)
+        change.files_staying = carried.staying
     if dry_run:
         return [], change
     ensure_widening_confirmed(
@@ -1477,7 +1499,7 @@ async def move_page(
             session, page.workspace_id, origin["project_id"], target_project, affected
         )
     await _follow_covers(session, affected or raised)
-    await _carry_files(session, carried, origin["project_id"], target_project)
+    await _carry_files(session, carried, affected, origin["project_id"], target_project)
     if changing_location:
         await events.emit(
             session,
