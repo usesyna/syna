@@ -401,6 +401,7 @@ async def turns_of(session: AsyncSession, conversation: AskConversation) -> list
 def _item_ids(turn: AskTurn) -> set[uuid.UUID]:
     return {
         *turn.item_ids,
+        *(uuid.UUID(source["id"]) for source in turn.provenance or ()),
         *(
             uuid.UUID(value)
             for source in turn.sources
@@ -466,20 +467,22 @@ async def _references(
     return _References(items, {row.id: row for row in rows}, verification)
 
 
-def _sources(turn: AskTurn, references: _References) -> tuple[list[AskSourceOut], bool]:
+def _sources(
+    turn: AskTurn, references: _References, *, turn_readable: bool
+) -> tuple[list[AskSourceOut], bool]:
     shown: list[AskSourceOut] = []
     for source in turn.sources:
         if uuid.UUID(source["item_id"]) in turn.unknown_input_ids:
             continue
         if any(not references.readable(uuid.UUID(value)) for value in source.get("input_ids", [])):
             continue
-        # Older tool citations only identify their turn's inputs.
-        inputs = source.get("excerpt_inputs", turn.item_ids if "kind" in source else ())
-        excerpt = (
-            source["excerpt"]
-            if all(references.readable(uuid.UUID(str(i))) for i in inputs)
-            else None
-        )
+        excerpt = source["excerpt"]
+        if "kind" in source and "excerpt_inputs" not in source:
+            # Older tool citations only identify their turn's inputs.
+            if not turn_readable:
+                excerpt = None
+        elif any(not references.readable(uuid.UUID(i)) for i in source.get("excerpt_inputs", [])):
+            excerpt = None
         item_id = uuid.UUID(source["item_id"])
         row = references.rows.get(item_id)
         if row is not None and source.get("kind", SourceKind.ITEM.value) != SourceKind.ITEM:
@@ -551,7 +554,7 @@ async def turns_out(
         withheld = turn.outcome == "answered" and not readable
         clearance = clearances.get(turn.workspace_id)
         shows_processing = readable and turn.model and clearance is not None
-        sources, sources_unavailable = _sources(turn, references)
+        sources, sources_unavailable = _sources(turn, references, turn_readable=readable)
         sources_unavailable = sources_unavailable or not readable
         answer = None if withheld else turn.answer
         query = turn.query
