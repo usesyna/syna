@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
-import { scopeFromParams, scopeOfConversation, scopeParams, scopeRequest } from './scope'
+import { scopeFromParams, scopeOf, scopeOfConversation, scopeParams, scopeRequest } from './scope'
 
 const north = { id: 'w1', slug: 'north', name: 'North', role: 'viewer' } as Workspace
 const south = { id: 'w2', slug: 'south', name: 'South', role: 'editor' } as Workspace
@@ -54,6 +54,22 @@ describe('ask scope', () => {
       kind: 'all',
     })
     expect(scopeOfConversation({ workspace_id: 'w2', project_id: 'p2' }, places)).toEqual({
+      kind: 'project',
+      workspace: south,
+      project: migration,
+    })
+  })
+})
+
+describe('scope of ids', () => {
+  it('refuses a project named with a workspace it does not belong to', () => {
+    expect(scopeOf(places, 'w1', 'p2')).toBeNull()
+    expect(scopeOf(places, 'w2', 'p2')).toEqual({
+      kind: 'project',
+      workspace: south,
+      project: migration,
+    })
+    expect(scopeOf(places, null, 'p2')).toEqual({
       kind: 'project',
       workspace: south,
       project: migration,

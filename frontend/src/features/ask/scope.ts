@@ -48,7 +48,10 @@ export function scopeKey(scope: Scope): string {
     : `workspace:${scope.workspace.id}`
 }
 
-/** The scope of a workspace or project id, when the person reads it. */
+/**
+ * The scope of a workspace or project id, when the person reads it. A project named with a
+ * workspace must belong to it.
+ */
 export function scopeOf(
   places: Pick<ScopePlaces, 'workspaces' | 'projects'>,
   workspaceId: string | null | undefined,
@@ -56,6 +59,7 @@ export function scopeOf(
 ): Scope | null {
   if (projectId) {
     const project = places.projects.find((item) => item.id === projectId)
+    if (workspaceId && project && project.workspace_id !== workspaceId) return null
     const workspace = places.workspaces.find((item) => item.id === project?.workspace_id)
     return project && workspace ? { kind: 'project', workspace, project } : null
   }

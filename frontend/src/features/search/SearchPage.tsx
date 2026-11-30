@@ -469,7 +469,8 @@ function useSearchScope(state: SearchState, workspace: Workspace) {
   const here = state.workspace ?? workspace.id
   const scope: Scope | null = everywhere
     ? { kind: 'all' }
-    : (scopeOf(places, here, state.project) ??
+    : // A project-only link names no workspace: the project's own one is meant.
+      (scopeOf(places, state.project ? state.workspace : here, state.project) ??
       (here === workspace.id && !state.project ? { kind: 'workspace', workspace } : null))
   return {
     scope,
