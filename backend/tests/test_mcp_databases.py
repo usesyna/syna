@@ -1925,3 +1925,42 @@ async def test_update_rows_changes_a_batch_or_nothing(api: Api, world: World, ta
     assert read_ship.data["row"]["title"] == "Shipped"
     assert read_ship.data["row"]["values"][points]["value"] == 5
     assert read_ship.data["row"]["version"] == 1
+
+
+async def test_update_view_hides_and_shows_one_property(
+    api: Api, world: World, tasks: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    points, status = tasks["points"]["id"], tasks["status"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client, "create_view", database_id=database_id, name="Compact", layout="table"
+        )
+        view_id = created.data["view"]["id"]
+        hidden = await ok(
+            client, "update_view", database_id=database_id, view_id=view_id, hide_property="Points"
+        )
+        shown = await ok(
+            client,
+            "update_view",
+            database_id=database_id,
+            view_id=view_id,
+            show_property=points,
+        )
+        both = await call(
+            client,
+            "update_view",
+            database_id=database_id,
+            view_id=view_id,
+            hide_property="Points",
+            show_property="Status",
+        )
+        unknown = await call(
+            client, "update_view", database_id=database_id, view_id=view_id, hide_property="Nope"
+        )
+    visible = hidden.data["view"]["config"]["visible_properties"]
+    assert points not in visible
+    assert status in visible
+    assert points in shown.data["view"]["config"]["visible_properties"]
+    assert both.error["code"] == "request.invalid"
+    assert unknown.error is not None

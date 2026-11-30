@@ -1949,6 +1949,16 @@ class UpdateView(Arguments):
         default=None,
         description="Place it before this view; before the first one makes it the default.",
     )
+    hide_property: str | None = Field(
+        default=None,
+        max_length=255,
+        description="A property (id or name) to hide in this view; the others stay as they are.",
+    )
+    show_property: str | None = Field(
+        default=None,
+        max_length=255,
+        description="A property (id or name) to show again in this view, after the others.",
+    )
 
 
 @tool(
@@ -1959,12 +1969,16 @@ class UpdateView(Arguments):
     description=(
         "Change a saved view of a database you can edit: its name, layout or configuration "
         "(only the keys you give change), or its place among the views; the first view is "
-        "the one the database opens with."
+        "the one the database opens with. hide_property and show_property hide or show one "
+        "property without listing all the visible ones."
     ),
 )
 async def update_view(call: Call, args: UpdateView) -> Outcome:
     changes = args.model_dump(include={"name", "layout", "config"}, exclude_none=True)
-    if not changes and args.move_before_view_id is None:
+    if args.hide_property is not None and args.show_property is not None:
+        raise ToolError("request.invalid", "Give hide_property or show_property, not both")
+    visibility = args.hide_property if args.hide_property is not None else args.show_property
+    if not changes and args.move_before_view_id is None and visibility is None:
         raise ToolError("request.invalid", "Give something to change")
     found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
     if args.move_before_view_id is not None:
@@ -1974,6 +1988,11 @@ async def update_view(call: Call, args: UpdateView) -> Outcome:
         changes["config"] = _view_config(changes["config"], Schema(found.database.properties))
         changes["filter_revision"] = args.filter_revision
         changes["schema_version"] = args.schema_version
+    if visibility is not None:
+        changes["set_property_visibility"] = {
+            "property_id": _property_id(Schema(found.database.properties), visibility),
+            "visible": args.hide_property is None,
+        }
     if changes:
         await views.update_view(call.session, found, view, changes)
     if args.move_before_view_id is not None:
