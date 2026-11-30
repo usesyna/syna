@@ -331,6 +331,8 @@ export function AskPage() {
     const timer = window.setTimeout(() => {
       if (handledHanded.current === handed) return
       handledHanded.current = handed
+      // A new question, never a retry of the last one: it goes where the address says.
+      setPinned(null)
       if (unresolved && conversationId) {
         // Never into this conversation: a new question keeps the scope named, and waits.
         void navigate(`${paths.ask(workspace.slug)}?${namedScope()}`, { replace: true })
@@ -340,8 +342,8 @@ export function AskPage() {
       const next = new URLSearchParams(params)
       next.delete('q')
       setParams(next, { replace: true })
-      if (unresolved) setDraft(handed)
-      else ask(handed, { fresh: true })
+      if (addressScope === null) setDraft(handed)
+      else ask(handed, { fresh: true, scope: addressScope })
     })
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps

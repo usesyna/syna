@@ -394,3 +394,23 @@ it('keeps a new question where it was asked while it is answered, and when it is
   await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
   expect(ask.mock.calls[1]![0]).toMatchObject({ workspace_id: 'w2' })
 })
+
+it('asks a newly handed question where the address says, not where a broken one was', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json({ show_intro: false }))
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation((_request, handlers) => {
+    handlers.onStart({ query: 'cutover', sources: [], conversation_id: 'c1', turn_id: 't1' })
+    return Promise.reject(new Error('broken'))
+  })
+  const { router } = renderAsk('/w/north/ask?workspace=south')
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  expect(ask.mock.calls[0]![0]).toMatchObject({ workspace_id: 'w2' })
+
+  await act(() => router.navigate('/w/north/ask?workspace=north&q=hello'))
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+  expect(ask.mock.calls[1]![0]).toMatchObject({ question: 'hello', workspace_id: 'w1' })
+})
