@@ -90,12 +90,20 @@ export function searchesAll(state: SearchState, allByDefault = false): boolean {
   return !state.workspace && !state.project && (state.all || allByDefault)
 }
 
+/**
+ * Where a search looks, once known: a workspace, a project with the workspace it belongs to,
+ * or nothing for every workspace. Each workspace named chooses the model the query goes to.
+ */
+export interface SearchPlace {
+  workspace_id?: string | null
+  project_id?: string | null
+}
+
 /** The request for the state; dates are rounded to the hour so the cache keeps working. */
 export function toQuery(
   state: SearchState,
-  currentWorkspaceId: string,
+  place: SearchPlace,
   now = Date.now(),
-  allByDefault = false,
 ): SearchQuery | null {
   const q = state.q.trim()
   if (!q) return null
@@ -103,12 +111,10 @@ export function toQuery(
   const since = state.date
     ? new Date(Math.floor(now / hour) * hour - DAYS[state.date] * 86_400_000).toISOString()
     : undefined
-  const workspace =
-    state.workspace ?? (state.all || allByDefault || state.project ? undefined : currentWorkspaceId)
   return {
     q,
-    workspace_id: workspace ? [workspace] : undefined,
-    project_id: state.project ? [state.project] : undefined,
+    workspace_id: place.workspace_id ? [place.workspace_id] : undefined,
+    project_id: place.project_id ? [place.project_id] : undefined,
     kind: state.kind ? [state.kind] : undefined,
     source_type: state.source ? [state.source] : undefined,
     since,

@@ -16,10 +16,14 @@ vi.mock('@/features/shell/WorkspaceContext', async () => ({
 vi.mock('@/features/shell/workspaceLabel', () => ({
   useWorkspaceLabel: () => (workspace: { name: string }) => workspace.name,
 }))
-const places = vi.hoisted(() => ({ pending: false }))
+const places = vi.hoisted(() => ({
+  pending: false,
+  workspaces: [] as unknown[],
+  projects: [] as unknown[],
+}))
 vi.mock('@/features/ask/scope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/ask/scope')>()),
-  useScopePlaces: () => ({ workspaces: [], projects: [], pending: places.pending }),
+  useScopePlaces: () => places,
 }))
 vi.mock('@/features/memories/MemoryDetail', () => ({ MemoryDetail: () => null }))
 vi.mock('./links', () => ({ useTargetLinks: () => () => '/' }))
@@ -184,6 +188,8 @@ describe('search page operators', () => {
 describe('where the search looks', () => {
   beforeEach(() => {
     places.pending = false
+    places.workspaces = []
+    places.projects = []
     searched.queries = []
   })
 
@@ -197,10 +203,18 @@ describe('where the search looks', () => {
     expect(searched.queries.at(-1)).toMatchObject({ q: 'okta', workspace_id: ['w1'] })
   })
 
-  it('waits for a named project before handing the question over', () => {
+  it('waits for a named project before handing the question over or searching', () => {
     places.pending = true
     renderPage('/search?q=okta&project=p9')
     expect(screen.queryByRole('link', { name: /Ask Syna about/ })).toBeNull()
+    expect(searched.queries.every((query) => query === null)).toBe(true)
+  })
+
+  it('searches a project named alone together with its own workspace', () => {
+    places.workspaces = [{ id: 'w2', slug: 'south', name: 'South', role: 'viewer' }]
+    places.projects = [{ id: 'p2', slug: 'migration', name: 'Migration', workspace_id: 'w2' }]
+    renderPage('/search?q=okta&project=p2')
+    expect(searched.queries.at(-1)).toMatchObject({ workspace_id: ['w2'], project_id: ['p2'] })
   })
 
   it('says when the named workspace or project cannot be searched, and searches nothing', () => {

@@ -30,7 +30,7 @@ import { iconSm, iconXs } from '@/components/ui/icon'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
 import { askPaths } from '@/features/ask/paths'
-import { scopeOf, scopeParams, useScopePlaces } from '@/features/ask/scope'
+import { scopeOf, scopeParams, scopeRequest, useScopePlaces } from '@/features/ask/scope'
 import type { Scope } from '@/features/ask/scope'
 import { ScopeIcon, ScopePicker, useScopeName } from '@/features/ask/ScopePicker'
 import { isScopeShortcut } from '@/features/ask/shortcut'
@@ -163,14 +163,7 @@ export function SearchPage() {
   }
 
   const [scopeOpen, setScopeOpen] = useState(false)
-  const {
-    scope,
-    places,
-    everywhere,
-    lost,
-    label: scopeLabel,
-    allByDefault,
-  } = useSearchScope(state, workspace)
+  const { scope, places, everywhere, lost, label: scopeLabel } = useSearchScope(state, workspace)
   // Ask Syna takes the question where the search looked.
   const askHref = scope
     ? `${askPaths.question(workspace.slug, state.q)}&${scopeParams(new URLSearchParams(), scope)}`
@@ -187,7 +180,8 @@ export function SearchPage() {
       { push: true },
     )
 
-  const query = lost ? null : toQuery(state, workspace.id, undefined, allByDefault)
+  // Only once the scope is known: a project is searched together with its own workspace.
+  const query = scope ? toQuery(state, scopeRequest(scope)) : null
   const search = useSearch(query)
   const hits = useMemo(() => search.data?.pages.flatMap((page) => page.hits) ?? [], [search.data])
   const first: SearchResults | undefined = search.data?.pages[0]
@@ -481,7 +475,6 @@ function useSearchScope(state: SearchState, workspace: Workspace) {
     scope,
     places,
     everywhere,
-    allByDefault,
     lost: scope === null && !places.pending,
     label: scope ? name(scope) : t('scope.lost'),
   }

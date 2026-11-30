@@ -35,7 +35,6 @@ describe('search params', () => {
   it('reads any workspace or project as where to search', () => {
     const state = readSearch(new URLSearchParams('q=a&workspace=w2&project=p2'))
     expect(state).toMatchObject({ all: false, workspace: 'w2', project: 'p2' })
-    expect(toQuery(state, 'w1')).toMatchObject({ workspace_id: ['w2'], project_id: ['p2'] })
     expect(writeSearch(new URLSearchParams(), state).toString()).toBe('q=a&project=p2&workspace=w2')
   })
 
@@ -55,17 +54,15 @@ describe('search params', () => {
     const plain = readSearch(new URLSearchParams('q=okta'))
     expect(searchesAll(plain, true)).toBe(true)
     expect(searchesAll(plain, false)).toBe(false)
-    expect(toQuery(plain, 'w1', undefined, true)?.workspace_id).toBeUndefined()
-    expect(toQuery(plain, 'w1', undefined, false)?.workspace_id).toEqual(['w1'])
     const named = readSearch(new URLSearchParams('q=okta&workspace=w1'))
     expect(searchesAll(named, true)).toBe(false)
-    expect(toQuery(named, 'w1', undefined, true)?.workspace_id).toEqual(['w1'])
   })
 
-  it('builds the request: the current workspace unless every one is searched', () => {
+  it('builds the request for where the search looks', () => {
     const now = Date.parse('2026-11-17T10:42:00Z')
-    expect(toQuery(readSearch(new URLSearchParams('q=%20%20')), 'w1')).toBeNull()
-    expect(toQuery(readSearch(new URLSearchParams('q=okta&date=week')), 'w1', now)).toEqual({
+    const state = readSearch(new URLSearchParams('q=okta&date=week'))
+    expect(toQuery(readSearch(new URLSearchParams('q=%20%20')), {})).toBeNull()
+    expect(toQuery(state, { workspace_id: 'w1' }, now)).toEqual({
       q: 'okta',
       workspace_id: ['w1'],
       project_id: undefined,
@@ -74,9 +71,12 @@ describe('search params', () => {
       since: '2026-11-10T10:00:00.000Z',
       verified: undefined,
     })
-    expect(toQuery(readSearch(new URLSearchParams('q=okta&scope=all')), 'w1')?.workspace_id).toBe(
-      undefined,
-    )
+    // A project is searched with its own workspace, which chooses the model.
+    expect(toQuery(state, { workspace_id: 'w2', project_id: 'p2' })).toMatchObject({
+      workspace_id: ['w2'],
+      project_id: ['p2'],
+    })
+    expect(toQuery(state, {})?.workspace_id).toBeUndefined()
   })
 })
 
