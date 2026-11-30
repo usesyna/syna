@@ -63,5 +63,5 @@ class McpIdempotencyKey(Base):
     )
     key: Mapped[str] = mapped_column(String(255))
     tool: Mapped[str] = mapped_column(String(120))
-    # The ids of the first result; null while the call that claimed the key runs.
-    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # The ids of the first result, as the tool's replay names them.
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB)

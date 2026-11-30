@@ -6,14 +6,15 @@ import dataclasses
 import uuid
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.db import engine
 from syna.mcp import idempotency, tools
 from syna.mcp.models import McpIdempotencyKey
 from syna.pages.models import Page
 
-from .conftest import Api, World, wait_until_blocked
+from .conftest import Api, World, wait_for_waiters, wait_until_blocked
 from .mcp_support import call, connect, ok
 
 
@@ -122,6 +123,38 @@ async def test_a_key_expires_after_a_day(api: Api, world: World, db: AsyncSessio
     assert "replayed" not in again.data
     assert await _pages(db, "Old") == 2
     assert await db.scalar(select(func.count()).select_from(McpIdempotencyKey)) == 1
+
+
+async def _age(db: AsyncSession, token_id: str) -> None:
+    await db.execute(
+        update(McpIdempotencyKey)
+        .where(McpIdempotencyKey.token_id == uuid.UUID(token_id))
+        .values(created_at=func.now() - func.make_interval(0, 0, 0, 0, 25))
+    )
+    await db.commit()
+
+
+async def test_an_expired_key_is_not_replayed_while_its_deletion_is_rolled_back(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, token = await api.token(world.editor)
+    arguments = {"project_id": world.general, "title": "Expired", "idempotency_key": "k"}
+    async with connect(token["token"]) as client:
+        await ok(client, "create_page", **arguments)
+        await _age(db, token["id"])
+        async with engine.connect() as cleanup, asyncio.timeout(20):
+            # Another transaction deletes the expired key, then rolls back.
+            await cleanup.execute(delete(McpIdempotencyKey))
+            retried = asyncio.create_task(call(client, "create_page", **arguments))
+            await wait_for_waiters(1)
+            await cleanup.rollback()
+            again = await retried
+
+    assert not again.is_error, again.text
+    assert "replayed" not in again.data
+    assert await _pages(db, "Expired") == 2
+    kept = await db.scalar(select(McpIdempotencyKey.result))
+    assert kept["page"]["id"] == again.data["page"]["id"]
 
 
 async def test_two_calls_at_the_same_time_with_one_key_create_once(

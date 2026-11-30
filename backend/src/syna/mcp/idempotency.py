@@ -4,11 +4,12 @@ An agent whose call timed out cannot tell whether the write happened, so it call
 With the same ``idempotency_key`` from the same token within :data:`WINDOW`, the second call
 writes nothing and answers with the ids of the first result.
 
-The key is claimed in the call's own transaction, before the tool runs: a second call with
-the key waits on the unique constraint until the first one ends. When the first commits, the
-second reads its result; when it is rolled back (a refusal, an error), its claim goes with
-it and the second runs the tool. The result is recorded in the transaction of the write, so
-a committed claim always carries one. Expired keys of a token are deleted as it claims one.
+The key is claimed in the call's own transaction, before the tool runs, with a lock on the
+token and the key (an advisory lock): a second call with the key waits until the first one
+ends. It then reads the result the first one kept, if it was kept within the window; a key
+past it counts as never used, whether or not it was deleted yet. The result is kept in the
+transaction of the write, so a first call rolled back (a refusal, an error) keeps none and
+the second runs the tool.
 
 A replay shows ids only, and only while the caller still reads everything they name: with
 the call's final check, every id of the result is read again with the caller's access as it
@@ -65,32 +66,19 @@ async def claim(call: Call, key: str) -> Outcome | None:
     """Claim ``key`` for the call: None when no call of the token used it within the window,
     the first result otherwise."""
     session, token_id = call.session, call.principal.token_id
-    expired = (
-        select(_KEYS.c.id)
-        .where(_KEYS.c.token_id == token_id, _KEYS.c.created_at < func.now() - WINDOW)
-        .with_for_update(skip_locked=True)
-    )
-    await session.execute(_KEYS.delete().where(_KEYS.c.id.in_(expired.scalar_subquery())))
-    claimed = await session.scalar(
-        insert(_KEYS)
-        .values(token_id=token_id, key=key, tool=call.tool)
-        .on_conflict_do_nothing(index_elements=[_KEYS.c.token_id, _KEYS.c.key])
-        .returning(_KEYS.c.id)
-    )
-    if claimed is not None:
-        return None
+    lock = func.hashtextextended(f"mcp.idempotency:{token_id}:{key}", 0)
+    await session.execute(select(func.pg_advisory_xact_lock(lock)))
     first = (
         await session.execute(
             select(_KEYS.c.tool, _KEYS.c.result).where(
-                _KEYS.c.token_id == token_id, _KEYS.c.key == key
+                _KEYS.c.token_id == token_id,
+                _KEYS.c.key == key,
+                _KEYS.c.created_at >= func.now() - WINDOW,
             )
         )
     ).one_or_none()
-    if first is None or first.result is None:
-        raise ToolError(
-            "server.busy",
-            "Another call with this idempotency_key ran at the same time: make the call again.",
-        )
+    if first is None:
+        return None
     if first.tool != call.tool:
         raise ToolError(
             "request.invalid",
@@ -125,12 +113,17 @@ async def record(call: Call, key: str, outcome: Outcome) -> None:
     stmt = insert(_KEYS).values(
         token_id=call.principal.token_id, key=key, tool=call.tool, result=result
     )
+    # The key may still hold an expired result, deleted or not by then: this one replaces it.
     with contextlib.suppress(IntegrityError):
         async with call.session.begin_nested():
             await call.session.execute(
                 stmt.on_conflict_do_update(
                     index_elements=[_KEYS.c.token_id, _KEYS.c.key],
-                    set_={"result": stmt.excluded.result},
+                    set_={
+                        "tool": stmt.excluded.tool,
+                        "result": stmt.excluded.result,
+                        "created_at": func.now(),
+                    },
                 )
             )
 
