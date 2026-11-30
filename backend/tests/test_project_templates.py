@@ -1,11 +1,17 @@
 """Starting a project from a built-in project template."""
 
 import uuid
+from typing import Any
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audit.models import AuditEvent
 from syna.automations.models import AutomationRule
+from syna.databases import presets
+from syna.db import SessionLocal
+from syna.errors import ApiError
 from syna.pages.models import Page
 from syna.workspaces.models import Project
 
@@ -150,3 +156,49 @@ async def test_the_first_page_cannot_be_skipped_and_nothing_is_created(
         )
     )
     assert created is None
+
+
+async def test_a_failure_after_pages_are_written_rolls_back_the_whole_project(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    create_database = presets.create_from_database_preset
+
+    async def fail_after_database(session: AsyncSession, *args: Any, **kwargs: Any) -> Any:
+        access = args[1]
+        written = await session.scalar(
+            select(func.count(Page.id)).where(Page.project_id == access.project_id)
+        )
+        assert written == 2
+        await create_database(session, *args, **kwargs)
+        raise ApiError(409, "test.injected", "Injected failure")
+
+    monkeypatch.setattr(presets, "create_from_database_preset", fail_after_database)
+
+    async def counts() -> tuple[int | None, ...]:
+        async with SessionLocal() as other:
+            workspace = uuid.UUID(world.acme)
+            return (
+                await other.scalar(
+                    select(func.count(Project.id)).where(Project.workspace_id == workspace)
+                ),
+                await other.scalar(
+                    select(func.count(Page.id)).where(Page.workspace_id == workspace)
+                ),
+                await other.scalar(select(func.count(AutomationRule.id))),
+                await other.scalar(
+                    select(func.count(AuditEvent.id)).where(AuditEvent.workspace_id == workspace)
+                ),
+            )
+
+    before = await counts()
+    response = await world.admin.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={
+            "name": "Half made",
+            "default_level_rank": 0,
+            "template": {"id": "client", "language": "en"},
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "test.injected"
+    assert await counts() == before
