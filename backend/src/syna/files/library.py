@@ -8,7 +8,7 @@ those rows only. So nothing the caller cannot read enters a count, a set of
 identical files (twins), the pages a file is used in, a batch or a summary:
 
 * ``used_count``: the pages the caller can open that show the file, outside the
-  trash and the rules hidden from them (``page_references``, as backlinks do);
+  trash and the rules hidden from them, including files shown in row cells;
 * ``twins``: the files with the same content; the first of them, used ones
   first then the oldest, is kept and the other unused ones are its copies;
 * ``batch_id``: the upload batch, as the caller sees it: an automatic batch is made of
@@ -45,13 +45,16 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    true,
     tuple_,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, permissions
 from syna.auth.models import User
 from syna.auth.principal import principal_of_session, principal_of_token, still_valid
+from syna.databases.models import Database, DatabaseRow
 from syna.errors import ApiError
 from syna.feed_pagination import FeedCursor
 from syna.files.models import MemoryFile
@@ -207,30 +210,41 @@ def _type_group(file_type, content_type, name) -> ColumnElement[str]:
     )
 
 
-def _open_pages(principal: Principal) -> Select:
-    """``SELECT id`` of the pages the caller can open, outside the trash."""
-    return visible_pages(principal).with_only_columns(Page.id).where(Page.trashed_at.is_(None))
-
-
-def _showing(attachment_id, item_id) -> ColumnElement[bool]:
-    """The references of a page to a file: to its attachment, or citing its memory item."""
-    return or_(
-        and_(
-            PageReference.target_type == ReferenceTarget.ATTACHMENT,
-            PageReference.target_id == attachment_id,
-        ),
-        and_(
-            PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
-            PageReference.target_id == item_id,
-        ),
+def _file_pages(principal: Principal) -> Select:
+    """Distinct readable pages showing each attachment in the body or an active files cell."""
+    direct = select(PageReference.page_id, PageReference.target_id.label("attachment_id")).where(
+        PageReference.target_type == ReferenceTarget.ATTACHMENT
     )
-
-
-def _readable_reference(principal: Principal) -> list[ColumnElement[bool]]:
-    return [
-        PageReference.page_id.in_(_open_pages(principal)),
-        ~derived.hidden_rules(PageReference.page_id).exists(),
-    ]
+    citations = (
+        select(PageReference.page_id, MemoryFile.attachment_id)
+        .join(MemoryFile, MemoryFile.item_id == PageReference.target_id)
+        .where(PageReference.target_type == ReferenceTarget.MEMORY_ITEM)
+    )
+    props = func.jsonb_array_elements(Database.properties).table_valued("value")
+    prop = props.c.value.cast(JSONB)
+    cell = DatabaseRow.values[prop["id"].astext]
+    elements = func.jsonb_array_elements_text(
+        case((func.jsonb_typeof(cell) == "array", cell), else_=literal([], JSONB))
+    ).table_valued("value")
+    attachment_id = case(
+        (func.pg_input_is_valid(elements.c.value, "uuid"), cast(elements.c.value, Uuid))
+    )
+    cells = (
+        select(DatabaseRow.id, attachment_id)
+        .join(Page, Page.id == DatabaseRow.id)
+        .join(Database, Database.id == Page.parent_id)
+        .join(props, true())
+        .join(elements, true())
+        .where(prop["type"].astext == "files", prop["deleted_at"].astext.is_(None))
+    )
+    refs = direct.union_all(citations, cells).subquery()
+    return (
+        visible_pages(principal)
+        .with_only_columns(Page.id, Page.title, Page.updated_at, refs.c.attachment_id)
+        .join(refs, refs.c.page_id == Page.id)
+        .where(Page.trashed_at.is_(None), ~derived.hidden_rules(Page.id).exists())
+        .distinct()
+    )
 
 
 def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE:
@@ -259,11 +273,16 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
                 ),
             ),
         )
-    used_count = (
-        select(func.count(distinct(PageReference.page_id)))
-        .where(_showing(Attachment.id, MemoryItem.id), *_readable_reference(principal))
-        .correlate(Attachment, MemoryItem)
-        .scalar_subquery()
+    showing = _file_pages(principal).subquery()
+    usage = (
+        select(showing.c.attachment_id, func.count().label("used_count"))
+        .where(
+            showing.c.attachment_id.in_(
+                select(Attachment.id).where(Attachment.project_id == project_id)
+            )
+        )
+        .group_by(showing.c.attachment_id)
+        .subquery()
     )
     base = (
         select(
@@ -288,7 +307,7 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
             Attachment.upload_batch_chosen.label("batch_chosen"),
             Attachment.sha256,
             Attachment.trashed_at,
-            used_count.label("used_count"),
+            func.coalesce(usage.c.used_count, 0).label("used_count"),
             MemoryFile.extraction_state,
             MemoryFile.extraction_detail,
             MemoryFile.extraction_requested_at,
@@ -305,6 +324,7 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
         )
         .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)
         .outerjoin(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+        .outerjoin(usage, usage.c.attachment_id == Attachment.id)
         .outerjoin(User, User.id == Attachment.created_by_id)
         .where(
             Attachment.project_id == project_id,
@@ -492,34 +512,18 @@ async def _first_pages(
     session: AsyncSession, principal: Principal, rows: Sequence[Any]
 ) -> dict[uuid.UUID, FilePageRef]:
     """For each used file, by attachment id, the most recently updated page showing it."""
-    attachments = {row.attachment_id: row.attachment_id for row in rows if row.used_count}
-    items = {row.item_id: row.attachment_id for row in rows if row.used_count and row.item_id}
+    attachments = [row.attachment_id for row in rows if row.used_count]
     if not attachments:
         return {}
+    pages = _file_pages(principal).subquery()
     shown = await session.execute(
-        visible_pages(principal)
-        .with_only_columns(Page.id, Page.title, PageReference.target_type, PageReference.target_id)
-        .join(PageReference, PageReference.page_id == Page.id)
-        .where(
-            Page.trashed_at.is_(None),
-            ~derived.hidden_rules(PageReference.page_id).exists(),
-            or_(
-                and_(
-                    PageReference.target_type == ReferenceTarget.ATTACHMENT,
-                    PageReference.target_id.in_(attachments),
-                ),
-                and_(
-                    PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
-                    PageReference.target_id.in_(items),
-                ),
-            ),
-        )
-        .order_by(Page.updated_at.desc(), Page.id)
+        select(pages)
+        .where(pages.c.attachment_id.in_(attachments))
+        .order_by(pages.c.updated_at.desc(), pages.c.id)
     )
     found: dict[uuid.UUID, FilePageRef] = {}
     for row in shown:
-        by = attachments if row.target_type is ReferenceTarget.ATTACHMENT else items
-        found.setdefault(by[row.target_id], FilePageRef(id=row.id, title=row.title))
+        found.setdefault(row.attachment_id, FilePageRef(id=row.id, title=row.title))
     return found
 
 
@@ -608,14 +612,13 @@ async def _batch_pages(
     if not batch_ids:
         return {}
     f = files.c
-    pages = visible_pages(principal).where(Page.trashed_at.is_(None)).subquery("open_pages")
+    pages = _file_pages(principal).subquery()
     shown = func.count(distinct(f.attachment_id))
     rows = await session.execute(
         select(f.batch_id, pages.c.id, pages.c.title)
         .select_from(files)
-        .join(PageReference, _showing(f.attachment_id, f.item_id))
-        .join(pages, pages.c.id == PageReference.page_id)
-        .where(f.batch_id.in_(batch_ids), ~derived.hidden_rules(PageReference.page_id).exists())
+        .join(pages, pages.c.attachment_id == f.attachment_id)
+        .where(f.batch_id.in_(batch_ids))
         .group_by(f.batch_id, pages.c.id, pages.c.title, pages.c.updated_at)
         .order_by(f.batch_id, shown.desc(), pages.c.updated_at.desc(), pages.c.id)
     )
@@ -866,10 +869,8 @@ async def get_file(
 ) -> FileDetailOut:
     """A file of the project with the pages the caller can open that show it."""
     row = await _one(session, principal, project_id, file_id, state)
-    # The pages ``used_count`` counts, in the trash as well.
-    showing = select(PageReference.page_id).where(
-        _showing(row.attachment_id, row.item_id), *_readable_reference(principal)
-    )
+    usage = _file_pages(principal).subquery()
+    showing = select(usage.c.id).where(usage.c.attachment_id == row.attachment_id)
     pages = (
         await session.scalars(
             visible_pages(principal)
