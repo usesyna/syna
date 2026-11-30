@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ShellPageContext } from '@/features/shell/WorkspaceContext'
+import type { ShellPageValue } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { SearchPage } from './SearchPage'
 
@@ -58,12 +60,14 @@ function Where() {
   )
 }
 
-function renderPage(at: string | string[] = '/search') {
+function renderPage(at: string | string[] = '/search', allWorkspaces = false) {
   render(
     <MemoryRouter initialEntries={typeof at === 'string' ? [at] : at}>
-      <TooltipProvider>
-        <SearchPage />
-      </TooltipProvider>
+      <ShellPageContext.Provider value={{ allWorkspaces } as ShellPageValue}>
+        <TooltipProvider>
+          <SearchPage />
+        </TooltipProvider>
+      </ShellPageContext.Provider>
       <Where />
     </MemoryRouter>,
   )
@@ -260,6 +264,18 @@ describe('where the search looks', () => {
     if (href) expect(link).toHaveAttribute('href', href)
     else expect(link).toBeNull()
   })
+
+  it.each([
+    [false, 'workspace', 'w1'],
+    [true, 'scope', 'all'],
+  ] as const)(
+    'writes the default scope into the address so a copied link keeps it (all: %s)',
+    (allWorkspaces, name, value) => {
+      renderPage('/search?q=okta', allWorkspaces)
+      expect(url().get(name)).toBe(value)
+      expect(url().get('q')).toBe('okta')
+    },
+  )
 
   it('says when the named workspace or project cannot be searched, and searches nothing', () => {
     renderPage('/search?q=okta&workspace=w9')

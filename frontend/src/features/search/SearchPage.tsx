@@ -163,7 +163,24 @@ export function SearchPage() {
   }
 
   const [scopeOpen, setScopeOpen] = useState(false)
-  const { scope, places, everywhere, lost, label: scopeLabel } = useSearchScope(state, workspace)
+  const {
+    scope,
+    places,
+    everywhere,
+    lost,
+    label: scopeLabel,
+    allByDefault,
+  } = useSearchScope(state, workspace)
+  // The default goes into the address: a copied link searches the same place, whatever the
+  // sidebar of whoever opens it shows.
+  const unqualified = !state.all && !state.workspace && !state.project
+  useEffect(() => {
+    if (!unqualified) return
+    const where = allByDefault ? { all: true } : { workspace: workspace.id }
+    setParams((current) => writeSearch(current, { ...readSearch(current), ...where }), {
+      replace: true,
+    })
+  }, [unqualified, allByDefault, workspace.id, setParams])
   // Ask Syna takes the question where the search looked.
   const askHref = scope
     ? `${askPaths.question(workspace.slug, state.q)}&${scopeParams(new URLSearchParams(), scope)}`
@@ -489,6 +506,7 @@ function useSearchScope(state: SearchState, workspace: Workspace) {
     scope,
     places,
     everywhere,
+    allByDefault,
     lost: scope === null && !places.pending,
     label: scope ? name(scope) : t('scope.lost'),
   }
