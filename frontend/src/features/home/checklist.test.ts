@@ -4,7 +4,7 @@ import {
   buildChecklist,
   hasVerifiedAnswer,
   isSettled,
-  sourceReadiness,
+  indexingSources,
 } from './checklist'
 
 const base = {
@@ -12,7 +12,7 @@ const base = {
   audience: 'admin' as const,
   modelConfigured: false,
   sourceCount: 0,
-  readySources: 0,
+  readableItems: false,
   indexingSources: 0,
   extraProjects: 0,
   writableProject: true,
@@ -63,7 +63,7 @@ describe('buildChecklist', () => {
   it('reflects a project, a page or a ready source, a model, a teammate or an invitation', () => {
     expect(done({ extraProjects: 1 }, 'project')).toBe(true)
     expect(done({ hasPages: true }, 'content')).toBe(true)
-    expect(done({ sourceCount: 2, readySources: 1 }, 'content')).toBe(true)
+    expect(done({ sourceCount: 2, readableItems: true }, 'content')).toBe(true)
     expect(done({ modelConfigured: true }, 'model')).toBe(true)
     expect(done({ sourceCount: 2 }, 'source')).toBe(true)
     expect(done({ memberCount: 2 }, 'invite')).toBe(true)
@@ -91,7 +91,7 @@ describe('buildChecklist', () => {
   })
 
   it('does not claim anything while the API has not answered', () => {
-    const steps = buildChecklist({ ...base, modelConfigured: undefined, readySources: undefined })
+    const steps = buildChecklist({ ...base, modelConfigured: undefined, readableItems: undefined })
     expect(find({ modelConfigured: undefined }, 'model')?.done).toBeUndefined()
     expect(steps.find((step) => step.id === 'content')?.done).toBeUndefined()
     expect(isSettled(steps)).toBe(false)
@@ -99,20 +99,29 @@ describe('buildChecklist', () => {
   })
 
   describe('a connected source', () => {
-    it('is connected at once but gives content only once it is ready', () => {
+    it('is connected at once but gives content only once its items can be read', () => {
       const pending = { sourceCount: 1, indexingSources: 1 }
       expect(done(pending, 'source')).toBe(true)
       expect(done(pending, 'content')).toBe(false)
-      expect(find(pending, 'content')?.wait).toBe('indexing')
       expect(find({ ...pending, modelConfigured: true }, 'answer')?.wait).toBe('content')
     })
 
-    it('does not help while empty or above what the model may process', () => {
-      // An empty or restricted source is not indexing: the person can still write a page.
-      const restricted = { sourceCount: 1, readySources: 0, indexingSources: 0, extraProjects: 1 }
+    it('keeps the manual content actions of a writer while the source indexes', () => {
+      const pending = { sourceCount: 1, indexingSources: 1, extraProjects: 1 }
+      expect(find(pending, 'content')?.wait).toBeUndefined()
+      expect(find({ ...pending, audience: 'editor' }, 'content')?.wait).toBeUndefined()
+      expect(find({ ...pending, audience: 'reader' }, 'browse')?.wait).toBe('indexing')
+    })
+
+    it('does not help while nothing can be read within what the model may process', () => {
+      const restricted = { sourceCount: 1, indexingSources: 0, extraProjects: 1 }
       expect(done(restricted, 'content')).toBe(false)
       expect(find(restricted, 'content')?.wait).toBeUndefined()
-      expect(done({ ...restricted, readySources: 1 }, 'content')).toBe(true)
+      expect(done({ ...restricted, readableItems: true }, 'content')).toBe(true)
+    })
+
+    it('lets a reader see items of a source they cannot manage', () => {
+      expect(done({ audience: 'reader', sourceCount: 0, readableItems: true }, 'browse')).toBe(true)
     })
   })
 
@@ -191,7 +200,7 @@ describe('hasVerifiedAnswer', () => {
   })
 })
 
-describe('sourceReadiness', () => {
+describe('indexingSources', () => {
   const source = (patch: object = {}) => ({
     state: 'active',
     level_rank: 1,
@@ -199,26 +208,19 @@ describe('sourceReadiness', () => {
     ...patch,
   })
 
-  it('separates what is ready from what is still indexing', () => {
-    expect(sourceReadiness([source()], null)).toEqual({ ready: 1, indexing: 0 })
-    expect(sourceReadiness([source({ health: { running: true, item_count: 0 } })], null)).toEqual({
-      ready: 0,
-      indexing: 1,
-    })
-    expect(sourceReadiness([source({ health: { running: false, item_count: 0 } })], null)).toEqual({
-      ready: 0,
-      indexing: 1,
-    })
+  it('counts only a first sync with nothing indexed yet', () => {
+    const first = source({ health: { running: true, item_count: 0 } })
+    expect(indexingSources([first], null)).toBe(1)
+    // A refresh of a source that has items, or a sync that finished empty, waits for nothing.
+    expect(indexingSources([source({ health: { running: true, item_count: 4 } })], null)).toBe(0)
+    expect(indexingSources([source({ health: { running: false, item_count: 0 } })], null)).toBe(0)
+    expect(indexingSources([source()], null)).toBe(0)
   })
 
   it('ignores sources that are not active or above the processing ceiling', () => {
-    expect(sourceReadiness([source({ state: 'draft' }), source({ state: 'error' })], null)).toEqual(
-      {
-        ready: 0,
-        indexing: 0,
-      },
-    )
-    expect(sourceReadiness([source({ level_rank: 3 })], 2)).toEqual({ ready: 0, indexing: 0 })
-    expect(sourceReadiness([source({ level_rank: 2 })], 2)).toEqual({ ready: 1, indexing: 0 })
+    const first = { health: { running: true, item_count: 0 } }
+    expect(indexingSources([source({ ...first, state: 'draft' })], null)).toBe(0)
+    expect(indexingSources([source({ ...first, level_rank: 3 })], 2)).toBe(0)
+    expect(indexingSources([source({ ...first, level_rank: 2 })], 2)).toBe(1)
   })
 })

@@ -64,3 +64,33 @@ export function useRemoveSample() {
     },
   })
 }
+
+const ITEM_PAGE = 100
+const ITEM_PAGES = 5
+
+/**
+ * Whether the person can read at least one indexed item the model may process (no level above
+ * `ceiling`; null: no ceiling), looking through the most recent ones. Undefined while the
+ * ceiling is not known.
+ */
+export function useReadableItems(workspaceId: string, ceiling: number | null | undefined) {
+  return useQuery({
+    enabled: ceiling !== undefined,
+    queryKey: ['home', 'readable-items', workspaceId, ceiling ?? null],
+    queryFn: async ({ signal }) => {
+      let cursor: string | undefined
+      for (let page = 0; page < ITEM_PAGES; page += 1) {
+        const result = await unwrap(
+          api.GET('/api/v1/memory/items', {
+            params: { query: { workspace_id: workspaceId, cursor, limit: ITEM_PAGE } },
+            signal,
+          }),
+        )
+        if (result.items.some((item) => ceiling == null || item.level_rank <= ceiling)) return true
+        if (!result.next_cursor) break
+        cursor = result.next_cursor
+      }
+      return false
+    },
+  })
+}

@@ -34,9 +34,9 @@ interface ChecklistInput {
   modelConfigured?: boolean
   /** Sources connected here, whatever their state. */
   sourceCount?: number
-  /** Sources that are indexed, readable by the person and within what the model may process. */
-  readySources?: number
-  /** Sources still being indexed, or with nothing indexed yet. */
+  /** The person can read at least one indexed item within what the model may process. */
+  readableItems?: boolean
+  /** Sources on their first sync, with nothing indexed yet. */
   indexingSources?: number
   /** Projects other than the default one that every workspace starts with. */
   extraProjects?: number
@@ -71,15 +71,15 @@ export function buildChecklist(input: ChecklistInput): Step[] {
   const company = input.kind === 'company'
   const sourceDone = known(input.sourceCount, (count) => count > 0)
   const content =
-    input.hasPages === undefined || input.readySources === undefined
+    input.hasPages === undefined || input.readableItems === undefined
       ? undefined
-      : input.hasPages || input.readySources > 0
+      : input.hasPages || input.readableItems
   const projectDone = known(input.extraProjects, (count) => count > 0)
   const needsProject = admin && company && projectDone === false
   const contentWait: Wait | undefined =
     content !== false
       ? undefined
-      : (input.indexingSources ?? 0) > 0
+      : audience === 'reader' && (input.indexingSources ?? 0) > 0
         ? 'indexing'
         : needsProject
           ? 'project'
@@ -161,18 +161,17 @@ interface SourceLike {
 }
 
 /**
- * How many connected sources already give Ask something to read and how many are still
- * getting there. A source above the external processing ceiling (null: no ceiling) is neither:
- * the model never sees it.
+ * How many connected sources are on their first sync, with nothing indexed yet. A refresh of a
+ * source that already has items, or a sync that finished empty, is not waiting for anything. A
+ * source above the external processing ceiling (null: no ceiling) is never counted: the model
+ * never sees it. What can be read is told by the items themselves, not by the sources.
  */
-export function sourceReadiness(sources: SourceLike[], ceiling: number | null) {
-  let ready = 0
-  let indexing = 0
-  for (const source of sources) {
-    if (source.state !== 'active') continue
-    if (ceiling !== null && source.level_rank > ceiling) continue
-    if (source.health.running || source.health.item_count === 0) indexing += 1
-    else ready += 1
-  }
-  return { ready, indexing }
+export function indexingSources(sources: SourceLike[], ceiling: number | null): number {
+  return sources.filter(
+    (source) =>
+      source.state === 'active' &&
+      (ceiling === null || source.level_rank <= ceiling) &&
+      source.health.running &&
+      source.health.item_count === 0,
+  ).length
 }

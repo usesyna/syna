@@ -37,9 +37,10 @@ import {
   buildChecklist,
   hasVerifiedAnswer,
   isSettled,
-  sourceReadiness,
+  indexingSources,
 } from './checklist'
 import type { Step, StepId } from './checklist'
+import { useReadableItems } from './api'
 import { useChecklistDismissed } from './dismissal'
 
 /** How many conversations are opened at a time to look for a first answer. */
@@ -90,11 +91,7 @@ export function SetupChecklist({
   const ceiling = rules.data ? (rules.data.external_processing_max_rank ?? null) : undefined
   const pages = usePagesProbe(workspace.id, ceiling ?? null)
   // A page tree that could not be read says nothing about whether there are pages.
-  const hasPages = pages.found
-    ? true
-    : pages.pending || pages.failed.length
-      ? undefined
-      : false
+  const hasPages = pages.found ? true : pages.pending || pages.failed.length ? undefined : false
   const conversations = useConversations('', workspace.id)
   // An answer counts once it finished with a source the person can read, so look inside. The
   // history is read a few conversations at a time, until one qualifies or none is left.
@@ -125,9 +122,10 @@ export function SetupChecklist({
   const chat = models.data?.find((slot) => slot.slot === 'chat')
   // What members see of the workspace's models is its rules: the effective availability.
   const memberChat = rules.data?.models.find((slot) => slot.slot === 'chat')
-  const readiness =
+  const readable = useReadableItems(workspace.id, ceiling)
+  const indexing =
     connections.data && ceiling !== undefined
-      ? sourceReadiness(connections.data, ceiling)
+      ? indexingSources(connections.data, ceiling)
       : undefined
   const writable = (projects.data ?? []).filter(canEditIn)
   // Where the first content goes: the project the person made, else the one they can write to.
@@ -146,8 +144,8 @@ export function SetupChecklist({
         ? memberChat.configured
         : instance.data?.services?.chat_model,
     sourceCount: connections.data?.length,
-    readySources: readiness?.ready,
-    indexingSources: readiness?.indexing,
+    readableItems: readable.data,
+    indexingSources: indexing,
     extraProjects: projects.data?.filter((project) => !project.is_default).length,
     writableProject: projects.data ? writable.length > 0 : undefined,
     hasPages,
@@ -166,6 +164,7 @@ export function SetupChecklist({
     connections,
     projects,
     rules,
+    readable,
     ...pages.failed,
     members,
     invites,

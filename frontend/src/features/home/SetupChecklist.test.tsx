@@ -8,7 +8,11 @@ import { Toaster } from '@/lib/toast'
 import { isDismissed } from './dismissal'
 import { SetupChecklist } from './SetupChecklist'
 
+/** The memory items the person can read, as the API lists them. */
+let memory: { id: string; level_rank: number; connection_id: string | null }[] = []
+
 afterEach(() => {
+  memory = []
   vi.unstubAllGlobals()
   localStorage.clear()
 })
@@ -24,7 +28,12 @@ const workspace = {
 const project = { id: 'general', slug: 'general', name: 'General', is_default: true, role: 'owner' }
 
 function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
-  vi.stubGlobal('fetch', async (request: Request) => fetcher(new URL(request.url)))
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    return url.pathname.endsWith('/memory/items')
+      ? Response.json({ items: memory, next_cursor: null })
+      : fetcher(url)
+  })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [who] })
   const view = render(
@@ -52,7 +61,8 @@ it('says so when progress cannot be read, and restores it on retry', async () =>
     }
     if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
     if (path.endsWith('/projects')) return Response.json([project])
-    if (path.endsWith('/rules')) return Response.json({ external_processing_max_rank: null, models: [] })
+    if (path.endsWith('/rules'))
+      return Response.json({ external_processing_max_rank: null, models: [] })
     if (path.endsWith('/models')) return Response.json([{ slot: 'chat', configured: true }])
     if (path.endsWith('/pages')) return Response.json([])
     return Response.json([])
@@ -75,7 +85,8 @@ it('hides the first steps with a way to undo it', async () => {
     if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
     if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
     if (path.endsWith('/projects')) return Response.json([project])
-    if (path.endsWith('/rules')) return Response.json({ external_processing_max_rank: null, models: [] })
+    if (path.endsWith('/rules'))
+      return Response.json({ external_processing_max_rank: null, models: [] })
     if (path.endsWith('/models')) return Response.json([{ slot: 'chat', configured: true }])
     return Response.json([])
   })
@@ -96,30 +107,27 @@ const page = { id: 'p1', title: 'Plan', level_rank: 0, has_children: false, node
 
 it('asks across the workspace and takes an editor model from the workspace rules', async () => {
   await i18n.changeLanguage('en')
-  const unmount = mount(
-    (url) => {
-      const path = url.pathname
-      if (path.endsWith('/instance')) {
-        return Response.json({ capabilities: [], services: { chat_model: false } })
-      }
-      if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
-      if (path.endsWith('/projects')) {
-        return Response.json([
-          { ...project, role: 'editor' },
-          { id: 'notes', slug: 'notes', name: 'Notes', is_default: false, role: 'editor' },
-        ])
-      }
-      if (path.endsWith('/rules')) {
-        return Response.json({
-          external_processing_max_rank: null,
-          models: [{ slot: 'chat', configured: true }],
-        })
-      }
-      if (path.endsWith('/pages')) return Response.json([page])
-      return Response.json([])
-    },
-    editor,
-  )
+  const unmount = mount((url) => {
+    const path = url.pathname
+    if (path.endsWith('/instance')) {
+      return Response.json({ capabilities: [], services: { chat_model: false } })
+    }
+    if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
+    if (path.endsWith('/projects')) {
+      return Response.json([
+        { ...project, role: 'editor' },
+        { id: 'notes', slug: 'notes', name: 'Notes', is_default: false, role: 'editor' },
+      ])
+    }
+    if (path.endsWith('/rules')) {
+      return Response.json({
+        external_processing_max_rank: null,
+        models: [{ slot: 'chat', configured: true }],
+      })
+    }
+    if (path.endsWith('/pages')) return Response.json([page])
+    return Response.json([])
+  }, editor)
   try {
     expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
       'href',
@@ -149,7 +157,8 @@ function history(
       return Response.json({ items, total: count })
     }
     const detail = /\/ask\/conversations\/(c\d+)$/.exec(path)
-    return detail ? conversation(detail[1]) : undefined
+    const id = detail?.[1]
+    return id ? conversation(id) : undefined
   }
 }
 
@@ -195,9 +204,7 @@ it('offers a retry when a conversation could not be read', async () => {
   const unmount = mount((url) => {
     const read = history(
       (id) =>
-        id === 'c1'
-          ? Response.json({}, { status: 500 })
-          : Response.json({ id, turns: [turn([])] }),
+        id === 'c1' ? Response.json({}, { status: 500 }) : Response.json({ id, turns: [turn([])] }),
       2,
     )(url)
     return read ?? quiet(url)
@@ -217,6 +224,55 @@ it('offers a retry when the page tree could not be read', async () => {
   try {
     expect(await screen.findByText("We couldn't check your progress.")).toBeVisible()
     expect(screen.queryByText('Needs readable content')).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
+const viewer = { ...workspace, role: 'viewer' } as Workspace
+
+it('lets a viewer ask on items they can read without seeing the connection', async () => {
+  await i18n.changeLanguage('en')
+  memory = [{ id: 'i1', level_rank: 0, connection_id: 'shared' }]
+  const unmount = mount(
+    (url) => (url.pathname.endsWith('/pages') ? Response.json([]) : quiet(url)),
+    viewer,
+  )
+  try {
+    expect(await screen.findByRole('link', { name: /Open Ask/ })).toBeVisible()
+    expect(screen.queryByText('Waiting for something shared with you')).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
+it('does not count a source whose items are above what the model may process', async () => {
+  await i18n.changeLanguage('en')
+  memory = [{ id: 'i1', level_rank: 3, connection_id: 'c1' }]
+  const unmount = mount((url) => {
+    const path = url.pathname
+    if (path.endsWith('/rules')) {
+      return Response.json({
+        external_processing_max_rank: 1,
+        models: [{ slot: 'chat', configured: true }],
+      })
+    }
+    if (path.endsWith('/connections')) {
+      return Response.json([
+        {
+          id: 'c1',
+          state: 'active',
+          capabilities: [],
+          level_rank: 1,
+          health: { running: false, item_count: 5 },
+        },
+      ])
+    }
+    return path.endsWith('/pages') ? Response.json([]) : quiet(url)
+  })
+  try {
+    expect(await screen.findByText('Needs readable content')).toBeVisible()
+    expect(screen.queryByRole('link', { name: /Open Ask/ })).toBeNull()
   } finally {
     unmount()
   }
