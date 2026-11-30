@@ -272,6 +272,8 @@ def merge(
         if prop is not None and prop.type in REFERENCE_TYPES:
             kept = [item for item in _ids(current.get(property_id)) if item not in readable]
             value = list(dict.fromkeys([*value, *kept]))
+            if prop.type is T.FILES and len(value) > MAX_LIST:
+                raise invalid(f"{prop.name}: at most {MAX_LIST} items")
         if is_empty(value):
             result.pop(property_id, None)
         else:
