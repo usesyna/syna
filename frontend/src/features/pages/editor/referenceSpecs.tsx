@@ -5,8 +5,12 @@ import { useMembers } from '@/features/people/api'
 import { MemoryCitationView, PageMentionView, WhiteboardMentionView } from './ReferenceChips'
 import { useReferences } from './references'
 
-// The chips are atoms inside the text: the editor keeps only the id.
-function Atom({ children }: { children: ReactNode }) {
+function Atom({ children, marks }: { children: ReactNode; marks?: unknown }) {
+  const styles = new Set(Array.isArray(marks) ? marks.map((mark) => mark?.type) : [])
+  if (styles.has('bold')) children = <strong className="[&_span]:font-bold">{children}</strong>
+  if (styles.has('italic')) children = <em>{children}</em>
+  if (styles.has('strike')) children = <s className="[&_span]:line-through">{children}</s>
+  if (styles.has('code')) children = <code>{children}</code>
   return <span className="syna-reference">{children}</span>
 }
 
@@ -17,8 +21,8 @@ export const memoryCitation = createReactInlineContentSpec(
     content: 'none',
   },
   {
-    render: ({ inlineContent }) => (
-      <Atom>
+    render: ({ inlineContent, node }) => (
+      <Atom marks={node.attrs.marks}>
         <MemoryCitationView itemId={inlineContent.props.itemId} />
       </Atom>
     ),
@@ -32,13 +36,23 @@ export const pageMention = createReactInlineContentSpec(
     content: 'none',
   },
   {
-    render: ({ inlineContent }) => (
-      <Atom>
+    render: ({ inlineContent, node }) => (
+      <Atom marks={node.attrs.marks}>
         <PageMentionView pageId={inlineContent.props.pageId} />
       </Atom>
     ),
   },
 )
+
+// y-prosemirror syncs XML element attributes on atoms. The mark array belongs
+// on the node itself because BlockNote's public prop schema accepts only scalars.
+for (const { implementation } of [memoryCitation, pageMention]) {
+  implementation.node = implementation.node.extend({
+    addAttributes() {
+      return { ...this.parent?.(), marks: { default: null, rendered: false } }
+    },
+  })
+}
 
 export const whiteboardMention = createReactInlineContentSpec(
   {
