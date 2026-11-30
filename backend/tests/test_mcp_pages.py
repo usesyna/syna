@@ -10,9 +10,12 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.mcp import pages as pages_tools
 from syna.mcp.server import rate_limit
 from syna.pages import mirror
+from syna.pages import service as pages_service
+from syna.permissions import Role
 
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
@@ -331,31 +334,44 @@ async def test_a_trashed_image_cover_is_not_named_in_mentions_or_after_a_move(
     assert cover["attachment_id"] not in hidden.text + moved.text
 
 
-async def test_a_clear_racing_an_upload_leaves_no_readable_image_behind(
+class _Upload:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    async def read(self, size: int = -1) -> bytes:
+        data, self.data = self.data, b""
+        return data
+
+
+async def test_a_clear_that_read_the_old_cover_removes_the_image_uploaded_meanwhile(
     api: Api, world: World
 ) -> None:
     handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
-    page_id = handbook["id"]
-    await set_image(world.editor, page_id)
-    async with connect(await token(api, world.editor)) as client:
-        for _ in range(3):
-            uploaded, cleared = await asyncio.gather(
-                world.editor.client.post(
-                    f"/pages/{page_id}/cover", files={"file": ("cover.png", PNG, "image/png")}
-                ),
-                call(client, "set_page_cover", id=page_id),
-            )
-            assert uploaded.status_code == 200, uploaded.text
-            assert not cleared.is_error
-            current = (await world.editor.client.get(f"/pages/{page_id}")).json()["cover"]
-            readable = {
-                attachment["id"]
-                for attachment in (
-                    await world.editor.client.get(f"/projects/{world.general}/attachments")
-                ).json()
-            }
-            expected = {current["attachment_id"]} if current else set()
-            assert readable == expected
+    page_id = uuid.UUID(handbook["id"])
+    await set_image(world.editor, handbook["id"])
+    principal = world.editor.principal
+    async with SessionLocal() as clearing, SessionLocal() as uploading:
+        # The clear has read the old cover when the upload takes the page.
+        stale = await pages_service.get_page(
+            clearing, principal, page_id, Role.EDITOR, in_trash=False
+        )
+        fresh = await pages_service.get_page(
+            uploading, principal, page_id, Role.EDITOR, in_trash=False
+        )
+        await pages_service.set_cover_image(
+            uploading, fresh, _Upload(PNG), file_name="new.png", content_type="image/png"
+        )
+        clear = asyncio.create_task(pages_service.update_page(clearing, stale, {"cover": None}))
+        await asyncio.sleep(0.5)
+        assert not clear.done()
+        await uploading.commit()
+        await asyncio.wait_for(clear, 10)
+        await clearing.commit()
+
+    current = (await world.editor.client.get(f"/pages/{page_id}")).json()["cover"]
+    readable = (await world.editor.client.get(f"/projects/{world.general}/attachments")).json()
+    assert current is None
+    assert readable == []
 
 
 async def test_invalid_cover_arguments_are_refused(api: Api, world: World) -> None:
