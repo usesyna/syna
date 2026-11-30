@@ -371,6 +371,24 @@ async def lock_with_partners(
     return database
 
 
+async def lock_batch_with_partners(
+    session: AsyncSession, database_ids: Collection[uuid.UUID]
+) -> None:
+    """Lock several databases and all their two-way partners in one pass, by id.
+
+    One sorted pass over the union keeps two batches, or a batch and a single
+    write, from waiting on each other: locking each database with its own
+    partners in turn would not be in id order overall.
+    """
+    wanted = set(database_ids)
+    for database_id in database_ids:
+        wanted |= two_way_targets(Schema((await load_database(session, database_id)).properties))
+    locked = await lock_databases(session, wanted)
+    missing = set().union(*(two_way_targets(Schema(item.properties)) for item in locked.values()))
+    if missing - locked.keys():
+        await lock_databases(session, missing - locked.keys())
+
+
 async def _relock(session: AsyncSession, found: PageAccess, what: str) -> PageAccess:
     """Lock the content of a row or database page and check the caller's access again."""
     try:

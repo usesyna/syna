@@ -221,6 +221,7 @@
       "add_whiteboard_diagram": "Added a diagram",
       "create_rows": "Added database rows",
       "update_row": "Updated a database row",
+      "update_rows": "Updated database rows",
       "trash_rows": "Moved rows to the trash",
       "restore_rows": "Restored database rows",
       "duplicate_row": "Duplicated a database row",

@@ -30,14 +30,16 @@ from syna.databases import calculations, csvio, forms, presets, rows, service, v
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
+    conflict,
     get_database,
     load_database,
+    not_found,
     readable_subpage,
 )
 from syna.databases.access import get_row as get_row_access
 from syna.databases.assigned import assigned_rows
 from syna.databases.compute import Computer, Used
-from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
+from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import (
     MAX_LIST,
     OPTION_TYPES,
@@ -1161,6 +1163,102 @@ async def update_row(call: Call, args: UpdateRow) -> Outcome:
     row = await _read_row(call, found.id)
     return Outcome(
         {"row": row}, f"Updated the row (now version {row['version']}):\n" + _row_line(row)
+    )
+
+
+class RowUpdate(Arguments):
+    row_id: Id
+    base_version: int | None = Field(
+        default=None,
+        ge=0,
+        description="The version of this row you read: if it changed since, nothing is "
+        "written. Leave it out to write only the values given.",
+    )
+    title: str | None = Field(default=None, max_length=255)
+    values: dict[str, Any] = Field(default_factory=dict, max_length=100, description=VALUES_HELP)
+
+
+class UpdateRows(Arguments):
+    rows: list[RowUpdate] = Field(min_length=1, max_length=MAX_BATCH)
+
+
+@tool(
+    "update_rows",
+    UpdateRows,
+    target="database_row",
+    writes=True,
+    description=(
+        f"Change values or the title of from 1 to {MAX_BATCH} rows you can edit, each with its "
+        "own values and optional base_version, as update_row does for one. Nothing is changed "
+        "when one row is not valid, is not yours to edit or has changed since its "
+        "base_version (database.conflict: read the rows again). Each row appears once. Bodies "
+        "are changed with update_page."
+    ),
+)
+async def update_rows(call: Call, args: UpdateRows) -> Outcome:
+    row_ids = [entry.row_id for entry in args.rows]
+    if len(set(row_ids)) != len(row_ids):
+        raise ToolError("request.invalid", "Each row can appear only once")
+    schemas: dict[uuid.UUID, Schema] = {}
+    accesses = {
+        entry.row_id: await get_row_access(call.session, call.principal, entry.row_id, Role.EDITOR)
+        for entry in args.rows
+    }
+    # Lock in one order whatever the request's, so two batches cannot wait on each other:
+    # the workspaces (trash takes the workspace before its projects), the projects as
+    # create_rows does, then every database and partner in one pass, then the rows by id.
+    for workspace_id in sorted({found.page.workspace_id for found in accesses.values()}):
+        if not await permissions.lock_active_tenancy(call.session, workspace_id, None):
+            raise not_found("Row")
+    await pages.lock_tree(
+        call.session, *sorted({found.page.project_id for found in accesses.values()})
+    )
+    await rows.lock_batch_with_partners(
+        call.session, {found.database_id for found in accesses.values()}
+    )
+    for row_id in sorted(row_ids):
+        locked = await rows.lock_row_snapshot(call.session, row_id)
+        base = next(entry.base_version for entry in args.rows if entry.row_id == row_id)
+        # Checked before anything is written: a two-way relation changes the rows it points at.
+        if base is not None and base != locked.version:
+            raise conflict(
+                f"The row {row_id} changed since version {base}: it is now at version "
+                f"{locked.version}. Read it again before writing."
+            )
+    for entry in args.rows:
+        found = accesses[entry.row_id]
+        schema = schemas.get(found.database_id)
+        if schema is None:
+            schema = schemas[found.database_id] = Schema(
+                (await load_database(call.session, found.database_id)).properties
+            )
+        [values] = await _row_values(call, schema, found.page.workspace_id, [entry.values])
+        await rows.update_row(
+            call.session,
+            call.principal,
+            found,
+            values=values,
+            title=entry.title,
+        )
+        await _audit_write(
+            call,
+            workspace_id=found.page.workspace_id,
+            target_type="database_row",
+            target_id=found.id,
+            property_ids=sorted(str(key) for key in values),
+        )
+    versions = dict(
+        (
+            await call.session.execute(
+                select(DatabaseRow.id, DatabaseRow.version).where(DatabaseRow.id.in_(row_ids))
+            )
+        ).all()
+    )
+    updated = [{"id": row_id, "version": versions[row_id]} for row_id in row_ids]
+    return Outcome(
+        {"rows": updated},
+        f"Updated {len(updated)} rows: "
+        + ", ".join(f"{row['id']} (now version {row['version']})" for row in updated),
     )
 
 

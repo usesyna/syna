@@ -1,10 +1,13 @@
 """Databases and rows through the MCP server: read through the database services, never broken."""
 
+import asyncio
 import json
 import re
 import uuid
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy import text as sql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import principal_of_token
@@ -18,9 +21,10 @@ from syna.mcp.invoke import invoke
 from syna.mcp.server import rate_limit
 from syna.pages.models import Page
 from syna.pages.realtime import CLOSE_FORBIDDEN
+from syna.workspaces.models import Project, Workspace
 
 from .ask_support import FakeChat, install_models
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row, get_row, option_id, titles
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
@@ -1669,6 +1673,198 @@ async def test_create_rows_keeps_a_status_given_as_null_empty(api: Api, world: W
     assert second["values"].get(status["id"], {}).get("value") is None
 
 
+async def test_update_rows_checks_every_version_before_a_relation_mirror_bumps_one(
+    api: Api, world: World
+) -> None:
+    projects = await create_database(world.editor, world.general, "Projects")
+    tasks = await create_database(world.editor, world.general, "Tasks")
+    link = await add_property(
+        world.editor,
+        tasks,
+        "Project",
+        "relation",
+        database_id=projects["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    async with connect(await token(api, world.editor)) as client:
+        for order in (("task", "project"), ("project", "task")):
+            project = await create_row(world.editor, projects, "Alpha")
+            task = await create_row(world.editor, tasks, "Design")
+            entries = {
+                "task": {
+                    "row_id": task["id"],
+                    "base_version": 0,
+                    "values": {"Project": [project["id"]]},
+                },
+                "project": {"row_id": project["id"], "base_version": 0, "title": "Alpha 2"},
+            }
+            updated = await ok(client, "update_rows", rows=[entries[order[0]], entries[order[1]]])
+            assert [row["id"] for row in updated.data["rows"]] == [
+                entries[key]["row_id"] for key in order
+            ]
+            read = await ok(client, "get_row", row_id=project["id"])
+            assert read.data["row"]["title"] == "Alpha 2"
+            assert read.data["row"]["version"] >= 1
+            stale = await call(client, "update_rows", rows=[entries["project"]])
+            assert stale.error["code"] == "database.conflict"
+    assert link["id"]
+
+
+async def test_update_rows_locks_rows_in_id_order_whatever_the_request(
+    api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = sorted([tasks["spec"]["id"], tasks["ship"]["id"]])
+    locked: list[str] = []
+    original = rows.lock_row_snapshot
+
+    async def record(session, row_id):
+        locked.append(str(row_id))
+        return await original(session, row_id)
+
+    monkeypatch.setattr(rows, "lock_row_snapshot", record)
+    async with connect(await token(api, world.editor)) as client:
+        reply = await ok(
+            client,
+            "update_rows",
+            rows=[{"row_id": ids[1], "values": {"Points": 1}}, {"row_id": ids[0]}],
+        )
+    assert locked == ids
+    assert [row["id"] for row in reply.data["rows"]] == [ids[1], ids[0]]
+
+
+async def test_update_rows_locks_workspaces_then_projects_then_databases(
+    api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    tenancy, lock_tree = (
+        mcp_databases.permissions.lock_active_tenancy,
+        mcp_databases.pages.lock_tree,
+    )
+    lock_databases = rows.lock_batch_with_partners
+
+    async def workspace(session, *args, **kwargs):
+        order.append("workspace")
+        return await tenancy(session, *args, **kwargs)
+
+    async def tree(session, *project_ids):
+        order.append("project")
+        return await lock_tree(session, *project_ids)
+
+    async def databases(session, database_ids):
+        order.append("databases")
+        return await lock_databases(session, database_ids)
+
+    monkeypatch.setattr(mcp_databases.permissions, "lock_active_tenancy", workspace)
+    monkeypatch.setattr(mcp_databases.pages, "lock_tree", tree)
+    monkeypatch.setattr(mcp_databases.rows, "lock_batch_with_partners", databases)
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "update_rows", rows=[{"row_id": tasks["spec"]["id"], "title": "Spec"}])
+    assert order[:3] == ["workspace", "project", "databases"]
+
+
+async def test_update_rows_does_not_deadlock_with_a_project_trash_taking_the_workspace_first(
+    api: Api, world: World, tasks: dict
+) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        async with SessionLocal() as trash:
+            await trash.execute(sql("SET LOCAL deadlock_timeout = '10s'"))
+            await trash.execute(
+                select(Workspace.id).where(Workspace.id == uuid.UUID(world.acme)).with_for_update()
+            )
+            updating = asyncio.create_task(
+                call(
+                    client,
+                    "update_rows",
+                    rows=[{"row_id": tasks["spec"]["id"], "values": {"Points": 8}}],
+                )
+            )
+            await wait_until_blocked(updating)
+            assert not updating.done()
+            # The trash goes on to the project: the batch must not hold it meanwhile.
+            await trash.execute(
+                sql("SET LOCAL lock_timeout = '3s'"),
+            )
+            await trash.execute(
+                select(Project.id).where(Project.id == uuid.UUID(world.general)).with_for_update()
+            )
+            await trash.commit()
+        reply = await updating
+    assert not reply.is_error
+
+
+async def test_update_rows_locks_every_database_and_partner_in_one_ordered_pass(
+    api: Api, world: World
+) -> None:
+    databases = sorted(
+        [await create_database(world.editor, world.general, name) for name in "XYZ"],
+        key=lambda database: database["id"],
+    )
+    low, middle, high = databases
+    for database in (low, middle):
+        await add_property(
+            world.editor,
+            database,
+            "Partner",
+            "relation",
+            database_id=high["id"],
+            two_way=True,
+            related_property_name=f"Back {database['id'][:4]}",
+        )
+    first = await create_row(world.editor, low, "One")
+    second = await create_row(world.editor, middle, "Two")
+    async with connect(await token(api, world.editor)) as client:
+        async with SessionLocal() as pairing:
+            await pairing.execute(sql("SET LOCAL deadlock_timeout = '10s'"))
+            # As an operation pairing the middle database with the last one does: it holds
+            # the middle one for a schema change and then asks for the last one.
+            await database_access.load_database(pairing, uuid.UUID(middle["id"]), for_update=True)
+            updating = asyncio.create_task(
+                call(
+                    client,
+                    "update_rows",
+                    rows=[
+                        {"row_id": first["id"], "title": "One!"},
+                        {"row_id": second["id"], "title": "Two!"},
+                    ],
+                )
+            )
+            await wait_until_blocked(updating)
+            assert not updating.done()
+            await pairing.execute(sql("SET LOCAL lock_timeout = '3s'"))
+            await database_access.load_database(pairing, uuid.UUID(high["id"]), for_update=True)
+            await pairing.commit()
+        reply = await updating
+    assert not reply.is_error
+
+
+async def test_create_rows_and_update_rows_run_together_without_waiting_on_each_other(
+    api: Api, world: World, tasks: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    row_ids = [tasks["spec"]["id"], tasks["ship"]["id"]]
+    async with (
+        connect(await token(api, world.editor)) as first,
+        connect(await token(api, world.editor)) as second,
+    ):
+        for turn in range(5):
+            created, updated = await asyncio.gather(
+                call(
+                    first,
+                    "create_rows",
+                    database_id=database_id,
+                    rows=[{"title": f"New {turn}"}],
+                ),
+                call(
+                    second,
+                    "update_rows",
+                    rows=[{"row_id": row_id, "values": {"Points": turn}} for row_id in row_ids],
+                ),
+            )
+            assert not created.is_error
+            assert not updated.is_error
+
+
 async def test_update_row_without_base_version_merges_the_values_given(
     api: Api, world: World, tasks: dict
 ) -> None:
@@ -1684,3 +1880,48 @@ async def test_update_row_without_base_version_merges_the_values_given(
     assert merged.data["row"]["version"] == 2
     assert values[tasks["status"]["id"]]["value"] == "Done"
     assert values[tasks["points"]["id"]]["value"] == 8
+
+
+async def test_update_rows_changes_a_batch_or_nothing(api: Api, world: World, tasks: dict) -> None:
+    spec, ship = tasks["spec"]["id"], tasks["ship"]["id"]
+    points = tasks["points"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        updated = await ok(
+            client,
+            "update_rows",
+            rows=[
+                {"row_id": spec, "base_version": 0, "values": {"Points": 13}},
+                {"row_id": ship, "title": "Shipped", "values": {"Status": "Todo"}},
+            ],
+        )
+        stale = await call(
+            client,
+            "update_rows",
+            rows=[
+                {"row_id": ship, "values": {"Points": 1}},
+                {"row_id": spec, "base_version": 0, "values": {"Points": 2}},
+            ],
+        )
+        invalid = await call(
+            client,
+            "update_rows",
+            rows=[{"row_id": ship, "values": {"Points": 1}}, {"row_id": spec, "values": {"x": 1}}],
+        )
+        twice = await call(
+            client, "update_rows", rows=[{"row_id": spec}, {"row_id": spec, "title": "Again"}]
+        )
+        too_many = await call(client, "update_rows", rows=[{"row_id": spec}] * 101)
+        hidden = await call(client, "update_rows", rows=[{"row_id": tasks["secret"]["id"]}])
+        read_spec = await ok(client, "get_row", row_id=spec)
+        read_ship = await ok(client, "get_row", row_id=ship)
+
+    assert updated.data["rows"] == [{"id": spec, "version": 1}, {"id": ship, "version": 1}]
+    assert stale.error["code"] == "database.conflict"
+    assert invalid.error["code"] == "database.invalid"
+    assert twice.error["code"] == "request.invalid"
+    assert too_many.error["code"] == "request.invalid"
+    assert hidden.error is not None
+    assert read_spec.data["row"]["values"][points]["value"] == 13
+    assert read_ship.data["row"]["title"] == "Shipped"
+    assert read_ship.data["row"]["values"][points]["value"] == 5
+    assert read_ship.data["row"]["version"] == 1
