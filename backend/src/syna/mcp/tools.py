@@ -166,6 +166,8 @@ class ToolSpec:
     conversations: bool = False
     # Persists outside workspace knowledge, including for ordinary read-only tokens.
     feedback: bool = False
+    # Creates something: a token may give an ``idempotency_key`` (``syna.mcp.idempotency``).
+    idempotent: bool = False
 
     def input_schema(self) -> Json:
         """The JSON schema of the arguments, without the noise pydantic adds (titles, the null
@@ -179,7 +181,25 @@ class ToolSpec:
         schema = self.input_schema()
         if issubclass(self.arguments, ReadTarget):
             schema["oneOf"] = [{"required": ["id"]}, {"required": ["ids"]}]
+        if self.idempotent:
+            schema.setdefault("properties", {})[IDEMPOTENCY_KEY] = IDEMPOTENCY_KEY_SCHEMA
         return schema
+
+
+# The argument a token gives a tool that creates something, so that a retry (after a timeout)
+# answers with the first result instead of creating it again. Only tokens have it: the
+# assistant writes what the person confirmed, once.
+IDEMPOTENCY_KEY = "idempotency_key"
+IDEMPOTENCY_KEY_SCHEMA: Json = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 255,
+    "description": (
+        "A key of your own for this write, such as a new UUID. Repeated with the same key "
+        "within 24 hours (after a timeout, say), the call writes nothing and returns the ids "
+        "of the first result."
+    ),
+}
 
 
 # Keys whose value maps names to schemas: the names are not keywords (a property may be called
@@ -244,12 +264,21 @@ def tool(
     writes: bool = False,
     conversations: bool = False,
     feedback: bool = False,
+    idempotent: bool = False,
 ) -> Callable[[Handler], Handler]:
     """Register a tool. Its input schema is the JSON schema of ``arguments``."""
 
     def register(handler: Handler) -> Handler:
         TOOLS[name] = ToolSpec(
-            name, description, arguments, handler, writes, target, conversations, feedback
+            name,
+            description,
+            arguments,
+            handler,
+            writes,
+            target,
+            conversations,
+            feedback,
+            idempotent,
         )
         return handler
 
@@ -2259,6 +2288,7 @@ class CreateNote(Arguments):
     CreateNote,
     target="project",
     writes=True,
+    idempotent=True,
     description=(
         "Save a note (what you learned, a summary, a decision) into the memory of a project "
         "where you can write. It becomes searchable at once, takes the project's default "
@@ -2310,6 +2340,7 @@ class AddFact(Arguments):
     AddFact,
     target="memory_item",
     writes=True,
+    idempotent=True,
     description=(
         "Record a fact: a short statement, ideally with the memory items it rests on as "
         "evidence. It is marked as written by an agent until a person verifies it, and in "
@@ -2388,6 +2419,7 @@ def _agent_label(call: Call) -> str:
     CreatePage,
     target="project",
     writes=True,
+    idempotent=True,
     description=(
         "Create a page from Markdown in a project where you can write, at the root or under a "
         "parent page. Its history records that an agent wrote it."
@@ -2483,6 +2515,7 @@ class CreatePageFromTemplate(Arguments):
     CreatePageFromTemplate,
     target="project",
     writes=True,
+    idempotent=True,
     description=(
         "Create a document from a built-in or saved template. Use list_page_templates for IDs. "
         "Use saved templates in their original project. The new page inherits its destination's "

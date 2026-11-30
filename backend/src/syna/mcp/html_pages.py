@@ -67,6 +67,7 @@ class UpdateHtmlPage(Arguments):
     CreateHtmlPage,
     target="project",
     writes=True,
+    idempotent=True,
     description="Create an HTML page from a single HTML document in a project you can edit.",
 )
 async def create_html_page(call: Call, args: CreateHtmlPage) -> Outcome:

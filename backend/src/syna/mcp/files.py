@@ -166,6 +166,7 @@ async def _download(url: str, limit: int) -> UploadFile:
     UploadFileArgs,
     target="page",
     writes=True,
+    idempotent=True,
     description=(
         "Upload a file to a page you can edit. Give either content_base64 with filename "
         "(and optionally mime_type), or a public HTTP(S) url for Syna to download. "

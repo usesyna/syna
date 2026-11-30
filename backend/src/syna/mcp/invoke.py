@@ -30,11 +30,11 @@ from syna.mcp import databases as _databases  # noqa: F401
 from syna.mcp import feedback as _feedback  # noqa: F401
 from syna.mcp import files as _files  # noqa: F401
 from syna.mcp import html_pages as _html_pages  # noqa: F401
+from syna.mcp import idempotency, tools
 from syna.mcp import organisation as _organisation  # noqa: F401
 from syna.mcp import pages as _pages  # noqa: F401
 from syna.mcp import review as _review  # noqa: F401
 from syna.mcp import sources as _sources  # noqa: F401
-from syna.mcp import tools
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Message
@@ -173,7 +173,10 @@ async def invoke(
                 f"No tool named {name!r} is available to this token: list the tools again.",
             ),
         )
+    key: str | None = None
     try:
+        if spec.idempotent and principal.token_id is not None:
+            key, arguments = idempotency.take_key(arguments)
         args = spec.arguments.model_validate(arguments or {})
     except ValidationError as exc:
         return Invocation(None, _invalid_arguments(exc, spec))
@@ -187,6 +190,7 @@ async def invoke(
     excerpt_inputs = {}
     inherited = Provenance()
     tool_reads: Loaded | None = None
+    replayed: tools.Outcome | None = None
     async with SessionLocal() as session:
         if snapshot:
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
@@ -201,7 +205,9 @@ async def invoke(
                 # Release the connection before the feed opens its own snapshot.
                 # The final authorization check starts a new transaction after it closes.
                 await session.rollback()
-            outcome = await spec.handler(call, args)
+            if key is not None:
+                replayed = await idempotency.claim(call, key)
+            outcome = replayed or await spec.handler(call, args)
             if after is not None:
                 await after(call, outcome)
             if snapshot:
@@ -272,6 +278,8 @@ async def invoke(
             # A room committed the change with its audit entry: it happened, whatever
             # failed after. The answer says so by id and version, nothing else.
             outcome, error = call.committed[-1], None
+        if key is not None and outcome is not None and replayed is None:
+            await idempotency.record(call, key, outcome)
         loaded = tool_reads if tool_reads is not None else dict(call.authorization.loaded)
         shown: Loaded = {}
         if error is None:

@@ -250,6 +250,7 @@ class DuplicatePage(Arguments):
     DuplicatePage,
     target="page",
     writes=True,
+    idempotent=True,
     description=(
         "Copy a doc page or a database you can edit, next to the original (same parent, "
         "project and level), titled 'Copy of ...', with its content, icon, width and cover; "

@@ -228,6 +228,7 @@ class CreateProject(Arguments):
     CreateProject,
     target="workspace",
     writes=True,
+    idempotent=True,
     description=(
         "Create a project in a workspace you administer (owner or admin). It is visible to the "
         "whole workspace, its default confidentiality level is the workspace's default (the one "

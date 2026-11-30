@@ -348,6 +348,7 @@ class CreateWhiteboard(Arguments):
     CreateWhiteboard,
     target="project",
     writes=True,
+    idempotent=True,
     description=(
         "Create an empty whiteboard in a project where you can write, at its top level or under "
         "one of its pages. Draw on it with add_whiteboard_elements or add_whiteboard_diagram. "

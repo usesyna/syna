@@ -1102,6 +1102,7 @@ class CreateRows(Arguments):
     CreateRows,
     target="database",
     writes=True,
+    idempotent=True,
     description=(
         f"Add from 1 to {MAX_BATCH} rows at the end of a database where you can write, with "
         "their values and, if you like, a body in Markdown. Rows take the database's "
@@ -1397,6 +1398,7 @@ class DuplicateRow(Arguments):
     DuplicateRow,
     target="database_row",
     writes=True,
+    idempotent=True,
     description=(
         "Copy a row right after it, as you see it: title, values and body (links you cannot "
         "read are left out). Returns the new row."
@@ -1500,6 +1502,7 @@ class CreateDatabase(Arguments):
     CreateDatabase,
     target="project",
     writes=True,
+    idempotent=True,
     description=(
         "Create a database in a project where you can write, at the root or under a page, "
         "with a title property, the properties you give and a table view. Returns it as "
@@ -1540,6 +1543,7 @@ class CreateDatabaseFromPreset(Arguments):
     CreateDatabaseFromPreset,
     target="project",
     writes=True,
+    idempotent=True,
     description=(
         "Create a database with the properties and saved views of a built-in preset. "
         "Choose a project where you can write and optionally a parent page and example rows."
@@ -1968,6 +1972,7 @@ class CreateView(Arguments):
     CreateView,
     target="database",
     writes=True,
+    idempotent=True,
     description=(
         "Save a new view of a database you can edit, after the others: a table, board, "
         "list, calendar, gallery, timeline or chart with its own filter, sorts, grouping, visible "
@@ -2143,6 +2148,7 @@ class ImportCsv(Arguments):
     ImportCsv,
     target="database",
     writes=True,
+    idempotent=True,
     description=(
         "Add rows to a database you can edit from CSV text given here. With dry_run (the "
         "default) nothing is written: it reports how each column maps to a property and how "

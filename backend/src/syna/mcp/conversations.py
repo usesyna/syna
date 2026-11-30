@@ -1011,6 +1011,7 @@ class CreateChannel(Arguments):
     CreateChannel,
     target="project",
     writes=True,
+    idempotent=True,
     conversations=True,
     description=(
         "Create a channel in a project where you can write (editor role), public by default: "
