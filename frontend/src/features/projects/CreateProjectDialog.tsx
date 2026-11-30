@@ -557,6 +557,22 @@ function PlanDetail({ item, database }: { item: PlanItem; database: TemplateData
   const { t } = useTranslation('projects')
   const { t: tDatabases } = useTranslation('databases')
   const list = (values: string[]) => values.join(', ')
+  // The condition as the filter builder shows it, with the template's own values.
+  const condition = (filter: Schemas['ProjectTemplateFilterOut']) => {
+    const keyword = filter.value
+      ? filter.value === 'me'
+        ? tDatabases('filter.me')
+        : tDatabases(`relative.${filter.value}`, { defaultValue: filter.value })
+      : null
+    const values = [...filter.options, ...(keyword ? [keyword] : [])]
+    return [
+      filter.field,
+      tDatabases(`operators.${filter.operator}`, { defaultValue: filter.operator }),
+      list(values.map((value) => t('create.detail.value', { value }))),
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
   if (item.page) {
     return (
       <p>
@@ -573,7 +589,9 @@ function PlanDetail({ item, database }: { item: PlanItem; database: TemplateData
         <p>{t('create.detail.layout', { layout: tDatabases(`layouts.${view.layout}`) })}</p>
         {view.group ? <p>{t('create.detail.groupedBy', { field: view.group })}</p> : null}
         {view.date ? <p>{t('create.detail.datedBy', { field: view.date })}</p> : null}
-        {view.filter ? <p>{t('create.detail.filteredOn', { field: view.filter })}</p> : null}
+        {view.filter ? (
+          <p>{t('create.detail.filter', { condition: condition(view.filter) })}</p>
+        ) : null}
       </>
     )
   }

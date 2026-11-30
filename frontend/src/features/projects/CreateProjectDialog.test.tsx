@@ -44,12 +44,30 @@ const client: components['schemas']['ProjectTemplateOut'] = {
     title: 'Decisions',
     fields: [
       { name: 'Decision', type: 'title', options: [] },
-      { name: 'Status', type: 'status', options: ['Proposed', 'Decided'] },
+      { name: 'Status', type: 'status', options: ['Proposed', 'Decided', 'Superseded'] },
       { name: 'Review date', type: 'date', options: [] },
     ],
     views: [
       { name: 'All decisions', layout: 'table', group: null, date: null, filter: null },
-      { name: 'To review', layout: 'list', group: null, date: null, filter: 'Review date' },
+      {
+        name: 'To review',
+        layout: 'list',
+        group: null,
+        date: null,
+        filter: { field: 'Review date', operator: 'on_or_before', options: [], value: 'today' },
+      },
+      {
+        name: 'Settled',
+        layout: 'list',
+        group: null,
+        date: null,
+        filter: {
+          field: 'Status',
+          operator: 'is_any_of',
+          options: ['Decided', 'Superseded'],
+          value: null,
+        },
+      },
     ],
     automations: ['On the review date, notify the decision maker.'],
   },
@@ -113,6 +131,7 @@ describe('creationPlan', () => {
       'database:Decisions',
       'view:All decisions',
       'view:To review',
+      'view:Settled',
       'automation:On the review date, notify the decision maker.',
     ])
     expect(titles(['project', 'meeting-notes', 'automations'])).toEqual([
@@ -120,6 +139,7 @@ describe('creationPlan', () => {
       'database:Decisions',
       'view:All decisions',
       'view:To review',
+      'view:Settled',
     ])
     expect(titles(['database'])).toEqual(['page:Project one-pager', 'page:Meeting notes'])
   })
@@ -175,11 +195,15 @@ describe('the new project dialog', () => {
 
     await user.click(preview.getByText('Decisions'))
     expect(preview.getByText('Fields: Decision, Status, Review date.')).toBeVisible()
-    expect(preview.getByText('Status options: Proposed, Decided.')).toBeVisible()
+    expect(preview.getByText('Status options: Proposed, Decided, Superseded.')).toBeVisible()
     await user.click(preview.getByText('To review'))
-    expect(preview.getByText('List view.')).toBeVisible()
+    expect(preview.getAllByText('List view.')[0]).toBeVisible()
     expect(
-      preview.getByText('Shows only the rows that match a filter on Review date.'),
+      preview.getByText('Shows only the rows where Review date is on or before “Today”.'),
+    ).toBeVisible()
+    await user.click(preview.getByText('Settled'))
+    expect(
+      preview.getByText('Shows only the rows where Status is any of “Decided”, “Superseded”.'),
     ).toBeVisible()
     await user.click(preview.getByText('On the review date, notify the decision maker.'))
     expect(preview.getByText(/Created paused/)).toBeVisible()
