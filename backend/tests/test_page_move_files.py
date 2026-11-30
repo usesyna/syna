@@ -13,7 +13,7 @@ from syna.imports.models import Import, ImportAsset, ImportState
 from syna.imports.plan import ImportFormat
 from syna.memory import service as memory
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, ReviewStatus
-from syna.pages import document, service
+from syna.pages import dependencies, document, service
 from syna.pages.models import Page, PageReference
 from syna.storage.models import Attachment, AttachmentPurpose
 
@@ -315,6 +315,30 @@ async def test_a_pending_fact_stays_when_more_editors_would_review_it(
     assert (await where(db, report["attachment_id"]))[0] == world.general
     inbox = await world.viewer.client.get(f"/memory/items/{pending}")
     assert inbox.status_code in (403, 404)
+
+
+async def test_a_fact_whose_recorded_inputs_the_target_cannot_read_blocks_the_move(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [report] = await upload(world.owner.client, world.general, ("report.txt", b"r"), level_rank="0")
+    derived = await fact(db, report["item"]["id"])
+    hidden = await create(world.owner, world.secret, "Hidden", level_rank=0)
+    await dependencies.record(
+        db, uuid.UUID(world.acme), "memory_item", derived, [uuid.UUID(hidden["id"])]
+    )
+    await db.commit()
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(report["attachment_id"]))
+
+    for body in ({"dry_run": True}, {}):
+        response = await world.owner.client.post(
+            f"/pages/{plan['id']}/move", json={"project_id": lab, "parent_id": None, **body}
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "content.source_audience"
+    assert (await where(db, report["attachment_id"]))[0] == world.general
+    assert str((await item(db, derived)).project_id) == world.general
 
 
 async def test_files_in_the_cells_of_rows_go_with_their_database_and_stay_when_shared(

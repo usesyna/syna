@@ -1474,6 +1474,11 @@ async def move_page(
                 page_levels,
                 target_project,
             )
+            # What goes along has its own inputs: they must be readable where it goes.
+            for id_, rank in {**carried.files, **carried.items}.items():
+                await dependencies.check_place(
+                    session, principal, id_, page.workspace_id, target_project, rank
+                )
         change = await move_change(
             session,
             page.workspace_id,
