@@ -317,6 +317,25 @@ async def test_a_conversation_keeps_its_scope(
     assert response.json()["code"] == "ask.scope_mismatch"
 
 
+async def test_any_readable_workspace_or_project_is_a_scope_and_nothing_wider(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    # Acme's editor is also a viewer of Other: both are scopes, from either workspace.
+    elsewhere = await ask(world.editor.client, "Anything there?", workspace_id=world.other)
+    assert elsewhere["outcome"] == "not_covered"
+    turn = await ask(world.editor.client, "Where does the falcon nest?", project_id=world.general)
+    assert {source["item_id"] for source in turn["sources"]} >= {str(falcon["nest"])}
+
+    # A workspace or project the person cannot read is never a scope.
+    for actor, scope in (
+        (world.outsider, {"workspace_id": world.acme}),
+        (world.outsider, {"project_id": world.general}),
+        (world.viewer, {"project_id": world.secret}),
+    ):
+        response = await actor.client.post("/ask", json={"question": "Falcon?", **scope})
+        assert response.status_code == 404, scope
+
+
 async def test_without_a_chat_model_the_best_passages_are_returned(
     monkeypatch: pytest.MonkeyPatch, db: AsyncSession, world: World
 ) -> None:
