@@ -81,7 +81,9 @@ async def get_home(
         .join_from(
             Page,
             scope,
-            permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .join(Project, Project.id == Page.project_id)
         .where(Page.trashed_at.is_(None))

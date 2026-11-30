@@ -16,6 +16,7 @@ from .messaging import create_channel, join, mention, open_direct, post
 from .test_connections_api import create
 from .test_favourites import page
 from .test_memory_api import extracted, imported, queue_reviews
+from .test_private_pages import change
 
 
 async def home(actor: Actor, workspace: str | None = None) -> dict:
@@ -106,6 +107,26 @@ async def test_changes_leave_out_own_old_and_unreadable_edits(
     await db.commit()
     assert [p["title"] for p in (await home(world.editor))["changes"]] == ["Theirs"]
     assert [p["title"] for p in (await home(world.viewer))["changes"]] == ["Mine", "Theirs"]
+
+
+async def test_private_pages_reach_only_their_audience_in_recent_and_changes(
+    world: World,
+) -> None:
+    await page(world.editor, world.general, "Shared", level_rank=0)
+    private = await page(world.editor, world.general, "Author only", level_rank=0)
+    # Making a page private requires full clearance.
+    cleared = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 30}
+    )
+    assert cleared.status_code == 200
+    await change(world.editor, private, "author")
+
+    async def lists(actor: Actor) -> tuple[list[str], list[str]]:
+        data = await home(actor)
+        return [p["title"] for p in data["recent"]], [p["title"] for p in data["changes"]]
+
+    assert await lists(world.editor) == (["Author only", "Shared"], [])
+    assert await lists(world.owner) == (["Shared"], ["Shared"])
 
 
 async def test_replies_hold_unread_direct_messages_apart_from_mentions(world: World) -> None:
