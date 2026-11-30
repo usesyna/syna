@@ -823,6 +823,7 @@ class Search(Arguments):
     max_level: int | None = Field(
         default=None,
         ge=0,
+        le=permissions.UNLIMITED_CLEARANCE,
         description="Confidentiality level rank from list_workspaces. Hits above it are excluded.",
     )
     database_id: Id | None = Field(default=None, description="Search only rows of this database.")
