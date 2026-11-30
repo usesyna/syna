@@ -422,7 +422,7 @@ function StorageSection({ status }: { status: InstanceStatus }) {
               <tr key={workspace.workspace_id} className="border-t border-border">
                 <th
                   scope="row"
-                  className="py-1 pr-3 text-left font-normal"
+                  className="py-1 pr-3 text-left font-normal [overflow-wrap:anywhere]"
                 >
                   {workspace.name}
                 </th>
