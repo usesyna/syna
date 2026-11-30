@@ -331,3 +331,30 @@ it.each(['?scope=all&workspace=south&q=hello', '?project=&q=hello'])(
     expect(ask).not.toHaveBeenCalled()
   },
 )
+
+it('moves a handed question for an unavailable scope out of a saved conversation', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation(() => new Promise(() => {}))
+  const { router } = renderAsk('/w/north/ask/c1?workspace=east&q=hello', (client) =>
+    client.setQueryData(api.askKeys.conversation('c1'), {
+      id: 'c1',
+      title: 'Cutover',
+      workspace_id: 'w1',
+      project_id: null,
+      created_at: '2026-11-22T10:00:00Z',
+      updated_at: '2026-11-22T10:00:00Z',
+      turns: [],
+    }),
+  )
+
+  await waitFor(() => expect(router.state.location.pathname).toBe('/w/north/ask'))
+  expect(router.state.location.search).toBe('?workspace=east')
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  expect(composer).toHaveValue('hello')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The requested workspace or project is unavailable.',
+  )
+  fireEvent.keyDown(composer, { key: 'Enter' })
+  expect(ask).not.toHaveBeenCalled()
+})

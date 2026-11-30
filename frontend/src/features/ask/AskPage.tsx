@@ -278,6 +278,16 @@ export function AskPage() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [conversationId])
 
+  /** The scope the address names, as it names it, whether it is known or not. */
+  const namedScope = () => {
+    const next = new URLSearchParams()
+    for (const name of SCOPE_PARAMS) {
+      const value = params.get(name)
+      if (value !== null) next.set(name, value)
+    }
+    return next
+  }
+
   // A question handed over by the command palette or another screen (?q=…).
   const handed = params.get('q')
   const handledHanded = useRef<string | null>(null)
@@ -287,6 +297,12 @@ export function AskPage() {
     const timer = window.setTimeout(() => {
       if (handledHanded.current === handed) return
       handledHanded.current = handed
+      if (unresolved && conversationId) {
+        // Never into this conversation: a new question keeps the scope named, and waits.
+        void navigate(`${paths.ask(workspace.slug)}?${namedScope()}`, { replace: true })
+        setDraft(handed)
+        return
+      }
       const next = new URLSearchParams(params)
       next.delete('q')
       setParams(next, { replace: true })
@@ -338,10 +354,7 @@ export function AskPage() {
     // A new question looks where this one did, or where the address asks, once that is known.
     let next = new URLSearchParams()
     if (!conversationId && unresolved) {
-      for (const name of SCOPE_PARAMS) {
-        const value = params.get(name)
-        if (value !== null) next.set(name, value)
-      }
+      next = namedScope()
     } else if (savedUnknown && conversation.data) {
       // By ID: the next question waits for it, or says that it is not available.
       const { workspace_id: workspaceId, project_id: projectId } = conversation.data
