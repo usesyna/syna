@@ -19616,7 +19616,8 @@ export interface components {
       slug?: string | null
       /** @description Start the project with the parts of a built-in template. */
       template?: components['schemas']['UseProjectTemplate'] | null
-      visibility?: components['schemas']['ProjectVisibility']
+      /** @description `private` when omitted with a template, so people are added once it is ready; `workspace` otherwise. */
+      visibility?: components['schemas']['ProjectVisibility'] | null
     }
     /** ProjectFileOut */
     ProjectFileOut: {
