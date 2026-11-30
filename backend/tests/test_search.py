@@ -938,6 +938,21 @@ async def test_a_project_search_sends_the_query_only_to_its_workspace_provider(
     assert sorted(embedder.models[sent:]) == ["text-embedding-3-large", "text-embedding-3-small"]
 
 
+async def test_an_unreadable_project_is_searched_like_one_that_does_not_exist(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    await note(db, world.owner, world.secret, "Invoice process", "Send it monthly")
+    await run_jobs()
+    sent = embedder.requests
+
+    # The editor of Acme does not read its private project Secret.
+    hidden = await search(world.editor.client, "payment", project_id=world.secret)
+    missing = await search(world.editor.client, "payment", project_id=str(uuid.uuid4()))
+    assert hidden == missing
+    assert (hidden["mode"], titles(hidden)) == ("text", [])
+    assert embedder.requests == sent
+
+
 async def test_provider_errors_fall_back_to_words_and_are_retried(
     db: AsyncSession, world: World, embedder: FakeEmbeddings
 ) -> None:

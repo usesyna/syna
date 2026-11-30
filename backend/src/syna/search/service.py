@@ -323,18 +323,22 @@ async def _workspaces(
     workspace_ids: Sequence[uuid.UUID] | None,
     project_ids: Sequence[uuid.UUID] | None = None,
 ) -> list[Workspace]:
-    """The workspaces searched: reachable, named, and owning a named project.
+    """The workspaces searched: reachable, named, and owning a named project the caller reads.
 
     Only they choose the embedding models the query is sent to: a search of one
-    project never reaches the provider of another workspace.
+    project never reaches the provider of another workspace, and a project the
+    caller cannot read is searched like one that does not exist.
     """
     reachable = permissions.workspace_scope(principal).subquery()
     stmt = select(Workspace).where(Workspace.id.in_(select(reachable.c.workspace_id)))
     if workspace_ids is not None:
         stmt = stmt.where(Workspace.id.in_(list(workspace_ids)))
     if project_ids is not None:
+        readable = permissions.access_scope(principal).subquery()
         stmt = stmt.where(
-            Workspace.id.in_(select(Project.workspace_id).where(Project.id.in_(list(project_ids))))
+            Workspace.id.in_(
+                select(readable.c.workspace_id).where(readable.c.project_id.in_(list(project_ids)))
+            )
         )
     return list(await session.scalars(stmt.order_by(Workspace.id)))
 
