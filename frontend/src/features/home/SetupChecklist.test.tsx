@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
@@ -126,6 +126,84 @@ it('asks across the workspace and takes an editor model from the workspace rules
       '/w/studio/ask',
     )
     expect(screen.queryByText('An admin needs to set up a model')).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
+const turn = (sources: { state: string }[]) => ({
+  outcome: 'answered',
+  stopped: false,
+  withheld: false,
+  sources,
+})
+
+function history(
+  conversation: (id: string) => Response,
+  count: number,
+): (url: URL) => Response | undefined {
+  return (url) => {
+    const path = url.pathname
+    if (path.endsWith('/ask/conversations')) {
+      const items = Array.from({ length: count }, (_, index) => ({ id: `c${index + 1}` }))
+      return Response.json({ items, total: count })
+    }
+    const detail = /\/ask\/conversations\/(c\d+)$/.exec(path)
+    return detail ? conversation(detail[1]) : undefined
+  }
+}
+
+const quiet = (url: URL) => {
+  const path = url.pathname
+  if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
+  if (path.endsWith('/projects')) return Response.json([project])
+  if (path.endsWith('/rules')) {
+    return Response.json({
+      external_processing_max_rank: null,
+      models: [{ slot: 'chat', configured: true }],
+    })
+  }
+  if (path.endsWith('/models')) return Response.json([{ slot: 'chat', configured: true }])
+  if (path.endsWith('/pages')) return Response.json([page])
+  return Response.json([])
+}
+
+it('finds a verified answer behind more than five newer conversations', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount((url) => {
+    const read = history(
+      (id) =>
+        Response.json({
+          id,
+          turns: [turn(id === 'c12' ? [{ state: 'available' }] : [])],
+        }),
+      12,
+    )(url)
+    return read ?? quiet(url)
+  })
+  try {
+    await waitFor(() => expect(document.querySelector('[class*="h-40"]')).toBeNull())
+    expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
+it('offers a retry when a conversation could not be read', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount((url) => {
+    const read = history(
+      (id) =>
+        id === 'c1'
+          ? Response.json({}, { status: 500 })
+          : Response.json({ id, turns: [turn([])] }),
+      2,
+    )(url)
+    return read ?? quiet(url)
+  })
+  try {
+    expect(await screen.findByText("We couldn't check your progress.")).toBeVisible()
   } finally {
     unmount()
   }

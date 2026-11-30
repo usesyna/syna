@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -40,6 +41,9 @@ import {
 } from './checklist'
 import type { Step, StepId } from './checklist'
 import { useChecklistDismissed } from './dismissal'
+
+/** How many conversations are opened at a time to look for a first answer. */
+const SCAN = 10
 
 const glyphs: Record<StepId, LucideIcon> = {
   project: Folder,
@@ -86,20 +90,29 @@ export function SetupChecklist({
   const ceiling = rules.data ? (rules.data.external_processing_max_rank ?? null) : undefined
   const hasPages = useHasPages(workspace.id, ceiling ?? null)
   const conversations = useConversations('', workspace.id)
-  // An answer counts once it finished with a source the person can read, so look inside.
-  const recent = (conversations.data?.items ?? []).slice(0, 5)
+  // An answer counts once it finished with a source the person can read, so look inside. The
+  // history is read a few conversations at a time, until one qualifies or none is left.
+  const history = conversations.data?.items ?? []
+  const [scanned, setScanned] = useState(SCAN)
   const details = useQueries({
-    queries: recent.map((conversation) => ({
+    queries: history.slice(0, scanned).map((conversation) => ({
       queryKey: askKeys.conversation(conversation.id),
       queryFn: ({ signal }: { signal?: AbortSignal }) => getConversation(conversation.id, signal),
       retry: false,
     })),
   })
+  const found = details.some((detail) => detail.data && hasVerifiedAnswer(detail.data))
+  const reading = details.some((detail) => detail.isPending)
+  const more = scanned < history.length
+  useEffect(() => {
+    if (!found && !reading && more) setScanned((count) => count + SCAN)
+  }, [found, reading, more])
+  // A conversation that could not be read may hold the answer: it stays unknown, not "none".
   const answered = !conversations.data
     ? undefined
-    : details.some((detail) => detail.data && hasVerifiedAnswer(detail.data))
+    : found
       ? true
-      : details.some((detail) => detail.isPending)
+      : reading || more || details.some((detail) => detail.isError)
         ? undefined
         : false
 
