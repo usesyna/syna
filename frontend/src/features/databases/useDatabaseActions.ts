@@ -972,7 +972,11 @@ export function useDatabaseActions(database: Database) {
       if (!isCurrent()) return { ok: false, count: 0 }
       const trashed = Object.keys(timestamps)
       if (!trashed.length) return { ok, count: 0 }
+      // A newly selected view may still be reading rows from before the delete committed.
+      await queryClient.cancelQueries({ queryKey: databaseKeys.rows(id) })
+      if (!isCurrent()) return { ok: false, count: 0 }
       removeRows(queryClient, id, trashed)
+      void invalidateRows(queryClient, id)
       void invalidatePages(queryClient)
       const undo: ReplayAction = () =>
         restoreRows(timestamps, Object.keys(tokens).length ? tokens : undefined)

@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, renderHook, screen } from '@testing-library/react'
+import { deferred } from '@/test-utils'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import { useActiveHistoryWorkspace } from '@/lib/historyOwner'
-import { databaseKeys } from './api'
+import { databaseKeys, flattenRows, useRows } from './api'
 import type { Database, Property, Row, View } from './model/types'
 import { clearOffer, offerTime, offerUndo, settleOffer, takeOffer } from './undoOffer'
 
@@ -129,6 +130,76 @@ it('invalidates cached rows and calculations only after a filter save commits', 
   expect(client.getQueryState(rowsKey)?.isInvalidated).toBe(true)
   await vi.advanceTimersByTimeAsync(1000)
   expect(client.getQueryState(calculationsKey)?.isInvalidated).toBe(true)
+})
+
+it('finishes loading the new embedded view when a row delete overlaps its first read', async () => {
+  const deleted = row('deleted', 'Deleted row')
+  const kept = row('kept', 'Kept row')
+  const resultPage = (rows: Row[]) => answer({ rows, total: rows.length, next_cursor: null })
+  const deleteStarted = deferred()
+  const commitDelete = deferred()
+  const newViewStarted = deferred()
+  const releaseStaleRead = deferred()
+  let calls = 0
+  fetchMock.mockImplementation(async (request) => {
+    if (request.method === 'DELETE') {
+      deleteStarted.resolve()
+      await commitDelete.promise
+      return new Response(null, {
+        status: 204,
+        headers: { 'X-Trashed-At': '2026-11-21T12:00:00Z' },
+      })
+    }
+    if (++calls === 2) {
+      newViewStarted.resolve()
+      await releaseStaleRead.promise
+      return resultPage([deleted, kept])
+    }
+    return resultPage(calls === 1 ? [deleted, kept] : [kept])
+  })
+
+  const current = database([])
+  const client = new QueryClient()
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <Toaster>{children}</Toaster>
+    </QueryClientProvider>
+  )
+  const { result, rerender } = renderHook(
+    ({ view }) => {
+      const rows = useRows(current.id, {
+        view_id: view,
+        filter: null,
+        sorts: [],
+        group_by: null,
+        search: '',
+      })
+      return { rows, actions: useDatabaseActions(current) }
+    },
+    { wrapper, initialProps: { view: 'table' } },
+  )
+  await waitFor(() => expect(flattenRows(result.current.rows.data)).toEqual([deleted, kept]))
+
+  let trash!: Promise<boolean>
+  act(() => {
+    trash = result.current.actions.trashRows([deleted])
+  })
+  await deleteStarted.promise
+  rerender({ view: 'board' })
+  await newViewStarted.promise
+  await act(async () => {
+    commitDelete.resolve()
+    expect(await trash).toBe(true)
+  })
+  await waitFor(() => {
+    expect(result.current.rows.isPlaceholderData).toBe(false)
+    expect(flattenRows(result.current.rows.data)).toEqual([kept])
+  })
+
+  await act(async () => {
+    releaseStaleRead.resolve()
+  })
+  expect(flattenRows(result.current.rows.data)).toEqual([kept])
 })
 
 it('redos surviving appended rows after a bulk 404 and retains only retryable rows', async () => {
