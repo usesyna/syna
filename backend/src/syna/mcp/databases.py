@@ -708,7 +708,9 @@ class GetDatabase(Arguments):
     target="database",
     description=(
         "Read a database's structure: its description, its properties (id, name, type and "
-        "configuration, such as the options of a select) and its saved views (layout, "
+        "configuration, such as the options of a select; types include text, number, select, "
+        "status, date, checkbox, relation, rollup and formula, the last two computed from "
+        "other values, see add_property) and its saved views (layout, "
         "filter, sorts, grouping, visible properties, calculations). Its rows are read with "
         "query_database."
     ),
@@ -1394,7 +1396,11 @@ CONFIG_HELP = (
     'with a "group" (to_do, in_progress, complete) and "default_option_id"; number: '
     '{"format", "precision"}; date: {"date_format", "time_format"}; relation: '
     '{"database_id", "two_way", "related_property_name"}; rollup: {"relation_property_id", '
-    '"target_property_id" (ids or names), "function"}; formula: {"expression"}; unique_id: '
+    '"target_property_id" (ids or names), "function"}, where function is count, count_values, '
+    "count_unique, sum, average, min, max, earliest, latest, percent_checked or "
+    "show_original (sum and average need a number or a formula that gives numbers; min and max "
+    "numbers or dates; earliest and latest dates; percent_checked a checkbox); formula: "
+    '{"expression"}, see the formula language in add_property; unique_id: '
     '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
     "it; an option left out is removed from every row."
 )
@@ -1594,7 +1600,17 @@ class AddProperty(Arguments):
     writes=True,
     description=(
         "Add a property (a column) to a database you can edit. A two-way relation also adds "
-        "its other side to the related database, where you need to be able to edit too."
+        "its other side to the related database, where you need to be able to edit too. "
+        "Property types: title, text, number, select, multi_select, status, date, checkbox, "
+        "url, email, phone, person, files, relation, rollup, formula, created_time, "
+        "created_by, last_edited_time, last_edited_by, unique_id, button, sub_pages. "
+        'Formula language: numbers, text in quotes, true and false; prop("Name") reads a '
+        "property of the same row by its literal name; operators + - * / % ^, comparisons "
+        "== != < <= > >=, and, or, not; empty values make arithmetic empty. Functions: "
+        "if, and, or, not, concat, length, contains, lower, upper, replace, round, floor, "
+        "ceil, abs, min, max, now, today, dateAdd, dateBetween, formatDate, empty, toNumber, "
+        "format. A rollup or formula can read another formula or rollup, and a rollup can "
+        "sum or average a formula; a formula that fails shows an error in that cell only."
     ),
 )
 async def add_property(call: Call, args: AddProperty) -> Outcome:
