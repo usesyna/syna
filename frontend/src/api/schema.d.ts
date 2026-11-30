@@ -8965,6 +8965,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/project-templates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Project Templates
+     * @description Built-in project templates: the pages and the database a new project can start with.
+     */
+    get: operations['list_project_templates']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/projects': {
     parameters: {
       query?: never
@@ -19594,6 +19614,8 @@ export interface components {
        * @description Derived from the name when omitted.
        */
       slug?: string | null
+      /** @description Start the project with the parts of a built-in template. */
+      template?: components['schemas']['UseProjectTemplate'] | null
       visibility?: components['schemas']['ProjectVisibility']
     }
     /** ProjectFileOut */
@@ -19855,6 +19877,40 @@ export interface components {
        * @enum {string}
        */
       side: 'before' | 'after'
+    }
+    /** ProjectTemplateDatabaseOut */
+    ProjectTemplateDatabaseOut: {
+      /**
+       * Automations
+       * @description Created paused.
+       */
+      automations: string[]
+      /** Title */
+      title: string
+      /** Views */
+      views: string[]
+    }
+    /** ProjectTemplateOut */
+    ProjectTemplateOut: {
+      database: components['schemas']['ProjectTemplateDatabaseOut'] | null
+      /** Description */
+      description: string
+      /**
+       * Id
+       * @enum {string}
+       */
+      id: 'client' | 'release' | 'planning'
+      /** Name */
+      name: string
+      /** Pages */
+      pages: components['schemas']['ProjectTemplatePageOut'][]
+    }
+    /** ProjectTemplatePageOut */
+    ProjectTemplatePageOut: {
+      /** Id */
+      id: string
+      /** Title */
+      title: string
     }
     /**
      * ProjectUpdate
@@ -23750,6 +23806,24 @@ export interface components {
       output_tokens: number
       /** Unpriced Calls */
       unpriced_calls: number
+    }
+    /** UseProjectTemplate */
+    UseProjectTemplate: {
+      /**
+       * Id
+       * @enum {string}
+       */
+      id: 'client' | 'release' | 'planning'
+      /**
+       * Language
+       * @enum {string}
+       */
+      language?: 'en' | 'it'
+      /**
+       * Skip
+       * @description Parts to leave out: page ids after the first, `database` or `automations`. The first page is always created.
+       */
+      skip?: string[]
     }
     /** UserOut */
     UserOut: {
@@ -54844,6 +54918,66 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PresenceOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_project_templates: {
+    parameters: {
+      query?: {
+        language?: 'en' | 'it'
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ProjectTemplateOut'][]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
