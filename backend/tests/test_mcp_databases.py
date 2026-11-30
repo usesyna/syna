@@ -2058,3 +2058,13 @@ async def test_update_view_hides_and_shows_one_property(
     assert points in shown.data["view"]["config"]["visible_properties"]
     assert both.error["code"] == "request.invalid"
     assert unknown.error is not None
+
+
+def test_read_only_tools_carry_the_formula_reference() -> None:
+    for name in ("get_database", "add_property"):
+        description = tools.TOOLS[name].description
+        assert "Formula language" in description
+        assert "&&, || and !" in description
+        assert "per cell" in description
+    assert "cannot be added" in tools.TOOLS["add_property"].description
+    assert tools.TOOLS["get_database"].writes is False

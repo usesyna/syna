@@ -698,6 +698,18 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
     )
 
 
+FORMULA_HELP = (
+    'Formula language: numbers, text in quotes, true and false; prop("Name") reads a '
+    "property of the same row by its literal name; operators + - * / % ^, comparisons "
+    "== != < <= > >=, and, or, not, with the aliases &&, || and !. An empty operand makes "
+    "an arithmetic result empty, but + joins text when either operand is text. Functions: "
+    "if, and, or, not, concat, length, contains, lower, upper, replace, round, floor, "
+    "ceil, abs, min, max, now, today, dateAdd, dateBetween, formatDate, empty, toNumber, "
+    "format. A rollup or formula can read another formula or rollup. Errors are returned "
+    "per cell, and a formula or rollup that reads a failed value can fail too."
+)
+
+
 class GetDatabase(Arguments):
     database_id: Id = Field(validation_alias=AliasChoices("database_id", "id"))
 
@@ -710,9 +722,9 @@ class GetDatabase(Arguments):
         "Read a database's structure: its description, its properties (id, name, type and "
         "configuration, such as the options of a select; types include text, number, select, "
         "status, date, checkbox, relation, rollup and formula, the last two computed from "
-        "other values, see add_property) and its saved views (layout, "
+        "other values) and its saved views (layout, "
         "filter, sorts, grouping, visible properties, calculations). Its rows are read with "
-        "query_database."
+        "query_database. " + FORMULA_HELP
     ),
 )
 async def get_database_tool(call: Call, args: GetDatabase) -> Outcome:
@@ -1398,8 +1410,10 @@ CONFIG_HELP = (
     '{"database_id", "two_way", "related_property_name"}; rollup: {"relation_property_id", '
     '"target_property_id" (ids or names), "function"}, where function is count, count_values, '
     "count_unique, sum, average, min, max, earliest, latest, percent_checked or "
-    "show_original (sum and average need a number or a formula that gives numbers; min and max "
-    "numbers or dates; earliest and latest dates; percent_checked a checkbox); formula: "
+    "show_original (sum and average need a number, or a formula or rollup that gives numbers; "
+    "min and max numbers, dates, created_time or last_edited_time; earliest and latest dates, "
+    "created_time or last_edited_time; percent_checked a checkbox or a formula that gives "
+    "true or false); formula: "
     '{"expression"}, see the formula language in add_property; unique_id: '
     '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
     "it; an option left out is removed from every row."
@@ -1601,16 +1615,11 @@ class AddProperty(Arguments):
     description=(
         "Add a property (a column) to a database you can edit. A two-way relation also adds "
         "its other side to the related database, where you need to be able to edit too. "
-        "Property types: title, text, number, select, multi_select, status, date, checkbox, "
+        "Property types: text, number, select, multi_select, status, date, checkbox, "
         "url, email, phone, person, files, relation, rollup, formula, created_time, "
-        "created_by, last_edited_time, last_edited_by, unique_id, button, sub_pages. "
-        'Formula language: numbers, text in quotes, true and false; prop("Name") reads a '
-        "property of the same row by its literal name; operators + - * / % ^, comparisons "
-        "== != < <= > >=, and, or, not; empty values make arithmetic empty. Functions: "
-        "if, and, or, not, concat, length, contains, lower, upper, replace, round, floor, "
-        "ceil, abs, min, max, now, today, dateAdd, dateBetween, formatDate, empty, toNumber, "
-        "format. A rollup or formula can read another formula or rollup, and a rollup can "
-        "sum or average a formula; a formula that fails shows an error in that cell only."
+        "created_by, last_edited_time, last_edited_by, unique_id, button, sub_pages "
+        "(the title property is built in and cannot be added; a database can have only one "
+        "sub_pages property). " + FORMULA_HELP
     ),
 )
 async def add_property(call: Call, args: AddProperty) -> Outcome:
