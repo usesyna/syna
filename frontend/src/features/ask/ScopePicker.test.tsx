@@ -78,8 +78,8 @@ it('lists every workspace the person reads and none they only visit as a guest',
 
 it('opens a workspace onto its projects and chooses one from the keyboard', () => {
   const { onChange, filter } = renderPicker({ kind: 'all' })
-  // A workspace with only its first project has nothing narrower to offer.
-  expect(screen.queryByRole('button', { name: 'Show the projects of North' })).toBeNull()
+  // A workspace with only one project still offers it: the workspace is wider.
+  expect(screen.getByRole('button', { name: 'Show the projects of North' })).toBeInTheDocument()
   fireEvent.keyDown(filter, { key: 'ArrowDown' })
   fireEvent.keyDown(filter, { key: 'ArrowDown' })
   fireEvent.keyDown(filter, { key: 'ArrowRight' })
@@ -100,6 +100,10 @@ it('filters workspaces and projects, naming the workspace of a project', () => {
   const { onChange, filter } = renderPicker(null)
   fireEvent.change(filter, { target: { value: 'nothing' } })
   expect(screen.getByRole('status')).toHaveTextContent('No workspace or project matches.')
+  fireEvent.change(filter, { target: { value: 'only' } })
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Only oneNorth',
+  ])
   fireEvent.change(filter, { target: { value: 'migr' } })
   const options = screen.getAllByRole('option')
   expect(options.map((option) => option.textContent)).toEqual(['MigrationSouth'])

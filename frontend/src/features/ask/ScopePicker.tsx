@@ -213,9 +213,8 @@ function PickerBody({
   }
   for (const workspace of places.workspaces) {
     const workspaceName = label(workspace)
-    const own = places.projects.filter((project) => project.workspace_id === workspace.id)
-    // A workspace with only its first project has nothing narrower to offer.
-    const projects = own.length > 1 ? own : []
+    // Every project, even a workspace's only one: the workspace also covers projects to come.
+    const projects = places.projects.filter((project) => project.workspace_id === workspace.id)
     const named = !term || matches(workspaceName)
     const shown = named ? projects : projects.filter((project) => matches(project.name))
     if (!named && !shown.length) continue
