@@ -314,7 +314,11 @@ function renderAsk(entry: string, setUp: (client: QueryClient) => void = () => {
   return { router, client }
 }
 
-it.each(['?scope=all&workspace=south&q=hello', '?project=&q=hello'])(
+it.each([
+  '?scope=all&workspace=south&q=hello',
+  '?project=&q=hello',
+  '?workspace=south&project=gone&project_id=p2&q=hello',
+])(
   'keeps a handed question as a draft when its scope is empty or contradictory (%s)',
   async (search) => {
     await i18n.changeLanguage('en')

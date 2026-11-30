@@ -79,7 +79,7 @@ export const SCOPE_PARAMS = ['scope', 'workspace', 'workspace_id', 'project', 'p
 /**
  * The scope in the address. A workspace is named by its slug, or by its ID for a saved
  * conversation; a project by its slug, in the named workspace or the one in the path, or
- * by its ID. Without any of them, the default: every workspace, unless the sidebar shows
+ * by its ID, or by both when they name the same project. Without any of them, the default: every workspace, unless the sidebar shows
  * one workspace only. Null while what the address names cannot be found among what the
  * person reads (yet), or when its parts are empty or do not belong together: `scope=all`
  * never widens a workspace or project named next to it.
@@ -104,14 +104,20 @@ export function scopeFromParams(
       : current
   if ((named || byId) && (!workspace || (byId && workspace.id !== byId))) return null
   const id = params.get('project_id')
-  if (id) return scopeOf(places, named || byId ? workspace!.id : null, id)
+  const byProjectId = id ? scopeOf(places, named || byId ? workspace!.id : null, id) : undefined
+  if (byProjectId === null) return null
   const slug = params.get('project')
   if (slug) {
     const project = places.projects.find(
       (item) => item.workspace_id === workspace?.id && item.slug === slug,
     )
-    return workspace && project ? { kind: 'project', workspace, project } : null
+    // Named both by slug and by ID, it must be one and the same project.
+    if (!workspace || !project || (byProjectId && byProjectId.project.id !== project.id)) {
+      return null
+    }
+    return { kind: 'project', workspace, project }
   }
+  if (byProjectId) return byProjectId
   if (named || byId) return { kind: 'workspace', workspace: workspace! }
   return allByDefault ? { kind: 'all' } : { kind: 'workspace', workspace: current }
 }

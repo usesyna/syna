@@ -43,6 +43,15 @@ describe('ask scope', () => {
     expect(read('workspace=north&project_id=p2')).toBeNull()
     expect(read('workspace_id=w1&project_id=p2')).toBeNull()
     expect(read('project_id=p9')).toBeNull()
+    // Named both by slug and by ID, they must be the same project.
+    expect(read('project=gone&project_id=p1')).toBeNull()
+    expect(read('workspace=south&project=gone&project_id=p2')).toBeNull()
+    expect(read('project=release&project_id=p2')).toBeNull()
+    expect(read('project=release&project_id=p1')).toEqual({
+      kind: 'project',
+      workspace: north,
+      project: release,
+    })
     // Empty or contradictory parts never fall back to a default or to every workspace.
     expect(read('project=')).toBeNull()
     expect(read('workspace=&project=release')).toBeNull()
