@@ -89,9 +89,11 @@ export function useTitleFocus(active = true) {
       'position:absolute;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;font-size:16px'
 
     const onKey = (event: KeyboardEvent) => {
+      if (event.target !== input) return
       if (!title.isConnected) return cancel(false)
       if (event.key !== 'Escape' || event.isComposing) return
-      // Only the handoff ends: the panel or dialog around the title stays open.
+      // Only the handoff ends: the panel or dialog around the title stays open. The window sees
+      // the key first, before a dialog that would move focus off the field.
       event.preventDefault()
       event.stopPropagation()
       cancel(true)
@@ -114,7 +116,7 @@ export function useTitleFocus(active = true) {
       if (!handoff.typed) handoff.stop()
     }
     const detach = () => {
-      input.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       input.removeEventListener('compositionstart', onCompositionStart)
       input.removeEventListener('compositionend', onCompositionEnd)
       document.removeEventListener('focusin', leave, true)
@@ -137,7 +139,7 @@ export function useTitleFocus(active = true) {
     title.after(input)
     input.focus({ preventScroll: true })
     input.setSelectionRange(typed.length, typed.length)
-    input.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     input.addEventListener('compositionstart', onCompositionStart)
     input.addEventListener('compositionend', onCompositionEnd)
     document.addEventListener('focusin', leave, true)
