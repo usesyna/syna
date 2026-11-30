@@ -79,6 +79,11 @@
         "title": "Connect an agent",
         "body": "Let your coding assistant search what you know, with only the access you choose.",
         "action": "Connect an agent"
+      },
+      "browse": {
+        "title": "Open what was shared",
+        "body": "See the projects and pages your team shared with you.",
+        "action": "Browse projects"
       }
     },
     "lead": "From first content to an answer you can check.",
@@ -87,7 +92,11 @@
     "foot": "Steps update as you work.",
     "waits": {
       "model": "Needs a model for answers",
-      "content": "Needs readable content"
+      "content": "Needs readable content",
+      "project": "Create a project first",
+      "indexing": "Indexing your source",
+      "access": "Waiting for something shared with you",
+      "modelAdmin": "An admin needs to set up a model"
     }
   },
   "sample": {

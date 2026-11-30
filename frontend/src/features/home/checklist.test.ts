@@ -1,23 +1,38 @@
 import { describe, expect, it } from 'vitest'
-import { buildChecklist, isSettled } from './checklist'
+import {
+  audienceOf,
+  buildChecklist,
+  hasVerifiedAnswer,
+  isSettled,
+  sourceReadiness,
+} from './checklist'
 
 const base = {
   kind: 'company' as const,
+  audience: 'admin' as const,
   modelConfigured: false,
   sourceCount: 0,
+  readySources: 0,
+  indexingSources: 0,
   extraProjects: 0,
+  writableProject: true,
   hasPages: false,
-  conversations: 0,
+  answered: false,
   memberCount: 1,
   pendingInvites: 0,
   agentsAvailable: true,
   agentCalls: 0,
 }
 
+type Input = Partial<Omit<typeof base, 'audience' | 'kind'>> & {
+  audience?: 'admin' | 'editor' | 'reader'
+  kind?: 'company' | 'personal'
+}
+
 const ids = (steps: { id: string }[]) => steps.map((step) => step.id)
-const find = (input: Partial<typeof base>, id: string) =>
+const find = (input: Input, id: string) =>
   buildChecklist({ ...base, ...input }).find((step) => step.id === id)
-const done = (input: Partial<typeof base>, id: string) => find(input, id)?.done
+const done = (input: Input, id: string) => find(input, id)?.done
 
 describe('buildChecklist', () => {
   it('lists four steps towards the first answer, then the optional ones, none done on a new instance', () => {
@@ -28,11 +43,7 @@ describe('buildChecklist', () => {
       'model',
       'answer',
     ])
-    expect(ids(steps.filter((step) => step.optional))).toEqual([
-      'source',
-      'invite',
-      'agent',
-    ])
+    expect(ids(steps.filter((step) => step.optional))).toEqual(['source', 'invite', 'agent'])
     expect(steps.every((step) => step.done === false)).toBe(true)
   })
 
@@ -49,19 +60,19 @@ describe('buildChecklist', () => {
     expect(done({ modelConfigured: true }, 'model')).toBe(true)
   })
 
-  it('reflects a project, a page or a source, a model, a teammate or an invitation', () => {
+  it('reflects a project, a page or a ready source, a model, a teammate or an invitation', () => {
     expect(done({ extraProjects: 1 }, 'project')).toBe(true)
     expect(done({ hasPages: true }, 'content')).toBe(true)
-    expect(done({ sourceCount: 2 }, 'content')).toBe(true)
+    expect(done({ sourceCount: 2, readySources: 1 }, 'content')).toBe(true)
     expect(done({ modelConfigured: true }, 'model')).toBe(true)
     expect(done({ sourceCount: 2 }, 'source')).toBe(true)
     expect(done({ memberCount: 2 }, 'invite')).toBe(true)
     expect(done({ pendingInvites: 1 }, 'invite')).toBe(true)
   })
 
-  it('counts a first question as the first answer', () => {
-    expect(done({ conversations: 1 }, 'answer')).toBe(true)
-    expect(done({ conversations: 0 }, 'answer')).toBe(false)
+  it('counts the first answer only when it finished with a readable source', () => {
+    expect(done({ answered: true }, 'answer')).toBe(true)
+    expect(done({ answered: false }, 'answer')).toBe(false)
   })
 
   it('makes the first answer wait for a model, then for content', () => {
@@ -70,21 +81,137 @@ describe('buildChecklist', () => {
     expect(find({ modelConfigured: true, hasPages: true }, 'answer')?.wait).toBeUndefined()
   })
 
+  it('leaves out what the instance or the account cannot do', () => {
+    expect(ids(buildChecklist({ ...base, agentsAvailable: false }))).not.toContain('agent')
+  })
+
   it('counts an agent that made a call', () => {
     expect(done({ agentCalls: 3 }, 'agent')).toBe(true)
     expect(done({ agentCalls: 0 }, 'agent')).toBe(false)
   })
 
-  it('leaves out what the instance or the account cannot do', () => {
-    expect(ids(buildChecklist(base))).not.toContain('twoStep')
-    expect(ids(buildChecklist({ ...base, agentsAvailable: false }))).not.toContain('agent')
-  })
-
   it('does not claim anything while the API has not answered', () => {
-    const steps = buildChecklist({ ...base, modelConfigured: undefined, sourceCount: undefined })
+    const steps = buildChecklist({ ...base, modelConfigured: undefined, readySources: undefined })
     expect(find({ modelConfigured: undefined }, 'model')?.done).toBeUndefined()
     expect(steps.find((step) => step.id === 'content')?.done).toBeUndefined()
     expect(isSettled(steps)).toBe(false)
     expect(isSettled(buildChecklist(base))).toBe(true)
+  })
+
+  describe('a connected source', () => {
+    it('is connected at once but gives content only once it is ready', () => {
+      const pending = { sourceCount: 1, indexingSources: 1 }
+      expect(done(pending, 'source')).toBe(true)
+      expect(done(pending, 'content')).toBe(false)
+      expect(find(pending, 'content')?.wait).toBe('indexing')
+      expect(find({ ...pending, modelConfigured: true }, 'answer')?.wait).toBe('content')
+    })
+
+    it('does not help while empty or above what the model may process', () => {
+      // An empty or restricted source is not indexing: the person can still write a page.
+      const restricted = { sourceCount: 1, readySources: 0, indexingSources: 0, extraProjects: 1 }
+      expect(done(restricted, 'content')).toBe(false)
+      expect(find(restricted, 'content')?.wait).toBeUndefined()
+      expect(done({ ...restricted, readySources: 1 }, 'content')).toBe(true)
+    })
+  })
+
+  describe('an empty company workspace', () => {
+    it('waits for a project before content and sources, then offers them', () => {
+      expect(find({}, 'content')?.wait).toBe('project')
+      expect(find({}, 'source')?.wait).toBe('project')
+      expect(find({ extraProjects: 1 }, 'content')?.wait).toBeUndefined()
+      expect(find({ extraProjects: 1 }, 'source')?.wait).toBeUndefined()
+    })
+
+    it('does not make a personal workspace wait for a project', () => {
+      expect(find({ kind: 'personal' }, 'content')?.wait).toBeUndefined()
+    })
+  })
+
+  describe('by audience', () => {
+    it('gives an editor contribution where they write, and no administration', () => {
+      const steps = buildChecklist({ ...base, audience: 'editor' })
+      expect(ids(steps)).toEqual(['content', 'answer', 'source', 'agent'])
+      expect(find({ audience: 'editor' }, 'content')?.wait).toBeUndefined()
+      expect(find({ audience: 'editor', writableProject: false }, 'content')?.wait).toBe('access')
+      expect(find({ audience: 'editor' }, 'answer')?.wait).toBe('modelAdmin')
+    })
+
+    it('lets a reader open what was shared and ask', () => {
+      const steps = buildChecklist({ ...base, audience: 'reader' })
+      expect(ids(steps)).toEqual(['browse', 'answer', 'agent'])
+      expect(find({ audience: 'reader' }, 'browse')?.wait).toBe('access')
+      expect(done({ audience: 'reader', hasPages: true }, 'browse')).toBe(true)
+    })
+
+    it('maps workspace roles', () => {
+      expect(audienceOf('owner')).toBe('admin')
+      expect(audienceOf('admin')).toBe('admin')
+      expect(audienceOf('editor')).toBe('editor')
+      expect(audienceOf('viewer')).toBe('reader')
+      expect(audienceOf('guest')).toBeUndefined()
+    })
+  })
+})
+
+describe('hasVerifiedAnswer', () => {
+  const source = { state: 'available' }
+  const turn = (patch: object) => ({
+    outcome: 'answered',
+    stopped: false,
+    sources: [source],
+    ...patch,
+  })
+  const check = (...turns: object[]) =>
+    hasVerifiedAnswer({ turns } as unknown as Parameters<typeof hasVerifiedAnswer>[0])
+
+  it('counts a finished answer with a readable source', () => {
+    expect(check(turn({}))).toBe(true)
+  })
+
+  it('does not count a question without sources, stopped, restricted or not answered', () => {
+    expect(check()).toBe(false)
+    expect(check(turn({ sources: [] }))).toBe(false)
+    expect(check(turn({ outcome: 'not_covered' }))).toBe(false)
+    expect(check(turn({ outcome: 'provider_error' }))).toBe(false)
+    expect(check(turn({ stopped: true }))).toBe(false)
+    expect(check(turn({ sources: [{ state: 'restricted' }, { state: 'removed' }] }))).toBe(false)
+  })
+
+  it('counts a later successful turn after an unanswered one', () => {
+    expect(check(turn({ sources: [] }), turn({}))).toBe(true)
+  })
+})
+
+describe('sourceReadiness', () => {
+  const source = (patch: object = {}) => ({
+    state: 'active',
+    level_rank: 1,
+    health: { running: false, item_count: 3 },
+    ...patch,
+  })
+
+  it('separates what is ready from what is still indexing', () => {
+    expect(sourceReadiness([source()], null)).toEqual({ ready: 1, indexing: 0 })
+    expect(sourceReadiness([source({ health: { running: true, item_count: 0 } })], null)).toEqual({
+      ready: 0,
+      indexing: 1,
+    })
+    expect(sourceReadiness([source({ health: { running: false, item_count: 0 } })], null)).toEqual({
+      ready: 0,
+      indexing: 1,
+    })
+  })
+
+  it('ignores sources that are not active or above the processing ceiling', () => {
+    expect(sourceReadiness([source({ state: 'draft' }), source({ state: 'error' })], null)).toEqual(
+      {
+        ready: 0,
+        indexing: 0,
+      },
+    )
+    expect(sourceReadiness([source({ level_rank: 3 })], 2)).toEqual({ ready: 0, indexing: 0 })
+    expect(sourceReadiness([source({ level_rank: 2 })], 2)).toEqual({ ready: 1, indexing: 0 })
   })
 })

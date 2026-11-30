@@ -79,6 +79,11 @@
         "title": "Collega un agente",
         "body": "Lascia che il tuo assistente di programmazione cerchi ciò che sai, con solo l'accesso che scegli tu.",
         "action": "Collega un agente"
+      },
+      "browse": {
+        "title": "Apri ciò che è stato condiviso",
+        "body": "Guarda i progetti e le pagine che il tuo team ha condiviso con te.",
+        "action": "Sfoglia i progetti"
       }
     },
     "lead": "Dai primi contenuti a una risposta che puoi verificare.",
@@ -87,7 +92,11 @@
     "foot": "I passaggi si aggiornano mentre lavori.",
     "waits": {
       "model": "Serve il modello per le risposte",
-      "content": "Serve contenuto leggibile"
+      "content": "Serve contenuto leggibile",
+      "project": "Prima crea un progetto",
+      "indexing": "Indicizzazione della fonte",
+      "access": "In attesa di qualcosa condiviso con te",
+      "modelAdmin": "Serve un modello, lo attiva un admin"
     }
   },
   "sample": {

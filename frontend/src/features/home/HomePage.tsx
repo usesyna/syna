@@ -14,6 +14,7 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { useConnections } from '@/features/sources/api'
+import { audienceOf } from './checklist'
 import { FirstRun } from './FirstRun'
 import { HomeFeed } from './HomeFeed'
 import { WorkspaceMark } from './WorkspaceMark'
@@ -43,7 +44,9 @@ function WorkspaceSetup({ workspace }: { workspace: Workspace }) {
           />
         </>
       )}
-      {isAdmin && !workspace.is_sample && <SetupChecklist workspace={workspace} quiet={fresh} />}
+      {audienceOf(workspace.role) && !workspace.is_sample && (
+        <SetupChecklist workspace={workspace} quiet={fresh} />
+      )}
     </>
   )
 }

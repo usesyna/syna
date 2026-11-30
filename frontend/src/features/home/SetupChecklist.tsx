@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   Bot,
+  BookOpen,
   Check,
   ChevronRight,
   FileText,
@@ -12,27 +13,37 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { hasCapability, useDefaultProject, useInstance, useMe, useProjects } from '@/api/hooks'
+import { hasCapability, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useTokens } from '@/features/account/tokens'
-import { useConversations } from '@/features/ask/api'
+import { askKeys, getConversation, useConversations } from '@/features/ask/api'
 import { useHasPages } from '@/features/pages/ProjectPages'
+import { canEditIn } from '@/features/pages/roles'
 import { useInvites, useMembers } from '@/features/people/api'
 import { useConnections } from '@/features/sources/api'
-import { useModels } from '@/features/settings/api'
+import { useModels, useWorkspaceRules } from '@/features/settings/api'
+import { sourcePaths } from '@/features/sources/paths'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { buildChecklist, isSettled } from './checklist'
+import {
+  audienceOf,
+  buildChecklist,
+  hasVerifiedAnswer,
+  isSettled,
+  sourceReadiness,
+} from './checklist'
 import type { Step, StepId } from './checklist'
 import { useChecklistDismissed } from './dismissal'
 
 const glyphs: Record<StepId, LucideIcon> = {
   project: Folder,
   content: FileText,
+  browse: BookOpen,
   model: Sparkles,
   answer: MessageCircleQuestion,
   source: Link2,
@@ -59,32 +70,63 @@ export function SetupChecklist({
   const [hidden, hide] = useChecklistDismissed(userId, workspace.id)
   const instance = useInstance()
   const isCompany = workspace.kind === 'company'
-  const models = useModels(workspace.id)
+  const audience = audienceOf(workspace.role) ?? 'reader'
+  const admin = audience === 'admin'
+  const models = useModels(workspace.id, admin)
+  const rules = useWorkspaceRules(workspace.id)
   const connections = useConnections(workspace.id)
-  const members = useMembers(workspace.id, isCompany)
-  const invites = useInvites(workspace.id, isCompany)
+  const members = useMembers(workspace.id, isCompany && admin)
+  const invites = useInvites(workspace.id, isCompany && admin)
   const agentsAvailable = hasCapability(instance.data, 'mcp')
   const tokens = useTokens()
   const projects = useProjects(workspace.id)
-  const defaultProject = useDefaultProject(workspace.id)
-  const hasPages = useHasPages(workspace.id)
+  // What the model may process: above this level a page or a source never reaches an answer.
+  const ceiling = rules.data ? (rules.data.external_processing_max_rank ?? null) : undefined
+  const hasPages = useHasPages(workspace.id, ceiling ?? null)
   const conversations = useConversations('', workspace.id)
+  // An answer counts once it finished with a source the person can read, so look inside.
+  const recent = (conversations.data?.items ?? []).slice(0, 5)
+  const details = useQueries({
+    queries: recent.map((conversation) => ({
+      queryKey: askKeys.conversation(conversation.id),
+      queryFn: ({ signal }: { signal?: AbortSignal }) => getConversation(conversation.id, signal),
+      retry: false,
+    })),
+  })
+  const answered = !conversations.data
+    ? undefined
+    : details.some((detail) => detail.data && hasVerifiedAnswer(detail.data))
+      ? true
+      : details.some((detail) => detail.isPending)
+        ? undefined
+        : false
 
   const chat = models.data?.find((slot) => slot.slot === 'chat')
+  const readiness =
+    connections.data && ceiling !== undefined
+      ? sourceReadiness(connections.data, ceiling)
+      : undefined
+  const writable = (projects.data ?? []).filter(canEditIn)
+  // Where the first content goes: the project the person made, else the one they can write to.
+  const working = writable.find((project) => !project.is_default) ?? writable[0]
   const all = buildChecklist({
     kind: workspace.kind,
+    audience,
     // A workspace may bring its own key; the instance default counts when it cannot be read.
     modelConfigured: chat
       ? chat.configured
-      : models.isError
+      : models.isError || !admin
         ? instance.data?.services?.chat_model
         : undefined,
     sourceCount: connections.data?.length,
+    readySources: readiness?.ready,
+    indexingSources: readiness?.indexing,
     extraProjects: projects.data?.filter((project) => !project.is_default).length,
+    writableProject: projects.data ? writable.length > 0 : undefined,
     hasPages,
-    conversations: conversations.data?.total,
-    memberCount: isCompany ? members.data?.length : undefined,
-    pendingInvites: isCompany ? invites.data?.length : undefined,
+    answered,
+    memberCount: isCompany && admin ? members.data?.length : undefined,
+    pendingInvites: isCompany && admin ? invites.data?.length : undefined,
     agentsAvailable,
     agentCalls: agentsAvailable
       ? tokens.data?.reduce((total, token) => total + token.mcp_calls, 0)
@@ -96,9 +138,9 @@ export function SetupChecklist({
   const core = steps.filter((step) => !step.optional)
   const optional = steps.filter((step) => step.optional)
   const settled = isSettled(steps)
-  const answered = steps.find((step) => step.id === 'answer')?.done === true
+  const finished = steps.find((step) => step.id === 'answer')?.done === true
   const done = core.filter((step) => step.done).length
-  const shown = !hidden && Boolean(me) && (!settled || !answered)
+  const shown = !hidden && Boolean(me) && (!settled || !finished)
 
   if (!shown) return null
   if (!settled) {
@@ -108,12 +150,13 @@ export function SetupChecklist({
 
   const where: Record<StepId, string> = {
     project: paths.projects(workspace.slug),
-    content: defaultProject
-      ? paths.project(workspace.slug, defaultProject.slug)
-      : paths.projects(workspace.slug),
+    content: working ? paths.project(workspace.slug, working.slug) : paths.projects(workspace.slug),
+    browse: paths.projects(workspace.slug),
     model: paths.settings(workspace.slug, 'models'),
-    answer: paths.ask(workspace.slug),
-    source: paths.sources(workspace.slug),
+    answer: paths.ask(workspace.slug, working?.slug),
+    source: working
+      ? sourcePaths.catalogue(workspace.slug, working.slug)
+      : paths.sources(workspace.slug),
     invite: paths.people(workspace.slug),
     agent: paths.connectAgent(workspace.slug),
   }
@@ -165,7 +208,7 @@ export function SetupChecklist({
               </Button>
               {step.id === 'content' ? (
                 <Link
-                  to={paths.sources(workspace.slug)}
+                  to={where.source}
                   className="text-sm font-semibold underline underline-offset-4"
                 >
                   {t('checklist.steps.content.alt')}
