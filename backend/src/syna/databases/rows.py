@@ -38,7 +38,7 @@ Writing values
 """
 
 import uuid
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from math import inf, isfinite, nextafter
 from typing import Any
@@ -75,6 +75,7 @@ from syna.databases.models import Database, DatabaseRow, DatabaseTemplate
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
+    MAX_LIST,
     REFERENCE_TYPES,
     TITLE_ID,
     Property,
@@ -958,6 +959,13 @@ async def create_rows(
     return ids
 
 
+def require_files_property(schema: Schema, property_id: str) -> Property:
+    prop = schema.require(property_id)
+    if prop.type is not T.FILES:
+        raise invalid(f"{prop.name}: expected a files property")
+    return prop
+
+
 async def update_row(
     session: AsyncSession,
     principal: Principal,
@@ -968,12 +976,13 @@ async def update_row(
     icon: str | None = _UNSET,
     base_version: int | None = None,
     base_schema_version: int | None = None,
+    file_upload: tuple[str, Callable[[], Awaitable[uuid.UUID]]] | None = None,
 ) -> DatabaseRowRevision:
     """Change values, the title or the icon of a row; returns the previous revision.
 
     With ``base_version``, the write is refused (409) when the row changed since
     that version. Values are keyed by property id (or exact name); ``None``
-    empties a value.
+    empties a value. A file upload runs after locking and validating the destination cell.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
@@ -996,6 +1005,18 @@ async def update_row(
     readable = await readable_references(session, Reader(principal), schema, [row.values])
     before = dict(row.values)
     after = merge(schema, before, cleaned, readable)
+    if file_upload is not None:
+        property_id, upload = file_upload
+        prop = require_files_property(schema, property_id)
+        existing = _ids(before.get(property_id))
+        if len(existing) >= MAX_LIST:
+            raise invalid(f"{prop.name}: at most {MAX_LIST} items")
+        attachment_id = await upload()
+        cleaned[property_id] = [str(attachment_id)]
+        await check_references(
+            session, principal, found.page.workspace_id, schema, {property_id: cleaned[property_id]}
+        )
+        after[property_id] = [*existing, str(attachment_id)]
 
     previous = await _lock_revision(session, row)
     previous_title = found.page.title

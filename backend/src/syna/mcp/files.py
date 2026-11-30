@@ -24,6 +24,9 @@ from starlette.datastructures import Headers
 
 from syna import net, permissions
 from syna.config import get_settings
+from syna.databases import rows
+from syna.databases.access import get_row, load_database
+from syna.databases.properties import Schema
 from syna.errors import ApiError
 from syna.files import library
 from syna.files import service as files
@@ -62,18 +65,32 @@ STAGED: ContextVar[tuple[str, UploadFile] | None] = ContextVar("staged_upload", 
 LINK_SECONDS = 15 * 60
 
 
-class UploadFileArgs(Arguments):
+class UploadTarget(Arguments):
     page_id: Id
-    content_base64: str | None = Field(default=None, description="The file as standard base64.")
-    filename: str | None = Field(default=None, min_length=1, description="Name for a base64 file.")
-    mime_type: str | None = Field(default=None, description="Optional MIME hint for a base64 file.")
-    url: str | None = Field(default=None, min_length=1, description="A public HTTP or HTTPS URL.")
+    property_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description="A files property id from get_database. Use the row id as page_id.",
+    )
     after_block_id: str | None = Field(
         default=None, min_length=1, description="Insert after this block. Omit to append."
     )
     level_rank: LevelRank | None = Field(
         default=None, description="Confidentiality level, at least the page's level."
     )
+
+    @model_validator(mode="after")
+    def check_target(self) -> Self:
+        if self.property_id is not None and self.after_block_id is not None:
+            raise ValueError("Choose either property_id or after_block_id")
+        return self
+
+
+class UploadFileArgs(UploadTarget):
+    content_base64: str | None = Field(default=None, description="The file as standard base64.")
+    filename: str | None = Field(default=None, min_length=1, description="Name for a base64 file.")
+    mime_type: str | None = Field(default=None, description="Optional MIME hint for a base64 file.")
+    url: str | None = Field(default=None, min_length=1, description="A public HTTP or HTTPS URL.")
 
     @model_validator(mode="after")
     def check_source(self) -> Self:
@@ -161,6 +178,24 @@ async def _download(url: str, limit: int) -> UploadFile:
     raise ApiError(422, "attachment.download_failed", "The URL redirects too many times")
 
 
+async def _upload_target(call: Call, args: UploadTarget) -> pages.PageAccess:
+    if args.property_id is None:
+        found = await pages.get_page(
+            call.session, call.principal, args.page_id, Role.EDITOR, in_trash=False
+        )
+        if found.page.kind not in DOCUMENT_KINDS:
+            raise ApiError(409, "page.not_text", "Only doc pages and rows hold file blocks")
+    else:
+        row = await get_row(call.session, call.principal, args.page_id, Role.EDITOR)
+        database = await load_database(call.session, row.database_id)
+        rows.require_files_property(Schema(database.properties), args.property_id)
+        found = row.page_access
+    permissions.ensure_can_assign_level(
+        found.access, pages.project_attachment_level(found.page, args.level_rank)
+    )
+    return found
+
+
 @tool(
     "upload_file",
     UploadFileArgs,
@@ -175,20 +210,15 @@ async def _download(url: str, limit: int) -> UploadFile:
     description=(
         "Upload a file to a page you can edit. Give either content_base64 with filename "
         "(and optionally mime_type), or a public HTTP(S) url for Syna to download. "
-        "Adds an image or file block at the end of the page, or after the block you specify, and "
-        "saves the file in the project's Files for text extraction, Search and Ask. "
-        "Returns the page, attachment, memory item and block ids and the file's Syna URL."
+        "To append to a row's files cell, give its row id as page_id and the files property_id. "
+        "Otherwise adds an image or file block at the end of the page or after the given block. "
+        "Saves the file in the project's Files for text extraction, Search and Ask. Returns "
+        "the page_id, attachment_id, memory_item_id, URL and either block_id or row_id and "
+        "property_id."
     ),
 )
 async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
-    found = await pages.get_page(
-        call.session, call.principal, args.page_id, Role.EDITOR, in_trash=False
-    )
-    if found.page.kind not in DOCUMENT_KINDS:
-        raise ApiError(409, "page.not_text", "Only doc pages and rows hold file blocks")
-    permissions.ensure_can_assign_level(
-        found.access, pages.project_attachment_level(found.page, args.level_rank)
-    )
+    found = await _upload_target(call, args)
 
     limit = storage.upload_limit_bytes()
     if args.url is not None and args.url.startswith(STAGED_PREFIX):
@@ -209,14 +239,8 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
         page = found.page
         level_rank = pages.project_attachment_level(page, args.level_rank)
         permissions.ensure_can_assign_level(found.access, level_rank)
-        block_id = str(uuid.uuid4())
-        result: Outcome
 
-        async def insert(session: AsyncSession, draft: Doc) -> None:
-            nonlocal result
-            position = None
-            if args.after_block_id is not None:
-                position = document.position_after(draft, args.after_block_id)
+        async def store(session: AsyncSession) -> files.StoredFile:
             [stored] = await files.upload_files(
                 session,
                 call.principal,
@@ -226,6 +250,51 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
                 client_name=call.client_name,
                 use_mime_hint=True,
             )
+            return stored
+
+        result: Outcome
+        if args.property_id is not None:
+            row = await get_row(call.session, call.principal, page.id, Role.EDITOR)
+
+            async def store_for_cell() -> uuid.UUID:
+                nonlocal result
+                stored = await store(call.session)
+                attachment = stored.attachment
+                assert attachment is not None
+                url = f"/api/v1/attachments/{attachment.id}/content"
+                result = Outcome(
+                    {
+                        "attachment_id": attachment.id,
+                        "memory_item_id": stored.item.id,
+                        "url": url,
+                        "row_id": row.id,
+                        "property_id": args.property_id,
+                    },
+                    f"Appended attachment_id={attachment.id} to property_id={args.property_id} "
+                    f"of row_id={row.id} (memory_item_id={stored.item.id}, url {url}).",
+                )
+                return attachment.id
+
+            await rows.update_row(
+                call.session, call.principal, row, file_upload=(args.property_id, store_for_cell)
+            )
+            await _audit_write(
+                call,
+                workspace_id=page.workspace_id,
+                target_type="database_row",
+                target_id=row.id,
+                property_ids=[args.property_id],
+            )
+            return result
+
+        block_id = str(uuid.uuid4())
+
+        async def insert(session: AsyncSession, draft: Doc) -> None:
+            nonlocal result
+            position = None
+            if args.after_block_id is not None:
+                position = document.position_after(draft, args.after_block_id)
+            stored = await store(session)
             attachment = stored.attachment
             assert attachment is not None
             url = f"/api/v1/attachments/{attachment.id}/content"
@@ -285,16 +354,9 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
     return result
 
 
-class UploadLinkArgs(Arguments):
-    page_id: Id
+class UploadLinkArgs(UploadTarget):
     filename: str = Field(min_length=1, max_length=255, description="Name of the file.")
     mime_type: str | None = Field(default=None, description="Optional MIME hint.")
-    after_block_id: str | None = Field(
-        default=None, min_length=1, description="Insert after this block. Omit to append."
-    )
-    level_rank: LevelRank | None = Field(
-        default=None, description="Confidentiality level, at least the page's level."
-    )
 
 
 def _signature(body: str) -> str:
@@ -332,21 +394,15 @@ def read_link(link: str) -> dict | None:
         "Get a one-time link to upload a large local file (photos, PDFs) to a page you can edit "
         "without base64. Send the raw bytes with an HTTP PUT within 15 minutes, for example "
         "curl -sS -X PUT --data-binary @photo.jpg '<url>'. The file is added like upload_file: "
-        "an image or file block at the end of the page or after the block you specify, and saved "
-        "in the project's Files. The PUT answers with the attachment, memory item and block ids."
+        "give the row id as page_id and its files property_id to append to a cell, or omit "
+        "property_id to add a page block. Create one link per file. The PUT returns the "
+        "attachment_id, memory_item_id, URL and either block_id or row_id and property_id."
     ),
 )
 async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
     if call.principal.token_id is None:
         raise ToolError("upload_link.token_only", "Upload links are only for access tokens.")
-    found = await pages.get_page(
-        call.session, call.principal, args.page_id, Role.EDITOR, in_trash=False
-    )
-    if found.page.kind not in DOCUMENT_KINDS:
-        raise ApiError(409, "page.not_text", "Only doc pages and rows hold file blocks")
-    permissions.ensure_can_assign_level(
-        found.access, pages.project_attachment_level(found.page, args.level_rank)
-    )
+    await _upload_target(call, args)
     expires = int(time.time()) + LINK_SECONDS
     link = sign_link(
         {
@@ -356,6 +412,7 @@ async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
             "f": args.filename,
             "m": args.mime_type,
             "a": args.after_block_id,
+            "property_id": args.property_id,
             "l": args.level_rank,
             "c": call.client_name,
             "n": uuid.uuid4().hex,

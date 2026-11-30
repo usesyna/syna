@@ -205,6 +205,8 @@ async def upload_through_link(link: str, request: Request) -> JSONResponse:
         arguments: dict[str, Any] = {"page_id": payload["p"], "url": marker}
         if payload.get("a") is not None:
             arguments["after_block_id"] = payload["a"]
+        if payload.get("property_id") is not None:
+            arguments["property_id"] = payload["property_id"]
         if payload.get("l") is not None:
             arguments["level_rank"] = payload["l"]
         result = await invoke(
