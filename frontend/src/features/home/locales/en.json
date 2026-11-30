@@ -75,11 +75,6 @@
         "body": "Send a link to the people who should find answers here. You decide what each person can see.",
         "action": "Invite people"
       },
-      "twoStep": {
-        "title": "Turn on two-step verification",
-        "body": "A code from your phone on top of your password, so that a stolen password isn't enough.",
-        "action": "Set it up"
-      },
       "agent": {
         "title": "Connect an agent",
         "body": "Let your coding assistant search what you know, with only the access you choose.",

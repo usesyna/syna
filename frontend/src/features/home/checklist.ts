@@ -1,5 +1,5 @@
 export type StepId =
-  'project' | 'content' | 'model' | 'answer' | 'source' | 'invite' | 'twoStep' | 'agent'
+  'project' | 'content' | 'model' | 'answer' | 'source' | 'invite' | 'agent'
 
 /** What a step that cannot be done yet is waiting for. */
 export type Wait = 'model' | 'content'
@@ -30,11 +30,7 @@ interface ChecklistInput {
   memberCount?: number
   /** Invitations waiting to be accepted. */
   pendingInvites?: number
-  /** The person signs in with a password, so two-step verification applies to them. */
-  hasPassword: boolean
-  twoStepEnabled: boolean
-  /** The instance offers two-step verification and the agent server. */
-  twoStepAvailable: boolean
+  /** The instance offers the agent server. */
   agentsAvailable: boolean
   /** Calls made through the agent server by any of the person's tokens; undefined while unknown. */
   agentCalls?: number
@@ -42,8 +38,8 @@ interface ChecklistInput {
 
 /**
  * What it takes to get a first answer you can verify, as real state: a project, a first piece of
- * content, a model provider and the question itself. Connecting a source, inviting a teammate,
- * two-step verification and an agent follow as optional steps. A personal workspace has no team
+ * content, a model provider and the question itself. Connecting a source, inviting a teammate
+ * and an agent follow as optional steps. A personal workspace has no team
  * project or teammate to invite, and a step the instance cannot offer is left out.
  */
 export function buildChecklist(input: ChecklistInput): Step[] {
@@ -86,9 +82,6 @@ export function buildChecklist(input: ChecklistInput): Step[] {
           ? undefined
           : input.memberCount > 1 || input.pendingInvites > 0,
     })
-  }
-  if (input.twoStepAvailable && input.hasPassword) {
-    steps.push({ id: 'twoStep', optional: true, done: input.twoStepEnabled })
   }
   if (input.agentsAvailable) {
     steps.push({ id: 'agent', optional: true, done: known(input.agentCalls, (calls) => calls > 0) })

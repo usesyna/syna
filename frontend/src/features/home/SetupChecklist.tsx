@@ -7,7 +7,6 @@ import {
   Folder,
   Link2,
   MessageCircleQuestion,
-  ShieldCheck,
   Sparkles,
   Users,
 } from 'lucide-react'
@@ -38,7 +37,6 @@ const glyphs: Record<StepId, LucideIcon> = {
   answer: MessageCircleQuestion,
   source: Link2,
   invite: Users,
-  twoStep: ShieldCheck,
   agent: Bot,
 }
 
@@ -87,9 +85,6 @@ export function SetupChecklist({
     conversations: conversations.data?.total,
     memberCount: isCompany ? members.data?.length : undefined,
     pendingInvites: isCompany ? invites.data?.length : undefined,
-    hasPassword: me?.user.has_password ?? false,
-    twoStepEnabled: me?.user.two_step_enabled ?? false,
-    twoStepAvailable: hasCapability(instance.data, 'two_step_verification'),
     agentsAvailable,
     agentCalls: agentsAvailable
       ? tokens.data?.reduce((total, token) => total + token.mcp_calls, 0)
@@ -120,7 +115,6 @@ export function SetupChecklist({
     answer: paths.ask(workspace.slug),
     source: paths.sources(workspace.slug),
     invite: paths.people(workspace.slug),
-    twoStep: paths.security,
     agent: paths.connectAgent(workspace.slug),
   }
 

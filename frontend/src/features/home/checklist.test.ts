@@ -10,9 +10,6 @@ const base = {
   conversations: 0,
   memberCount: 1,
   pendingInvites: 0,
-  hasPassword: true,
-  twoStepEnabled: false,
-  twoStepAvailable: true,
   agentsAvailable: true,
   agentCalls: 0,
 }
@@ -34,7 +31,6 @@ describe('buildChecklist', () => {
     expect(ids(steps.filter((step) => step.optional))).toEqual([
       'source',
       'invite',
-      'twoStep',
       'agent',
     ])
     expect(steps.every((step) => step.done === false)).toBe(true)
@@ -74,15 +70,13 @@ describe('buildChecklist', () => {
     expect(find({ modelConfigured: true, hasPages: true }, 'answer')?.wait).toBeUndefined()
   })
 
-  it('counts two-step verification and an agent that made a call', () => {
-    expect(done({ twoStepEnabled: true }, 'twoStep')).toBe(true)
+  it('counts an agent that made a call', () => {
     expect(done({ agentCalls: 3 }, 'agent')).toBe(true)
     expect(done({ agentCalls: 0 }, 'agent')).toBe(false)
   })
 
   it('leaves out what the instance or the account cannot do', () => {
-    expect(ids(buildChecklist({ ...base, hasPassword: false }))).not.toContain('twoStep')
-    expect(ids(buildChecklist({ ...base, twoStepAvailable: false }))).not.toContain('twoStep')
+    expect(ids(buildChecklist(base))).not.toContain('twoStep')
     expect(ids(buildChecklist({ ...base, agentsAvailable: false }))).not.toContain('agent')
   })
 

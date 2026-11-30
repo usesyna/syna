@@ -75,11 +75,6 @@
         "body": "Manda un link alle persone che devono trovare risposte qui. Sei tu a decidere cosa può vedere ciascuno.",
         "action": "Invita persone"
       },
-      "twoStep": {
-        "title": "Attiva la verifica in due passaggi",
-        "body": "Un codice dal telefono in aggiunta alla password, così una password rubata non basta.",
-        "action": "Attivala"
-      },
       "agent": {
         "title": "Collega un agente",
         "body": "Lascia che il tuo assistente di programmazione cerchi ciò che sai, con solo l'accesso che scegli tu.",
