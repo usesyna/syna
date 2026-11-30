@@ -518,8 +518,7 @@ function ComposerEditor({
 
   const openMention = () => {
     if (pendingSendRef.current === 'send') return
-    editor.focus()
-    editor.insertInlineContent('@')
+    editor.getExtension(SuggestionMenu)?.openSuggestionMenu('@', { deleteTriggerCharacter: true })
   }
 
   return (

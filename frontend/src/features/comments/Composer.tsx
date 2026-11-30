@@ -160,7 +160,7 @@ export function Composer({
         (person) =>
           !needle ||
           person.name.toLocaleLowerCase().includes(needle) ||
-          person.email.toLocaleLowerCase().startsWith(needle),
+          (person.email || person.id).toLocaleLowerCase().includes(needle),
       )
       .slice(0, PEOPLE_SHOWN)
       .map((person) => ({
@@ -168,10 +168,10 @@ export function Composer({
         kind: 'userMention',
         id: person.id,
         label: person.name,
-        detail: person.canRead ? undefined : t('mention.cannotRead'),
+        detail: person.email || person.id,
         canRead: person.canRead,
       }))
-  }, [query, needle, mentionable, t])
+  }, [query, needle, mentionable])
   const [found, setFound] = useState<{ needle: string; items: PickerItem[] }>({
     needle: '',
     items: [],
@@ -407,9 +407,16 @@ export function Composer({
                   className={iconSm}
                 />
               )}
-              <span className="min-w-0 flex-1 truncate font-medium">{item.label}</span>
-              {item.detail ? (
-                <span className="shrink-0 text-xs text-warning-text">{item.detail}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{item.label}</span>
+                {item.detail ? (
+                  <span className="block truncate text-xs text-fg-subtle">{item.detail}</span>
+                ) : null}
+              </span>
+              {item.canRead === false ? (
+                <span className="shrink-0 text-xs text-warning-text">
+                  {t('mention.cannotRead')}
+                </span>
               ) : null}
             </div>
           ))}

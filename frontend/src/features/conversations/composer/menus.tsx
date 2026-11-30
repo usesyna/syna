@@ -182,6 +182,7 @@ export function ComposerMenus({
       // never inserts what the menu showed a moment before.
       if (assistant && /^syna\s/i.test(query)) return []
       const group = t('composer.people')
+      const needle = query.trim().toLowerCase()
       const found: MenuItem[] = []
       if (assistant && matches('Syna', query)) {
         found.push({
@@ -200,7 +201,12 @@ export function ComposerMenus({
         })
       }
       const named: MenuItem[] = people.people
-        .filter((person) => person.status === 'active' && matches(person.name, query))
+        .filter(
+          (person) =>
+            person.status === 'active' &&
+            (matches(person.name, query) ||
+              (person.email || person.user_id).toLowerCase().includes(needle)),
+        )
         .slice(0, 8)
         .map((person) => ({
           key: `user-${person.user_id}`,
@@ -221,7 +227,9 @@ export function ComposerMenus({
               />
             </span>
           ),
-          subtitle: people.status(person.user_id)?.text || undefined,
+          subtitle: [person.email || person.user_id, people.status(person.user_id)?.text]
+            .filter(Boolean)
+            .join(' · '),
           onItemClick: () => {},
           insert: () => insert([{ type: 'userMention', props: { userId: person.user_id } }]),
         }))
