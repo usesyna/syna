@@ -150,13 +150,13 @@ function Home() {
         </TopBarSlot>
       )}
       <div className="grid gap-7">
+        {setup.role !== 'guest' && <WorkspaceSetup key={setup.id} workspace={setup} />}
         <HomeFeed
           key={[me.user.id, selected?.id ?? 'all'].join('/')}
           spaces={spaces}
           workspaceId={selected?.id}
           userId={me.user.id}
         />
-        {setup.role !== 'guest' && <WorkspaceSetup key={setup.id} workspace={setup} />}
       </div>
     </Page>
   )

@@ -61,7 +61,7 @@ export function SetupChecklist({
   quiet = false,
 }: {
   workspace: Workspace
-  /** Under the ways to begin: no filled button, and no source step (they offer it). */
+  /** Under the ways to begin: the next step stays marked but has no filled button, and no source step (they offer it). */
   quiet?: boolean
 }) {
   const { t } = useTranslation('home')
@@ -146,7 +146,7 @@ export function SetupChecklist({
   if (!settled) {
     return <Skeleton className="h-40 w-full rounded-lg" />
   }
-  const next = quiet ? undefined : core.find((step) => !step.done && !step.wait)
+  const next = core.find((step) => !step.done && !step.wait)
 
   const where: Record<StepId, string> = {
     project: paths.projects(workspace.slug),
@@ -200,7 +200,7 @@ export function SetupChecklist({
             </span>
           ) : (
             <>
-              <Button asChild variant={isNext ? 'primary' : 'secondary'}>
+              <Button asChild variant={isNext && !quiet ? 'primary' : 'secondary'}>
                 <Link to={where[step.id]}>
                   {t(`checklist.steps.${step.id}.action`)}
                   {isNext ? <ArrowRight aria-hidden /> : null}
