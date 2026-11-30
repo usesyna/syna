@@ -79,8 +79,17 @@ export function AskPage() {
 
   const addressScope = scopeFromParams(params, places, workspace, allByDefault)
   // Where a new question is being answered, until its conversation has an address: shown,
-  // locked, and asked again there, whatever the address says meanwhile.
-  const [pinned, setPinned] = useState<Scope | null>(null)
+  // locked, and asked again there, whatever the address says meanwhile. Kept by ID and read
+  // again at every render: what the person may do there follows their current membership.
+  const [pin, setPin] = useState<ReturnType<typeof scopeRequest> | null>(null)
+  const pinned: Scope | null =
+    pin === null
+      ? null
+      : pin.workspace_id
+        ? scopeOf(places, pin.workspace_id, pin.project_id)
+        : { kind: 'all' }
+  // Pinned where the person no longer reads: unavailable, and only asked again there.
+  const pinLost = pin !== null && pinned === null
   // Until what the address names is found, its workspace stands in: never every workspace.
   const named = places.workspaces.find(
     (item) => item.slug === params.get('workspace') || item.id === params.get('workspace_id'),
@@ -91,34 +100,40 @@ export function AskPage() {
       : { kind: 'all' }
   const unresolved = addressScope === null
   const scopeLoading = unresolved && places.pending
-  const scopeState =
-    !conversationId && !pinned && unresolved
-      ? scopeLoading
-        ? 'loading'
-        : 'unavailable'
-      : undefined
+  const scopeState = conversationId
+    ? undefined
+    : pinLost
+      ? 'unavailable'
+      : !pin && unresolved
+        ? scopeLoading
+          ? 'loading'
+          : 'unavailable'
+        : undefined
   const saved = conversation.data ? scopeOfConversation(conversation.data, places) : undefined
   // A saved conversation whose workspace or project is not known (yet), or still loading,
   // keeps its own scope: the default is for new questions only, and what depends on it waits.
   const savedUnknown = Boolean(conversationId) && !saved
+  // Where the question is asked is not known here: nothing may be told or done of it.
+  const scopeUnknown = savedUnknown || pinLost
   const savedWorkspace = places.workspaces.find(
     (item) => item.id === conversation.data?.workspace_id,
   )
-  const scope = (conversationId ? saved : (pinned ?? addressScope)) ?? fallback
-  const scopeLocked = Boolean(conversationId) || pinned !== null
+  const scope = (conversationId ? saved : pin ? pinned : addressScope) ?? fallback
+  const scopeLocked = Boolean(conversationId) || pin !== null
   // The workspace the question is asked in: its models, rules and admins, wherever this page is.
   const home = savedUnknown
     ? (savedWorkspace ?? workspace)
     : scope.kind === 'all'
       ? workspace
       : scope.workspace
-  const isAdmin = (!savedUnknown || savedWorkspace !== undefined) && isAdminRole(home.role)
+  const isAdmin =
+    !pinLost && (!savedUnknown || savedWorkspace !== undefined) && isAdminRole(home.role)
   // The instance admin may have turned agent mode off for everyone.
   const agentEnabled = useInstance().data?.ask_agent_mode !== false
   const editsProjects = (projects ?? []).some((project) => canEdit(project.role))
   const seesHealth = isAdminRole(workspace.role) || editsProjects
   const seesHealthHere =
-    !savedUnknown && (isAdmin || (scope.kind === 'project' && canEdit(scope.project.role)))
+    !scopeUnknown && (isAdmin || (scope.kind === 'project' && canEdit(scope.project.role)))
   // While loading, the locked token names the conversation's workspace; then what is known.
   const savedLoading = savedUnknown && (conversation.isPending || places.pending)
   const tokenScope: Scope | null = !savedUnknown
@@ -146,9 +161,9 @@ export function AskPage() {
     const id = target.workspace.id
     return learned[id] ?? (id === home.id && chatSlot ? chatSlot.tools : undefined)
   }
-  // A follow-up of a conversation whose scope is unknown leaves agent mode to the server.
-  const agentBlocked = (target: Scope, fresh: boolean) =>
-    !fresh && savedUnknown
+  // A question asked where the scope is unknown (null) leaves agent mode to the server.
+  const agentBlocked = (target: Scope | null) =>
+    target === null
       ? agentEnabled
         ? null
         : 'disabled'
@@ -218,7 +233,7 @@ export function AskPage() {
         flushSync: true,
       })
     }
-    setPinned(null)
+    setPin(null)
     setAnnouncement(announce(turn, t))
     focusComposer()
   }
@@ -245,7 +260,7 @@ export function AskPage() {
           { replace: true },
         )
       }
-      setPinned(null)
+      setPin(null)
       focusComposer()
     },
   })
@@ -255,7 +270,7 @@ export function AskPage() {
   useLayoutEffect(() => {
     if (ownNavigation.current) return
     reset()
-    setPinned(null)
+    setPin(null)
   }, [pathname, destination, reset])
 
   // Follows the answer while it is written, unless the person scrolled up to read.
@@ -284,7 +299,9 @@ export function AskPage() {
     const question = text.trim()
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
-    if (fresh && !options.scope && !pinned && unresolved) return
+    if (fresh && !options.scope && !pin && unresolved) return
+    // Asked again where the person no longer reads: there, for the server to refuse.
+    const lost = fresh && !options.scope && pinLost
     // A fresh question asks where the address says, even from a saved conversation's page;
     // asked again before its conversation has an address, where it was first asked.
     const target = options.scope ?? (fresh ? (pinned ?? addressScope ?? fallback) : scope)
@@ -294,15 +311,19 @@ export function AskPage() {
         flushSync: true,
       })
     }
-    if (fresh) setPinned(target)
+    if (fresh && !lost) setPin(scopeRequest(target))
     followingRef.current = true
     setDraft('')
     setAnnouncement(t('live.asking'))
     void live.ask({
       question,
-      mode: requestMode(sourcesOnly, agentOn, agentBlocked(target, fresh)),
+      mode: requestMode(
+        sourcesOnly,
+        agentOn,
+        agentBlocked(lost || (!fresh && savedUnknown) ? null : target),
+      ),
       // A conversation keeps its own scope: only new ones say where to search.
-      ...(fresh ? scopeRequest(target) : { conversation_id: conversationId }),
+      ...(fresh ? (lost ? pin : scopeRequest(target)) : { conversation_id: conversationId }),
     })
   }
 
@@ -338,7 +359,7 @@ export function AskPage() {
       if (handledHanded.current === handed) return
       handledHanded.current = handed
       // A new question, never a retry of the last one: it goes where the address says.
-      setPinned(null)
+      setPin(null)
       if (unresolved && conversationId) {
         // Never into this conversation: a new question keeps the scope named, and waits.
         void navigate(`${paths.ask(workspace.slug)}?${namedScope()}`, { replace: true })
@@ -391,7 +412,7 @@ export function AskPage() {
 
   const startNew = (keepHistory = false) => {
     reset()
-    setPinned(null)
+    setPin(null)
     if (!keepHistory) setHistoryOpen(false)
     setDraft('')
     // A new question looks where this one did, or where the address asks, once that is known.
@@ -415,13 +436,13 @@ export function AskPage() {
 
   const context: TurnContext = {
     conversationId: conversationId ?? null,
-    canWiden: savedUnknown || scope.kind !== 'all',
+    canWiden: scopeUnknown || scope.kind !== 'all',
     isAdmin,
     home: home.slug,
     seesHealth: seesHealthHere,
-    logs: !savedUnknown && logsUnanswered(scope, preferences?.log_questions),
+    logs: !scopeUnknown && logsUnanswered(scope, preferences?.log_questions),
     answerActions:
-      savedUnknown || scope.kind === 'all'
+      scopeUnknown || scope.kind === 'all'
         ? null
         : {
             workspaceId: home.id,
@@ -627,7 +648,7 @@ export function AskPage() {
                   agent={{
                     on: agentOn,
                     onChange: setAgentOn,
-                    unavailable: agentBlocked(scope, !conversationId),
+                    unavailable: agentBlocked(scopeUnknown ? null : scope),
                     explain: !answers,
                     settingsHref: isAdmin ? paths.settings(home.slug, 'models') : undefined,
                   }}

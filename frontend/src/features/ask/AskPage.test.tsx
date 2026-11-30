@@ -444,3 +444,45 @@ it('chooses the mode of a handed question from what is known of its own workspac
   expect(ask.mock.calls[0]![0]).toMatchObject({ question: 'hello', workspace_id: 'w2' })
   expect(ask.mock.calls[0]![0].mode).toBeUndefined()
 })
+
+it('reads the role in a pinned scope from the current membership', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation((_request, handlers) => {
+    handlers.onStart({ query: 'cutover', sources: [], conversation_id: 'c1', turn_id: 't1' })
+    return Promise.reject(new Error('broken'))
+  })
+  const member = (role: string | null) => ({
+    user: { id: 'me', name: 'Ada' },
+    workspaces: role ? [north, { ...south, role }] : [north],
+  })
+  const { client } = renderAsk('/w/north/ask?workspace=south', (client) => {
+    client.setQueryData(queryKeys.me, member('admin'))
+    client.setQueryData(settingsKeys.models('w2'), [
+      { slot: 'chat', model: 'plain', tools: false, configured: true },
+    ])
+  })
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  expect(ask.mock.calls[0]![0]).toMatchObject({ workspace_id: 'w2', mode: 'answer' })
+
+  // No longer an admin: the model settings they read before say nothing any more.
+  act(() => client.setQueryData(queryKeys.me, member('editor')))
+  fireEvent.click(await screen.findByRole('button', { name: 'Ask again' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+  expect(ask.mock.calls[1]![0]).toMatchObject({ workspace_id: 'w2' })
+  expect(ask.mock.calls[1]![0].mode).toBeUndefined()
+
+  // No longer a member: still asked again where it was, and the scope is unavailable.
+  act(() => client.setQueryData(queryKeys.me, member(null)))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The requested workspace or project is unavailable.',
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Ask again' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(3))
+  expect(ask.mock.calls[2]![0]).toMatchObject({ workspace_id: 'w2' })
+  expect(ask.mock.calls[2]![0].mode).toBeUndefined()
+})
