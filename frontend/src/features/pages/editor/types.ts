@@ -29,8 +29,11 @@ export interface CollaborativeEditorProps {
   onStatus: (status: SyncStatus) => void
   onPeople: (people: PagePerson[]) => void
   controlsRef: RefObject<EditorControls | null>
-  /** Registers the focus action once the body has synced. A read-only body supplies null. */
-  onReady?: (focusStart: ((typed: string) => void) | null) => () => void
+  /**
+   * Registers the focus action once the body has synced: it writes `typed` at the start and,
+   * with `focus`, puts the cursor there. A read-only body supplies null.
+   */
+  onReady?: (focusStart: ((typed: string, focus: boolean) => void) | null) => () => void
   onContentChange?: (hasContent: boolean) => void
   /** Stores a pasted, dropped or chosen file and resolves to its URL. */
   uploadFile: (file: File) => Promise<string>

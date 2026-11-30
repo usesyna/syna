@@ -269,11 +269,11 @@ function BoundEditor({
   useEffect(() => {
     if (!ready || !onReady) return
     if (!editable || !canEdit) return onReady(null)
-    return onReady((typed) => {
+    return onReady((typed, focus) => {
       if (!session.writable() || !editor.isEditable) return
       const first = editor.document[0]
       if (first) editor.setTextCursorPosition(first, 'start')
-      editor.focus()
+      if (focus) editor.focus()
       if (typed) typeInto(editor.prosemirrorView, typed)
     })
   }, [ready, onReady, editable, canEdit, editor, session])

@@ -1,73 +1,146 @@
 import { useCallback, useEffect, useRef } from 'react'
 
-type FocusStart = (typed: string) => void
+/**
+ * Puts the cursor at the start of the body and writes there what was typed. With `focus` false
+ * the text is written and focus stays where the person moved it.
+ */
+type FocusStart = (typed: string, focus: boolean) => void
+
+interface Handoff {
+  title: HTMLTextAreaElement
+  /** Takes the keys until the body is ready; null once focus moved elsewhere. */
+  input: HTMLInputElement | null
+  /** What was typed before focus moved elsewhere, still for the body. */
+  typed: string
+  composing: boolean
+  /** Stops listening, leaving the input in place until focus has moved on. */
+  detach: () => void
+  /** Stops listening and removes the input. */
+  stop: () => void
+}
 
 /**
- * Hands the cursor from a title to its body on Enter. Until the body has synced, what is typed
- * is kept for it instead of landing in the title, however long that takes. Focus moving
- * elsewhere lets the keys go; Escape gives them back to the title.
+ * Hands the cursor from a title to its body on Enter. Until the body has synced, a hidden field
+ * next to the title takes what is typed, composed or pasted, however long that takes, and the
+ * body receives it. Focus moving elsewhere keeps the text for the body without taking focus
+ * back; Escape gives the keys back to the title.
  */
 export function useTitleFocus() {
   const body = useRef<FocusStart | null | undefined>(undefined)
-  const pending = useRef<{ title: HTMLTextAreaElement; release: () => string } | null>(null)
+  const pending = useRef<Handoff | null>(null)
 
-  useEffect(() => () => void pending.current?.release(), [])
+  /** Ends the handoff, dropping what was typed; the title gets the keys back if they were held. */
+  const cancel = useCallback((refocus: boolean) => {
+    const handoff = pending.current
+    if (!handoff) return
+    const held = handoff.input !== null && document.activeElement === handoff.input
+    handoff.detach()
+    if (refocus && held && handoff.title.isConnected) handoff.title.focus()
+    handoff.stop()
+  }, [])
+
+  /** Gives what was typed to the body, focusing it when the keys were still held. */
+  const finish = useCallback((focusStart: FocusStart | null) => {
+    const handoff = pending.current
+    if (!handoff) return
+    const { title, input } = handoff
+    const held = input !== null && document.activeElement === input
+    const typed = input ? input.value : handoff.typed
+    // The input goes after the body or the title took focus, so a phone keeps its keyboard open.
+    handoff.detach()
+    if (title.isConnected) {
+      if (focusStart) {
+        if (held || typed) focusStart(typed, held)
+      } else if (held) {
+        title.focus()
+      }
+    }
+    handoff.stop()
+  }, [])
+
+  useEffect(() => () => cancel(false), [cancel])
 
   function requestFocus(title: HTMLTextAreaElement) {
-    pending.current?.release()
-    const active = document.activeElement
-    if (!title.isConnected || (active !== title && active !== document.body)) return
+    cancel(false)
+    const current = document.activeElement
+    if (!title.isConnected || (current !== title && current !== document.body)) return
     if (body.current !== undefined) {
-      body.current?.('')
+      body.current?.('', true)
       return
     }
 
-    let typed = ''
-    const keep = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
-      if (event.key === 'Escape') {
-        // Only the hold ends: the panel or dialog around the title stays open.
-        event.preventDefault()
-        event.stopPropagation()
-        release()
-        if (title.isConnected && document.activeElement === document.body) title.focus()
-        return
-      }
-      if (event.key.length === 1) typed += event.key
-      else if (event.key === 'Backspace') typed = typed.slice(0, -1)
-      else return
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.autocomplete = 'off'
+    input.spellcheck = false
+    input.tabIndex = -1
+    // 16px keeps phones from zooming in on focus.
+    input.style.cssText =
+      'position:absolute;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;font-size:16px'
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      // Only the handoff ends: the panel or dialog around the title stays open.
       event.preventDefault()
+      event.stopPropagation()
+      cancel(true)
     }
-    const release = () => {
-      window.removeEventListener('keydown', keep, true)
-      document.removeEventListener('focusin', release, true)
-      window.removeEventListener('pointerdown', release, true)
-      window.removeEventListener('blur', release)
-      pending.current = null
-      return typed
+    const onCompositionStart = () => {
+      handoff.composing = true
     }
-    pending.current = { title, release }
-    window.addEventListener('keydown', keep, true)
-    document.addEventListener('focusin', release, true)
-    window.addEventListener('pointerdown', release, true)
-    window.addEventListener('blur', release)
-    title.blur()
+    const onCompositionEnd = () => {
+      handoff.composing = false
+      if (body.current !== undefined) finish(body.current)
+    }
+    // Focus went elsewhere: the keys go with it, the text already typed stays for the body.
+    const leave = (event: Event) => {
+      if (event.type === 'focusin' && event.target === input) return
+      handoff.typed = input.value
+      handoff.input = null
+      detach()
+      input.remove()
+      if (!handoff.typed) handoff.stop()
+    }
+    const detach = () => {
+      input.removeEventListener('keydown', onKey)
+      input.removeEventListener('compositionstart', onCompositionStart)
+      input.removeEventListener('compositionend', onCompositionEnd)
+      document.removeEventListener('focusin', leave, true)
+      window.removeEventListener('pointerdown', leave, true)
+    }
+    const handoff: Handoff = {
+      title,
+      input,
+      typed: '',
+      composing: false,
+      detach,
+      stop: () => {
+        detach()
+        input.remove()
+        if (pending.current === handoff) pending.current = null
+      },
+    }
+    pending.current = handoff
+    title.after(input)
+    input.focus({ preventScroll: true })
+    input.addEventListener('keydown', onKey)
+    input.addEventListener('compositionstart', onCompositionStart)
+    input.addEventListener('compositionend', onCompositionEnd)
+    document.addEventListener('focusin', leave, true)
+    window.addEventListener('pointerdown', leave, true)
   }
 
-  const onEditorReady = useCallback((focusStart: FocusStart | null) => {
-    body.current = focusStart
-    const request = pending.current
-    if (request) {
-      const typed = request.release()
-      if (request.title.isConnected && document.activeElement === document.body) {
-        if (focusStart) focusStart(typed)
-        else request.title.focus()
+  const onEditorReady = useCallback(
+    (focusStart: FocusStart | null) => {
+      body.current = focusStart
+      // Text still being composed goes to the body once it is committed.
+      if (!pending.current?.composing) finish(focusStart)
+      return () => {
+        body.current = undefined
       }
-    }
-    return () => {
-      body.current = undefined
-    }
-  }, [])
+    },
+    [finish],
+  )
 
   return { requestFocus, onEditorReady }
 }
