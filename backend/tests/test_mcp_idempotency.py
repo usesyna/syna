@@ -1,6 +1,7 @@
 """A create tool called again with the same idempotency key answers with the first result."""
 
 import asyncio
+import base64
 import dataclasses
 import uuid
 
@@ -8,7 +9,7 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.mcp import tools
+from syna.mcp import idempotency, tools
 from syna.mcp.models import McpIdempotencyKey
 from syna.pages.models import Page
 
@@ -225,3 +226,104 @@ async def test_create_database_replays_its_property_and_option_ids(api: Api, wor
     assert [view["id"] for view in again.data["views"]] == [
         view["id"] for view in first.data["views"]
     ]
+
+
+async def _lower_clearance(world: World, db: AsyncSession, page: dict) -> None:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 0}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def _raise_the_page(world: World, db: AsyncSession, page: dict) -> None:
+    await db.execute(update(Page).where(Page.id == uuid.UUID(page["id"])).values(level_rank=20))
+
+
+async def _raise_the_parent(world: World, db: AsyncSession, page: dict) -> None:
+    parent = uuid.UUID(page["parent_id"])
+    await db.execute(update(Page).where(Page.id == parent).values(level_rank=20))
+
+
+@pytest.mark.parametrize("structured", [True, False])
+@pytest.mark.parametrize("change", [_lower_clearance, _raise_the_page, _raise_the_parent])
+async def test_a_replay_shows_no_id_the_caller_no_longer_reads(
+    api: Api, world: World, db: AsyncSession, structured: bool, change
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        parent = await ok(client, "create_page", project_id=world.general, title="Parent")
+        arguments = {
+            "project_id": world.general,
+            "title": "Child",
+            "parent_id": parent.data["page"]["id"],
+            "idempotency_key": "k",
+        }
+        page = (await ok(client, "create_page", **arguments)).data["page"]
+    await change(world, db, page)
+    await db.commit()
+    async with connect(token["token"], structured=structured) as client:
+        again = await call(client, "create_page", **arguments)
+
+    assert again.error["code"] == "project.not_found"
+    shown = again.text + repr(again.raw.structured_content)
+    assert page["id"] not in shown
+    assert page["parent_id"] not in shown
+    assert await _pages(db, "Child") == 1
+
+
+async def test_every_replay_names_ids_of_known_kinds() -> None:
+    def kinds(replay) -> set[str]:
+        if isinstance(replay, str):
+            return {replay}
+        if isinstance(replay, list):
+            return kinds(replay[0])
+        return set().union(*(kinds(inner) for inner in replay.values()))
+
+    replays = [spec.replay for spec in tools.TOOLS.values() if spec.replay is not None]
+    assert replays
+    assert set().union(*(kinds(replay) for replay in replays)) <= idempotency.KINDS
+
+
+async def test_every_create_tool_replays_what_the_caller_reads(api: Api, world: World) -> None:
+    _, token = await api.token(world.owner, include_conversations=True)
+    upload = {"filename": "a.txt", "content_base64": base64.b64encode(b"hello").decode()}
+    async with connect(token["token"]) as client:
+        page = (await ok(client, "create_page", project_id=world.general, title="P")).data
+        database = (await ok(client, "create_database", project_id=world.general, title="D")).data[
+            "database"
+        ]
+        row = await ok(client, "create_rows", database_id=database["id"], rows=[{"title": "r"}])
+        templates = await ok(client, "list_page_templates", workspace_id=world.acme)
+        calls = {
+            "create_note": {"project_id": world.general, "title": "n", "text": "t"},
+            "add_fact": {"project_id": world.general, "text": "The sky is blue"},
+            "create_page_from_template": {
+                "project_id": world.general,
+                "template_id": templates.data["templates"][0]["id"],
+            },
+            "duplicate_page": {"id": page["page"]["id"]},
+            "create_html_page": {
+                "project_id": world.general,
+                "title": "H",
+                "html": "<html><body>x</body></html>",
+            },
+            "create_whiteboard": {"project_id": world.general, "title": "W"},
+            "create_project": {"workspace_id": world.acme, "name": "Apollo"},
+            "create_channel": {"project_id": world.general, "name": "launch"},
+            "create_database_from_preset": {"project_id": world.general, "preset": "crm"},
+            "duplicate_row": {"row_id": row.data["rows"][0]["id"]},
+            "create_view": {"database_id": database["id"], "name": "V"},
+            "import_csv": {
+                "database_id": database["id"],
+                "csv": "Name,Notes\nAda,x\n",
+                "create_missing": True,
+                "dry_run": False,
+            },
+            "upload_file": {"page_id": page["page"]["id"], **upload},
+        }
+        for name, arguments in calls.items():
+            first = await ok(client, name, **arguments, idempotency_key=name)
+            again = await ok(client, name, **arguments, idempotency_key=name)
+            assert again.data["replayed"] is True, name
+            kept = again.data.keys() - {"replayed", "untrusted_content"}
+            assert kept and kept <= first.data.keys(), name

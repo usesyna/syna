@@ -9,11 +9,18 @@ the key waits on the unique constraint until the first one ends. When the first 
 second reads its result; when it is rolled back (a refusal, an error), its claim goes with
 it and the second runs the tool. The result is recorded in the transaction of the write, so
 a committed claim always carries one. Expired keys of a token are deleted as it claims one.
+
+A replay shows ids only, and only while the caller still reads everything they name: with
+the call's final check, every id of the result is read again with the caller's access as it
+is then, and one that is no longer readable refuses the replay like a target that does not
+exist.
 """
 
 import contextlib
 import json
-from collections.abc import Mapping
+import uuid
+from collections import defaultdict
+from collections.abc import Iterator, Mapping
 from datetime import timedelta
 from typing import Annotated, Any
 
@@ -23,10 +30,19 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
+from syna import permissions
+from syna.ask.provenance import SourceKind, readable_rows
 from syna.mcp.models import McpIdempotencyKey
 from syna.mcp.tools import IDEMPOTENCY_KEY, TOOLS, Call, Outcome, ReplayIds, ToolError
+from syna.messaging.models import ScheduledMessage
 
 WINDOW = timedelta(hours=24)
+
+# The kinds of ids a replay holds (``syna.mcp.tools.ReplayIds``): content rows, projects,
+# workspaces and scheduled messages are read again with the caller's access. A part (a
+# property, an option, a view, a block) is readable with what the result names it with.
+PART = "part"
+KINDS = frozenset({*SourceKind, "project", "workspace", "scheduled_message", PART})
 
 _KEYS = McpIdempotencyKey.__table__
 
@@ -81,6 +97,18 @@ async def claim(call: Call, key: str) -> Outcome | None:
             f"This idempotency_key was already used with {first.tool}: give a new key to "
             "each write.",
         )
+    replay = TOOLS[call.tool].replay
+    assert replay is not None
+    result = first.result
+
+    async def still_readable() -> None:
+        if not await _readable(call, replay, result):
+            target = TOOLS[call.tool].target
+            raise ToolError(
+                f"{target}.not_found", f"{target.replace('_', ' ').capitalize()} not found"
+            )
+
+    call.authorization.guard(still_readable)
     return Outcome(
         {**first.result, "replayed": True},
         f"Nothing was written: an earlier {first.tool} call with this idempotency_key "
@@ -125,3 +153,50 @@ def _ids(replay: ReplayIds | list[Any] | str, value: Any) -> Any:
         if (found := _ids(inner, value.get(name))) is not None
     }
     return kept or None
+
+
+def _named(replay: ReplayIds | list[Any] | str, value: Any) -> Iterator[tuple[str, Any]]:
+    """Each id of a kept result with its kind."""
+    if isinstance(replay, str):
+        yield replay, value
+    elif isinstance(replay, list):
+        for item in value if isinstance(value, list) else ():
+            yield from _named(replay[0], item)
+    elif isinstance(value, dict):
+        for name, inner in replay.items():
+            if name in value:
+                yield from _named(inner, value[name])
+
+
+async def _readable(call: Call, replay: ReplayIds, result: Any) -> bool:
+    """Whether the caller reads, now, everything ``result`` names."""
+    wanted: defaultdict[str, set[uuid.UUID]] = defaultdict(set)
+    for kind, value in _named(replay, result):
+        if kind == PART:
+            continue
+        try:
+            wanted[kind].add(uuid.UUID(value))
+        except (TypeError, ValueError):
+            return False
+    for kind, ids in wanted.items():
+        if await _readable_ids(call, kind, ids) != ids:
+            return False
+    return True
+
+
+async def _readable_ids(call: Call, kind: str, ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    session, principal = call.session, call.principal
+    if kind == "project":
+        scope = permissions.access_scope(principal).subquery()
+        found = select(scope.c.project_id).where(scope.c.project_id.in_(ids))
+    elif kind == "workspace":
+        scope = permissions.workspace_scope(principal, guests=True).subquery()
+        found = select(scope.c.workspace_id).where(scope.c.workspace_id.in_(ids))
+    elif kind == "scheduled_message":
+        found = select(ScheduledMessage.id).where(
+            ScheduledMessage.id.in_(ids), ScheduledMessage.author_id == principal.user_id
+        )
+    else:
+        rows = await readable_rows(session, principal, {SourceKind(kind): ids}, in_trash=True)
+        return {row.id for row in rows}
+    return set(await session.scalars(found))
