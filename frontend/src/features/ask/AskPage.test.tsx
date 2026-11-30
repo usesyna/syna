@@ -178,3 +178,52 @@ it.each([
     expect(router.state.location.pathname).toBe('/w/north/ask')
   },
 )
+
+it('keeps a saved conversation in its own scope, never the default, when that is unknown', async () => {
+  await i18n.changeLanguage('en')
+  const north = { id: 'w1', slug: 'north', name: 'North', kind: 'company', role: 'viewer' }
+  const south = { id: 'w2', slug: 'south', name: 'South', kind: 'company', role: 'admin' }
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(queryKeys.me, { user: { id: 'me', name: 'Ada' }, workspaces: [north, south] })
+  client.setQueryData(queryKeys.instance, {})
+  client.setQueryData(queryKeys.projects('w1'), [])
+  client.setQueryData(queryKeys.projects('w2'), [])
+  client.setQueryData(api.askKeys.preferences, { log_questions: true })
+  client.setQueryData(api.askKeys.conversation('c1'), {
+    id: 'c1',
+    title: 'Cutover',
+    workspace_id: 'w2',
+    project_id: 'p-gone',
+    created_at: '2026-11-22T10:00:00Z',
+    updated_at: '2026-11-22T10:00:00Z',
+    turns: [],
+  })
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  const router = createMemoryRouter([{ path: '/w/:workspace/ask/*', element: <AskPage /> }], {
+    initialEntries: ['/w/north/ask/c1'],
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <ShellPageContext.Provider
+          value={{
+            workspace: north as Workspace,
+            setTitle: () => {},
+            topBarSlots: { actions: document.body, level: null, presence: null },
+            allWorkspaces: true,
+          }}
+        >
+          <RouterProvider router={router} />
+        </ShellPageContext.Provider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+
+  const token = await screen.findByText('Scope unavailable')
+  expect(token.closest('#ask-scope')).not.toBeNull()
+  expect(screen.queryByText('All my workspaces')).toBeNull()
+  // Its scope is not every workspace: agent mode is left to the server, not ruled out.
+  expect(screen.getByRole('switch', { name: 'Agent' })).not.toHaveAttribute('aria-disabled')
+})

@@ -81,16 +81,33 @@ export function AskPage() {
   const scopeLoading = unresolved && places.pending
   const scopeState =
     !conversationId && unresolved ? (scopeLoading ? 'loading' : 'unavailable') : undefined
-  const scope =
-    (conversation.data ? scopeOfConversation(conversation.data, places) : addressScope) ?? fallback
+  const saved = conversation.data ? scopeOfConversation(conversation.data, places) : undefined
+  // A saved conversation whose workspace or project is not known (yet) keeps its own scope:
+  // the default is for new questions only, and what depends on the scope waits.
+  const savedUnknown = saved === null
+  const savedWorkspace = places.workspaces.find(
+    (item) => item.id === conversation.data?.workspace_id,
+  )
+  const scope = (conversation.data ? saved : addressScope) ?? fallback
   // The workspace the question is asked in: its models, rules and admins, wherever this page is.
-  const home = scope.kind === 'all' ? workspace : scope.workspace
-  const isAdmin = isAdminRole(home.role)
+  const home = savedUnknown
+    ? (savedWorkspace ?? workspace)
+    : scope.kind === 'all'
+      ? workspace
+      : scope.workspace
+  const isAdmin = (!savedUnknown || savedWorkspace !== undefined) && isAdminRole(home.role)
   // The instance admin may have turned agent mode off for everyone.
   const agentEnabled = useInstance().data?.ask_agent_mode !== false
   const editsProjects = (projects ?? []).some((project) => canEdit(project.role))
   const seesHealth = isAdminRole(workspace.role) || editsProjects
-  const seesHealthHere = isAdmin || (scope.kind === 'project' && canEdit(scope.project.role))
+  const seesHealthHere =
+    !savedUnknown && (isAdmin || (scope.kind === 'project' && canEdit(scope.project.role)))
+  // While loading, the locked token names the conversation's workspace; then what is known.
+  const tokenScope: Scope | null = !savedUnknown
+    ? scope
+    : places.pending && savedWorkspace
+      ? { kind: 'workspace', workspace: savedWorkspace }
+      : null
   const defaultProject = places.projects.find(
     (project) => project.workspace_id === home.id && project.is_default,
   )
@@ -104,6 +121,13 @@ export function AskPage() {
   // Admins know it before asking, from the workspace's models.
   const chatSlot = useModels(home.id, isAdmin).data?.find((slot) => slot.slot === 'chat')
   const chatTools = learned[home.id] ?? (chatSlot ? chatSlot.tools : undefined)
+  // A follow-up of a conversation whose scope is unknown leaves agent mode to the server.
+  const agentBlocked = (target: Scope, fresh: boolean) =>
+    !fresh && savedUnknown
+      ? agentEnabled
+        ? null
+        : 'disabled'
+      : agentUnavailable(target, chatTools, agentEnabled)
   const [historyOpen, setHistoryOpen] = useState(false)
   const historyButton = useRef<HTMLButtonElement>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
@@ -226,7 +250,7 @@ export function AskPage() {
     setAnnouncement(t('live.asking'))
     void live.ask({
       question,
-      mode: requestMode(sourcesOnly, agentOn, agentUnavailable(target, chatTools, agentEnabled)),
+      mode: requestMode(sourcesOnly, agentOn, agentBlocked(target, fresh)),
       // A conversation keeps its own scope: only new ones say where to search.
       ...(fresh ? scopeRequest(target) : { conversation_id: conversationId }),
     })
@@ -322,13 +346,13 @@ export function AskPage() {
 
   const context: TurnContext = {
     conversationId: conversationId ?? null,
-    canWiden: scope.kind !== 'all',
+    canWiden: savedUnknown || scope.kind !== 'all',
     isAdmin,
     home: home.slug,
     seesHealth: seesHealthHere,
-    logs: logsUnanswered(scope, preferences?.log_questions),
+    logs: !savedUnknown && logsUnanswered(scope, preferences?.log_questions),
     answerActions:
-      scope.kind === 'all'
+      savedUnknown || scope.kind === 'all'
         ? null
         : {
             workspaceId: home.id,
@@ -456,8 +480,8 @@ export function AskPage() {
                   <ConversationHeader
                     key={conversation.data.id}
                     conversation={conversation.data}
-                    scope={scopeOfConversation(conversation.data, places)}
-                    place={scopeOfConversation(conversation.data, places) ? scopeName(scope) : null}
+                    scope={saved ?? null}
+                    place={saved ? scopeName(saved) : null}
                   />
                 ) : null}
                 <Thread views={views} context={context} />
@@ -473,7 +497,7 @@ export function AskPage() {
           </div>
 
           {/* Pinned to the bottom of the sheet: the thread scrolls under the glass and fades out
-          under the hints, so that they never sit on top of the text. */}
+        under the hints, so that they never sit on top of the text. */}
           <div className="sticky bottom-0 z-(--z-bar) bg-linear-to-t from-surface from-40% to-transparent px-2 pt-6 pb-2 sm:px-8 sm:pb-3">
             <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--space-6))]">
               <Composer
@@ -493,9 +517,9 @@ export function AskPage() {
                 placeholder={views.length ? t('composer.followUp') : t('composer.placeholder')}
                 scope={
                   <ScopeMenu
-                    scope={scope}
+                    scope={tokenScope ?? scope}
                     locked={Boolean(conversationId)}
-                    unresolved={scopeState !== undefined}
+                    unresolved={scopeState !== undefined || tokenScope === null}
                     open={scopeOpen}
                     onOpenChange={setScopeOpen}
                     onChange={(next) => setParams(scopeParams(params, next), { replace: true })}
@@ -529,7 +553,7 @@ export function AskPage() {
                 agent={{
                   on: agentOn,
                   onChange: setAgentOn,
-                  unavailable: agentUnavailable(scope, chatTools, agentEnabled),
+                  unavailable: agentBlocked(scope, !conversationId),
                   explain: !answers,
                   settingsHref: isAdmin ? paths.settings(home.slug, 'models') : undefined,
                 }}
