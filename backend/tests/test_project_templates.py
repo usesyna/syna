@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.models import AutomationRule
+from syna.pages.models import Page
 from syna.workspaces.models import Project
 
 from .conftest import World
@@ -63,6 +64,45 @@ async def test_project_starts_with_the_chosen_parts_and_paused_automations(
     )
     assert rules
     assert not any(rule.enabled for rule in rules)
+
+
+async def test_template_parts_take_the_project_level_and_stay_with_its_readers(
+    world: World, db: AsyncSession
+) -> None:
+    response = await world.admin.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={
+            "name": "Officina Riva",
+            "default_level_rank": 10,
+            "visibility": "private",
+            "template": {"id": "client", "language": "en"},
+        },
+    )
+    assert response.status_code == 201, response.text
+    project = response.json()["id"]
+    parts = (
+        await db.execute(
+            select(Page.id, Page.kind, Page.level_rank).where(Page.project_id == uuid.UUID(project))
+        )
+    ).all()
+    assert sorted(str(kind) for _, kind, _ in parts) == ["database", "doc", "doc"]
+    assert all(rank == 10 for *_, rank in parts)
+
+    # A workspace member who was not added does not reach the private project.
+    outside = await world.editor.client.get(f"/projects/{project}/pages")
+    assert outside.status_code == 404, outside.text
+    # A member below the level of the project sees none of its parts.
+    added = await world.admin.client.post(
+        f"/projects/{project}/members", json={"user_id": str(world.viewer.id)}
+    )
+    assert added.status_code == 201, added.text
+    below = await world.viewer.client.get(f"/projects/{project}/pages")
+    assert below.status_code == 200, below.text
+    assert below.json() == []
+    for page_id, *_ in parts:
+        for reader in (world.editor, world.viewer):
+            hidden = await reader.client.get(f"/pages/{page_id}")
+            assert hidden.status_code == 404, hidden.text
 
 
 async def test_skipped_parts_are_left_out(world: World, db: AsyncSession) -> None:
