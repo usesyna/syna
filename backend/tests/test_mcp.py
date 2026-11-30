@@ -752,6 +752,8 @@ async def test_read_tools(api: Api, world: World, db: AsyncSession) -> None:
         invalid = await call(client, "search", query="")
         assert invalid.error["code"] == "request.invalid"
         assert "query" in invalid.error["message"]
+        oversized = await call(client, "search", query="inventory", max_level=2**31)
+        assert oversized.error["code"] == "request.invalid"
 
 
 async def test_search_max_level_is_inclusive_and_respects_token_clearance(
@@ -799,6 +801,23 @@ async def test_search_database_id_returns_only_matching_rows(
     }
     assert {hit["page_id"] for hit in rows.data["hits"]} == {public["id"], internal["id"]}
     assert [hit["page_id"] for hit in public_rows.data["hits"]] == [public["id"]]
+
+    async with connect(await token(api, world.owner, max_level_rank=0)) as client:
+        cleared = await ok(client, "search", query="pump", database_id=pumps["id"], max_level=20)
+    assert [hit["page_id"] for hit in cleared.data["hits"]] == [public["id"]]
+
+
+async def test_search_database_id_cannot_widen_a_scoped_token(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    hidden = await create_database(world.owner, world.secret, "Vault catalog", level_rank=0)
+    await create_row(world.owner, hidden, "Vault pump", level_rank=0)
+    await sync_marked(db)
+
+    async with connect(await token(api, world.editor, project_ids=[world.general])) as client:
+        outside = await ok(client, "search", query="vault", database_id=hidden["id"])
+    assert outside.data["hits"] == []
+    assert outside.data.get("next_cursor") is None
 
 
 async def test_several_memory_items_are_read_in_one_call(
