@@ -455,6 +455,12 @@ def _content(node: XmlElement | XmlFragment) -> list[Json]:
 def _element(node: XmlElement) -> Json:
     result: Json = {"type": _clean(node.tag)}
     attrs = {_clean(key): _clean(value) for key, value in node.attributes}
+    if node.tag in (MEMORY_CITATION, PAGE_MENTION):
+        marks = attrs.pop("marks", None)
+        if isinstance(marks, list):
+            marks = [m for m in marks if isinstance(m, dict) and isinstance(m.get("type"), str)]
+            if marks:
+                result["marks"] = marks
     attrs = {key: value for key, value in sorted(attrs.items()) if value is not None}
     if attrs:
         result["attrs"] = attrs
@@ -624,6 +630,9 @@ def insert_node(parent: XmlElement | XmlFragment, index: int, node: Json) -> Xml
     assert isinstance(element, XmlElement)
     for key, value in node.get("attrs", {}).items():
         element.attributes[key] = value
+    # Reference atoms have no XML text run to carry their ProseMirror marks.
+    if node["type"] in (MEMORY_CITATION, PAGE_MENTION) and node.get("marks"):
+        element.attributes["marks"] = node["marks"]
     _append(element, node.get("content", []))
     return element
 

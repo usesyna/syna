@@ -222,7 +222,11 @@ def to_markdown(
             if target is None or (text := label(titles[kind], target)) is None:
                 return None
             href = memory_uri(target) if kind == "memory" else page_uri(target)
-            return {"type": "text", "text": text, "marks": [_link_mark(href)]}
+            return {
+                "type": "text",
+                "text": text,
+                "marks": [*node.get("marks", []), _link_mark(href)],
+            }
         return node
 
     return page_content_to_markdown(_map_inline(content, link), directives=True)
@@ -361,9 +365,13 @@ def _with_references(node: Json) -> Json:
         if address is None:
             out.append(_with_references(child))
         elif address != previous:
-            # One node per link, even when its text is split by formatting.
+            # One node per link, with the formatting of its first text run.
             node_type, attribute = _REFERENCE_NODES[address[0]]
-            out.append({"type": node_type, "attrs": {attribute: str(address[1])}})
+            reference = {"type": node_type, "attrs": {attribute: str(address[1])}}
+            marks = [mark for mark in child["marks"] if mark["type"] != "link"]
+            if marks:
+                reference["marks"] = marks
+            out.append(reference)
         previous = address
     return {**node, "content": out}
 

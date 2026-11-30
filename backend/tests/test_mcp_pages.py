@@ -103,6 +103,31 @@ async def test_create_page_returns_the_timestamp_of_the_stored_content(
     assert new_page["updated_at"] == reread.data["page"]["updated_at"]
 
 
+async def test_update_page_preserves_marks_on_mentions_and_citations(
+    api: Api, world: World
+) -> None:
+    host = await page(world.editor, world.general, "Dashboard")
+    target = await page(world.editor, world.general, "Handbook")
+    async with connect(await token(api, world.editor)) as client:
+        note = await ok(client, "create_note", project_id=world.general, title="Memo", text="Notes")
+        page_uri = f"syna://page/{target['id']}"
+        memory_uri = note.data["item"]["uri"]
+        await ok(
+            client,
+            "update_page",
+            id=host["id"],
+            mode="append",
+            markdown=f"**[Handbook]({page_uri})** and ***[Memo]({memory_uri})***\n\n"
+            f"[~~`first`~~ then plain]({page_uri})",
+        )
+        read = await ok(client, "get_page", id=host["id"])
+    assert read.data["markdown"] == (
+        f"**[Handbook]({page_uri})** and ***[Memo]({memory_uri})***\n\n~~[`Handbook`]({page_uri})~~"
+    )
+    assert [mention["id"] for mention in read.data["mentions"]] == [target["id"]]
+    assert [citation["uri"] for citation in read.data["citations"]] == [memory_uri]
+
+
 @pytest.mark.parametrize("icon", ["star", ":party-parrot:", "A🙂", "1", "📄 📄", "é", "x" * 65])
 async def test_only_a_standard_emoji_is_an_icon(api: Api, world: World, icon: str) -> None:
     handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
