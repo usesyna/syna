@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import change_history
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.imports.models import Import, ImportAsset, ImportState
@@ -664,3 +665,32 @@ async def test_a_saved_page_moving_with_its_source_stays_and_one_left_behind_is_
     assert moved_child.status_code == 200, moved_child.text
     assert moved_child.json()["parent_id"] == answer["id"]
     assert (await world.editor.client.get(f"/pages/{behind['id']}")).status_code in (403, 404)
+
+
+async def test_two_remembered_moves_of_a_page_with_a_file_undo_one_after_the_other(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    archive = (await api.create_project(world.owner, world.acme, "Archive"))["id"]
+    [ours] = await upload(world.owner.client, world.general, ("ours.txt", b"o"), level_rank="0")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(ours["attachment_id"]))
+
+    first = await move(world.owner, plan["id"], lab, remember=True)
+    second = await move(world.owner, plan["id"], archive, remember=True)
+    assert (await where(db, ours["attachment_id"]))[0] == archive
+
+    url = f"/pages/{plan['id']}/move"
+    back = await world.owner.client.post(
+        url, json={"parent_id": None, "undo_token": second["undo_token"]}
+    )
+    assert back.status_code == 200, back.text
+    assert (await where(db, ours["attachment_id"]))[0] == lab
+    again = await world.owner.client.post(
+        url,
+        json={"parent_id": None, "undo_token": first["undo_token"]},
+        headers={change_history.REPLAY_HEADER: back.json()["undo_replay"]},
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["project_id"] == world.general
+    assert (await where(db, ours["attachment_id"]))[0] == world.general

@@ -1528,6 +1528,8 @@ async def move_page(
         principal, change, confirm_widening, "page.widening_confirmation_required"
     )
 
+    if history is not None:
+        await history.carry(session, list(carried.files), list(carried.items))
     affected: list[uuid.UUID] = []
     boards_moved: list[uuid.UUID] = []
     if target_project != page.project_id:
@@ -1580,8 +1582,6 @@ async def move_page(
         )
     await _follow_covers(session, affected or raised)
     sources = await _carry_files(session, carried, affected, origin["project_id"], target_project)
-    if history is not None:
-        history.carried(list(carried.files), list(carried.items))
     if changing_location:
         await events.emit(
             session,

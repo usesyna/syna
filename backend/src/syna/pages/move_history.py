@@ -184,9 +184,18 @@ class MoveHistory:
         self.files: list[uuid.UUID] = []
         self.items: list[uuid.UUID] = []
 
-    def carried(self, files: list[uuid.UUID], items: list[uuid.UUID]) -> None:
-        """Remember what went along with the move, for its undo."""
+    async def carry(
+        self, session: AsyncSession, files: list[uuid.UUID], items: list[uuid.UUID]
+    ) -> None:
+        """Remember what goes along with the move, for its undo, before it changes: the
+        revisions of the files are what a later undo replays back to."""
         self.files, self.items = files, items
+        if self.origin is not None and files:
+            self.action.before.include(
+                await change_history.snapshot(
+                    session, change_history.revisions(Attachment, Attachment.id.in_(files))
+                )
+            )
 
     async def check(
         self, session: AsyncSession, node: Node, destination: Location
