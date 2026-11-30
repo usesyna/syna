@@ -204,12 +204,16 @@ async def test_a_key_that_expires_while_a_retry_waits_is_not_replayed(
                 )
             )
             await asyncio.sleep(2)
+            released = await holder.scalar(select(func.clock_timestamp()))
             await holder.commit()
             again = await retried
 
     assert not again.is_error, again.text
     assert "replayed" not in again.data
     assert await _pages(db, "Waited") == 2
+    # The new result is kept for a whole window from when it was written, not from the wait.
+    kept = await db.scalar(select(McpIdempotencyKey.created_at))
+    assert kept >= released
 
 
 async def test_expired_keys_are_pruned_whether_their_token_is_used_again_or_not(

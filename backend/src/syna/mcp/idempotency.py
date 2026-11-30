@@ -117,7 +117,12 @@ async def record(session: AsyncSession, call: Call, outcome: Outcome) -> None:
     assert replay is not None
     result = _ids(replay, json.loads(to_json(outcome.data))) or {}
     stmt = insert(_KEYS).values(
-        token_id=call.principal.token_id, key=call.idempotency_key, tool=call.tool, result=result
+        token_id=call.principal.token_id,
+        key=call.idempotency_key,
+        tool=call.tool,
+        result=result,
+        # When it is kept, not when the call began: the call may have waited long for the lock.
+        created_at=func.statement_timestamp(),
     )
     # The key may still hold an expired result, deleted or not by then: this one replaces it.
     with contextlib.suppress(IntegrityError):
@@ -128,7 +133,7 @@ async def record(session: AsyncSession, call: Call, outcome: Outcome) -> None:
                     set_={
                         "tool": stmt.excluded.tool,
                         "result": stmt.excluded.result,
-                        "created_at": func.now(),
+                        "created_at": stmt.excluded.created_at,
                     },
                 )
             )
