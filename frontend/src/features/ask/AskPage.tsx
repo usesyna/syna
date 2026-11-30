@@ -139,14 +139,20 @@ export function AskPage() {
   // Admins know it before asking, from the workspace's models.
   const models = useModels(home.id, isAdmin).data
   const chatSlot = isAdmin ? models?.find((slot) => slot.slot === 'chat') : undefined
-  const chatTools = learned[home.id] ?? (chatSlot ? chatSlot.tools : undefined)
+  // What is known of the chat model of the workspace a question goes to; unknown elsewhere,
+  // when the server decides.
+  const chatTools = (target: Scope) => {
+    if (target.kind === 'all') return undefined
+    const id = target.workspace.id
+    return learned[id] ?? (id === home.id && chatSlot ? chatSlot.tools : undefined)
+  }
   // A follow-up of a conversation whose scope is unknown leaves agent mode to the server.
   const agentBlocked = (target: Scope, fresh: boolean) =>
     !fresh && savedUnknown
       ? agentEnabled
         ? null
         : 'disabled'
-      : agentUnavailable(target, chatTools, agentEnabled)
+      : agentUnavailable(target, chatTools(target), agentEnabled)
   const [historyOpen, setHistoryOpen] = useState(false)
   const historyButton = useRef<HTMLButtonElement>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)

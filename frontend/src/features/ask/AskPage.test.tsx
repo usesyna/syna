@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
+import { settingsKeys } from '@/features/settings/api'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
 import * as api from './api'
@@ -413,4 +414,33 @@ it('asks a newly handed question where the address says, not where a broken one 
   await act(() => router.navigate('/w/north/ask?workspace=north&q=hello'))
   await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
   expect(ask.mock.calls[1]![0]).toMatchObject({ question: 'hello', workspace_id: 'w1' })
+})
+
+it('chooses the mode of a handed question from what is known of its own workspace', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation(() => new Promise(() => {}))
+  renderAsk('/w/north/ask/c1?workspace=south&q=hello', (client) => {
+    client.setQueryData(queryKeys.me, {
+      user: { id: 'me', name: 'Ada' },
+      workspaces: [{ ...north, role: 'admin' }, south],
+    })
+    // North's chat model takes no tools; nothing is known of South's.
+    client.setQueryData(settingsKeys.models('w1'), [
+      { slot: 'chat', model: 'plain', tools: false, configured: true },
+    ])
+    client.setQueryData(api.askKeys.conversation('c1'), {
+      id: 'c1',
+      title: 'Cutover',
+      workspace_id: 'w1',
+      project_id: null,
+      created_at: '2026-11-22T10:00:00Z',
+      updated_at: '2026-11-22T10:00:00Z',
+      turns: [],
+    })
+  })
+
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  expect(ask.mock.calls[0]![0]).toMatchObject({ question: 'hello', workspace_id: 'w2' })
+  expect(ask.mock.calls[0]![0].mode).toBeUndefined()
 })
