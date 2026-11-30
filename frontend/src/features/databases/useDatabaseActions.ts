@@ -86,6 +86,11 @@ function canRetryRestore(error: unknown): boolean {
   return !isApiError(error) || [0, 408, 409, 429].includes(error.status) || error.status >= 500
 }
 
+/** The server refused the undo receipt of a row: unlike other conflicts, retrying cannot help. */
+function refusedReceipt(error: unknown): boolean {
+  return isApiError(error, 409) && error.code === 'database_row.history_changed'
+}
+
 /** Everything that changes a database: its page, schema, views and rows. */
 export function useDatabaseActions(database: Database) {
   const { t } = useTranslation('databases')
@@ -897,7 +902,7 @@ export function useDatabaseActions(database: Database) {
             }
           } catch (error) {
             // A refused receipt may concern one row only: check the rows one by one.
-            if (!isApiError(error, 404) && !(receipts.length && isApiError(error, 409))) {
+            if (!isApiError(error, 404) && !(receipts.length && refusedReceipt(error))) {
               return { restored, retry: canRetryRestore(error) ? batch : [] }
             }
           }
@@ -920,7 +925,7 @@ export function useDatabaseActions(database: Database) {
             restored.push(restoredRow)
           } catch (error) {
             // A refused receipt stays refused: retrying it would only block the redo.
-            if (row.restoreToken && isApiError(error, 409)) continue
+            if (row.restoreToken && refusedReceipt(error)) continue
             if (canRetryRestore(error)) retry.push(row)
           }
         }

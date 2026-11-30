@@ -239,6 +239,7 @@ it('restores appended rows one by one after a refused receipt and drops the refu
   const rows = [row('stale', 'One'), row('fresh', 'Two')]
   const timestamp = '2026-11-21T10:30:00.123456+00:00'
   const individual: [string, string | null][] = []
+  const refused = () => answer({ code: 'database_row.history_changed', detail: 'Changed' }, 409)
   fetchMock.mockImplementation(async (request) => {
     const url = new URL(request.url)
     if (request.method === 'DELETE') {
@@ -248,10 +249,10 @@ it('restores appended rows one by one after a refused receipt and drops the refu
         headers: { 'X-Trashed-At': timestamp, 'X-Undo-Token': `token-${id}` },
       })
     }
-    if (url.pathname.endsWith('/bulk-restore')) return answer({}, 409)
+    if (url.pathname.endsWith('/bulk-restore')) return refused()
     const id = url.pathname.split('/').at(-2)!
     individual.push([id, url.searchParams.get('undo_token')])
-    if (id === 'stale') return answer({}, 409)
+    if (id === 'stale') return refused()
     return answer({ ...rows[1], trashed_at: null })
   })
 
@@ -263,6 +264,38 @@ it('restores appended rows one by one after a refused receipt and drops the refu
   ])
   expect(restored).toEqual([{ ...rows[1], trashed_at: null }])
   expect(retry).toEqual([])
+})
+
+it('keeps appended rows and their receipts for a redo while their database is in the trash', async () => {
+  const { result } = setup()
+  const rows = [row('first', 'One'), row('second', 'Two')]
+  const timestamp = '2026-11-21T10:30:00.123456+00:00'
+  const requests: string[] = []
+  fetchMock.mockImplementation(async (request) => {
+    const url = new URL(request.url)
+    if (request.method === 'DELETE') {
+      const id = url.pathname.split('/').at(-1)!
+      return new Response(null, {
+        status: 204,
+        headers: { 'X-Trashed-At': timestamp, 'X-Undo-Token': `token-${id}` },
+      })
+    }
+    requests.push(url.pathname)
+    // Not a refused receipt: the database has to come out of the trash first.
+    return answer({ code: 'database.conflict', detail: 'The database is in the trash' }, 409)
+  })
+
+  const { trashed } = await result.current.undoAppendedRows(rows)
+  const bulk = await result.current.restoreAppendedRows(trashed)
+  expect(bulk.restored).toEqual([])
+  expect(bulk.retry).toEqual(trashed)
+  expect(bulk.retry.map((row) => row.restoreToken)).toEqual(['token-first', 'token-second'])
+  expect(requests.every((path) => path.endsWith('/bulk-restore'))).toBe(true)
+
+  const single = await result.current.restoreAppendedRows(trashed.slice(0, 1))
+  expect(single.restored).toEqual([])
+  expect(single.retry).toEqual(trashed.slice(0, 1))
+  expect(single.retry[0]?.restoreToken).toBe('token-first')
 })
 
 describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
