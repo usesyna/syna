@@ -139,8 +139,9 @@ class MovePage(Arguments):
         "or another one of the workspace where you can write, or reorder it among its siblings "
         "(before_id). Under a more confidential page it takes the page's level. A move to "
         "another project that lets more people read the page or its sub-pages is refused with "
-        "page.widening_confirmation_required: only a person can confirm it, in Syna. A row "
-        "stays in its database."
+        "page.widening_confirmation_required: only a person can confirm it, in Syna. The files "
+        "the pages show go with them to another project, unless other pages or content there "
+        "use them: those stay, listed in files_staying. A row stays in its database."
     ),
 )
 async def move_page(call: Call, args: MovePage) -> Outcome:
@@ -148,7 +149,7 @@ async def move_page(call: Call, args: MovePage) -> Outcome:
         call.session, call.principal, args.id, Role.EDITOR, in_trash=False
     )
     origin = (found.page.project_id, found.page.parent_id)
-    affected, _ = await service.move_page(
+    affected, change = await service.move_page(
         call.session,
         call.principal,
         found,
@@ -167,9 +168,21 @@ async def move_page(call: Call, args: MovePage) -> Outcome:
         page_ids=_others(affected, args.id),
     )
     page = await _fresh(call, args.id)
-    names = await _names(call, page)
+    names = await Names.load(call.session, [page.workspace_id], [page.project_id, origin[0]])
+    staying = change.files_staying if change is not None else []
+    text = f"Moved the page: {_page_line(page, names)}"
+    if staying:
+        listed = ", ".join(file.name or "(a private file)" for file in staying)
+        text += (
+            f"\n{len(staying)} file(s) stay in {names.projects.get(origin[0], 'the project')} "
+            f"because other pages or content there use them: {listed}"
+        )
     return Outcome(
-        {"page": _page_summary(page, names)}, f"Moved the page: {_page_line(page, names)}"
+        {
+            "page": _page_summary(page, names),
+            "files_staying": [file.model_dump(mode="json") for file in staying],
+        },
+        text,
     )
 
 

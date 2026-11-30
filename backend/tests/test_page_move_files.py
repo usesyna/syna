@@ -15,6 +15,7 @@ from syna.pages import document, service
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
+from .mcp_support import connect, ok
 from .test_pages import create
 from .test_project_files import files, paste, shows, upload
 from .test_whiteboards_embedding import store
@@ -259,3 +260,24 @@ async def test_files_are_raised_to_a_more_confidential_parent_and_never_lowered(
     assert (await item(db, derived)).level_rank == 20
     assert await where(db, high["attachment_id"]) == (lab, 30)
     assert (await item(db, high["item"]["id"])).level_rank == 30
+
+
+async def test_the_mcp_move_names_the_files_that_stay(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    [shared] = await upload(world.owner.client, world.general, ("shared.txt", b"s"))
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    other = await create(world.owner, world.general, "Other", level_rank=0)
+    await store(plan["id"], shows(shared["attachment_id"]))
+    await store(other["id"], shows(shared["attachment_id"]))
+    _, created = await api.token(world.owner)
+
+    async with connect(created["token"]) as client:
+        moved = await ok(client, "move_page", id=plan["id"], project_id=lab["id"])
+
+    assert moved.data["files_staying"] == [{"id": shared["attachment_id"], "name": "shared.txt"}]
+    general = (await api.default_project(world.owner, world.acme))["name"]
+    assert f"1 file(s) stay in {general}" in moved.text
+    assert "shared.txt" in moved.text
+    assert (await where(db, shared["attachment_id"]))[0] == world.general
