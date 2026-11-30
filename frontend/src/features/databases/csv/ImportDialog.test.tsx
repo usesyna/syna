@@ -1,0 +1,100 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import ImportDialog from './ImportDialog'
+
+const post = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', async (original) => ({
+  ...(await original<typeof import('@/api/client')>()),
+  api: { POST: post },
+}))
+vi.mock('../context', () => ({
+  useDatabaseContext: () => ({
+    database: {
+      id: 'db',
+      properties: [
+        { id: 'owner', name: 'Owner', type: 'person' },
+        { id: 'score', name: 'Score', type: 'number' },
+      ],
+    },
+  }),
+}))
+
+it.each(['skip', 'correct'])(
+  'explains a blocking column in Italian and allows import after %s',
+  async (resolution) => {
+    await i18n.changeLanguage('it')
+    const user = userEvent.setup()
+    const close = vi.fn()
+    post.mockImplementation(async (_url, { body }) => {
+      const skipped = body.mapping.Owner === null
+      const blocked = !skipped && body.csv.includes('Rossi, Andrea')
+      return {
+        data: {
+          rows: 1,
+          created: body.dry_run ? 0 : 1,
+          columns: [
+            {
+              name: 'Owner',
+              action: skipped ? 'skip' : 'map',
+              property_id: skipped ? null : 'owner',
+              type: skipped ? null : 'person',
+              invalid: blocked ? 1 : 0,
+              new_options: [],
+              blocking_reason: blocked
+                ? {
+                    code: 'database_property.ambiguous_person',
+                    detail: 'English detail',
+                    params: { name: 'Rossi, Andrea' },
+                  }
+                : null,
+            },
+            {
+              name: 'Score',
+              action: 'map',
+              property_id: 'score',
+              type: 'number',
+              invalid: 1,
+              new_options: [],
+              blocking_reason: null,
+            },
+          ],
+        },
+        response: { ok: true },
+      }
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImportDialog onClose={close} />
+      </QueryClientProvider>,
+    )
+    const csv = (person: string) =>
+      new File(['Owner,Score\n"' + person + '",invalid'], 'data.csv', { type: 'text/csv' })
+    const input = screen.getByLabelText('Scegli un file CSV')
+    await user.upload(input, csv('Rossi, Andrea'))
+    const submit = await screen.findByRole('button', { name: 'Importa 1 riga' })
+    expect(submit).toBeDisabled()
+    expect(screen.getByText(/Più persone si chiamano «Rossi, Andrea»/)).toBeVisible()
+    await user.click(submit)
+    expect(post).toHaveBeenCalledTimes(1)
+    if (resolution === 'skip') {
+      await user.selectOptions(
+        screen.getByRole('combobox', { name: 'Proprietà per Owner' }),
+        'Escludi',
+      )
+    } else {
+      // The corrected file has the same name and byte length as the original.
+      await user.upload(input, csv('a@example.com'))
+    }
+    await waitFor(() => expect(submit).toBeEnabled())
+    expect(screen.getByText('1 cella non si può leggere e resta vuota')).toBeVisible()
+    await user.click(submit)
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(post.mock.lastCall?.[1].body).toMatchObject({
+      dry_run: false,
+      mapping: resolution === 'skip' ? { Owner: null } : {},
+    })
+  },
+)

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileUp, TriangleAlert } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
@@ -37,7 +37,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
   const notify = useToast()
   const input = useRef<HTMLInputElement>(null)
-  const [file, setFile] = useState<{ name: string; text: string } | null>(null)
+  const [file, setFile] = useState<{ id: string; name: string; text: string } | null>(null)
   const [mapping, setMapping] = useState<Record<string, string | null>>({})
   const [createMissing, setCreateMissing] = useState(true)
   const [importing, setImporting] = useState(false)
@@ -54,15 +54,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
   }
 
   const check = useQuery({
-    queryKey: [
-      'databases',
-      database.id,
-      'import-preview',
-      file?.name,
-      file?.text.length,
-      mapping,
-      createMissing,
-    ],
+    queryKey: ['databases', database.id, 'import-preview', file?.id, mapping, createMissing],
     queryFn: () => run(true),
     enabled: Boolean(file),
     gcTime: 0,
@@ -82,7 +74,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
     }
     setMapping({})
     setError(null)
-    setFile({ name: chosen.name, text: await chosen.text() })
+    setFile({ id: crypto.randomUUID(), name: chosen.name, text: await chosen.text() })
   }
 
   async function submit() {
@@ -107,7 +99,8 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const problems = preview?.columns.filter((column) => column.invalid > 0 || column.reason) ?? []
+  const blocked = preview?.columns.some((column) => column.blocking_reason)
+  const problems = preview?.columns.filter((column) => column.invalid > 0) ?? []
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
@@ -230,7 +223,12 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                               {t(`types.${column.type}`)}
                             </span>
                           ) : null}
-                          {column.invalid ? (
+                          {column.blocking_reason ? (
+                            <span className="block text-warning-text">
+                              {errorMessage(new ApiError(422, column.blocking_reason))}{' '}
+                              {t('csv.fixOrSkip')}
+                            </span>
+                          ) : column.invalid ? (
                             <span className="inline-flex items-center gap-1 text-warning-text">
                               <TriangleAlert aria-hidden className="size-3" />
                               {t('csv.invalid', { count: column.invalid })}
@@ -244,14 +242,16 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                               })}
                             </span>
                           ) : null}
-                          {column.reason ? <span className="block">{column.reason}</span> : null}
+                          {column.action === 'skip' && column.reason ? (
+                            <span className="block">{t('csv.unsupported')}</span>
+                          ) : null}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              {problems.length ? (
+              {!blocked && problems.length ? (
                 <p className="text-sm text-warning-text">
                   {t('csv.problems', { count: problems.length })}
                 </p>
@@ -266,7 +266,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
           <Button
             variant="primary"
             loading={importing}
-            disabled={!preview || !preview.rows || checking}
+            disabled={!preview || !preview.rows || checking || blocked}
             onClick={() => void submit()}
           >
             {preview ? t('csv.importRows', { count: preview.rows }) : t('csv.import')}
