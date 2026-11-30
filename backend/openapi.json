@@ -15679,6 +15679,14 @@
             "title": "Assigned",
             "type": "array"
           },
+          "changes": {
+            "description": "Pages someone else changed in the last three days, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/HomePageItem"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
           "mentions": {
             "items": {
               "$ref": "#/components/schemas/NotificationItem"
@@ -15693,19 +15701,38 @@
             "title": "Recent",
             "type": "array"
           },
+          "replies": {
+            "description": "Unread direct messages and replies to the caller, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/NotificationItem"
+            },
+            "title": "Replies",
+            "type": "array"
+          },
           "reviews": {
             "items": {
               "$ref": "#/components/schemas/HomeReview"
             },
             "title": "Reviews",
             "type": "array"
+          },
+          "sources": {
+            "description": "Sources the caller sees that are stopped by an error or failing.",
+            "items": {
+              "$ref": "#/components/schemas/HomeSource"
+            },
+            "title": "Sources",
+            "type": "array"
           }
         },
         "required": [
           "recent",
+          "changes",
           "assigned",
           "reviews",
-          "mentions"
+          "mentions",
+          "replies",
+          "sources"
         ],
         "title": "HomeFeed",
         "type": "object"
@@ -15785,6 +15812,64 @@
           "raised_at"
         ],
         "title": "HomeReview",
+        "type": "object"
+      },
+      "HomeSource": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "project_slug": {
+            "title": "Project Slug",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConnectionState"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project_slug",
+          "project_name",
+          "name",
+          "state",
+          "last_success_at",
+          "updated_at"
+        ],
+        "title": "HomeSource",
         "type": "object"
       },
       "HookInput": {

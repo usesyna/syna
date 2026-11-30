@@ -15534,12 +15534,27 @@ export interface components {
     HomeFeed: {
       /** Assigned */
       assigned: components['schemas']['HomeAssignedRow'][]
+      /**
+       * Changes
+       * @description Pages someone else changed in the last three days, newest first.
+       */
+      changes: components['schemas']['HomePageItem'][]
       /** Mentions */
       mentions: components['schemas']['NotificationItem'][]
       /** Recent */
       recent: components['schemas']['HomePageItem'][]
+      /**
+       * Replies
+       * @description Unread direct messages and replies to the caller, newest first.
+       */
+      replies: components['schemas']['NotificationItem'][]
       /** Reviews */
       reviews: components['schemas']['HomeReview'][]
+      /**
+       * Sources
+       * @description Sources the caller sees that are stopped by an error or failing.
+       */
+      sources: components['schemas']['HomeSource'][]
     }
     /** HomePageItem */
     HomePageItem: {
@@ -15581,6 +15596,33 @@ export interface components {
       raised_at: string
       /** Title */
       title: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** HomeSource */
+    HomeSource: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Success At */
+      last_success_at: string | null
+      /** Name */
+      name: string
+      /** Project Name */
+      project_name: string
+      /** Project Slug */
+      project_slug: string
+      state: components['schemas']['ConnectionState']
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
       /**
        * Workspace Id
        * Format: uuid
