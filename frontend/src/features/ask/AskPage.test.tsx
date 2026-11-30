@@ -358,3 +358,35 @@ it('moves a handed question for an unavailable scope out of a saved conversation
   fireEvent.keyDown(composer, { key: 'Enter' })
   expect(ask).not.toHaveBeenCalled()
 })
+
+it('keeps a new question where it was asked while it is answered, and when it is refused', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json({ show_intro: false }))
+  let refuse!: (error: Error) => void
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation(
+    () =>
+      new Promise((_resolve, reject) => {
+        refuse = reject
+      }),
+  )
+  const { router } = renderAsk('/w/north/ask?workspace=south')
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  expect(ask.mock.calls[0]![0]).toMatchObject({ workspace_id: 'w2' })
+
+  // The address moves on while the answer is written: the token stays where it was asked.
+  await act(() => router.navigate('/w/north/ask?workspace=north'))
+  const token = document.getElementById('ask-scope')!
+  expect(token.tagName).toBe('SPAN')
+  expect(token).toHaveTextContent('South')
+
+  await act(async () => refuse(new Error('refused')))
+  await waitFor(() => expect(composer).toHaveValue('Who owns the cutover?'))
+  expect(router.state.location.search).toBe('?workspace=south')
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+  expect(ask.mock.calls[1]![0]).toMatchObject({ workspace_id: 'w2' })
+})

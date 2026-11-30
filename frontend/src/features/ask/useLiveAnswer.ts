@@ -101,8 +101,8 @@ export type AskNotice = { kind: 'rate'; until: number } | { kind: 'error'; error
 interface Options {
   /** The saved turn: put it where the conversation is shown, in the same tick. */
   onResult: (turn: AskTurn, live: LiveTurn, request: AskRequest) => void
-  /** The question could not be asked: give it back to the person. */
-  onRestore: (question: string) => void
+  /** The question could not be asked: give it back to the person, with where it was asked. */
+  onRestore: (question: string, request: AskRequest) => void
 }
 
 let nextKey = 1
@@ -266,7 +266,7 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
         } else {
           // Refused before anything started: nothing to show in the thread.
           setLive(null)
-          callbacks.current.onRestore(request.question)
+          callbacks.current.onRestore(request.question, request)
           setNotice(
             isApiError(error, 429)
               ? { kind: 'rate', until: Date.now() + (error.retryAfter ?? 60) * 1000 }

@@ -39,6 +39,7 @@ import {
   logsUnanswered,
   SCOPE_PARAMS,
   scopeFromParams,
+  scopeOf,
   scopeOfConversation,
   scopeParams,
   ScopePlacesContext,
@@ -77,6 +78,9 @@ export function AskPage() {
   usePageTitle(t('title'))
 
   const addressScope = scopeFromParams(params, places, workspace, allByDefault)
+  // Where a new question is being answered, until its conversation has an address: shown,
+  // locked, and asked again there, whatever the address says meanwhile.
+  const [pinned, setPinned] = useState<Scope | null>(null)
   // Until what the address names is found, its workspace stands in: never every workspace.
   const named = places.workspaces.find(
     (item) => item.slug === params.get('workspace') || item.id === params.get('workspace_id'),
@@ -88,7 +92,11 @@ export function AskPage() {
   const unresolved = addressScope === null
   const scopeLoading = unresolved && places.pending
   const scopeState =
-    !conversationId && unresolved ? (scopeLoading ? 'loading' : 'unavailable') : undefined
+    !conversationId && !pinned && unresolved
+      ? scopeLoading
+        ? 'loading'
+        : 'unavailable'
+      : undefined
   const saved = conversation.data ? scopeOfConversation(conversation.data, places) : undefined
   // A saved conversation whose workspace or project is not known (yet), or still loading,
   // keeps its own scope: the default is for new questions only, and what depends on it waits.
@@ -96,7 +104,8 @@ export function AskPage() {
   const savedWorkspace = places.workspaces.find(
     (item) => item.id === conversation.data?.workspace_id,
   )
-  const scope = (conversationId ? saved : addressScope) ?? fallback
+  const scope = (conversationId ? saved : (pinned ?? addressScope)) ?? fallback
+  const scopeLocked = Boolean(conversationId) || pinned !== null
   // The workspace the question is asked in: its models, rules and admins, wherever this page is.
   const home = savedUnknown
     ? (savedWorkspace ?? workspace)
@@ -202,14 +211,34 @@ export function AskPage() {
         flushSync: true,
       })
     }
+    setPinned(null)
     setAnnouncement(announce(turn, t))
     focusComposer()
   }
 
   const live = useLiveAnswer({
     onResult,
-    onRestore: (question) => {
+    onRestore: (question, request) => {
       setDraft(question)
+      // Given back where it was asked: the address says so again, and asking again goes there.
+      if (!request.conversation_id) {
+        const asked = request.workspace_id
+          ? scopeOf(places, request.workspace_id, request.project_id)
+          : { kind: 'all' as const }
+        setParams(
+          (current) => {
+            if (asked) return scopeParams(current, asked)
+            // No longer readable: named by ID, so that the composer says it is unavailable.
+            const next = new URLSearchParams(current)
+            for (const name of SCOPE_PARAMS) next.delete(name)
+            next.set('workspace_id', request.workspace_id!)
+            if (request.project_id) next.set('project_id', request.project_id)
+            return next
+          },
+          { replace: true },
+        )
+      }
+      setPinned(null)
       focusComposer()
     },
   })
@@ -217,7 +246,9 @@ export function AskPage() {
 
   // Stop following the turn even while a different page is still loading.
   useLayoutEffect(() => {
-    if (!ownNavigation.current) reset()
+    if (ownNavigation.current) return
+    reset()
+    setPinned(null)
   }, [pathname, destination, reset])
 
   // Follows the answer while it is written, unless the person scrolled up to read.
@@ -246,15 +277,17 @@ export function AskPage() {
     const question = text.trim()
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
-    if (fresh && !options.scope && unresolved) return
-    // A fresh question asks where the address says, even from a saved conversation's page.
-    const target = options.scope ?? (fresh ? (addressScope ?? fallback) : scope)
+    if (fresh && !options.scope && !pinned && unresolved) return
+    // A fresh question asks where the address says, even from a saved conversation's page;
+    // asked again before its conversation has an address, where it was first asked.
+    const target = options.scope ?? (fresh ? (pinned ?? addressScope ?? fallback) : scope)
     if (fresh && conversationId) {
       ownNavigation.current = true
       void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), target)}`, {
         flushSync: true,
       })
     }
+    if (fresh) setPinned(target)
     followingRef.current = true
     setDraft('')
     setAnnouncement(t('live.asking'))
@@ -271,12 +304,12 @@ export function AskPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isScopeShortcut(event)) return
       event.preventDefault()
-      if (conversationId) document.getElementById(SCOPE_ID)?.focus()
+      if (scopeLocked) document.getElementById(SCOPE_ID)?.focus()
       else setScopeOpen(true)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [conversationId])
+  }, [scopeLocked])
 
   /** The scope the address names, as it names it, whether it is known or not. */
   const namedScope = () => {
@@ -349,6 +382,7 @@ export function AskPage() {
 
   const startNew = (keepHistory = false) => {
     reset()
+    setPinned(null)
     if (!keepHistory) setHistoryOpen(false)
     setDraft('')
     // A new question looks where this one did, or where the address asks, once that is known.
@@ -546,7 +580,7 @@ export function AskPage() {
                     <ScopeMenu
                       scope={tokenScope ?? scope}
                       places={places}
-                      locked={Boolean(conversationId)}
+                      locked={scopeLocked}
                       pending={savedLoading && tokenScope === null}
                       unresolved={scopeState !== undefined || tokenScope === null}
                       open={scopeOpen}
