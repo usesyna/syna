@@ -255,7 +255,9 @@ def assigned_query(
         .join_from(
             Page,
             scope,
-            permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .join(Project, Project.id == Page.project_id)
         .join(parent, parent.id == Page.parent_id)
@@ -263,7 +265,13 @@ def assigned_query(
         .join(DatabaseRow, DatabaseRow.id == Page.id)
         .outerjoin(_completion_property, true())
         .where(
-            permissions.content_visible(principal, scope, parent.project_id, parent.level_rank),
+            permissions.content_visible(
+                principal,
+                scope,
+                parent.project_id,
+                parent.level_rank,
+                audience_id=parent.audience_id,
+            ),
             parent.trashed_at.is_(None),
             Page.trashed_at.is_(None),
             assigned,

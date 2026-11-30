@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audiences import service as audiences
 from syna.connections.models import Connection, ConnectionState
 from syna.pages.models import Page
 
@@ -70,6 +71,40 @@ async def test_assigned_rows_only_match_active_person_properties_under_current_a
     deleted = await world.owner.client.delete(f"/databases/{db['id']}/properties/{person['id']}")
     assert deleted.status_code == 200
     assert (await home(world.editor, world.acme))["assigned"] == []
+
+
+async def test_assigned_rows_leave_home_when_their_audience_closes(
+    world: World, db: AsyncSession
+) -> None:
+    table = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, table, "Owner", "person")
+    due = await add_property(world.owner, table, "Due", "date")
+    mine = {person["id"]: [str(world.editor.id)], due["id"]: "2026-11-21"}
+    row = await create_row(world.owner, table, "Withdrawn", values=mine)
+    await create_row(world.owner, table, "Still open", values=mine)
+
+    async def assigned() -> list[str]:
+        return [r["title"] for r in (await home(world.editor))["assigned"]]
+
+    assert await assigned() == ["Still open", "Withdrawn"]
+    closed = await audiences.create_audience(db, uuid.UUID(world.acme), [world.owner.id])
+
+    async def close(target: dict | None, reopen: dict | None = None) -> None:
+        if reopen is not None:
+            reopen_id = uuid.UUID(reopen["id"])
+            await db.execute(update(Page).where(Page.id == reopen_id).values(audience_id=None))
+        if target is not None:
+            target_id = uuid.UUID(target["id"])
+            await db.execute(update(Page).where(Page.id == target_id).values(audience_id=closed.id))
+        await db.commit()
+
+    # The row's own audience closes, then only its database's.
+    await close(row)
+    assert await assigned() == ["Still open"]
+    await close(table, reopen=row)
+    assert await assigned() == []
+    await close(None, reopen=table)
+    assert await assigned() == ["Still open", "Withdrawn"]
 
 
 async def test_reviews_and_mentions_follow_current_source_visibility(
