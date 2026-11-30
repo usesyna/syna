@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
+import { askKeys, getConversation } from '@/features/ask/api'
+import { hasVerifiedAnswer } from './checklist'
 
 export type SampleStatus = Schemas['SampleWorkspaceStatus']
 
@@ -90,6 +92,43 @@ export function useReadableItems(workspaceId: string, ceiling: number | null | u
         if (!result.next_cursor) break
         cursor = result.next_cursor
       }
+      return false
+    },
+  })
+}
+
+const SCAN = 10
+
+/**
+ * Whether one of the conversations holds a finished answer with a source the person can read.
+ * They are opened a few at a time, newest first, until one qualifies or none is left, so an
+ * early answer is never missed behind newer questions. A conversation that cannot be opened
+ * fails the query unless an answer was found: it may have been the one.
+ */
+export function useVerifiedAnswer(conversationIds: string[] | undefined) {
+  const queryClient = useQueryClient()
+  return useQuery({
+    enabled: conversationIds !== undefined,
+    queryKey: ['home', 'verified-answer', conversationIds],
+    retry: false,
+    queryFn: async () => {
+      const ids = conversationIds ?? []
+      let unread = false
+      for (let start = 0; start < ids.length; start += SCAN) {
+        const chunk = await Promise.allSettled(
+          ids.slice(start, start + SCAN).map((id) =>
+            queryClient.fetchQuery({
+              queryKey: askKeys.conversation(id),
+              queryFn: ({ signal }) => getConversation(id, signal),
+            }),
+          ),
+        )
+        if (chunk.some((read) => read.status === 'fulfilled' && hasVerifiedAnswer(read.value))) {
+          return true
+        }
+        if (chunk.some((read) => read.status === 'rejected')) unread = true
+      }
+      if (unread) throw new Error('A conversation could not be read')
       return false
     },
   })

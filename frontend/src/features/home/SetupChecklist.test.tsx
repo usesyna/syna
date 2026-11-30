@@ -165,6 +165,7 @@ function history(
 const quiet = (url: URL) => {
   const path = url.pathname
   if (path.endsWith('/instance')) return Response.json({ capabilities: [], services: {} })
+  if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
   if (path.endsWith('/projects')) return Response.json([project])
   if (path.endsWith('/rules')) {
     return Response.json({
