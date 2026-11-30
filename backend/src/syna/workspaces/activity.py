@@ -14,7 +14,7 @@ from syna.auth.principal import Principal
 from syna.feed_pagination import FeedCursor
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind
-from syna.pages.models import Page
+from syna.pages.models import Page, PageKind
 
 ActivityKind = Literal["pages", "facts"]
 WINDOW = timedelta(days=7)
@@ -59,7 +59,8 @@ def _readable(principal: Principal, scope: CTE, kind: ActivityKind) -> Select:
                     principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
                 ),
             )
-            .where(Page.trashed_at.is_(None))
+            # Rows of a database (often added in bulk) would drown the pages people edit.
+            .where(Page.trashed_at.is_(None), Page.kind != PageKind.ROW)
         )
     return (
         select(

@@ -14,6 +14,7 @@ from syna.pages.models import Page, PageKind
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Actor, Api, Streams, World
+from .database_support import create_database, create_row
 from .messaging import create_channel
 from .test_guests import invite_guest
 from .test_memory_api import fact, imported
@@ -140,6 +141,19 @@ async def test_activity_obeys_levels_audiences_and_trash(world: World, db: Async
         for kind, visible in [("pages", pages), ("facts", facts)]:
             items = (await activity(reader, project, kind))["items"]
             assert {item["id"] for item in items} == {item["id"] for item in visible}
+
+
+async def test_activity_pages_exclude_database_rows(world: World):
+    owner, project = world.owner, world.general
+    page = await create(owner, project, "Plan", level_rank=0)
+    database = await create_database(owner, project, "Tasks")
+    await create_row(owner, database, "Row one")
+    await create_row(owner, database, "Row two")
+    ids = {item["id"] for item in (await activity(owner, project, "pages"))["items"]}
+    assert page["id"] in ids
+    assert database["id"] in ids
+    assert len(ids) == 2
+    assert (await activity(owner, project))["pages_updated"] == 2
 
 
 @pytest.mark.parametrize("kind", ["pages", "facts"])
