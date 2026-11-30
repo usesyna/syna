@@ -326,4 +326,5 @@ async def test_every_create_tool_replays_what_the_caller_reads(api: Api, world: 
             again = await ok(client, name, **arguments, idempotency_key=name)
             assert again.data["replayed"] is True, name
             kept = again.data.keys() - {"replayed", "untrusted_content"}
-            assert kept and kept <= first.data.keys(), name
+            assert kept, name
+            assert kept <= first.data.keys(), name
