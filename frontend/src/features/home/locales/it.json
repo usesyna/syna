@@ -97,7 +97,9 @@
       "indexing": "Indicizzazione della fonte",
       "access": "In attesa di qualcosa condiviso con te",
       "modelAdmin": "Serve un modello, lo attiva un admin"
-    }
+    },
+    "failed": "Non siamo riusciti a controllare i tuoi progressi.",
+    "retry": "Riprova"
   },
   "sample": {
     "bannerTitle": "Questo è uno spazio di esempio",

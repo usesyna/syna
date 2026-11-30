@@ -133,6 +133,18 @@ export function SetupChecklist({
       : undefined,
   })
 
+  // A request that failed leaves its steps unknown: say so and let the person ask again.
+  const failed = [
+    conversations,
+    connections,
+    projects,
+    rules,
+    members,
+    invites,
+    ...(agentsAvailable ? [tokens] : []),
+    ...details,
+  ].filter((query) => query.isError)
+
   // Under the ways to begin, connecting a source is already offered by its own card.
   const steps = quiet ? all.filter((step) => step.id !== 'source') : all
   const core = steps.filter((step) => !step.optional)
@@ -144,7 +156,25 @@ export function SetupChecklist({
 
   if (!shown) return null
   if (!settled) {
-    return <Skeleton className="h-40 w-full rounded-lg" />
+    return failed.length ? (
+      <section
+        role="alert"
+        aria-labelledby="checklist-title"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-5 py-4"
+      >
+        <div>
+          <h2 id="checklist-title" className="font-semibold">
+            {t('checklist.title')}
+          </h2>
+          <p className="text-fg-muted">{t('checklist.failed')}</p>
+        </div>
+        <Button variant="secondary" onClick={() => failed.forEach((query) => void query.refetch())}>
+          {t('checklist.retry')}
+        </Button>
+      </section>
+    ) : (
+      <Skeleton className="h-40 w-full rounded-lg" />
+    )
   }
   const next = core.find((step) => !step.done && !step.wait)
 

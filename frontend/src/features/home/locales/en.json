@@ -97,7 +97,9 @@
       "indexing": "Indexing your source",
       "access": "Waiting for something shared with you",
       "modelAdmin": "An admin needs to set up a model"
-    }
+    },
+    "failed": "We couldn't check your progress.",
+    "retry": "Try again"
   },
   "sample": {
     "bannerTitle": "This is a sample workspace",
