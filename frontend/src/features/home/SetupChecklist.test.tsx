@@ -94,7 +94,7 @@ it('hides the first steps with a way to undo it', async () => {
 const editor = { ...workspace, role: 'editor' } as Workspace
 const page = { id: 'p1', title: 'Plan', level_rank: 0, has_children: false, node: 'page' }
 
-it('takes the model of an editor from the workspace rules, not the instance flag', async () => {
+it('asks across the workspace and takes an editor model from the workspace rules', async () => {
   await i18n.changeLanguage('en')
   const unmount = mount(
     (url) => {
@@ -103,7 +103,12 @@ it('takes the model of an editor from the workspace rules, not the instance flag
         return Response.json({ capabilities: [], services: { chat_model: false } })
       }
       if (path.endsWith('/ask/conversations')) return Response.json({ items: [], total: 0 })
-      if (path.endsWith('/projects')) return Response.json([{ ...project, role: 'editor' }])
+      if (path.endsWith('/projects')) {
+        return Response.json([
+          { ...project, role: 'editor' },
+          { id: 'notes', slug: 'notes', name: 'Notes', is_default: false, role: 'editor' },
+        ])
+      }
       if (path.endsWith('/rules')) {
         return Response.json({
           external_processing_max_rank: null,
@@ -116,7 +121,10 @@ it('takes the model of an editor from the workspace rules, not the instance flag
     editor,
   )
   try {
-    expect(await screen.findByRole('link', { name: /Open Ask/ })).toBeVisible()
+    expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
+      'href',
+      '/w/studio/ask',
+    )
     expect(screen.queryByText('An admin needs to set up a model')).toBeNull()
   } finally {
     unmount()

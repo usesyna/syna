@@ -191,7 +191,8 @@ export function SetupChecklist({
     content: working ? paths.project(workspace.slug, working.slug) : paths.projects(workspace.slug),
     browse: paths.projects(workspace.slug),
     model: paths.settings(workspace.slug, 'models'),
-    answer: paths.ask(workspace.slug, working?.slug),
+    // Content counts across the workspace, so the question is asked there too.
+    answer: paths.ask(workspace.slug),
     source: working
       ? sourcePaths.catalogue(workspace.slug, working.slug)
       : paths.sources(workspace.slug),
