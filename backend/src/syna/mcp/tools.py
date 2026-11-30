@@ -47,6 +47,7 @@ from syna.databases.compute import Used
 from syna.databases.models import DatabaseRow, DatabaseView
 from syna.databases.properties import Schema
 from syna.db import SessionLocal
+from syna.errors import ApiError
 from syna.files.models import MemoryFile
 from syna.icons import StandardIcon
 from syna.mcp import content
@@ -72,6 +73,7 @@ from syna.pages.template_catalog import Language
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
+from syna.storage import service as storage
 from syna.storage.models import Attachment
 from syna.templates import service as page_templates
 from syna.whiteboards import cards as board_cards
@@ -1496,9 +1498,26 @@ async def read_page(call: Call, page_id: uuid.UUID) -> Outcome:
     if has_inserted_answer:
         body = mark_inserted_answer(body)
         markdown = mark_inserted_answer(markdown)
+    summary = _page_summary(page, names)
+    if page.cover_attachment_id is not None:
+        # An image the caller cannot open (trashed on its own) is not named.
+        try:
+            image, _ = await storage.get_visible(
+                call.session, call.principal, page.cover_attachment_id
+            )
+        except ApiError:
+            summary["cover"] = None
+        else:
+            call.authorization.depend(
+                Attachment,
+                image.id,
+                workspace_id=image.workspace_id,
+                project_id=image.project_id,
+                level_rank=image.level_rank,
+            )
     data = {
         "page": {
-            **_page_summary(page, names),
+            **summary,
             "version": version,
             "path": [{"id": crumb.id, "title": crumb.title} for crumb in crumbs],
             "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind in DOCUMENT_KINDS,
@@ -2616,7 +2635,6 @@ class ListAutomations(Arguments):
 async def list_automations(call: Call, args: ListAutomations) -> Outcome:
     from syna.automations import service
     from syna.databases.access import get_database
-    from syna.errors import ApiError
 
     workspace_id, project_id = args.workspace_id, args.project_id
     if args.database_id is not None:
