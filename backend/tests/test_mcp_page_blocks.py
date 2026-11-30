@@ -360,11 +360,26 @@ async def test_deleting_the_last_block_leaves_an_empty_page(
             base_version=version,
         )
         read = await ok(client, "get_page", id=page["id"], with_block_ids=True)
+        # The empty paragraph left shows its id, so the agent can write in its place.
+        [empty] = MARKER.findall(read.data["markdown"])
+        snapshot = await db.scalar(
+            select(Page.content_json).where(Page.id == uuid.UUID(page["id"]))
+        )
+        await ok(
+            client,
+            "update_page",
+            id=page["id"],
+            mode="replace_block",
+            block_id=empty,
+            markdown="Fresh start.",
+            base_version=read.data["page"]["version"],
+        )
 
-    assert read.data["markdown"] == ""
-    snapshot = await db.scalar(select(Page.content_json).where(Page.id == uuid.UUID(page["id"])))
+    assert read.data["markdown"] == f"<!-- block:{empty} -->"
     [group] = snapshot["content"]
     assert [node["content"][0]["type"] for node in group["content"]] == ["paragraph"]
+    assert [node["attrs"]["id"] for node in group["content"]] == [empty]
+    assert await stored_text(db, page["id"]) == ["Fresh start."]
 
 
 async def test_block_edits_keep_what_the_agent_cannot_read(
@@ -378,10 +393,12 @@ async def test_block_edits_keep_what_the_agent_cannot_read(
                 "create_page",
                 project_id=world.general,
                 title="Plan",
-                markdown=f"Intro.\n\nSee [minutes](syna://memory/{hidden.id}).",
+                markdown=f"Intro.\n\nSee [minutes](syna://memory/{hidden.id}).\n\n"
+                f"[minutes](syna://memory/{hidden.id})",
             )
         ).data["page"]
         read = await ok(client, "get_page", id=page["id"], with_block_ids=True)
+        # The paragraph holding nothing but the hidden citation shows no id.
         (intro, _), version = MARKER.findall(read.data["markdown"]), read.data["page"]["version"]
         await ok(
             client,

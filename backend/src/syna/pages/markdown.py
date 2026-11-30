@@ -1018,7 +1018,8 @@ def _columns_markdown(columns: Json) -> str:
 def _group_markdown(
     group: Json, directives: bool = False, label: Callable[[Json], str | None] | None = None
 ) -> str:
-    """The blocks of a group; ``label`` gives a line written before a block of the group."""
+    """The blocks of a group; ``label`` gives a line written before a block of the group,
+    shown even for an empty paragraph."""
     parts: list[str] = []
     previous: str | None = None
     number = 0
@@ -1062,7 +1063,9 @@ def _group_markdown(
                     text = text + separator + _indent(inner, indent or 4)
         if not text.strip() and kind in ("paragraph", CHILD_PAGES, *_EMBEDS):
             previous = kind
-            continue
+            if line is None:
+                continue
+            text = ""
         # Items of one list stay together; a list of another kind starts after a blank line.
         tight = (
             previous in _LIST_ITEMS

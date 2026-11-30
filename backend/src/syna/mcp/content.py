@@ -201,21 +201,41 @@ def to_markdown_blocks(
     whiteboards: dict[uuid.UUID, str | None] | None = None,
     views: dict[tuple[uuid.UUID, uuid.UUID], str] | None = None,
 ) -> str:
-    """The Markdown of :func:`to_markdown`, each top-level block preceded by its id. A block
-    that reads as nothing (an empty paragraph, or an embed the reader may not see) is left
-    out, as it is from the Markdown of the page."""
+    """The Markdown of :func:`to_markdown`, each top-level block preceded by its id. An empty
+    paragraph shows its id alone; a block that reads as nothing because what it holds may
+    not be disclosed (an embed, or a paragraph of citations the reader may not see) shows
+    no id."""
     if not content:
         return ""
-    return page_content_to_markdown(
-        _linked(content, cited, mentioned, whiteboards, views), directives=True, label=_block_label
-    )
+    linked = _linked(content, cited, mentioned, whiteboards, views)
+    hidden = {
+        _block_id(before)
+        for before, after in zip(
+            document.top_level_nodes(content), document.top_level_nodes(linked), strict=True
+        )
+        if _paragraph_inline(before) and not _paragraph_inline(after)
+    }
 
-
-def _block_label(block: Json) -> str | None:
-    block_id = (block.get("attrs") or {}).get("id")
-    if isinstance(block_id, str) and _BLOCK_ID.fullmatch(block_id):
+    def label(block: Json) -> str | None:
+        block_id = _block_id(block)
+        if block_id is None or block_id in hidden:
+            return None
         return f"<!-- block:{block_id} -->"
-    return None
+
+    return page_content_to_markdown(linked, directives=True, label=label)
+
+
+def _block_id(block: Json) -> str | None:
+    block_id = (block.get("attrs") or {}).get("id")
+    return block_id if isinstance(block_id, str) and _BLOCK_ID.fullmatch(block_id) else None
+
+
+def _paragraph_inline(block: Json) -> list[Json]:
+    """The inline content of a block holding a paragraph."""
+    for child in block.get("content") or []:
+        if child.get("type") == "paragraph":
+            return child.get("content") or []
+    return []
 
 
 def _linked(
