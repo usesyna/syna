@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,9 +10,17 @@ import i18n from '@/i18n'
 import { CreateProjectDialog, creationPlan } from './CreateProjectDialog'
 
 const post = vi.fn()
+const get = vi.fn()
 vi.mock('@/api/client', async (original) => {
   const actual = await original<typeof import('@/api/client')>()
-  return { ...actual, api: { ...actual.api, POST: (...args: unknown[]) => post(...args) } }
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      GET: (...args: unknown[]) => get(...args),
+      POST: (...args: unknown[]) => post(...args),
+    },
+  }
 })
 
 const workspace = {
@@ -82,6 +90,11 @@ function open() {
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   post.mockReset()
+  get.mockReset()
+  // Templates not already in the cache stay loading; other reads fail.
+  get.mockImplementation((path: string) =>
+    path.endsWith('/project-templates') ? new Promise(() => {}) : Promise.reject(new Error()),
+  )
   post.mockResolvedValue({
     data: { id: 'p1', slug: 'riva', name: 'Riva' },
     response: new Response(null, { status: 201 }),
@@ -192,6 +205,22 @@ describe('the new project dialog', () => {
       expect(dialog.getByRole('button', { name: 'Create project' })).toBeEnabled(),
     )
     expect(post).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the chosen template when the language changes while customizing', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.click(screen.getByRole('button', { name: /Customize/ }))
+    await act(() => i18n.changeLanguage('it'))
+    expect(get).toHaveBeenCalledWith(
+      '/api/v1/workspaces/{workspace_id}/project-templates',
+      expect.objectContaining({ params: expect.objectContaining({ query: { language: 'it' } }) }),
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Nome del progetto' }), 'Riva{Enter}')
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      body: { name: 'Riva', template: { id: 'client', language: 'it', skip: [] } },
+    })
   })
 
   it('creates a blank project without a template', async () => {

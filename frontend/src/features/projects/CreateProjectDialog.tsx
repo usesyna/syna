@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, ChevronRight, FileText, Filter, Rows3, Table2, Zap } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -134,7 +134,8 @@ function CreateProjectForm({
   const [showErrors, setShowErrors] = useState(false)
   const [step, setStep] = useState<'gallery' | 'configure'>('gallery')
   const [selection, setSelection] = useState<string | null>(null)
-  const [blank, setBlank] = useState(false)
+  // The template picked on leaving the gallery; null once Blank project is chosen.
+  const [chosen, setChosen] = useState<ProjectTemplate['id'] | null>(null)
   const [skip, setSkip] = useState<ReadonlySet<string>>(new Set())
   const language: Language = i18n.resolvedLanguage?.startsWith('it') ? 'it' : 'en'
   const templates = useQuery({
@@ -145,9 +146,11 @@ function CreateProjectForm({
           params: { path: { workspace_id: workspace.id }, query: { language } },
         }),
       ),
+    // A change of language keeps the template on screen while its translation loads.
+    placeholderData: keepPreviousData,
   })
   const selected = templates.data?.find((item) => item.id === selection) ?? templates.data?.[0]
-  const template = blank ? undefined : selected
+  const template = chosen ? templates.data?.find((item) => item.id === chosen) : undefined
 
   // Levels the creator may assign: up to their own clearance.
   const allowed = (levels.data ?? []).filter((item) => item.rank <= workspace.clearance_rank)
@@ -166,7 +169,7 @@ function CreateProjectForm({
       ),
     onSuccess: async (project) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspace.id) })
-      if (template) void queryClient.invalidateQueries({ queryKey: automationKeys.all })
+      if (chosen) void queryClient.invalidateQueries({ queryKey: automationKeys.all })
       notify({ title: t('create.created', { name: project.name }) })
       onDone(project.id)
       void navigate(paths.project(workspace.slug, project.slug))
@@ -187,7 +190,7 @@ function CreateProjectForm({
       default_level_rank: chosenLevel,
       // Facts are used right away until someone asks for review in the project's settings.
       fact_review_mode: 'auto',
-      template: template ? { id: template.id, language, skip: [...skip] } : null,
+      template: chosen ? { id: chosen, language, skip: [...skip] } : null,
     })
   }
 
@@ -262,7 +265,7 @@ function CreateProjectForm({
           <Button
             variant="ghost"
             onClick={() => {
-              setBlank(true)
+              setChosen(null)
               setVisibility('workspace')
               setStep('configure')
             }}
@@ -273,7 +276,8 @@ function CreateProjectForm({
             variant="primary"
             disabled={!selected}
             onClick={() => {
-              setBlank(false)
+              if (!selected) return
+              setChosen(selected.id)
               // A project made from a template starts private: people are added once it is ready.
               setVisibility('private')
               setStep('configure')
