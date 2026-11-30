@@ -4,7 +4,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
@@ -12,9 +12,11 @@ from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import document, service
+from syna.pages.models import Page, PageReference
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
+from .database_support import add_property, create_database, create_row
 from .mcp_support import connect, ok
 from .test_pages import create
 from .test_project_files import files, paste, shows, upload
@@ -311,6 +313,71 @@ async def test_a_pending_fact_stays_when_more_editors_would_review_it(
     assert (await where(db, report["attachment_id"]))[0] == world.general
     inbox = await world.viewer.client.get(f"/memory/items/{pending}")
     assert inbox.status_code in (403, 404)
+
+
+async def test_files_in_the_cells_of_rows_go_with_their_database_and_stay_when_shared(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [own, shared] = await upload(
+        world.owner.client, world.general, ("own.txt", b"o"), ("shared.txt", b"s"), level_rank="0"
+    )
+    tasks = await create_database(world.owner, world.general, "Tasks", level_rank=0)
+    cell = (await add_property(world.owner, tasks, "Files", "files"))["id"]
+    await create_row(world.owner, tasks, "Only row", values={cell: [own["attachment_id"]]})
+    other = await create_database(world.owner, world.general, "Other", level_rank=0)
+    kept = (await add_property(world.owner, other, "Files", "files"))["id"]
+    await create_row(world.owner, other, "Stays", values={kept: [shared["attachment_id"]]})
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(shared["attachment_id"]))
+
+    await move(world.owner, tasks["id"], lab)
+    moved = await move(world.owner, plan["id"], lab)
+
+    assert (await where(db, own["attachment_id"]))[0] == lab
+    assert moved["move_change"]["files_staying"] == [
+        {"id": shared["attachment_id"], "name": "shared.txt"}
+    ]
+    assert (await where(db, shared["attachment_id"]))[0] == world.general
+
+
+async def test_a_file_a_staying_page_shows_or_cites_stays_whatever_its_references(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [shown, cited] = await upload(
+        world.owner.client, world.general, ("shown.txt", b"s"), ("cited.txt", b"c")
+    )
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    other = await create(world.owner, world.general, "Other", level_rank=0)
+    await store(plan["id"], shows(shown["attachment_id"]), shows(cited["attachment_id"]))
+    citation = {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [{"type": "memoryCitation", "attrs": {"itemId": cited["item"]["id"]}}],
+            }
+        ],
+    }
+    await store_only(other["id"], shows(shown["attachment_id"]), citation)
+    # The pass that derives references ran meanwhile, or the page was cut at the cap: the
+    # stored references miss both, and the page is no longer waiting for the pass.
+    await db.execute(delete(PageReference).where(PageReference.page_id == uuid.UUID(other["id"])))
+    await db.execute(
+        update(Page).where(Page.id == uuid.UUID(other["id"])).values(memory_sync_requested_at=None)
+    )
+    await db.commit()
+
+    moved = await move(world.owner, plan["id"], lab)
+
+    assert sorted(f["name"] for f in moved["move_change"]["files_staying"]) == [
+        "cited.txt",
+        "shown.txt",
+    ]
+    for attachment in (shown, cited):
+        assert (await where(db, attachment["attachment_id"]))[0] == world.general
 
 
 async def test_files_are_raised_to_a_more_confidential_parent_and_never_lowered(

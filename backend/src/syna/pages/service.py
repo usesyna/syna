@@ -65,11 +65,9 @@ from syna.pages.models import (
     PRIVATE_PAGE_KINDS,
     Page,
     PageKind,
-    PageReference,
     PageRevision,
     PageRevisionAgent,
     PageRevisionKind,
-    ReferenceTarget,
 )
 from syna.pages.move_history import Location, MoveHistory, siblings
 from syna.pages.move_history import changed as move_history_changed
@@ -943,6 +941,21 @@ class _Carried:
     staying: list[StayingFile]
 
 
+def _files_in(
+    values: Mapping[str, Any] | None, properties: Sequence[Mapping[str, Any]] | None
+) -> set[uuid.UUID]:
+    """The attachments in the Files cells of a database row."""
+    found = set()
+    for prop in properties or ():
+        if prop.get("type") == "files":
+            for value in (values or {}).get(prop.get("id"), None) or ():
+                try:
+                    found.add(uuid.UUID(str(value)))
+                except ValueError:
+                    continue
+    return found
+
+
 async def _carried_files(
     session: AsyncSession,
     page: Page,
@@ -951,18 +964,25 @@ async def _carried_files(
 ) -> _Carried:
     """The files of the project that pages leaving it show, and what goes along with them.
 
-    ``page_levels`` are the pages that leave, at their level in the target. A file stays
-    when anything else holds it in the project: a page that stays (or one of another
-    project) shows or cites it, or its memory item stays (``memory.plan_sources_move``). A
-    page whose references are not derived yet counts by its content. The rows are locked,
-    items first as their own changes do, until the move ends. Nothing is changed.
+    ``page_levels`` are the pages that leave, at their level in the target. A page shows the
+    files of its blocks and of the Files cells of a row. A file stays when anything else
+    holds it in the project: a page that stays (or one of another project) shows or cites
+    it in its stored content, a row that stays has it in a cell, or its memory item stays
+    (``memory.plan_sources_move``). The usage is read from the stored content in one
+    statement, not from the references derived from it later. The rows are locked, items
+    first as their own changes do, until the move ends. Nothing is changed.
     """
+    from syna.databases.models import Database, DatabaseRow
+
     page_ids = list(page_levels)
     shown: dict[uuid.UUID, set[uuid.UUID]] = {}
-    for page_id, content in await session.execute(
-        select(Page.id, Page.content_json).where(Page.id.in_(page_ids))
+    for page_id, content, values, properties in await session.execute(
+        select(Page.id, Page.content_json, DatabaseRow.values, Database.properties)
+        .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
+        .outerjoin(Database, Database.id == Page.parent_id)
+        .where(Page.id.in_(page_ids))
     ):
-        for attachment_id in document.attachment_ids(content):
+        for attachment_id in document.attachment_ids(content) | _files_in(values, properties):
             shown.setdefault(attachment_id, set()).add(page_id)
     if not shown:
         return _Carried({}, {}, [])
@@ -1002,33 +1022,26 @@ async def _carried_files(
     if not rows:
         return _Carried({}, {}, [])
     item_of = {row.item_id: row.id for row in rows if row.item_id is not None}
-    used = {
-        item_of.get(target_id, target_id)
-        for target_id in await session.scalars(
-            select(PageReference.target_id).where(
-                PageReference.page_id.not_in(page_ids),
-                or_(
-                    and_(
-                        PageReference.target_type == ReferenceTarget.ATTACHMENT,
-                        PageReference.target_id.in_([row.id for row in rows]),
-                    ),
-                    and_(
-                        PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
-                        PageReference.target_id.in_(list(item_of)),
-                    ),
-                ),
-            )
-        )
-    }
-    for content in await session.scalars(
-        select(Page.content_json).where(
-            Page.workspace_id == page.workspace_id,
-            Page.memory_sync_requested_at.is_not(None),
-            Page.id.not_in(page_ids),
-            or_(*(cast(Page.content_json, Text).contains(str(row.id)) for row in rows)),
+    used: set[uuid.UUID] = set()
+    # Pages and rows of the workspace that mention a file or its item, as stored now.
+    mentions = [str(row.id) for row in rows] + [str(item_id) for item_id in item_of]
+    staying_page = aliased(Page)
+    for content, values, properties in await session.execute(
+        select(staying_page.content_json, DatabaseRow.values, Database.properties)
+        .outerjoin(DatabaseRow, DatabaseRow.id == staying_page.id)
+        .outerjoin(Database, Database.id == staying_page.parent_id)
+        .where(
+            staying_page.workspace_id == page.workspace_id,
+            staying_page.id.not_in(page_ids),
+            or_(
+                *(cast(staying_page.content_json, Text).contains(id_) for id_ in mentions),
+                *(cast(DatabaseRow.values, Text).contains(id_) for id_ in mentions),
+            ),
         )
     ):
-        used |= document.attachment_ids(content)
+        cited, _ = document.references(content)
+        used |= document.attachment_ids(content) | _files_in(values, properties)
+        used |= {item_of[item_id] for item_id in cited if item_id in item_of}
     moving = {
         row.id: max(row.level_rank, *(page_levels[page_id] for page_id in shown[row.id]))
         for row in rows
