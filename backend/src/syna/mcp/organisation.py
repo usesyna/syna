@@ -228,7 +228,7 @@ class CreateProject(Arguments):
     CreateProject,
     target="workspace",
     writes=True,
-    idempotent=True,
+    replay={"project": {"id": "project", "workspace": {"id": "workspace"}}},
     description=(
         "Create a project in a workspace you administer (owner or admin). It is visible to the "
         "whole workspace, its default confidentiality level is the workspace's default (the one "

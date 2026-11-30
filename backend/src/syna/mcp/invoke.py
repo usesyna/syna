@@ -175,7 +175,7 @@ async def invoke(
         )
     key: str | None = None
     try:
-        if spec.idempotent and principal.token_id is not None:
+        if spec.replay is not None and principal.token_id is not None:
             key, arguments = idempotency.take_key(arguments)
         args = spec.arguments.model_validate(arguments or {})
     except ValidationError as exc:

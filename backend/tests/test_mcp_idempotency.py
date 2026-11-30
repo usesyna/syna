@@ -193,3 +193,35 @@ async def test_the_key_is_offered_to_tokens_on_create_tools_only(api: Api, world
     assert bad.error["code"] == "request.invalid"
     assert "idempotency_key" in bad.error["message"]
     assert read.error["code"] == "request.invalid"
+
+
+async def test_create_database_replays_its_property_and_option_ids(api: Api, world: World) -> None:
+    _, token = await api.token(world.editor)
+    arguments = {
+        "project_id": world.general,
+        "title": "Stages",
+        "properties": [
+            {
+                "name": "Stage",
+                "type": "select",
+                "config": {"options": [{"name": "a"}, {"name": "b"}]},
+            }
+        ],
+        "idempotency_key": "d",
+    }
+    async with connect(token["token"]) as client:
+        first = await ok(client, "create_database", **arguments)
+        again = await ok(client, "create_database", **arguments)
+
+    stage = next(p for p in first.data["properties"] if p["name"] == "Stage")
+    replayed = {p["id"]: p for p in again.data["properties"]}
+    assert again.data["replayed"] is True
+    assert again.data["database"]["id"] == first.data["database"]["id"]
+    # Property and option ids are short generated strings, kept as they are.
+    assert set(replayed) == {p["id"] for p in first.data["properties"]}
+    assert replayed[stage["id"]]["config"]["options"] == [
+        {"id": option["id"]} for option in stage["config"]["options"]
+    ]
+    assert [view["id"] for view in again.data["views"]] == [
+        view["id"] for view in first.data["views"]
+    ]

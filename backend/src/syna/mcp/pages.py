@@ -19,6 +19,7 @@ from syna import permissions
 from syna.db import after_outer_commit
 from syna.mcp import content
 from syna.mcp.tools import (
+    PAGE_IDS,
     Arguments,
     Call,
     Id,
@@ -250,7 +251,7 @@ class DuplicatePage(Arguments):
     DuplicatePage,
     target="page",
     writes=True,
-    idempotent=True,
+    replay={"page": PAGE_IDS},
     description=(
         "Copy a doc page or a database you can edit, next to the original (same parent, "
         "project and level), titled 'Copy of ...', with its content, icon, width and cover; "

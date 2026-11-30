@@ -166,13 +166,18 @@ async def _download(url: str, limit: int) -> UploadFile:
     UploadFileArgs,
     target="page",
     writes=True,
-    idempotent=True,
+    replay={
+        "page_id": "page",
+        "attachment_id": "attachment",
+        "memory_item_id": "memory_item",
+        "block_id": "part",
+    },
     description=(
         "Upload a file to a page you can edit. Give either content_base64 with filename "
         "(and optionally mime_type), or a public HTTP(S) url for Syna to download. "
         "Adds an image or file block at the end of the page, or after the block you specify, and "
         "saves the file in the project's Files for text extraction, Search and Ask. "
-        "Returns the attachment, memory item and block ids and the file's Syna URL."
+        "Returns the page, attachment, memory item and block ids and the file's Syna URL."
     ),
 )
 async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
@@ -246,6 +251,7 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
                     document.insert_node(*position, block)
             result = Outcome(
                 {
+                    "page_id": page.id,
                     "attachment_id": attachment.id,
                     "memory_item_id": stored.item.id,
                     "block_id": block_id,

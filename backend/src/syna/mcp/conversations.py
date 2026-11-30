@@ -1011,7 +1011,9 @@ class CreateChannel(Arguments):
     CreateChannel,
     target="project",
     writes=True,
-    idempotent=True,
+    replay={
+        "conversation": {"id": "conversation", "workspace_id": "workspace", "project_id": "project"}
+    },
     conversations=True,
     description=(
         "Create a channel in a project where you can write (editor role), public by default: "

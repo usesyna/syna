@@ -13,7 +13,6 @@ a committed claim always carries one. Expired keys of a token are deleted as it 
 
 import contextlib
 import json
-import uuid
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Annotated, Any
@@ -25,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from syna.mcp.models import McpIdempotencyKey
-from syna.mcp.tools import IDEMPOTENCY_KEY, Call, Outcome, ToolError
+from syna.mcp.tools import IDEMPOTENCY_KEY, TOOLS, Call, Outcome, ReplayIds, ToolError
 
 WINDOW = timedelta(hours=24)
 
@@ -92,7 +91,9 @@ async def claim(call: Call, key: str) -> Outcome | None:
 async def record(call: Call, key: str, outcome: Outcome) -> None:
     """Keep the ids of ``outcome`` as the result of ``key``, in the transaction of the write.
     A token deleted meanwhile has nothing left to retry with: its key is not kept."""
-    result = _ids(json.loads(to_json(outcome.data)))
+    replay = TOOLS[call.tool].replay
+    assert replay is not None
+    result = _ids(replay, json.loads(to_json(outcome.data))) or {}
     stmt = insert(_KEYS).values(
         token_id=call.principal.token_id, key=key, tool=call.tool, result=result
     )
@@ -106,30 +107,21 @@ async def record(call: Call, key: str, outcome: Outcome) -> None:
             )
 
 
-def _ids(value: Any) -> Any:
-    """The ids ``value`` holds (``id``, ``*_id`` and ``*_ids`` keys), where it holds them:
-    what they name is read again with the tools that read it."""
-    if isinstance(value, list):
-        return [kept for item in value if (kept := _ids(item))]
+def _ids(replay: ReplayIds | list[Any] | str, value: Any) -> Any:
+    """The ids of ``value`` that ``replay`` names (``syna.mcp.tools.ReplayIds``), where it
+    holds them and as it holds them: what they name is read again with the tools that read
+    it. None when it holds none of them."""
+    if isinstance(replay, str):
+        return value if isinstance(value, str) and value else None
+    if isinstance(replay, list):
+        if not isinstance(value, list):
+            return None
+        return [kept for item in value if (kept := _ids(replay[0], item)) is not None] or None
     if not isinstance(value, dict):
         return None
-    kept: dict[str, Any] = {}
-    for name, item in value.items():
-        if name == "id" or name.endswith(("_id", "_ids")):
-            if _is_id(item):
-                kept[name] = item
-        elif nested := _ids(item):
-            kept[name] = nested
-    return kept
-
-
-def _is_id(value: Any) -> bool:
-    if isinstance(value, list):
-        return all(_is_id(item) for item in value)
-    if not isinstance(value, str):
-        return False
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
+    kept = {
+        name: found
+        for name, inner in replay.items()
+        if (found := _ids(inner, value.get(name))) is not None
+    }
+    return kept or None
