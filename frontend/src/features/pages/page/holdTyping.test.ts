@@ -48,6 +48,18 @@ describe('useTitleFocus', () => {
     expect(document.querySelector('input')).toBeNull()
   })
 
+  it('keeps typing in order when Enter is pressed in the same title again', async () => {
+    const { result, title, user } = setup()
+    result.current.requestFocus(title)
+    await user.keyboard('abc')
+    title.focus()
+    result.current.requestFocus(title)
+    await user.keyboard('def')
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).toHaveBeenCalledExactlyOnceWith('abcdef', true)
+  })
+
   it('keeps AltGr characters and pasted text typed during a delayed sync', async () => {
     const { result, title, user } = setup()
     result.current.requestFocus(title)

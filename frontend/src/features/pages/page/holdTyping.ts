@@ -67,17 +67,20 @@ export function useTitleFocus(active = true) {
   useEffect(() => () => cancel(false), [cancel])
 
   function requestFocus(title: HTMLTextAreaElement) {
+    const previous = pending.current
+    const typed = previous?.title === title ? (previous.input?.value ?? previous.typed) : ''
     cancel(false)
     const current = document.activeElement
     if (!title.isConnected || (current !== title && current !== document.body)) return
     if (body.current !== undefined) {
-      body.current?.('', true)
+      body.current?.(typed, true)
       return
     }
     if (!activeRef.current) return
 
     const input = document.createElement('input')
     input.type = 'text'
+    input.value = typed
     input.autocomplete = 'off'
     input.spellcheck = false
     input.tabIndex = -1
@@ -131,6 +134,7 @@ export function useTitleFocus(active = true) {
     pending.current = handoff
     title.after(input)
     input.focus({ preventScroll: true })
+    input.setSelectionRange(typed.length, typed.length)
     input.addEventListener('keydown', onKey)
     input.addEventListener('compositionstart', onCompositionStart)
     input.addEventListener('compositionend', onCompositionEnd)
