@@ -34,6 +34,7 @@ from syna.databases.properties import (
     parse_text,
 )
 from syna.databases.query import QuerySpec, plan
+from syna.errors import ApiError
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
@@ -184,11 +185,11 @@ async def _lookups(
     schema: Schema,
     column: ImportColumn,
     workspace_id: uuid.UUID,
-) -> dict[str, str]:
+) -> Mapping[str, str | None]:
     prop = schema.require(column.property_id or "")
     if prop.type is T.PERSON:
-        _, lookup = await service.member_lookup(session, workspace_id)
-        return lookup
+        _, people = await service.member_lookup(session, workspace_id)
+        return people
     if prop.type is T.RELATION:
         reader = Reader(principal)
         targets = await session.execute(
@@ -240,7 +241,7 @@ async def import_csv(
         raise invalid("No column maps to a property of this database")
 
     workspace_id = found.page.workspace_id
-    lookups: dict[str, dict[str, str]] = {}
+    lookups: dict[str, Mapping[str, str | None]] = {}
     for index, column in enumerate(columns):
         if column.action != "map":
             continue
@@ -262,9 +263,16 @@ async def import_csv(
                 },
             )
         lookups[column.name] = await _lookups(session, principal, schema, column, workspace_id)
-        column.invalid = sum(
-            1 for cell in cells if not parse_text(prop, cell, lookups[column.name])[1]
-        )
+        for cell in cells:
+            try:
+                _, valid = parse_text(prop, cell, lookups[column.name])
+            except ApiError as error:
+                if not dry_run:
+                    raise
+                column.reason = column.reason or error.detail
+                valid = False
+            if not valid:
+                column.invalid += 1
     if dry_run:
         return ImportOutcome(False, len(body), columns)
 

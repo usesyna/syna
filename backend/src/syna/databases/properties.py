@@ -598,8 +598,17 @@ def _parse_date_part(text: str) -> str | None:
     return None
 
 
+def _reference_id(label: str, lookup: Mapping[str, str | None]) -> str | None:
+    key = label.strip().casefold()
+    if key in lookup and lookup[key] is None:
+        raise invalid(
+            f"More than one person named {label!r}. Use their email or choose a person explicitly."
+        )
+    return lookup.get(key)
+
+
 def parse_text(
-    prop: Property, text: str, lookup: Mapping[str, str] | None = None
+    prop: Property, text: str, lookup: Mapping[str, str | None] | None = None
 ) -> tuple[Any, bool]:
     """Read a value of this property from text (CSV cells, type changes).
 
@@ -616,6 +625,12 @@ def parse_text(
         return False, folded in _FALSE
     if not text:
         return ([] if kind in LIST_TYPES else None), True
+    if kind in (T.PERSON, T.RELATION):
+        lookup = lookup or {}
+        parts = [part.strip() for part in text.split(",") if part.strip()]
+        found = [_reference_id(part, lookup) for part in parts]
+        ids = list(dict.fromkeys(item for item in found if item is not None))
+        return ids, len(ids) == len(parts)
     try:
         if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
             return clean_value(prop, text), True
@@ -637,12 +652,6 @@ def parse_text(
         if kind is T.MULTI_SELECT:
             parts = [part.strip() for part in text.split(",") if part.strip()]
             return list(dict.fromkeys(_option_id(prop, part) for part in parts)), True
-        if kind in (T.PERSON, T.RELATION):
-            lookup = lookup or {}
-            parts = [part.strip() for part in text.split(",") if part.strip()]
-            found = [lookup.get(part.casefold()) for part in parts]
-            ids = list(dict.fromkeys(item for item in found if item is not None))
-            return ids, len(ids) == len(parts)
     except (HTTPException, ValueError):
         return None, False
     return None, False
@@ -699,7 +708,7 @@ def mapped_conversion(
     new: Property,
     value: Any,
     mapping: Mapping[str, list[str]],
-    lookup: Mapping[str, str],
+    lookup: Mapping[str, str | None],
 ) -> tuple[Any, bool, bool]:
     """Convert option by option when a cell uses a mapped source."""
     sources = value if isinstance(value, list) else [value]
@@ -714,7 +723,7 @@ def mapped_conversion(
             ids = mapping[source]
         elif new.type is T.PERSON:
             option = old.option(source)
-            person = lookup.get(option["name"].casefold()) if option else None
+            person = _reference_id(option["name"], lookup) if option else None
             ids = [person] if person is not None else []
         else:
             ids = [source] if new.option(source) is not None else []
@@ -737,7 +746,7 @@ def convert(
     new: Property,
     value: Any,
     names: Mapping[str, str] | None = None,
-    lookup: Mapping[str, str] | None = None,
+    lookup: Mapping[str, str | None] | None = None,
 ) -> tuple[Any, bool]:
     """A stored value of ``old`` as a stored value of ``new``: ``(value, lost)``.
 

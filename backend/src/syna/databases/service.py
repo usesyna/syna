@@ -780,8 +780,8 @@ class Conversion:
 
 async def member_lookup(
     session: AsyncSession, workspace_id: uuid.UUID, *, active_only: bool = False
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Names by user id, and user ids by folded name and email, of the workspace members."""
+) -> tuple[dict[str, str], dict[str, str | None]]:
+    """Names by id, and ids by email or folded name. A shared name maps to None."""
     statement = (
         select(User.id, User.name, User.email)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
@@ -796,11 +796,16 @@ async def member_lookup(
             .with_for_update(read=True, of=(User, WorkspaceMember))
         )
     rows = await session.execute(statement)
-    names, lookup = {}, {}
+    names, emails = {}, {}
+    lookup: dict[str, str | None] = {}
     for row in rows:
-        names[str(row.id)] = row.name
-        lookup.setdefault(row.name.casefold(), str(row.id))
-        lookup[row.email.casefold()] = str(row.id)
+        user_id = str(row.id)
+        names[user_id] = row.name
+        name = row.name.strip().casefold()
+        lookup[name] = None if name in lookup else user_id
+        emails[row.email.casefold()] = user_id
+    # An email identifies its owner even if someone uses it as a display name.
+    lookup.update(emails)
     return names, lookup
 
 
