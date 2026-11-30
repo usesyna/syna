@@ -1,5 +1,5 @@
 import { ArrowRight, History, MessageCircle, Search, SearchX, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
@@ -75,12 +75,26 @@ export function SearchPage() {
   )
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(typingTimer.current), [])
+  // Where the caret goes when the pause rewrites the field, so typing carries on in place.
+  // The URL can briefly refill the field with an older value first, so it waits for its text.
+  const caretAfter = useRef<{ text: string; at: number } | null>(null)
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    const pending = caretAfter.current
+    if (!pending || draft !== pending.text) return
+    caretAfter.current = null
+    if (input && document.activeElement === input) input.setSelectionRange(pending.at, pending.at)
+  }, [draft])
   const type = (value: string, caret = value.length) => {
     setDraft(value)
     clearTimeout(typingTimer.current)
     typingTimer.current = setTimeout(() => {
       const { q, filters } = parseOperators(value, false, caret)
-      if (Object.keys(filters).length) setDraft(q)
+      if (Object.keys(filters).length) {
+        const at = parseOperators(value.slice(0, caret), false, caret).q.length
+        caretAfter.current = { text: q, at }
+        setDraft(q)
+      }
       update({ q: q.trim(), ...filters })
     }, TYPING_MS)
   }

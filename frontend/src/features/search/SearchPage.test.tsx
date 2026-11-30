@@ -66,6 +66,16 @@ describe('search page operators', () => {
     expect(url().get('q')).toBe('okta')
   })
 
+  it('keeps the caret in place when the pause removes an operator after it', () => {
+    const input = renderPage()
+    input.focus()
+    typeAt(input, 'source:j okta kind:fact', 8)
+    act(() => void vi.advanceTimersByTime(200))
+    expect(url().get('kind')).toBe('fact')
+    expect(input.value).toBe('source:j okta')
+    expect(input.selectionStart).toBe(8)
+  })
+
   it('shows the filter when only an operator was typed, by space or Enter', () => {
     const input = renderPage()
     typeAt(input, 'verified:yes ', 13)
