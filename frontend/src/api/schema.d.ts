@@ -22993,6 +22993,8 @@ export interface components {
       disk_total_bytes: number | null
       /** Trashed Bytes */
       trashed_bytes: number
+      /** Workspaces */
+      workspaces: components['schemas']['WorkspaceStorageUsage'][]
     }
     /**
      * SubscriptionCreate
@@ -24739,6 +24741,22 @@ export interface components {
        * @description IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.
        */
       time_zone?: string
+    }
+    /** WorkspaceStorageUsage */
+    WorkspaceStorageUsage: {
+      /** Attachments */
+      attachments: number
+      /** Bytes */
+      bytes: number
+      /** Name */
+      name: string
+      /** Trashed Bytes */
+      trashed_bytes: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /**
      * WorkspaceUpdate

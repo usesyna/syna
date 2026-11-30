@@ -33970,12 +33970,20 @@
           "trashed_bytes": {
             "title": "Trashed Bytes",
             "type": "integer"
+          },
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceStorageUsage"
+            },
+            "title": "Workspaces",
+            "type": "array"
           }
         },
         "required": [
           "attachments",
           "bytes",
           "trashed_bytes",
+          "workspaces",
           "disk_total_bytes",
           "disk_free_bytes"
         ],
@@ -37774,6 +37782,40 @@
           }
         },
         "title": "WorkspaceSettings",
+        "type": "object"
+      },
+      "WorkspaceStorageUsage": {
+        "properties": {
+          "attachments": {
+            "title": "Attachments",
+            "type": "integer"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "trashed_bytes": {
+            "title": "Trashed Bytes",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "name",
+          "attachments",
+          "bytes",
+          "trashed_bytes"
+        ],
+        "title": "WorkspaceStorageUsage",
         "type": "object"
       },
       "WorkspaceUpdate": {
