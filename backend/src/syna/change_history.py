@@ -130,15 +130,16 @@ class Receipt(BaseModel):
         target: str,
         *,
         keep_revision: bool = False,
+        code: str = "database.conflict",
     ) -> "Receipt":
         try:
             receipt = cls.model_validate_json(decrypt(token))
         except (DecryptionError, ValidationError) as error:
-            raise changed() from error
+            raise changed(code) from error
         if (receipt.actor, receipt.action, receipt.target) != (actor, action, target):
-            raise changed()
+            raise changed(code)
         if not keep_revision and receipt.expires <= datetime.now(UTC):
-            raise changed()
+            raise changed(code)
         return receipt
 
     @classmethod
@@ -269,16 +270,21 @@ class Replay:
         keep_revision: bool = False,
         receipt_state: Sequences | None = None,
         placement_state: Sequences | None = None,
+        code: str = "database.conflict",
     ) -> Action:
+        """Starts an action; a refused receipt answers 409 with ``code``."""
         if token is None:
             return Action(state)
-        receipt = Receipt.read(token, self.actor, action, target, keep_revision=keep_revision)
+        receipt = Receipt.read(
+            token, self.actor, action, target, keep_revision=keep_revision, code=code
+        )
         if receipt.visible_neighbours is not None:
             receipt_state = placement_state
         original = await self.check(
             state.sequences if receipt_state is None else receipt_state,
             receipt.state,
             receipt.checkpoint,
+            code=code,
             recorded_at=receipt.expires - LIFETIME if keep_revision else None,
         )
         prepared = await self.prepare(state, original)

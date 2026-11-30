@@ -1381,6 +1381,45 @@ async def test_row_redo_refuses_a_schema_edit_in_a_nested_database(world: World)
     assert prop["id"] in {property_["id"] for property_ in saved.json()["properties"]}
 
 
+async def test_row_restore_tells_a_refused_receipt_from_a_database_in_the_trash(
+    world: World,
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    url = f"/databases/{database['id']}/rows"
+    first, second = [await create_row(actor, database, title=title) for title in ("A", "B")]
+
+    async def trash(row):
+        response = await actor.client.delete(
+            f"/database-rows/{row['id']}", params={"remember": True}
+        )
+        assert response.status_code == 204, response.text
+        return response.headers["X-Undo-Token"]
+
+    await trash(first)
+    token = await trash(second)
+    # A receipt for another row is refused.
+    refused = await actor.client.post(
+        f"/database-rows/{first['id']}/restore", params={"undo_token": token}
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "database_row.history_changed"
+    bulk = await actor.client.post(
+        f"{url}/bulk-restore",
+        json={"row_ids": [first["id"]], "undo_tokens": {first["id"]: token}},
+    )
+    assert bulk.status_code == 409, bulk.text
+    assert bulk.json()["code"] == "database_row.history_changed"
+
+    # The receipt of the row is good, but the database is in the trash: a different conflict.
+    assert (await actor.client.delete(f"/pages/{database['id']}")).status_code == 204
+    blocked = await actor.client.post(
+        f"/database-rows/{second['id']}/restore", params={"undo_token": token}
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["code"] == "database.conflict"
+
+
 @pytest.mark.parametrize("intervening", ["none", "collaborator", "expired"])
 async def test_row_restore_keeps_adjacent_cell_history(
     world: World, db: AsyncSession, intervening: str

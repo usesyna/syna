@@ -99,6 +99,8 @@ from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
 MAX_BULK = 500
+# A refused undo or redo receipt of a trash or restore, apart from the other conflicts.
+HISTORY_CHANGED = "database_row.history_changed"
 # Ids sent to the database in one statement when checking references.
 REFERENCE_CHUNK = 5_000
 _UNSET: Any = object()
@@ -1374,6 +1376,7 @@ async def _begin_trash_history(
             action,
             str(page.id),
             tokens[page.id] if tokens is not None else None,
+            code=HISTORY_CHANGED,
         )
         for page in pages_
     }
@@ -1524,7 +1527,11 @@ async def trash_row(
         if replay is not None:
             await branch_history.lock_schemas(session, [found.id], containing=[found.database_id])
             action = await replay.start(
-                await _trash_state(session, found), "row.trash", str(found.id), undo_token
+                await _trash_state(session, found),
+                "row.trash",
+                str(found.id),
+                undo_token,
+                code=HISTORY_CHANGED,
             )
     trashed = await pages.trash_page(
         session, found.page_access, protect_branch=undo_token is not None
@@ -1564,7 +1571,11 @@ async def restore_row(
     if replay is not None:
         await branch_history.lock_schemas(session, [found.id], containing=[found.database_id])
         action = await replay.start(
-            await _trash_state(session, found), "row.restore", str(found.id), undo_token
+            await _trash_state(session, found),
+            "row.restore",
+            str(found.id),
+            undo_token,
+            code=HISTORY_CHANGED,
         )
     restored = await pages.restore_page(
         session, found.page_access, protect_branch=undo_token is not None
