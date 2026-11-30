@@ -7,7 +7,9 @@ export const paths = {
   workspace: (workspace: string) => `/w/${workspace}`,
   tasks: (workspace: string) => `/w/${workspace}/tasks`,
   inbox: (workspace: string) => `/w/${workspace}/inbox`,
-  ask: (workspace: string) => `/w/${workspace}/ask`,
+  /** Ask, narrowed to a project when one is given. */
+  ask: (workspace: string, project?: string) =>
+    `/w/${workspace}/ask${project ? `?project=${encodeURIComponent(project)}` : ''}`,
   memories: (workspace: string) => `/w/${workspace}/memories`,
   memory: (workspace: string, itemId: string) => `/w/${workspace}/memories/${itemId}`,
   memoryTrash: (workspace: string) => `/w/${workspace}/memories/trash`,

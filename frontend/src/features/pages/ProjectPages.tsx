@@ -267,8 +267,14 @@ function RecentPages({ workspace, project }: Omit<ProjectPagesProps, 'empty'>) {
   )
 }
 
-/** Whether the workspace has at least one page this person can open; undefined while unknown. */
-export function useHasPages(workspaceId: string): boolean | undefined {
+/**
+ * Whether the workspace has at least one page this person can open; undefined while unknown.
+ * With `maxRank`, only pages up to that confidentiality level count (null: any level).
+ */
+export function useHasPages(
+  workspaceId: string,
+  maxRank: number | null = null,
+): boolean | undefined {
   const projects = useProjects(workspaceId)
   const roots = useQueries({
     queries: (projects.data ?? []).map((project) => ({
@@ -277,7 +283,8 @@ export function useHasPages(workspaceId: string): boolean | undefined {
       staleTime: 30_000,
     })),
   })
-  if (roots.some((query) => (query.data?.length ?? 0) > 0)) return true
+  const within = (node: { level_rank: number }) => maxRank === null || node.level_rank <= maxRank
+  if (roots.some((query) => query.data?.some(within))) return true
   if (!projects.data || roots.some((query) => query.isPending)) return undefined
   return false
 }
