@@ -135,6 +135,7 @@ export function showChartValues(config: ChartConfig): boolean {
 
 export const CHART_DIMENSIONS = new Set<PropertyType>([
   'select',
+  'multi_select',
   'status',
   'person',
   'date',

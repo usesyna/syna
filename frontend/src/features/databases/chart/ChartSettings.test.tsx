@@ -11,6 +11,7 @@ const updateView = vi.fn().mockResolvedValue(undefined)
 const properties: Property[] = [
   { id: 'date', name: 'Recorded', type: 'date', config: {}, deleted_at: null },
   { id: 'amount', name: 'Amount', type: 'number', config: {}, deleted_at: null },
+  { id: 'tags', name: 'Tags', type: 'multi_select', config: {}, deleted_at: null },
 ]
 
 vi.mock('../context', () => ({
@@ -35,6 +36,23 @@ it.each(['line', 'area'] as const)(
     })
   },
 )
+
+it.each([
+  ['X axis', 'axis'],
+  ['Split by', 'split'],
+])('saves a multi-select property for %s', async (label, dimension) => {
+  await i18n.changeLanguage('en')
+  const user = userEvent.setup()
+  const config = { ...DEFAULT_CHART, type: 'stacked' as const }
+  render(<ChartSettings config={config} onClose={vi.fn()} embedded={false} />, {
+    wrapper: TooltipProvider,
+  })
+
+  await user.selectOptions(screen.getByRole('combobox', { name: label }), 'tags')
+  expect(updateView).toHaveBeenLastCalledWith('chart-view', {
+    config: { chart: { ...config, [dimension]: 'tags' } },
+  })
+})
 
 it('offers median, unique values and a previous-month comparison in a number view', async () => {
   await i18n.changeLanguage('en')
