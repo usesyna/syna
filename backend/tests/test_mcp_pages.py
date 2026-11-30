@@ -884,3 +884,19 @@ async def test_a_text_client_inserts_a_file_after_the_one_it_uploaded(
         second = await ok(client, "upload_file", page_id=page_id, after_block_id=block[1], **upload)
     assert "block_id=" in second.text
     assert f"/api/v1/attachments/{block[2]}/content" in first.text
+
+
+def test_the_page_writing_guidance_names_every_callout_icon_and_colour() -> None:
+    from syna.mcp import tools
+    from syna.mcp.server import INSTRUCTIONS
+    from syna.pages.markdown import CALLOUT_COLORS, CALLOUT_ICONS
+
+    guidance = [
+        INSTRUCTIONS,
+        tools.CreatePage.model_fields["markdown"].description,
+        tools.UpdatePage.model_fields["markdown"].description,
+    ]
+    for text in guidance:
+        assert text is not None
+        for key in (*CALLOUT_ICONS, *CALLOUT_COLORS):
+            assert key in text, key

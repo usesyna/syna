@@ -2280,7 +2280,9 @@ class CreatePage(Arguments):
         description=(
             "The content. Cite memory items with [title](syna://memory/<id>) and link pages "
             "with [title](syna://page/<id>). Toggle lists, callouts and columns are :::toggle, "
-            ":::callout and ::::columns with :::column blocks, as get_page returns them; "
+            ":::callout (tone=decision|warning, icon=idea|note|flag|alert|info|check|star|"
+            "question, color=gray|green|amber|red|blue|orange) and ::::columns with :::column "
+            "blocks, as get_page returns them; "
             "an empty :::child-pages block lists the sub-pages."
         ),
     )
@@ -2446,7 +2448,9 @@ class UpdatePage(Arguments):
         description=(
             "Markdown, as get_page returns it. Keep the syna:// links to keep citations and "
             "links to pages, and the :::toggle, :::callout, ::::columns and :::child-pages "
-            "blocks to keep toggle lists, callouts, columns and the list of sub-pages."
+            "blocks to keep toggle lists, callouts, columns and the list of sub-pages. A callout "
+            "takes tone=decision|warning, icon=idea|note|flag|alert|info|check|star|question "
+            "and color=gray|green|amber|red|blue|orange."
         ),
     )
     mode: Literal["replace", "append"] = Field(
