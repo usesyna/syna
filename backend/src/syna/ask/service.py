@@ -527,6 +527,8 @@ class _Query:
     # The question itself carries ``level_rank`` of ``workspace_id``: it was asked
     # where content of that level is read (``@Syna`` in a conversation).
     classified: bool = False
+    # One snapshot per answer given to the rewriter. Legacy turns have no snapshot.
+    provenance: tuple[tuple[dict[str, Any], ...] | None, ...] = ()
 
     def rewritten(self, question: str) -> search.Rewritten | None:
         if not (self.items or self.classified) or self.workspace_id is None:
@@ -534,12 +536,21 @@ class _Query:
         return search.Rewritten(question, self.workspace_id, self.level_rank)
 
 
-def _still(query: _Query, question: str, current: dict[uuid.UUID, Readable] | None) -> _Query:
+async def _still(
+    session: AsyncSession,
+    principal: Principal | None,
+    query: _Query,
+    question: str,
+    current: dict[uuid.UUID, Readable] | None,
+) -> _Query:
     """The query while the asker reads all it was written from, at their current level;
     otherwise the question in the asker's own words."""
-    if not query.items:
+    if not (query.items or query.provenance):
         return query
     if current is None or not set(query.items) <= current.keys():
+        return _Query(question)
+    recorded = [source for snapshot in query.provenance if snapshot for source in snapshot]
+    if principal is None or not await recorded_sources_readable(session, principal, recorded):
         return _Query(question)
     rank = max([query.level_rank, *(current[item].level_rank for item in query.items)])
     return dataclasses.replace(query, level_rank=rank)
@@ -605,7 +616,8 @@ async def _standalone(
         ):
             replay = HistoryTurn(turn.question)
         shared.append(replay)
-    level_rank = max((turn.level_rank for turn in shared if turn.answer), default=0)
+    answers = [turn for turn in shared if turn.answer]
+    level_rank = max((turn.level_rank for turn in answers), default=0)
     try:
         completion = await llm.complete(
             [llm.Message("user", _rewrite_prompt(question, shared, secrets.token_hex(6)))],
@@ -623,8 +635,9 @@ async def _standalone(
     rewritten = next((line for line in lines if line), "")[: search.MAX_QUERY_LENGTH]
     if not rewritten:
         return _Query(question)
-    items = tuple(item for turn in shared if turn.answer for item in turn.item_ids)
-    return _Query(rewritten, items, workspace.id, level_rank)
+    items = tuple(item for turn in answers for item in turn.item_ids)
+    provenance = tuple(turn.provenance for turn in answers)
+    return _Query(rewritten, items, workspace.id, level_rank, provenance=provenance)
 
 
 # --- Right before the answer ------------------------------------------------------
@@ -643,6 +656,7 @@ async def _current_ceilings(
 
 async def _rechecked(
     session: AsyncSession,
+    principal: Principal | None,
     recheck: Recheck,
     answerer: _Answerer,
     question: str,
@@ -664,7 +678,7 @@ async def _rechecked(
     current = await recheck({passage.item_id for passage in answerer.passages} | {*query.items})
     if current is None:
         return dataclasses.replace(answerer, passages=[]), _Query(question), question, {}
-    query = _still(query, question, current)
+    query = await _still(session, principal, query, question, current)
     ceilings = await _current_ceilings(
         session, {answerer.workspace_id, *(item.workspace_id for item in current.values())}
     )
@@ -693,20 +707,17 @@ def _read(
     current: dict[uuid.UUID, Readable],
     passages: Sequence[RetrievedChunk],
     query: _Query,
-    history: Sequence[HistoryTurn],
 ) -> tuple[dict[str, Any], ...] | None:
     """Where what the model is given was when it was read, right before the call: the
     passages and the items of the earlier answers a follow-up was written from, those as
     their own turns kept them too (a source keeps where it was first read). None when one
     of those turns did not keep it: neither can this one."""
     read = Provenance()
-    used = set(query.items)
-    for turn in history:
-        if turn.answer and used and set(turn.item_ids) <= used:
-            if turn.provenance is None:
-                return None
-            for source in Provenance.load(turn.provenance).sources.values():
-                read.note(source)
+    for snapshot in query.provenance:
+        if snapshot is None:
+            return None
+        for source in Provenance.load(snapshot).sources.values():
+            read.note(source)
     for item_id in dict.fromkeys([*(passage.item_id for passage in passages), *query.items]):
         now = current.get(item_id)
         if now is not None:
@@ -863,9 +874,9 @@ async def _run(
     if mode == "answer" and history and principal is not None:
         rewriter = _rewrite_workspace(workspaces, history)
         query = await _standalone(session, question, history, rewriter, principal, recheck, about)
-        if query.items:
+        if query.items or query.provenance:
             # The rewriting took a while: the query is searched only while its sources are read.
-            query = _still(query, question, await recheck(query.items))
+            query = await _still(session, principal, query, question, await recheck(query.items))
     rewritten = query.rewritten(question)
 
     if mode == "sources_only":
@@ -887,8 +898,8 @@ async def _run(
             else None
         )
         current = (await recheck(query.items) or {}) if query.items else {}
-        query = _still(query, question, current)
-        read = _read(current, (), query, history)
+        query = await _still(session, principal, query, question, current)
+        read = _read(current, (), query)
         yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
         if profile is not None:
             async for event in _generate(
@@ -911,8 +922,8 @@ async def _run(
     if not answerer.configured:
         sources = _numbered(passages)
         current = (await recheck(query.items) or {}) if query.items else {}
-        query = _still(query, question, current)
-        read = _read(current, (), query, history)
+        query = await _still(session, principal, query, question, current)
+        read = _read(current, (), query)
         yield AskStart(query.text, sources, query.items, query.level_rank, provenance=read)
         yield AskResult(
             "no_model",
@@ -925,8 +936,10 @@ async def _run(
             provenance=read,
         )
         return
-    answerer, query, shown, current = await _rechecked(session, recheck, answerer, question, query)
-    read = _read(current, answerer.passages, query, history)
+    answerer, query, shown, current = await _rechecked(
+        session, principal, recheck, answerer, question, query
+    )
+    read = _read(current, answerer.passages, query)
     if not answerer.passages:
         yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
         yield AskResult(

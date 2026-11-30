@@ -2,8 +2,8 @@
 
 Retrieval, the ceiling check and the rewriting of a follow-up take a while,
 during which a level, a membership, the trash or the credential may change.
-Each test makes such a change at a fixed point of the request (a hook around
-retrieval or around loading the conversation), never by timing.
+Hooks around history loading, rewriting and retrieval make these changes at
+fixed points in the request.
 """
 
 import json
@@ -23,7 +23,7 @@ from syna.memory import service as memory
 from syna.search import service as search
 from syna.workspaces.models import MembershipStatus, WorkspaceMember
 
-from .ask_support import FAST_MODEL, FakeChat, ask, install_models
+from .ask_support import FAST_MODEL, FakeChat, ask, ask_stream, install_models
 from .conftest import Api, World
 from .search_support import note, run_jobs
 from .test_ask import set_ceiling
@@ -303,6 +303,89 @@ def record(monkeypatch: pytest.MonkeyPatch, name: str) -> list[dict]:
 
     monkeypatch.setattr(ask_service.llm, name, recorded)
     return calls
+
+
+@pytest.mark.parametrize("during", ["rewrite", "retrieval"])
+async def test_a_rewrite_losing_access_to_recorded_sources_is_not_streamed(
+    monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat, gate: uuid.UUID, during: str
+) -> None:
+    fake.reply = "The old passphrase was Nightingale [1]."
+    first = await ask(world.editor.client, "gate code", workspace_id=world.acme)
+    assert "Nightingale" in first["answer"]
+
+    async def lower(session: AsyncSession) -> None:
+        await memory.lower_level(session, world.owner.principal, gate, 0)
+        await session.execute(
+            update(WorkspaceMember)
+            .where(
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                WorkspaceMember.user_id == world.editor.id,
+            )
+            .values(clearance_rank=0)
+        )
+
+    if during == "rewrite":
+        original = ask_service.llm.complete
+
+        async def complete(*args, **kwargs):
+            completion = await original(*args, **kwargs)
+            async with SessionLocal() as session:
+                await lower(session)
+                await session.commit()
+            return completion
+
+        monkeypatch.setattr(ask_service.llm, "complete", complete)
+    else:
+        after_retrieval(monkeypatch, lower)
+    fake.rewrite = "What colour is the Nightingale falcon?"
+    fake.reply = None
+    question = "What colour is the falcon?"
+    events = await ask_stream(
+        world.editor.client, question, conversation_id=first["conversation_id"], mode="answer"
+    )
+
+    [rewrite] = fake.prompts(FAST_MODEL)
+    assert "Nightingale" in rewrite
+    if during == "rewrite":
+        assert not fake.embeddings.sent("Nightingale")
+    assert events[0][0] == "start"
+    assert events[0][1]["query"] == question
+    assert events[-1][0] == "result"
+    assert events[-1][1]["outcome"] == "answered"
+    assert "Nightingale" not in json.dumps(events)
+    assert "Nightingale" not in fake.prompts()[-1]
+
+
+async def test_only_the_replayed_turn_contributes_provenance_for_a_shared_item(
+    api: Api, db: AsyncSession, world: World, fake: FakeChat, gate: uuid.UUID
+) -> None:
+    await memory.raise_level(db, world.owner.principal, gate, 20)
+    await db.commit()
+    fake.reply = "The old gate code was private [1]."
+    first = await ask(world.admin.client, "gate code", workspace_id=world.acme)
+    assert first["model_level_rank"] == 20
+    await memory.lower_level(db, world.owner.principal, gate, 0)
+    await db.commit()
+    await set_ceiling(world, 0)
+    fake.reply = "The new gate code is public [1]."
+    fake.rewrite = "gate code"
+    follow_up = {"conversation_id": first["conversation_id"]}
+    second = await ask(world.admin.client, "What is the new code?", **follow_up)
+    assert second["model_level_rank"] == 0
+
+    third = await ask(world.admin.client, "And now?", **follow_up)
+
+    rewrite = fake.prompts(FAST_MODEL)[-1]
+    assert first["answer"] not in rewrite
+    assert second["answer"] in rewrite
+    saved = await db.get_one(AskTurn, uuid.UUID(third["id"]))
+    assert [(source["id"], source["level_rank"]) for source in saved.provenance] == [(str(gate), 0)]
+    capped, _ = await api.token(world.admin, max_level_rank=0)
+    detail = await capped.get(f"/ask/conversations/{first['conversation_id']}")
+    old, _, latest = detail.json()["turns"]
+    assert old["withheld"]
+    assert not latest["withheld"]
+    assert latest["answer"] == third["answer"]
 
 
 async def test_a_rewritten_query_is_embedded_only_for_the_workspace_it_came_from(
