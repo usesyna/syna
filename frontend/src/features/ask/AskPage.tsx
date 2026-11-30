@@ -529,6 +529,7 @@ export function AskPage() {
                   scope={
                     <ScopeMenu
                       scope={tokenScope ?? scope}
+                      places={places}
                       locked={Boolean(conversationId)}
                       pending={savedLoading && tokenScope === null}
                       unresolved={scopeState !== undefined || tokenScope === null}

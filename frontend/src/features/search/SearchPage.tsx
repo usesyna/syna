@@ -165,6 +165,7 @@ export function SearchPage() {
   const [scopeOpen, setScopeOpen] = useState(false)
   const {
     scope,
+    places,
     everywhere,
     lost,
     label: scopeLabel,
@@ -335,6 +336,7 @@ export function SearchPage() {
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <ScopePicker
             value={scope}
+            places={places}
             onChange={pickScope}
             open={scopeOpen}
             onOpenChange={setScopeOpen}
@@ -477,6 +479,7 @@ function useSearchScope(state: SearchState, workspace: Workspace) {
       (here === workspace.id && !state.project ? { kind: 'workspace', workspace } : null))
   return {
     scope,
+    places,
     everywhere,
     allByDefault,
     lost: scope === null && !places.pending,

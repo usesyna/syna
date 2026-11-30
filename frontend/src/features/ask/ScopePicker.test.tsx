@@ -6,6 +6,7 @@ import { queryKeys } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
+import { useScopePlaces } from './scope'
 import type { Scope } from './scope'
 import { ScopePicker } from './ScopePicker'
 
@@ -32,8 +33,15 @@ function renderPicker(value: Scope | null) {
   const onChange = vi.fn()
   function Harness() {
     const [open, setOpen] = useState(true)
+    const places = useScopePlaces()
     return (
-      <ScopePicker value={value} onChange={onChange} open={open} onOpenChange={setOpen}>
+      <ScopePicker
+        value={value}
+        places={places}
+        onChange={onChange}
+        open={open}
+        onOpenChange={setOpen}
+      >
         <button type="button">Scope</button>
       </ScopePicker>
     )

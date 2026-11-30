@@ -24,8 +24,8 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { scopeKey, useScopePlaces } from './scope'
-import type { Scope } from './scope'
+import { scopeKey } from './scope'
+import type { Scope, ScopePlaces } from './scope'
 
 /** The name of a scope: every workspace, a workspace, or a workspace and its project. */
 export function useScopeName(): (scope: Scope) => string {
@@ -88,6 +88,8 @@ interface Row {
 interface ScopePickerProps {
   /** The chosen scope; null when the one asked for is not available. */
   value: Scope | null
+  /** What can be chosen: the screen reads it once. */
+  places: ScopePlaces
   onChange: (scope: Scope) => void
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -107,6 +109,7 @@ interface ScopePickerProps {
  */
 export function ScopePicker({
   value,
+  places,
   onChange,
   open,
   onOpenChange,
@@ -133,6 +136,7 @@ export function ScopePicker({
   const body = (
     <PickerBody
       value={value}
+      places={places}
       onChoose={choose}
       onClose={() => onOpenChange(false)}
       details={details}
@@ -177,11 +181,13 @@ export function ScopePicker({
 
 function PickerBody({
   value,
+  places,
   onChoose,
   onClose,
   details,
 }: {
   value: Scope | null
+  places: ScopePlaces
   onChoose: (scope: Scope) => void
   onClose: () => void
   details?: (scope: Scope) => ReactNode
@@ -189,7 +195,6 @@ function PickerBody({
   const { t } = useTranslation('ask')
   const label = useWorkspaceLabel()
   const name = useScopeName()
-  const places = useScopePlaces()
   const listId = useId()
   const [text, setText] = useState('')
   // The workspace of the chosen project starts open, so that the choice shows.

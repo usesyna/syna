@@ -1,5 +1,5 @@
 import { useContext } from 'react'
-import { useProjects, useWorkspaces } from '@/api/hooks'
+import { useWorkspaces } from '@/api/hooks'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { mirrorPath } from '@/lib/mirrors'
@@ -19,9 +19,9 @@ export function useSourceTargets() {
   const workspace = useCurrentWorkspace()
   const workspaces = useWorkspaces()
   const label = useWorkspaceLabel()
-  const projects = useProjects(workspace.id).data
-  // The projects of the other workspaces, as the Ask screen reads them once for every row.
-  const elsewhere = useContext(ScopePlacesContext)?.projects
+  // The projects of every workspace the person reads, as the Ask screen reads them once for
+  // all its rows.
+  const projects = useContext(ScopePlacesContext)?.projects
 
   const target = (source: AskSource): SourceTarget => {
     if (source.state !== 'available') return { kind: 'none' }
@@ -54,7 +54,7 @@ export function useSourceTargets() {
   const place = (source: AskSource): string | null => {
     if (source.workspace_id && source.workspace_id !== workspace.id) {
       const other = workspaces.find((item) => item.id === source.workspace_id)
-      const project = elsewhere?.find((item) => item.id === source.project_id)
+      const project = projects?.find((item) => item.id === source.project_id)
       return other ? [label(other), project?.name].filter(Boolean).join(' / ') : null
     }
     return projects?.find((item) => item.id === source.project_id)?.name ?? null

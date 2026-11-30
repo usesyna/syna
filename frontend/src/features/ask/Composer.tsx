@@ -11,7 +11,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import type { AgentUnavailable } from './agentMode'
-import type { Scope } from './scope'
+import type { Scope, ScopePlaces } from './scope'
 import { ScopeIcon, ScopePicker, useScopeName } from './ScopePicker'
 import type { AskNotice } from './useLiveAnswer'
 
@@ -353,6 +353,7 @@ function formatWait(
 
 interface ScopeMenuProps {
   scope: Scope
+  places: ScopePlaces
   onChange: (scope: Scope) => void
   /** In a conversation the scope is fixed. */
   locked: boolean
@@ -380,6 +381,7 @@ const tokenClasses = cn(
 
 export function ScopeMenu({
   scope,
+  places,
   onChange,
   locked,
   unresolved,
@@ -414,6 +416,7 @@ export function ScopeMenu({
   return (
     <ScopePicker
       value={unresolved ? null : scope}
+      places={places}
       onChange={onChange}
       open={open}
       onOpenChange={onOpenChange}
