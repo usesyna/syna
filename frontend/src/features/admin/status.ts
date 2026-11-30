@@ -39,3 +39,10 @@ export function humanize(name: string): string {
   const words = name.replace(/[._]+/g, ' ').trim()
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
+
+/** The per workspace usage; an older server, during an upgrade, does not send it. */
+export function workspacesOf(
+  storage: InstanceStatus['storage'],
+): InstanceStatus['storage']['workspaces'] {
+  return (storage as { workspaces?: InstanceStatus['storage']['workspaces'] }).workspaces ?? []
+}

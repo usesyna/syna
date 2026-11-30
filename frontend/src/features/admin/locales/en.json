@@ -124,6 +124,7 @@
     "lead": "Whether the server is healthy, and what to do when it isn't. It refreshes on its own every 30 seconds.",
     "refresh": "Refresh",
     "checkedAt": "Checked {{time}}",
+    "refreshFailed": "Could not refresh the status. These figures are from the last successful check.",
     "allGood": "Everything looks fine",
     "allGoodBody": "The worker is running, no job has failed, the database is up to date and there's room on the disk.",
     "attention_one": "{{count}} thing needs attention",

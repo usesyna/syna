@@ -124,6 +124,7 @@
     "lead": "Se il server è in salute, e cosa fare quando non lo è. Si aggiorna da solo ogni 30 secondi.",
     "refresh": "Aggiorna",
     "checkedAt": "Controllato il {{time}}",
+    "refreshFailed": "Impossibile aggiornare lo stato. Questi dati risalgono all'ultimo controllo riuscito.",
     "allGood": "Va tutto bene",
     "allGoodBody": "Il worker è attivo, nessuna attività è fallita, il database è aggiornato e c'è spazio sul disco.",
     "attention_one": "{{count}} cosa richiede attenzione",

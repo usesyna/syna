@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, RefreshCw, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
@@ -23,8 +23,13 @@ import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { AdminPage } from './AdminPage'
 import { adminKeys, useInstanceStatus } from './api'
-import { humanize, issuesOf, LOW_DISK_RATIO } from './status'
+import { humanize, issuesOf, LOW_DISK_RATIO, workspacesOf } from './status'
 import type { InstanceStatus, Issue } from './status'
+
+/** A refresh the session or the role no longer allows must not leave old figures on screen. */
+function isAuthorizationError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+}
 
 export function StatusPage() {
   const { t, i18n } = useTranslation('admin')
@@ -42,10 +47,18 @@ export function StatusPage() {
     >
       {status.isPending ? (
         <ListLoading rows={6} />
-      ) : status.isError ? (
+      ) : status.isError && (!status.data || isAuthorizationError(status.error)) ? (
         <LoadError error={status.error} onRetry={status.refetch} className="p-0 sm:p-0" />
       ) : (
         <>
+          {status.isError ? (
+            <p
+              role="alert"
+              className="mb-3 rounded-md bg-warning-soft px-4 py-3 text-sm text-warning-text"
+            >
+              {t('status.refreshFailed')}
+            </p>
+          ) : null}
           <Summary status={status.data} />
           <p className="mt-2 text-xs text-fg-subtle">
             {t('status.checkedAt', {
@@ -366,6 +379,7 @@ function MigrationsSection({ status }: { status: InstanceStatus }) {
 function StorageSection({ status }: { status: InstanceStatus }) {
   const { t, i18n } = useTranslation('admin')
   const { storage } = status
+  const workspaces = workspacesOf(storage)
   const language = i18n.language
   const total = storage.disk_total_bytes
   const free = storage.disk_free_bytes
@@ -382,7 +396,7 @@ function StorageSection({ status }: { status: InstanceStatus }) {
           ? t('status.storage.trash', { size: formatBytes(storage.trashed_bytes, language) })
           : null}
       </p>
-      {storage.workspaces.length > 0 ? (
+      {workspaces.length > 0 ? (
         <table className="mt-3 w-full max-w-110 text-sm">
           <caption className="pb-1 text-left text-xs text-fg-subtle">
             {t('status.storage.byWorkspace')}
@@ -404,9 +418,12 @@ function StorageSection({ status }: { status: InstanceStatus }) {
             </tr>
           </thead>
           <tbody>
-            {storage.workspaces.map((workspace) => (
+            {workspaces.map((workspace) => (
               <tr key={workspace.workspace_id} className="border-t border-border">
-                <th scope="row" className="py-1 pr-3 text-left font-normal">
+                <th
+                  scope="row"
+                  className="py-1 pr-3 text-left font-normal"
+                >
                   {workspace.name}
                 </th>
                 <td className="py-1 pr-3 text-right tabular-nums">{workspace.attachments}</td>
