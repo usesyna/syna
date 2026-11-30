@@ -72,7 +72,15 @@
     "excludeExample": "okta -azure",
     "exclude": "Escludi i risultati con una parola",
     "eitherExample": "okta or azure",
-    "either": "L'una o l'altra parola"
+    "either": "L'una o l'altra parola",
+    "kindExample": "kind:fact",
+    "kind": "Solo pagine, fonti o fatti",
+    "sourceExample": "source:jira",
+    "source": "Solo ciò che arriva da una fonte",
+    "dateExample": "date:month",
+    "date": "Solo ultima settimana, mese o anno",
+    "verifiedExample": "verified:yes",
+    "verified": "Solo memorie verificate"
   },
   "empty": {
     "title": "Nessun risultato per <q>{{query}}</q>",

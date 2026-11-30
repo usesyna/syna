@@ -72,7 +72,15 @@
     "excludeExample": "okta -azure",
     "exclude": "Leave out results with a word",
     "eitherExample": "okta or azure",
-    "either": "Either word"
+    "either": "Either word",
+    "kindExample": "kind:fact",
+    "kind": "Only pages, sources or facts",
+    "sourceExample": "source:jira",
+    "source": "Only what came from one source",
+    "dateExample": "date:month",
+    "date": "Only the past week, month or year",
+    "verifiedExample": "verified:yes",
+    "verified": "Only verified memories"
   },
   "empty": {
     "title": "Nothing matches <q>{{query}}</q>",
