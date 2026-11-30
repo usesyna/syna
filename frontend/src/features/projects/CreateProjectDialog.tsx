@@ -177,6 +177,8 @@ function CreateProjectForm({
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    // A second Enter while the project is being created must not create it twice.
+    if (create.isPending) return
     setShowErrors(true)
     if (!name.trim() || chosenLevel === null) return
     create.mutate({
@@ -423,7 +425,7 @@ function CreateProjectForm({
           type="submit"
           variant="primary"
           loading={create.isPending}
-          disabled={chosenLevel === null}
+          disabled={chosenLevel === null || create.isPending}
         >
           {t('create.submit')}
         </Button>

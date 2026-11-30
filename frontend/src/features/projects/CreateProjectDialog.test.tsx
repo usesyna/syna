@@ -170,6 +170,30 @@ describe('the new project dialog', () => {
     expect(preview.getByText(/Created paused/)).toBeVisible()
   })
 
+  it('creates the project once when Enter is pressed again while it is being created', async () => {
+    let finish: (value: unknown) => void = () => {}
+    post.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const user = userEvent.setup()
+    open()
+    await user.click(screen.getByRole('button', { name: /Customize/ }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Customize project' }))
+    await user.type(dialog.getByRole('textbox', { name: 'Project name' }), 'Riva{Enter}')
+    await waitFor(() =>
+      expect(dialog.getByRole('button', { name: 'Create project' })).toBeDisabled(),
+    )
+    await user.keyboard('{Enter}')
+    await user.keyboard('{Enter}')
+    expect(post).toHaveBeenCalledOnce()
+    finish({
+      data: { id: 'p1', slug: 'riva', name: 'Riva' },
+      response: new Response(null, { status: 201 }),
+    })
+    await waitFor(() =>
+      expect(dialog.getByRole('button', { name: 'Create project' })).toBeEnabled(),
+    )
+    expect(post).toHaveBeenCalledOnce()
+  })
+
   it('creates a blank project without a template', async () => {
     const user = userEvent.setup()
     open()
