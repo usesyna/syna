@@ -2,10 +2,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { paths } from '@/lib/paths'
 import { SearchPage } from './SearchPage'
 
 vi.mock('@/api/hooks', () => ({
-  isAdminRole: () => false,
+  isAdminRole: (role: string) => role === 'admin' || role === 'owner',
   useWorkspaces: () => [{ id: 'w1' }],
 }))
 vi.mock('@/features/shell/WorkspaceContext', async () => ({
@@ -27,12 +28,12 @@ vi.mock('@/features/ask/scope', async (importOriginal) => ({
 }))
 vi.mock('@/features/memories/MemoryDetail', () => ({ MemoryDetail: () => null }))
 vi.mock('./links', () => ({ useTargetLinks: () => () => '/' }))
-const searched = vi.hoisted(() => ({ queries: [] as unknown[] }))
+const searched = vi.hoisted(() => ({ queries: [] as unknown[], data: undefined as unknown }))
 vi.mock('./api', () => ({
   useSearch: (query: unknown) => {
     searched.queries.push(query)
     return {
-      data: undefined,
+      data: searched.data,
       isFetching: false,
       isFetchingNextPage: false,
       isPlaceholderData: false,
@@ -191,6 +192,7 @@ describe('where the search looks', () => {
     places.workspaces = []
     places.projects = []
     searched.queries = []
+    searched.data = undefined
   })
 
   it('names the scope and hands the question to Ask Syna there', () => {
@@ -240,6 +242,23 @@ describe('where the search looks', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it.each([
+    ['?q=okta&workspace=w2', paths.settings('south', 'models')],
+    ['?q=okta&workspace=w3', null],
+    ['?q=okta&scope=all', null],
+  ])('offers the model settings of the workspace searched to its admins (%s)', (search, href) => {
+    places.workspaces = [
+      { id: 'w2', slug: 'south', name: 'South', role: 'admin' },
+      { id: 'w3', slug: 'east', name: 'East', role: 'viewer' },
+    ]
+    const facets = { kinds: [], source_types: [], projects: [], workspaces: [] }
+    searched.data = { pages: [{ hits: [], mode: 'text', notice: 'provider_error', facets }] }
+    renderPage(`/search${search}`)
+    const link = screen.queryByRole('link', { name: 'Check the model settings' })
+    if (href) expect(link).toHaveAttribute('href', href)
+    else expect(link).toBeNull()
   })
 
   it('says when the named workspace or project cannot be searched, and searches nothing', () => {

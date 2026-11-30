@@ -404,8 +404,13 @@ export function SearchPage() {
           <StatusLine
             results={first}
             total={hits.length ? total : 0}
-            canManage={isAdminRole(workspace.role)}
-            settingsHref={paths.settings(workspace.slug, 'models')}
+            settingsHref={
+              // The models of the workspace searched, to its admins; a search of every
+              // workspace does not say whose model failed.
+              scope && scope.kind !== 'all' && isAdminRole(scope.workspace.role)
+                ? paths.settings(scope.workspace.slug, 'models')
+                : undefined
+            }
           />
           {hits.length ? (
             <>
@@ -592,13 +597,12 @@ function FilterChips({
 function StatusLine({
   results,
   total,
-  canManage,
   settingsHref,
 }: {
   results: SearchResults
   total: number
-  canManage: boolean
-  settingsHref: string
+  /** Where the model of the workspace searched is set up, for its admins. */
+  settingsHref?: string
 }) {
   const { t } = useTranslation('search')
   return (
@@ -612,7 +616,7 @@ function StatusLine({
       {results.mode === 'text' ? (
         <span className="basis-full sm:basis-auto">
           {results.notice === 'provider_error' ? t('notice.providerError') : t('notice.noModel')}
-          {canManage ? (
+          {settingsHref ? (
             <>
               {' '}
               <Link to={settingsHref} className="font-semibold text-secondary-text hover:underline">
