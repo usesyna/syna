@@ -28,12 +28,20 @@ const client: components['schemas']['ProjectTemplateOut'] = {
   name: 'Client project',
   description: 'A one-pager, kickoff notes and a decision log.',
   pages: [
-    { id: 'project', title: 'Project one-pager' },
-    { id: 'meeting-notes', title: 'Meeting notes' },
+    { id: 'project', title: 'Project one-pager', sections: ['Goal', 'Scope'] },
+    { id: 'meeting-notes', title: 'Meeting notes', sections: [] },
   ],
   database: {
     title: 'Decisions',
-    views: ['All decisions', 'To review'],
+    fields: [
+      { name: 'Decision', type: 'title', options: [] },
+      { name: 'Status', type: 'status', options: ['Proposed', 'Decided'] },
+      { name: 'Review date', type: 'date', options: [] },
+    ],
+    views: [
+      { name: 'All decisions', layout: 'table', group: null, date: null, filter: null },
+      { name: 'To review', layout: 'list', group: null, date: null, filter: 'Review date' },
+    ],
     automations: ['On the review date, notify the decision maker.'],
   },
 }
@@ -41,7 +49,7 @@ const release: components['schemas']['ProjectTemplateOut'] = {
   id: 'release',
   name: 'Product release',
   description: 'A launch plan and the issues to close.',
-  pages: [{ id: 'launch', title: 'Launch plan' }],
+  pages: [{ id: 'launch', title: 'Launch plan', sections: [] }],
   database: null,
 }
 
@@ -137,6 +145,28 @@ describe('the new project dialog', () => {
         },
       }),
     )
+  })
+
+  it('opens each part of the template to show what it contains', async () => {
+    const user = userEvent.setup()
+    open()
+    const preview = within(screen.getByRole('region', { name: 'Client project' }))
+    const sections = preview.getByText('Sections: Goal, Scope.')
+    expect(sections).not.toBeVisible()
+    await user.click(preview.getByText('Project one-pager'))
+    expect(sections).toBeVisible()
+    expect(preview.getByText('The page starts empty.')).not.toBeVisible()
+
+    await user.click(preview.getByText('Decisions'))
+    expect(preview.getByText('Fields: Decision, Status, Review date.')).toBeVisible()
+    expect(preview.getByText('Status options: Proposed, Decided.')).toBeVisible()
+    await user.click(preview.getByText('To review'))
+    expect(preview.getByText('List view.')).toBeVisible()
+    expect(
+      preview.getByText('Shows only the rows that match a filter on Review date.'),
+    ).toBeVisible()
+    await user.click(preview.getByText('On the review date, notify the decision maker.'))
+    expect(preview.getByText(/Created paused/)).toBeVisible()
   })
 
   it('creates a blank project without a template', async () => {

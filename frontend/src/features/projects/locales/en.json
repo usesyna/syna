@@ -43,7 +43,20 @@
     "partPage": "Page",
     "partDatabase": "Database with its views",
     "partAutomations": "Database automations · paused",
-    "automationsName": "Suggested automations"
+    "automationsName": "Suggested automations",
+    "openRow": "Open a row to see what it contains",
+    "detail": {
+      "sections": "Sections: {{sections}}.",
+      "emptyPage": "The page starts empty.",
+      "layout": "{{layout}} view.",
+      "groupedBy": "Grouped by {{field}}.",
+      "datedBy": "Places rows by {{field}}.",
+      "filteredOn": "Shows only the rows that match a filter on {{field}}.",
+      "fields": "Fields: {{fields}}.",
+      "options": "{{field}} options: {{options}}.",
+      "noRows": "The database starts with no rows.",
+      "automation": "Created paused. You can turn it on from the automations of the database."
+    }
   },
   "rename": "Rename project",
   "home": {

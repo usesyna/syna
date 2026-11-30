@@ -43,7 +43,20 @@
     "partPage": "Pagina",
     "partDatabase": "Database con le sue viste",
     "partAutomations": "Automazioni del database · in pausa",
-    "automationsName": "Automazioni suggerite"
+    "automationsName": "Automazioni suggerite",
+    "openRow": "Apri una riga per vedere il contenuto",
+    "detail": {
+      "sections": "Sezioni: {{sections}}.",
+      "emptyPage": "La pagina viene creata vuota.",
+      "layout": "Vista {{layout}}.",
+      "groupedBy": "Raggruppata per {{field}}.",
+      "datedBy": "Dispone le righe per {{field}}.",
+      "filteredOn": "Mostra solo le righe filtrate per {{field}}.",
+      "fields": "Colonne: {{fields}}.",
+      "options": "Opzioni di {{field}}: {{options}}.",
+      "noRows": "Il database parte senza righe.",
+      "automation": "Viene creata in pausa. Puoi attivarla dalle automazioni del database."
+    }
   },
   "rename": "Rinomina progetto",
   "home": {

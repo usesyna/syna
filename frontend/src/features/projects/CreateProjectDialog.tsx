@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, FileText, Filter, Rows3, Table2, Zap } from 'lucide-react'
+import { ArrowRight, ChevronRight, FileText, Filter, Rows3, Table2, Zap } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,6 +33,7 @@ import { useToast } from '@/lib/toast'
 
 type Visibility = Schemas['ProjectVisibility']
 type ProjectTemplate = Schemas['ProjectTemplateOut']
+type TemplateDatabase = Schemas['ProjectTemplateDatabaseOut']
 type Language = 'en' | 'it'
 type PlanKind = 'page' | 'database' | 'view' | 'automation'
 export interface PlanItem {
@@ -40,6 +41,9 @@ export interface PlanItem {
   title: string
   kind: PlanKind
   child: boolean
+  /** The template part the item comes from, for its details. */
+  page?: Schemas['ProjectTemplatePageOut']
+  view?: Schemas['ProjectTemplateViewOut']
 }
 
 const DATABASE = 'database'
@@ -50,12 +54,18 @@ const planIcons = { page: FileText, database: Table2, view: Rows3, automation: Z
 export function creationPlan(template: ProjectTemplate, skip: ReadonlySet<string>): PlanItem[] {
   const items: PlanItem[] = template.pages
     .filter((page, index) => index === 0 || !skip.has(page.id))
-    .map((page) => ({ key: `page:${page.id}`, title: page.title, kind: 'page', child: false }))
+    .map((page) => ({
+      key: `page:${page.id}`,
+      title: page.title,
+      kind: 'page',
+      child: false,
+      page,
+    }))
   const database = template.database
   if (database && !skip.has(DATABASE)) {
     items.push({ key: DATABASE, title: database.title, kind: 'database', child: false })
-    database.views.forEach((title, index) =>
-      items.push({ key: `view:${index}`, title, kind: 'view', child: true }),
+    database.views.forEach((view, index) =>
+      items.push({ key: `view:${index}`, title: view.name, kind: 'view', child: true, view }),
     )
     if (!skip.has(AUTOMATIONS)) {
       database.automations.forEach((title, index) =>
@@ -229,8 +239,14 @@ function CreateProjectForm({
                   {selected.name}
                 </h3>
                 <p className="text-sm">{selected.description}</p>
-                <h4 className="pt-2 text-sm font-semibold text-fg">{t('create.willCreate')}</h4>
-                <CreationPlan items={creationPlan(selected, new Set())} />
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2">
+                  <h4 className="text-sm font-semibold text-fg">{t('create.willCreate')}</h4>
+                  <span className="text-xs text-fg-subtle">{t('create.openRow')}</span>
+                </div>
+                <CreationPlan
+                  items={creationPlan(selected, new Set())}
+                  database={selected.database}
+                />
               </section>
             </div>
           ) : null}
@@ -442,8 +458,16 @@ function PartChoice({
   )
 }
 
-function CreationPlan({ items }: { items: PlanItem[] }) {
+function CreationPlan({
+  items,
+  database,
+}: {
+  items: PlanItem[]
+  /** With the database of the template, each row opens to show what the item contains. */
+  database?: TemplateDatabase | null
+}) {
   const { t } = useTranslation('projects')
+  const expandable = database !== undefined
   return (
     <ul className="overflow-hidden rounded-md border border-border bg-surface text-sm">
       <li
@@ -454,20 +478,10 @@ function CreationPlan({ items }: { items: PlanItem[] }) {
         <span>{t('create.planType')}</span>
       </li>
       {items.map((item) => {
-        const Icon = planIcons[item.kind]
-        return (
-          <li
-            key={item.key}
-            className={cn(
-              'flex items-center gap-2 border-b border-border px-3 py-2 last:border-b-0',
-              item.child ? 'pl-7 text-fg-muted' : 'font-semibold text-fg',
-            )}
-          >
-            {item.kind === 'view' && item.key !== 'view:0' ? (
-              <Filter aria-hidden className="size-4 shrink-0 text-fg-subtle" />
-            ) : (
-              <Icon aria-hidden className="size-4 shrink-0 text-fg-subtle" />
-            )}
+        const Icon = item.kind === 'view' && item.key !== 'view:0' ? Filter : planIcons[item.kind]
+        const row = (
+          <>
+            <Icon aria-hidden className="size-4 shrink-0 text-fg-subtle" />
             <span className="min-w-0 flex-1 break-words">{item.title}</span>
             <span className="shrink-0 text-xs font-normal text-fg-subtle">
               {item.kind === 'automation' ? (
@@ -475,9 +489,80 @@ function CreationPlan({ items }: { items: PlanItem[] }) {
               ) : null}
               {t(`create.kind.${item.kind}`)}
             </span>
+          </>
+        )
+        const indent = item.child ? 'pl-7 text-fg-muted' : 'font-semibold text-fg'
+        return (
+          <li key={item.key} className="border-b border-border last:border-b-0">
+            {expandable ? (
+              <details className="group">
+                <summary
+                  className={cn(
+                    'flex cursor-pointer list-none items-center gap-2 px-3 py-2 marker:hidden hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none [&::-webkit-details-marker]:hidden',
+                    indent,
+                  )}
+                >
+                  {row}
+                  <ChevronRight
+                    aria-hidden
+                    className="size-3.5 shrink-0 text-fg-subtle transition-transform duration-(--duration-fast) group-open:rotate-90 motion-reduce:transition-none"
+                  />
+                </summary>
+                <div className="space-y-1 bg-subtle py-2 pr-3 pl-9 text-xs text-fg-muted">
+                  <PlanDetail item={item} database={database} />
+                </div>
+              </details>
+            ) : (
+              <div className={cn('flex items-center gap-2 px-3 py-2', indent)}>{row}</div>
+            )}
           </li>
         )
       })}
     </ul>
   )
+}
+
+/** What a part of the template contains, in a few lines. */
+function PlanDetail({ item, database }: { item: PlanItem; database: TemplateDatabase | null }) {
+  const { t } = useTranslation('projects')
+  const { t: tDatabases } = useTranslation('databases')
+  const list = (values: string[]) => values.join(', ')
+  if (item.page) {
+    return (
+      <p>
+        {item.page.sections.length
+          ? t('create.detail.sections', { sections: list(item.page.sections) })
+          : t('create.detail.emptyPage')}
+      </p>
+    )
+  }
+  if (item.view) {
+    const view = item.view
+    return (
+      <>
+        <p>{t('create.detail.layout', { layout: tDatabases(`layouts.${view.layout}`) })}</p>
+        {view.group ? <p>{t('create.detail.groupedBy', { field: view.group })}</p> : null}
+        {view.date ? <p>{t('create.detail.datedBy', { field: view.date })}</p> : null}
+        {view.filter ? <p>{t('create.detail.filteredOn', { field: view.filter })}</p> : null}
+      </>
+    )
+  }
+  if (item.kind === 'database' && database) {
+    return (
+      <>
+        <p>
+          {t('create.detail.fields', { fields: list(database.fields.map((field) => field.name)) })}
+        </p>
+        {database.fields
+          .filter((field) => field.options.length)
+          .map((field) => (
+            <p key={field.name}>
+              {t('create.detail.options', { field: field.name, options: list(field.options) })}
+            </p>
+          ))}
+        <p>{t('create.detail.noRows')}</p>
+      </>
+    )
+  }
+  return <p>{t('create.detail.automation')}</p>
 }
