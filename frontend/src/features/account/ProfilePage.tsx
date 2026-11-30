@@ -15,11 +15,13 @@ import { Input } from '@/components/ui/Input'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import { MeetingLinkSection } from '@/features/calls/MeetingLinkSection'
+import { RestoreChecklist } from '@/features/home/RestoreChecklist'
 import { PhotoSection } from './avatar/PhotoSection'
 import { AccountSection } from './Section'
 
 export function ProfilePage() {
   const { t } = useTranslation('account')
+  const { t: tHome } = useTranslation('home')
   const user = useMe().data?.user
   usePageTitle(t('title'), t('tabs.profile'))
   if (!user) return null
@@ -32,6 +34,9 @@ export function ProfilePage() {
       </AccountSection>
       <PhotoSection user={user} />
       <MeetingLinkSection />
+      <AccountSection title={tHome('checklist.restoreTitle')} lead={tHome('checklist.restoreLead')}>
+        <RestoreChecklist />
+      </AccountSection>
     </div>
   )
 }

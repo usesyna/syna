@@ -99,7 +99,14 @@
       "modelAdmin": "Serve un modello, lo attiva un admin"
     },
     "failed": "Non siamo riusciti a controllare i tuoi progressi.",
-    "retry": "Riprova"
+    "retry": "Riprova",
+    "hidden": "Primi passi nascosti",
+    "hiddenHint": "Puoi mostrarli di nuovo dal tuo profilo.",
+    "undo": "Annulla",
+    "restore": "Mostra di nuovo",
+    "noneHidden": "Nessun passo iniziale è nascosto.",
+    "restoreTitle": "Primi passi",
+    "restoreLead": "Riporta la guida che hai nascosto in uno spazio di lavoro."
   },
   "sample": {
     "bannerTitle": "Questo è uno spazio di esempio",

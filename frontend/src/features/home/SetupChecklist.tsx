@@ -30,6 +30,7 @@ import { useModels, useWorkspaceRules } from '@/features/settings/api'
 import { sourcePaths } from '@/features/sources/paths'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
 import {
   audienceOf,
   buildChecklist,
@@ -67,7 +68,8 @@ export function SetupChecklist({
   const { t } = useTranslation('home')
   const me = useMe().data
   const userId = me?.user.id ?? ''
-  const [hidden, hide] = useChecklistDismissed(userId, workspace.id)
+  const [hidden, hide, show] = useChecklistDismissed(userId, workspace.id)
+  const notify = useToast()
   const instance = useInstance()
   const isCompany = workspace.kind === 'company'
   const audience = audienceOf(workspace.role) ?? 'reader'
@@ -258,7 +260,18 @@ export function SetupChecklist({
           <h2 id="checklist-title" className="font-display text-xl font-semibold tracking-heading">
             {t('checklist.title')}
           </h2>
-          <Button size="sm" variant="ghost" onClick={hide}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              hide()
+              notify({
+                title: t('checklist.hidden'),
+                description: t('checklist.hiddenHint'),
+                action: { label: t('checklist.undo'), onClick: show },
+              })
+            }}
+          >
             {t('checklist.hide')}
           </Button>
         </div>

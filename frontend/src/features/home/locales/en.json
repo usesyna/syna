@@ -99,7 +99,14 @@
       "modelAdmin": "An admin needs to set up a model"
     },
     "failed": "We couldn't check your progress.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "hidden": "First steps hidden",
+    "hiddenHint": "You can show them again in your profile.",
+    "undo": "Undo",
+    "restore": "Show again",
+    "noneHidden": "No first steps are hidden.",
+    "restoreTitle": "First steps",
+    "restoreLead": "Bring back the guide you hid in a workspace."
   },
   "sample": {
     "bannerTitle": "This is a sample workspace",
