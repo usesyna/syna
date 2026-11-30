@@ -50,7 +50,7 @@ interface ChecklistInput {
   memberCount?: number
   /** Invitations waiting to be accepted. */
   pendingInvites?: number
-  /** The instance offers the agent server. */
+  /** The instance offers the agent server; only administrators are guided to it. */
   agentsAvailable: boolean
   /** Calls made through the agent server by any of the person's tokens; undefined while unknown. */
   agentCalls?: number
@@ -127,7 +127,8 @@ export function buildChecklist(input: ChecklistInput): Step[] {
           : input.memberCount > 1 || input.pendingInvites > 0,
     })
   }
-  if (input.agentsAvailable) {
+  // Connecting an agent is for the people who run the workspace; readers and editors are not offered it.
+  if (admin && input.agentsAvailable) {
     steps.push({ id: 'agent', optional: true, done: known(input.agentCalls, (calls) => calls > 0) })
   }
   return steps

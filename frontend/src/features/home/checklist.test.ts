@@ -132,7 +132,7 @@ describe('buildChecklist', () => {
   describe('by audience', () => {
     it('gives an editor contribution where they write, and no administration', () => {
       const steps = buildChecklist({ ...base, audience: 'editor' })
-      expect(ids(steps)).toEqual(['content', 'answer', 'source', 'agent'])
+      expect(ids(steps)).toEqual(['content', 'answer', 'source'])
       expect(find({ audience: 'editor' }, 'content')?.wait).toBeUndefined()
       expect(find({ audience: 'editor', writableProject: false }, 'content')?.wait).toBe('access')
       expect(find({ audience: 'editor' }, 'answer')?.wait).toBe('modelAdmin')
@@ -140,9 +140,15 @@ describe('buildChecklist', () => {
 
     it('lets a reader open what was shared and ask', () => {
       const steps = buildChecklist({ ...base, audience: 'reader' })
-      expect(ids(steps)).toEqual(['browse', 'answer', 'agent'])
+      expect(ids(steps)).toEqual(['browse', 'answer'])
       expect(find({ audience: 'reader' }, 'browse')?.wait).toBe('access')
       expect(done({ audience: 'reader', hasPages: true }, 'browse')).toBe(true)
+    })
+
+    it('offers the agent step to administrators only', () => {
+      expect(ids(buildChecklist({ ...base, audience: 'admin' }))).toContain('agent')
+      expect(ids(buildChecklist({ ...base, audience: 'editor' }))).not.toContain('agent')
+      expect(ids(buildChecklist({ ...base, audience: 'reader' }))).not.toContain('agent')
     })
 
     it('maps workspace roles', () => {
