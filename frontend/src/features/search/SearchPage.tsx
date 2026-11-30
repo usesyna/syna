@@ -75,11 +75,11 @@ export function SearchPage() {
   )
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(typingTimer.current), [])
-  const type = (value: string) => {
+  const type = (value: string, caret = value.length) => {
     setDraft(value)
     clearTimeout(typingTimer.current)
     typingTimer.current = setTimeout(() => {
-      const { q, filters } = parseOperators(value, false)
+      const { q, filters } = parseOperators(value, false, caret)
       if (Object.keys(filters).length) setDraft(q)
       update({ q: q.trim(), ...filters })
     }, TYPING_MS)
@@ -209,7 +209,9 @@ export function SearchPage() {
               spellCheck={false}
               value={draft}
               placeholder={t('field.placeholder')}
-              onChange={(event) => type(event.target.value)}
+              onChange={(event) =>
+                type(event.target.value, event.target.selectionStart ?? undefined)
+              }
               onKeyDown={onInputKeyDown}
               aria-describedby="search-help"
               className="h-11 min-w-0 flex-1 bg-transparent font-display text-2xl font-semibold tracking-heading text-fg outline-none placeholder:font-normal placeholder:text-fg-subtle [&::-webkit-search-cancel-button]:appearance-none"
@@ -232,7 +234,7 @@ export function SearchPage() {
         <p id="search-help" className="sr-only">
           {t('field.help')}
         </p>
-        {multipleWorkspaces || state.q ? (
+        {multipleWorkspaces || state.q || filters.length ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {multipleWorkspaces ? (
               <SegmentedControl
@@ -247,7 +249,7 @@ export function SearchPage() {
                 ]}
               />
             ) : null}
-            {state.q ? (
+            {state.q || filters.length ? (
               <FilterChips state={state} facets={first?.facets} onChange={update} />
             ) : null}
           </div>
@@ -572,16 +574,18 @@ function FirstUse({
           {t('first.tips')}
         </h2>
         <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
-          {(['phrase', 'exclude', 'either'] as const).map((tip) => (
-            <div key={tip} className="contents">
-              <dt>
-                <code className="rounded-xs bg-muted px-1.5 py-0.5 font-mono text-xs text-fg">
-                  {t(`tips.${tip}Example`)}
-                </code>
-              </dt>
-              <dd className="text-fg-muted">{t(`tips.${tip}`)}</dd>
-            </div>
-          ))}
+          {(['phrase', 'exclude', 'either', 'kind', 'source', 'date', 'verified'] as const).map(
+            (tip) => (
+              <div key={tip} className="contents">
+                <dt>
+                  <code className="rounded-xs bg-muted px-1.5 py-0.5 font-mono text-xs text-fg">
+                    {t(`tips.${tip}Example`)}
+                  </code>
+                </dt>
+                <dd className="text-fg-muted">{t(`tips.${tip}`)}</dd>
+              </div>
+            ),
+          )}
         </dl>
       </section>
     </div>

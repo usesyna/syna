@@ -1,0 +1,84 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import { MemoryRouter, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SearchPage } from './SearchPage'
+
+vi.mock('@/api/hooks', () => ({
+  isAdminRole: () => false,
+  useWorkspaces: () => [{ id: 'w1' }],
+}))
+vi.mock('@/features/shell/WorkspaceContext', () => ({
+  useCurrentWorkspace: () => ({ id: 'w1', slug: 'acme', role: 'member' }),
+  usePageTitle: () => {},
+}))
+vi.mock('@/features/memories/MemoryDetail', () => ({ MemoryDetail: () => null }))
+vi.mock('./links', () => ({ useTargetLinks: () => () => '/' }))
+vi.mock('./api', () => ({
+  useSearch: () => ({
+    data: undefined,
+    isFetching: false,
+    isFetchingNextPage: false,
+    isPlaceholderData: false,
+    isError: false,
+    hasNextPage: false,
+    fetchNextPage: () => {},
+    refetch: () => {},
+  }),
+}))
+
+function Where() {
+  const { search } = useLocation()
+  return <output data-testid="url">{search}</output>
+}
+
+function renderPage() {
+  render(
+    <MemoryRouter initialEntries={['/search']}>
+      <TooltipProvider>
+        <SearchPage />
+      </TooltipProvider>
+      <Where />
+    </MemoryRouter>,
+  )
+  return screen.getByRole('searchbox') as HTMLInputElement
+}
+
+function typeAt(input: HTMLInputElement, value: string, caret: number) {
+  fireEvent.change(input, { target: { value, selectionStart: caret, selectionEnd: caret } })
+}
+
+const url = () => new URLSearchParams(screen.getByTestId('url').textContent ?? '')
+
+describe('search page operators', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('waits for the operator under the caret when text follows it', () => {
+    const input = renderPage()
+    typeAt(input, 'source:j okta', 8)
+    act(() => void vi.advanceTimersByTime(200))
+    expect(url().get('source')).toBeNull()
+    expect(url().get('q')).toBe('source:j okta')
+    typeAt(input, 'source:jira okta', 11)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(url().get('source')).toBe('jira')
+    expect(url().get('q')).toBe('okta')
+  })
+
+  it('shows the filter when only an operator was typed, by space or Enter', () => {
+    const input = renderPage()
+    typeAt(input, 'verified:yes ', 13)
+    act(() => void vi.advanceTimersByTime(200))
+    expect(url().get('verified')).toBe('1')
+    expect(screen.getByRole('group', { name: 'Narrow the results' })).toBeInTheDocument()
+  })
+
+  it('shows the filter after Enter on an operator alone', () => {
+    const input = renderPage()
+    typeAt(input, 'verified:yes', 12)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(url().get('verified')).toBe('1')
+    expect(screen.getByRole('group', { name: 'Narrow the results' })).toBeInTheDocument()
+  })
+})
