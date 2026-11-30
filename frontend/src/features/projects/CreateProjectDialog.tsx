@@ -170,11 +170,16 @@ function CreateProjectForm({
           body,
         }),
       ),
-    onSuccess: async (project) => {
+    onSuccess: async (project, body) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspace.id) })
-      if (chosen) void queryClient.invalidateQueries({ queryKey: automationKeys.all })
-      if (chosen && template?.database !== null && !skip.has(DATABASE)) {
-        void queryClient.invalidateQueries({ queryKey: databaseKeys.list(workspace.id) })
+      // What was sent decides what to refresh: the form may have changed since.
+      const parts = body.template
+      if (parts) {
+        void queryClient.invalidateQueries({ queryKey: automationKeys.all })
+        const sent = templates.data?.find((item) => item.id === parts.id)
+        if (sent?.database !== null && !parts.skip?.includes(DATABASE)) {
+          void queryClient.invalidateQueries({ queryKey: databaseKeys.list(workspace.id) })
+        }
       }
       notify({ title: t('create.created', { name: project.name }) })
       onDone(project.id)

@@ -264,6 +264,26 @@ describe('the new project dialog', () => {
     expect(screen.getByRole('radio', { name: /Only people you add/ })).toBeChecked()
   })
 
+  it('refreshes the database list for the parts sent, not those checked after', async () => {
+    let finish: (value: unknown) => void = () => {}
+    post.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const user = userEvent.setup()
+    const queries = open()
+    const invalidate = vi.spyOn(queries, 'invalidateQueries')
+    await user.click(screen.getByRole('button', { name: /Customize/ }))
+    await user.type(screen.getByRole('textbox', { name: 'Project name' }), 'Riva{Enter}')
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    await user.click(screen.getByRole('checkbox', { name: /^Decisions/ }))
+    expect(screen.getByRole('checkbox', { name: /^Decisions/ })).not.toBeChecked()
+    finish({
+      data: { id: 'p1', slug: 'riva', name: 'Riva' },
+      response: new Response(null, { status: 201 }),
+    })
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: databaseKeys.list(workspace.id) }),
+    )
+  })
+
   it('creates a blank project without a template', async () => {
     const user = userEvent.setup()
     open()
