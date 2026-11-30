@@ -1,10 +1,11 @@
-import { FileText, Flag, Lightbulb, Lock, Paperclip, TriangleAlert } from 'lucide-react'
+import { FileText, Lightbulb, Lock, Paperclip } from 'lucide-react'
 import { Fragment } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
+import { calloutLook } from '@/features/pages/calloutLook'
 import type { Schemas } from '@/api/client'
 import { PublicChartBlock } from './PublicChartBlock'
 
@@ -337,11 +338,10 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
       break
     }
     case 'callout': {
-      const tone = str(attrs?.tone) || 'note'
-      const Icon = tone === 'warning' ? TriangleAlert : tone === 'decision' ? Flag : FileText
+      const look = calloutLook(attrs ?? {})
       element = (
-        <aside className={cn('callout', `is-${tone}`)}>
-          <Icon aria-hidden />
+        <aside className="callout" style={look.box}>
+          <look.Icon aria-hidden style={look.accent} />
           <p>{inline(block.content, context)}</p>
         </aside>
       )

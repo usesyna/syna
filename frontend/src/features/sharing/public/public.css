@@ -260,21 +260,6 @@
 }
 .syna-public-doc .callout > svg {
   margin-top: 0.25em;
-  color: var(--color-fg-subtle);
-}
-.syna-public-doc .callout.is-decision {
-  border-color: transparent;
-  background: var(--color-secondary-soft);
-}
-.syna-public-doc .callout.is-decision > svg {
-  color: var(--color-secondary-text);
-}
-.syna-public-doc .callout.is-warning {
-  border-color: transparent;
-  background: var(--color-warning-soft);
-}
-.syna-public-doc .callout.is-warning > svg {
-  color: var(--color-warning-text);
 }
 
 .syna-public-doc details > summary {
