@@ -182,6 +182,7 @@ describe('hasVerifiedAnswer', () => {
     expect(check(turn({ outcome: 'not_covered' }))).toBe(false)
     expect(check(turn({ outcome: 'provider_error' }))).toBe(false)
     expect(check(turn({ stopped: true }))).toBe(false)
+    expect(check(turn({ withheld: true }))).toBe(false)
     expect(check(turn({ sources: [{ state: 'restricted' }, { state: 'removed' }] }))).toBe(false)
   })
 

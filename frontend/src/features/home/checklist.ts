@@ -141,7 +141,7 @@ export function isSettled(steps: Step[]): steps is (Step & { done: boolean })[] 
 
 /**
  * Whether a conversation holds a finished answer with at least one source the person can
- * read. A question that was only asked, stopped, answered without sources or refused does not
+ * read. A question that was only asked, stopped, answered without sources, withheld or refused does not
  * count.
  */
 export function hasVerifiedAnswer(conversation: Pick<ConversationDetail, 'turns'>): boolean {
@@ -149,6 +149,7 @@ export function hasVerifiedAnswer(conversation: Pick<ConversationDetail, 'turns'
     (turn) =>
       turn.outcome === 'answered' &&
       !turn.stopped &&
+      !turn.withheld &&
       turn.sources.some((source) => source.state === 'available'),
   )
 }
