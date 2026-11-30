@@ -32,9 +32,9 @@ function Where() {
   return <output data-testid="url">{search}</output>
 }
 
-function renderPage() {
+function renderPage(at = '/search') {
   render(
-    <MemoryRouter initialEntries={['/search']}>
+    <MemoryRouter initialEntries={[at]}>
       <TooltipProvider>
         <SearchPage />
       </TooltipProvider>
@@ -90,5 +90,16 @@ describe('search page operators', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(url().get('verified')).toBe('1')
     expect(screen.getByRole('group', { name: 'Narrow the results' })).toBeInTheDocument()
+  })
+
+  it('keeps the space after a pasted operator so the next word stays apart', () => {
+    const input = renderPage()
+    input.focus()
+    typeAt(input, 'okta kind:fact ', 15)
+    act(() => void vi.advanceTimersByTime(200))
+    expect(url().get('kind')).toBe('fact')
+    expect(url().get('q')).toBe('okta')
+    expect(input.value).toBe('okta ')
+    expect(input.selectionStart).toBe(5)
   })
 })

@@ -56,13 +56,17 @@ export function SearchPage() {
   usePageTitle(state.q ? t('titleFor', { query: state.q }) : t('title'))
 
   // The field answers every keystroke; the URL, and the search, follow once typing pauses.
-  // `synced` is the last query the field and the URL agreed on: a URL that moves
-  // away from it was changed elsewhere (back button, palette) and refills the field.
+  // `synced` is the last query the field and the URL agreed on, `seen` the last one the URL
+  // held. A URL that moves to a query neither written here nor shown in the field was
+  // changed elsewhere (back button, palette) and refills the field. Waiting for the URL to
+  // move keeps the field as typed, trailing space included, while its own write lands.
   const [draft, setDraft] = useState(state.q)
   const [synced, setSynced] = useState(state.q)
-  if (state.q !== synced) {
+  const [seen, setSeen] = useState(state.q)
+  if (state.q !== seen) {
+    setSeen(state.q)
     setSynced(state.q)
-    setDraft(state.q)
+    if (state.q !== synced && state.q !== draft.trim()) setDraft(state.q)
   }
   const update = useCallback(
     (change: Partial<SearchState>, options: { push?: boolean } = {}) => {
@@ -76,7 +80,6 @@ export function SearchPage() {
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(typingTimer.current), [])
   // Where the caret goes when the pause rewrites the field, so typing carries on in place.
-  // The URL can briefly refill the field with an older value first, so it waits for its text.
   const caretAfter = useRef<{ text: string; at: number } | null>(null)
   useLayoutEffect(() => {
     const input = inputRef.current
