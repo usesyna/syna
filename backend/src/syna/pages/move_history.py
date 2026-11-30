@@ -1,6 +1,7 @@
 """Short-lived, account-bound receipts for reversing a tree move."""
 
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -13,6 +14,7 @@ from syna.auth.principal import Principal
 from syna.crypto import DecryptionError, decrypt, encrypt
 from syna.errors import ApiError
 from syna.pages.models import Page
+from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 
 type Node = Page | Whiteboard
@@ -37,6 +39,9 @@ class Receipt(BaseModel):
     state: str
     expires_at: datetime
     checkpoint: uuid.UUID | None = None
+    # The files and memory items that went along with the pages: an undo takes back only these.
+    files: list[uuid.UUID] = []
+    items: list[uuid.UUID] = []
 
 
 def changed() -> ApiError:
@@ -95,7 +100,11 @@ def _destination(location: Location) -> tuple[uuid.UUID, uuid.UUID | None]:
 
 
 async def _state(
-    session: AsyncSession, node: Node, origin: Location, principal: Principal
+    session: AsyncSession,
+    node: Node,
+    origin: Location,
+    principal: Principal,
+    files: Collection[uuid.UUID] = (),
 ) -> tuple[change_history.Snapshot, tuple[uuid.UUID, ...] | None]:
     from syna.pages import branch_history
 
@@ -120,7 +129,10 @@ async def _state(
     )
     return (
         await change_history.snapshot(
-            session, *branch, change_history.revisions(Page, Page.id.in_(parents))
+            session,
+            *branch,
+            change_history.revisions(Page, Page.id.in_(parents)),
+            change_history.revisions(Attachment, Attachment.id.in_(list(files))),
         ),
         None,
     )
@@ -169,6 +181,12 @@ class MoveHistory:
         self.physical_before: uuid.UUID | None = None
         self.token: str | None = None
         self.replay_id: uuid.UUID | None = None
+        self.files: list[uuid.UUID] = []
+        self.items: list[uuid.UUID] = []
+
+    def carried(self, files: list[uuid.UUID], items: list[uuid.UUID]) -> None:
+        """Remember what went along with the move, for its undo."""
+        self.files, self.items = files, items
 
     async def check(
         self, session: AsyncSession, node: Node, destination: Location
@@ -177,7 +195,13 @@ class MoveHistory:
             from syna.pages import branch_history
 
             await branch_history.lock_schemas(session, [node.id])
-        state, order = await _state(session, node, destination, self.principal)
+        state, order = await _state(
+            session,
+            node,
+            destination,
+            self.principal,
+            self.receipt.files if self.receipt is not None else (),
+        )
         original = None
         before_id = destination.before_id
         if self.receipt is not None:
@@ -237,7 +261,7 @@ class MoveHistory:
         if self.origin is None:
             return
         await session.flush()
-        state, order = await _state(session, node, self.origin, self.principal)
+        state, order = await _state(session, node, self.origin, self.principal, self.files)
         self.token = encrypt(
             Receipt(
                 purpose="tree-move-v3",
@@ -249,6 +273,8 @@ class MoveHistory:
                 state=change_history.digest(state.sequences, order),
                 expires_at=self.replay.expires,
                 checkpoint=self.replay.id,
+                files=self.files,
+                items=self.items,
             ).model_dump_json()
         )
         state.include(

@@ -1740,6 +1740,8 @@ async def plan_sources_move(
     target_id: uuid.UUID,
     sources: Mapping[uuid.UUID, int],
     mirrors: Mapping[uuid.UUID, int],
+    *,
+    allowed: Collection[uuid.UUID] | None = None,
 ) -> SourcesMove:
     """Which sources of a project move to another one with the facts derived from them.
 
@@ -1748,8 +1750,9 @@ async def plan_sources_move(
     level. A fact moves when all its evidence moves; a fact that cannot (it rests on
     evidence that stays, is tied to its project (:func:`tied_to_project`), or only editors
     read it and more of them would) keeps its sources in place, and so on until nothing
-    changes: no evidence is lost. A source ends at least at the level given for it and a
-    fact at least at the level of its evidence: no level goes down. Nothing is changed.
+    changes: no evidence is lost. ``allowed`` limits what may move (an undo moves back only
+    what went). A source ends at least at the level given for it and a fact at least at
+    the level of its evidence: no level goes down. Nothing is changed.
     """
     if not sources:
         return SourcesMove({}, set())
@@ -1789,7 +1792,11 @@ async def plan_sources_move(
         )
         return editors_only and any(low < level <= high for low, high in gains)
 
-    staying = {item.id for item in rows if widens(item, levels[item.id])}
+    staying = {
+        item.id
+        for item in rows
+        if widens(item, levels[item.id]) or (allowed is not None and item.id not in allowed)
+    }
     moving: dict[uuid.UUID, int] = {}
     while True:
         present = {**{i: r for i, r in levels.items() if i not in staying}, **mirrors}
@@ -1797,7 +1804,12 @@ async def plan_sources_move(
         held = set()
         for fact in facts:
             level = max(fact.level_rank, *(present.get(i, 0) for i in evidence[fact.id]))
-            if fact.id in tied or not evidence[fact.id] <= present.keys() or widens(fact, level):
+            if (
+                fact.id in tied
+                or not evidence[fact.id] <= present.keys()
+                or (allowed is not None and fact.id not in allowed)
+                or widens(fact, level)
+            ):
                 held |= evidence[fact.id] & levels.keys()
             else:
                 moving[fact.id] = level

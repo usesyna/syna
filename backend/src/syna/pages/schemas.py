@@ -261,7 +261,8 @@ class PageMove(BaseModel):
         default=None, description="Sibling to place the page before. Null places it last."
     )
     remember: bool = Field(default=False, description="Return a receipt to undo this move.")
-    undo_token: str | None = Field(default=None, max_length=2048)
+    # It names the files and memory items that went along with the pages.
+    undo_token: str | None = Field(default=None, max_length=262144)
     dry_run: bool = Field(
         default=False,
         description="Change nothing: answer with who would gain access (`move_change`).",

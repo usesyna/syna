@@ -429,6 +429,53 @@ async def test_a_file_a_staying_page_shows_or_cites_stays_whatever_its_reference
         assert (await where(db, attachment["attachment_id"]))[0] == world.general
 
 
+async def test_undo_takes_back_only_the_files_the_move_brought(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [theirs] = await upload(world.owner.client, lab, ("theirs.txt", b"t"), level_rank="0")
+    [ours] = await upload(world.owner.client, world.general, ("ours.txt", b"o"), level_rank="0")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(theirs["attachment_id"]), shows(ours["attachment_id"]))
+
+    moved = await move(world.owner, plan["id"], lab, remember=True)
+    assert (await where(db, ours["attachment_id"]))[0] == lab
+
+    undone = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"parent_id": None, "undo_token": moved["undo_token"]}
+    )
+    assert undone.status_code == 200, undone.text
+    assert (await where(db, ours["attachment_id"]))[0] == world.general
+    assert str((await item(db, ours["item"]["id"])).project_id) == world.general
+    # The file of Lab the page linked to was not brought by the move: it stays in Lab.
+    assert (await where(db, theirs["attachment_id"]))[0] == lab
+    assert str((await item(db, theirs["item"]["id"])).project_id) == lab
+
+
+async def test_undo_is_refused_once_a_file_the_move_brought_changed(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [ours] = await upload(world.owner.client, world.general, ("ours.txt", b"o"), level_rank="0")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(ours["attachment_id"]))
+    moved = await move(world.owner, plan["id"], lab, remember=True)
+    await db.execute(
+        update(Attachment)
+        .where(Attachment.id == uuid.UUID(ours["attachment_id"]))
+        .values(file_name="renamed.txt")
+    )
+    await db.commit()
+
+    undone = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"parent_id": None, "undo_token": moved["undo_token"]}
+    )
+
+    assert undone.status_code == 409, undone.text
+    assert undone.json()["code"] == "page.move_history_changed"
+    assert (await where(db, ours["attachment_id"]))[0] == lab
+
+
 async def imported(db: AsyncSession, world: World, page_id: str, attachment_id: str) -> None:
     """Make a file one an import stored for a page."""
     run = Import(

@@ -961,6 +961,9 @@ async def _carried_files(
     page: Page,
     page_levels: Mapping[uuid.UUID, int],
     target_id: uuid.UUID,
+    *,
+    only: Collection[uuid.UUID] | None = None,
+    only_items: Collection[uuid.UUID] | None = None,
 ) -> _Carried:
     """The files of the project that pages leaving it show, and what goes along with them.
 
@@ -970,8 +973,9 @@ async def _carried_files(
     project) shows or cites it in its stored content, a row that stays has it in a cell, an
     import gave it to a page that stays, or its memory item stays
     (``memory.plan_sources_move``). The usage is read from the stored content in one
-    statement, not from the references derived from it later. The rows are locked, items
-    first as their own changes do, until the move ends. Nothing is changed.
+    statement, not from the references derived from it later. ``only`` and ``only_items``
+    limit what may go: an undo takes back only what the move brought. The rows are locked,
+    items first as their own changes do, until the move ends. Nothing is changed.
     """
     from syna.databases.models import Database, DatabaseRow
     from syna.imports.models import ImportAsset
@@ -992,6 +996,10 @@ async def _carried_files(
         )
     ):
         shown.setdefault(attachment_id, set()).add(page_id)
+    if only is not None:
+        shown = {
+            attachment_id: pages for attachment_id, pages in shown.items() if attachment_id in only
+        }
     if not shown:
         return _Carried({}, {}, [])
     candidates = (
@@ -1073,6 +1081,7 @@ async def _carried_files(
                 )
             )
         },
+        allowed=only_items,
     )
     for item_id in plan.staying:
         moving.pop(item_of[item_id], None)
@@ -1473,6 +1482,8 @@ async def move_page(
                 page,
                 page_levels,
                 target_project,
+                only=receipt.files if receipt is not None else None,
+                only_items=receipt.items if receipt is not None else None,
             )
             # What goes along has its own inputs: they must be readable where it goes.
             for id_, rank in {**carried.files, **carried.items}.items():
@@ -1548,6 +1559,8 @@ async def move_page(
         )
     await _follow_covers(session, affected or raised)
     sources = await _carry_files(session, carried, affected, origin["project_id"], target_project)
+    if history is not None:
+        history.carried(list(carried.files), list(carried.items))
     if changing_location:
         await events.emit(
             session,
