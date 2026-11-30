@@ -7,6 +7,7 @@ import type { RealtimeFrame } from '@/api/realtime'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
+import { localDay } from './feed'
 import { HomeFeed } from './HomeFeed'
 
 vi.mock('@/api/RealtimeProvider', async (original) => ({
@@ -267,4 +268,58 @@ it('drops a deleted direct message from the open briefing before Home reloads', 
   // The reload never answers: only the cached feed can drop the message.
   await waitFor(() => expect(screen.queryByText('The salary offer')).toBeNull())
   client.clear()
+})
+
+it('keeps a row both changed and assigned in each list, with the queue actions in the briefing', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const nextWeek = new Date()
+  nextWeek.setDate(nextWeek.getDate() + 7)
+  const page = {
+    workspace_id: workspace.id,
+    project_slug: 'general',
+    project_name: 'General',
+    updated_at: '2026-11-23T08:00:00Z',
+  }
+  const row = (id: string, title: string, due: string) => ({
+    ...page,
+    id,
+    title,
+    database_title: 'Tasks',
+    due,
+    version: 1,
+    status_property: 'status',
+    previous_status: 'todo',
+    complete_status: 'done',
+    schema_version: 1,
+  })
+  show(
+    {
+      changes: [{ ...page, id: 'plan', title: 'Launch plan' }],
+      assigned: [
+        row('plan', 'Launch plan', localDay(nextWeek)),
+        row('quote', 'Send the quote', localDay(new Date())),
+      ],
+      reviews: [
+        {
+          id: 'fact',
+          workspace_id: workspace.id,
+          title: 'Budget is 40k',
+          pending: true,
+          raised_at: '2026-11-23T07:00:00Z',
+        },
+      ],
+    },
+    workspace,
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  expect(brief.getByRole('region', { name: 'Changes' })).toHaveTextContent('Launch plan')
+  expect(screen.getByText('Other assigned row (1)')).toBeInTheDocument()
+  const due = within(brief.getByRole('region', { name: 'Due' }))
+  expect(due.getByRole('button', { name: 'Done' })).toBeEnabled()
+  const review = within(brief.getByRole('region', { name: 'To review' }))
+  expect(review.getByRole('button', { name: 'Approve' })).toBeEnabled()
+  fireEvent.click(due.getByRole('button', { name: 'Snooze' }))
+  expect(brief.queryByRole('region', { name: 'Due' })).toBeNull()
+  expect(screen.getByRole('button', { name: /Undo/ })).toBeVisible()
 })

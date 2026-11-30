@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
 import i18n from '@/i18n'
-import { HomeQueue } from './HomeQueue'
+import { HomeQueue, useHomeActions } from './HomeQueue'
 import type { HomeItem } from './feed'
 
 const workspace = { id: 'studio', name: 'Studio', slug: 'studio', kind: 'company' } as Workspace
@@ -25,6 +25,13 @@ afterEach(() => {
   localStorage.clear()
 })
 
+function Queue({ items }: { items: HomeItem[] }) {
+  const actions = useHomeActions('ada')
+  return (
+    <HomeQueue items={items} userId="ada" expanded={false} onExpand={() => {}} actions={actions} />
+  )
+}
+
 async function show(items: HomeItem[]) {
   await i18n.changeLanguage('en')
   const client = new QueryClient()
@@ -32,7 +39,7 @@ async function show(items: HomeItem[]) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <HomeQueue items={items} userId="ada" expanded={false} onExpand={() => {}} />
+        <Queue items={items} />
       </MemoryRouter>
     </QueryClientProvider>,
   )

@@ -117,7 +117,8 @@ describe('Morning briefing', () => {
       ['review', ['jira']],
       ['message', ['r1']],
     ])
-    expect(brief.ids.has('next')).toBe(false)
+    expect(brief.keys.has('task:next')).toBe(false)
+    expect(brief.keys.has('task:late')).toBe(true)
     expect(ids(briefing(items, today, {}, true))).toEqual([
       ['due', ['late', 'today']],
       ['change', ['c2', 'c1']],

@@ -20,7 +20,7 @@ import type { HomeItem } from './feed'
 import { WorkspaceMark } from './WorkspaceMark'
 
 type Undo = () => Promise<void> | void
-type Action = 'done' | 'snooze' | 'approve' | 'file'
+export type Action = 'done' | 'snooze' | 'approve' | 'file'
 const shortcuts = { done: 'E', snooze: 'S', approve: 'A', file: 'F' }
 const icons = {
   mention: AtSign,
@@ -32,34 +32,22 @@ const icons = {
   source: Plug,
 }
 
-function primary(item: HomeItem): Action | undefined {
+export function primary(item: HomeItem): Action | undefined {
   if (item.kind === 'capture') return 'file'
   if (item.kind === 'review' && item.pending) return 'approve'
   if (item.kind === 'mention' || (item.kind === 'task' && item.row.complete_status)) return 'done'
 }
 
-export function HomeQueue({
-  items,
-  userId,
-  expanded,
-  onExpand,
-}: {
-  items: HomeItem[]
-  userId: string
-  expanded: boolean
-  onExpand: () => void
-}) {
-  const { t, i18n } = useTranslation('home')
-  const label = useWorkspaceLabel()
+export type HomeActions = ReturnType<typeof useHomeActions>
+
+/** What can be done with a Home item, shared by the queue and the briefing so undo covers both. */
+export function useHomeActions(userId: string) {
+  const { t } = useTranslation('home')
   const notify = useToast()
   const client = useQueryClient()
-  const { hidden: snoozed, hide: snooze, today } = useInboxVisibility(userId)
-  const [index, setIndex] = useState(0)
+  const { hide: snooze } = useInboxVisibility(userId)
   const [filing, setFiling] = useState<Capture | null>(null)
   const [undo, setUndo] = useState<Undo | null>(null)
-  const list = useRef<HTMLUListElement>(null)
-  const groups = prioritise(items, today, snoozed, expanded)
-  const selected = Math.min(index, groups.queue.length - 1)
   const refresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: ['home', userId] }),
@@ -131,6 +119,30 @@ export function HomeQueue({
         await undo()
       })
   }
+  return { act, reverse, undo, filing, setFiling, pending: mutation.isPending }
+}
+
+export function HomeQueue({
+  items,
+  userId,
+  expanded,
+  onExpand,
+  actions,
+}: {
+  items: HomeItem[]
+  userId: string
+  expanded: boolean
+  onExpand: () => void
+  actions: HomeActions
+}) {
+  const { t, i18n } = useTranslation('home')
+  const label = useWorkspaceLabel()
+  const { hidden: snoozed, today } = useInboxVisibility(userId)
+  const [index, setIndex] = useState(0)
+  const list = useRef<HTMLUListElement>(null)
+  const groups = prioritise(items, today, snoozed, expanded)
+  const selected = Math.min(index, groups.queue.length - 1)
+  const { act, reverse, undo, filing, setFiling, pending } = actions
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (
@@ -215,7 +227,7 @@ export function HomeQueue({
         {(active || position === undefined) && (
           <div className="col-start-2 flex gap-1 sm:col-start-3">
             {action && (
-              <Button size="xs" disabled={mutation.isPending} onClick={() => act(item, action)}>
+              <Button size="xs" disabled={pending} onClick={() => act(item, action)}>
                 {t(`action.${action}`)}
                 {active && <Kbd>{shortcuts[action]}</Kbd>}
               </Button>
@@ -224,7 +236,7 @@ export function HomeQueue({
               <Button
                 variant="ghost"
                 size="xs"
-                disabled={mutation.isPending}
+                disabled={pending}
                 title={t('feed.untilTomorrow')}
                 onClick={() => act(item, 'snooze')}
               >
@@ -270,7 +282,7 @@ export function HomeQueue({
             </span>
           )}
           {undo && (
-            <Button size="xs" variant="ghost" disabled={mutation.isPending} onClick={reverse}>
+            <Button size="xs" variant="ghost" disabled={pending} onClick={reverse}>
               {t('action.undo')}
               <Kbd>Z</Kbd>
             </Button>

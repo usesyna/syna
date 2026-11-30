@@ -14,8 +14,10 @@ import { Link } from 'react-router'
 import { Button, IconButton } from '@/components/ui/Button'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
-import { BRIEF_ROWS, dueDay, localDay } from './feed'
+import { BRIEF_ROWS, dueDay, eventKey, localDay } from './feed'
 import type { BriefGroup, HomeItem } from './feed'
+import { primary } from './HomeQueue'
+import type { HomeActions } from './HomeQueue'
 import { WorkspaceMark } from './WorkspaceMark'
 
 const icons = {
@@ -40,7 +42,10 @@ function when(iso: string, language: string, today: string, withTime = true) {
   return new Intl.DateTimeFormat(language, options).format(date)
 }
 
-function Row({ item, today }: { item: HomeItem; today: string }) {
+/** Items of the queue keep its actions when the briefing lists them instead. */
+const QUEUED = new Set<HomeItem['kind']>(['task', 'review', 'mention', 'capture'])
+
+function Row({ item, today, actions }: { item: HomeItem; today: string; actions: HomeActions }) {
   const { t, i18n } = useTranslation('home')
   const label = useWorkspaceLabel()
   const day = item.kind === 'task' ? dueDay(item.row) : null
@@ -61,12 +66,13 @@ function Row({ item, today }: { item: HomeItem; today: string }) {
       ? t('briefing.notSyncing', { name: item.title })
       : item.title || t('recent.untitled')
   const place = item.place ?? (item.kind === 'reply' ? t('briefing.direct') : undefined)
+  const action = primary(item)
   return (
-    <li className="border-border not-first:border-t">
+    <li className="flex flex-wrap items-center gap-x-1 border-border not-first:border-t">
       <Link
         data-navigation-intent
         to={item.href}
-        className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xs py-1.5 hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus sm:px-2"
+        className="grid min-h-11 min-w-0 flex-1 basis-64 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xs py-1.5 hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus sm:px-2"
       >
         <span className="min-w-0">
           <span className="block text-sm font-semibold wrap-anywhere">{title}</span>
@@ -87,6 +93,29 @@ function Row({ item, today }: { item: HomeItem; today: string }) {
         </span>
         <ArrowUpRight aria-hidden className="size-3.5 text-fg-subtle" />
       </Link>
+      {QUEUED.has(item.kind) && (
+        <span className="flex gap-1 pb-1.5 sm:pb-0">
+          {action && (
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={actions.pending}
+              onClick={() => actions.act(item, action)}
+            >
+              {t(`action.${action}`)}
+            </Button>
+          )}
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={actions.pending}
+            title={t('feed.untilTomorrow')}
+            onClick={() => actions.act(item, 'snooze')}
+          >
+            {t('action.snooze')}
+          </Button>
+        </span>
+      )}
     </li>
   )
 }
@@ -109,6 +138,7 @@ export function Briefing({
   onRestore,
   refresh,
   busy,
+  actions,
 }: {
   groups: (readonly [BriefGroup, HomeItem[]])[]
   total: number
@@ -122,6 +152,7 @@ export function Briefing({
   onRestore: () => void
   refresh: () => void
   busy: boolean
+  actions: HomeActions
 }) {
   const { t, i18n } = useTranslation('home')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -225,7 +256,7 @@ export function Briefing({
               </h3>
               <ul className="min-w-0">
                 {items.map((item) => (
-                  <Row key={item.kind + item.id} item={item} today={today} />
+                  <Row key={eventKey(item)} item={item} today={today} actions={actions} />
                 ))}
               </ul>
             </section>

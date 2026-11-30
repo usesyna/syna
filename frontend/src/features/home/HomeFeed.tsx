@@ -18,9 +18,9 @@ import { favouriteKey } from '@/features/sidebar/favourites'
 import { useSidebarData } from '@/features/sidebar/navigation'
 import { homeFeedQuery } from './api'
 import { Briefing } from './Briefing'
-import { briefing, homeItems, localDay } from './feed'
+import { briefing, eventKey, homeItems, localDay } from './feed'
 import type { Feed, HomeItem } from './feed'
-import { HomeQueue } from './HomeQueue'
+import { HomeQueue, useHomeActions } from './HomeQueue'
 
 function ItemLink({ item }: { item: HomeItem }) {
   const { t, i18n } = useTranslation('home')
@@ -110,6 +110,7 @@ export function HomeFeed({
   const [briefExpanded, setBriefExpanded] = useState(false)
   // The briefing hides until tomorrow through the same per-person store as snoozed items.
   const { hidden: snoozed, hide, today } = useInboxVisibility(userId)
+  const actions = useHomeActions(userId)
   const queries = [query, everywhere, ...(personal ? [inbox] : []), favourites]
   const failed = queries.find((q) => q.isError)
   const refresh = () => [...queries, live].forEach((q) => void q.refetch())
@@ -138,12 +139,14 @@ export function HomeFeed({
         onRestore={() => hide(BRIEFING)}
         refresh={refresh}
         busy={live.isFetching || queries.some((q) => q.isFetching)}
+        actions={actions}
       />
       <HomeQueue
-        items={hidden ? queue : queue.filter((item) => !brief.ids.has(item.id))}
+        items={hidden ? queue : queue.filter((item) => !brief.keys.has(eventKey(item)))}
         userId={userId}
         expanded={expanded}
         onExpand={() => setExpanded(!expanded)}
+        actions={actions}
       />
       <div className="grid gap-7 sm:grid-cols-2">
         <section aria-labelledby="home-recent" className="min-w-0">

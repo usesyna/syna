@@ -150,6 +150,11 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
   return { recent, queue, changes, replies, sources }
 }
 
+/** One entry of Home: the same object can be a change and an assigned row at once. */
+export function eventKey(item: HomeItem) {
+  return item.kind + ':' + item.id
+}
+
 export function prioritise(
   items: HomeItem[],
   today: string,
@@ -227,5 +232,5 @@ export function briefing(
   const shown = groups
     .map(([group, list]) => [group, expanded ? list : list.filter((i) => picked.has(i))] as const)
     .filter(([, list]) => list.length > 0)
-  return { groups: shown, total, ids: new Set(shown.flatMap(([, list]) => list.map((i) => i.id))) }
+  return { groups: shown, total, keys: new Set(shown.flatMap(([, list]) => list.map(eventKey))) }
 }
