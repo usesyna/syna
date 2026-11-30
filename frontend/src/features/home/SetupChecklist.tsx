@@ -201,7 +201,7 @@ export function SetupChecklist({
         key={step.id}
         className={cn(
           'flex flex-wrap items-start gap-x-4 gap-y-3 border-b border-border px-5 py-4 last:border-b-0 sm:flex-nowrap',
-          isNext && 'bg-secondary-soft/40',
+          isNext && 'bg-subtle',
         )}
       >
         <span
@@ -209,8 +209,10 @@ export function SetupChecklist({
           className={cn(
             'mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border',
             step.done
-              ? 'border-transparent bg-success-soft text-success-text'
-              : 'border-border-control text-fg-subtle',
+              ? 'border-transparent bg-secondary-soft text-secondary-text'
+              : isNext
+                ? 'border-border-strong text-secondary-text'
+                : 'border-border text-fg-subtle',
           )}
         >
           {step.done ? <Check className={iconSm} /> : <Glyph className={iconSm} />}
@@ -281,7 +283,10 @@ export function SetupChecklist({
             {core.map((step) => (
               <i
                 key={step.id}
-                className={cn('h-0.5 w-5 rounded-full', step.done ? 'bg-secondary' : 'bg-border')}
+                className={cn(
+                  'h-0.5 w-5 rounded-full',
+                  step.done ? 'bg-secondary-text' : 'bg-border',
+                )}
               />
             ))}
           </span>
