@@ -913,7 +913,12 @@ async def test_visibility_and_level_cannot_be_chosen_through_mcp(
         refused = await call(
             client, "create_project", workspace_id=world.acme, name="Apollo", **extra
         )
-    assert set(schema.input_schema["properties"]) == {"workspace_id", "name", "icon"}
+    assert set(schema.input_schema["properties"]) == {
+        "workspace_id",
+        "name",
+        "icon",
+        "idempotency_key",
+    }
     assert refused.error["code"] == "request.invalid"
     assert "Apollo" not in await projects_of(world.owner, world.acme)
     assert await mcp_writes(api, world) == []
