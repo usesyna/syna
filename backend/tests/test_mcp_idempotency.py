@@ -20,7 +20,7 @@ from syna.messaging.models import Message, ScheduledMessage
 from syna.pages.models import Page
 from syna.storage.models import Attachment
 
-from .conftest import Api, World, wait_for_waiters, wait_until_blocked
+from .conftest import Api, World, wait_for_waiters
 from .mcp_support import call, connect, ok
 
 
@@ -201,7 +201,8 @@ async def test_two_calls_at_the_same_time_with_one_key_create_once(
             first = asyncio.create_task(call(client, "create_page", **arguments))
             await inside.wait()
             second = asyncio.create_task(call(client, "create_page", **arguments))
-            await wait_until_blocked(second)
+            # The second call waits for the lock of the key the first one holds.
+            await wait_for_waiters(1)
             assert not second.done()
             release.set()
             created, replayed = await first, await second
