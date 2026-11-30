@@ -83,13 +83,13 @@ export function AskPage() {
   const scopeState =
     !conversationId && unresolved ? (scopeLoading ? 'loading' : 'unavailable') : undefined
   const saved = conversation.data ? scopeOfConversation(conversation.data, places) : undefined
-  // A saved conversation whose workspace or project is not known (yet) keeps its own scope:
-  // the default is for new questions only, and what depends on the scope waits.
-  const savedUnknown = saved === null
+  // A saved conversation whose workspace or project is not known (yet), or still loading,
+  // keeps its own scope: the default is for new questions only, and what depends on it waits.
+  const savedUnknown = Boolean(conversationId) && !saved
   const savedWorkspace = places.workspaces.find(
     (item) => item.id === conversation.data?.workspace_id,
   )
-  const scope = (conversation.data ? saved : addressScope) ?? fallback
+  const scope = (conversationId ? saved : addressScope) ?? fallback
   // The workspace the question is asked in: its models, rules and admins, wherever this page is.
   const home = savedUnknown
     ? (savedWorkspace ?? workspace)
@@ -104,9 +104,10 @@ export function AskPage() {
   const seesHealthHere =
     !savedUnknown && (isAdmin || (scope.kind === 'project' && canEdit(scope.project.role)))
   // While loading, the locked token names the conversation's workspace; then what is known.
+  const savedLoading = savedUnknown && (conversation.isPending || places.pending)
   const tokenScope: Scope | null = !savedUnknown
     ? scope
-    : places.pending && savedWorkspace
+    : savedLoading && savedWorkspace
       ? { kind: 'workspace', workspace: savedWorkspace }
       : null
   const defaultProject = places.projects.find(
@@ -333,8 +334,11 @@ export function AskPage() {
         const value = params.get(name)
         if (value !== null) next.set(name, value)
       }
-    } else if (conversation.data && !scopeOfConversation(conversation.data, places)) {
-      if (conversation.data.project_id) next.set('project_id', conversation.data.project_id)
+    } else if (savedUnknown && conversation.data) {
+      // By ID: the next question waits for it, or says that it is not available.
+      const { workspace_id: workspaceId, project_id: projectId } = conversation.data
+      if (workspaceId) next.set('workspace_id', workspaceId)
+      if (projectId) next.set('project_id', projectId)
     } else {
       next = scopeParams(next, scope)
     }
@@ -521,6 +525,7 @@ export function AskPage() {
                     <ScopeMenu
                       scope={tokenScope ?? scope}
                       locked={Boolean(conversationId)}
+                      pending={savedLoading && tokenScope === null}
                       unresolved={scopeState !== undefined || tokenScope === null}
                       open={scopeOpen}
                       onOpenChange={setScopeOpen}

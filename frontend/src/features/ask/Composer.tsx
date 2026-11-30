@@ -6,6 +6,7 @@ import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
@@ -357,6 +358,8 @@ interface ScopeMenuProps {
   locked: boolean
   /** What the address asked for is not available. */
   unresolved?: boolean
+  /** The saved scope is still loading. */
+  pending?: boolean
   /** The picker opened by its shortcut as well as by a click. */
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -380,6 +383,7 @@ export function ScopeMenu({
   onChange,
   locked,
   unresolved,
+  pending,
   open,
   onOpenChange,
   details,
@@ -395,9 +399,13 @@ export function ScopeMenu({
         <span id={SCOPE_ID} tabIndex={0} className={cn(tokenClasses, 'font-medium text-fg-muted')}>
           <Lock aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
           <span className="sr-only">{t('scope.label')}</span>
-          <span className="truncate" title={name}>
-            {name}
-          </span>
+          {pending ? (
+            <Skeleton className="h-3 w-20" />
+          ) : (
+            <span className="truncate" title={name}>
+              {name}
+            </span>
+          )}
         </span>
       </Tooltip>
     )

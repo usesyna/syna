@@ -226,4 +226,11 @@ it('keeps a saved conversation in its own scope, never the default, when that is
   expect(screen.queryByText('All my workspaces')).toBeNull()
   // Its scope is not every workspace: agent mode is left to the server, not ruled out.
   expect(screen.getByRole('switch', { name: 'Agent' })).not.toHaveAttribute('aria-disabled')
+  // A new question keeps asking for that scope, by ID, rather than taking the default.
+  fireEvent.click(screen.getByRole('button', { name: 'New question' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/w/north/ask'))
+  expect(router.state.location.search).toBe('?workspace_id=w2&project_id=p-gone')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The requested workspace or project is unavailable.',
+  )
 })
