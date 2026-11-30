@@ -18,6 +18,7 @@ from .messaging import (
     open_direct,
     post,
 )
+from .test_inbox import inbox
 
 
 @pytest.fixture
@@ -101,6 +102,22 @@ async def test_unread_counts_follow_the_read_position_of_each_person(
 
 
 # --- What notifies whom -----------------------------------------------------
+
+
+async def test_same_name_channel_members_receive_only_their_own_mentions(
+    world: World, andreas: tuple[Actor, Actor]
+) -> None:
+    other, intended = andreas
+    channel = await create_channel(world.editor, world.general)
+    for member in andreas:
+        await join(member, channel)
+    message = await post(world.editor, channel, mention(intended))
+
+    assert await counts(intended, channel) == (1, 1)
+    assert await counts(other, channel) == (1, 0)
+    [notice] = (await inbox(intended))["notices"]
+    assert (notice["kind"], notice["target"]["id"]) == ("mention", message["id"])
+    assert (await inbox(other))["notices"] == []
 
 
 async def test_mentions_notify_the_people_who_can_read_the_conversation(

@@ -20,12 +20,14 @@ from syna.pages.models import Page
 from syna.pages.realtime import CLOSE_FORBIDDEN
 
 from .ask_support import FakeChat, install_models
-from .conftest import Api, World
-from .database_support import add_property, create_database, create_row, get_row, option_id
+from .conftest import Actor, Api, World
+from .database_support import add_property, create_database, create_row, get_row, option_id, titles
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_database_memory import sync_marked
 from .test_mcp_conversations import revoke
+from .test_my_tasks import tasks as my_tasks
+from .test_notifications import kinds as notification_kinds
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
 
 
@@ -586,49 +588,75 @@ async def test_create_rows_adds_a_batch_or_nothing(api: Api, world: World, tasks
     assert event["metadata"]["row_ids"] == [row["id"] for row in added.data["rows"]]
 
 
-async def test_assign_people_to_empty_person_properties(api: Api, world: World) -> None:
-    duplicate = await api.join(world.owner, world.acme, "viewer@elsewhere.example")
+async def test_assign_people_to_empty_person_properties(
+    api: Api, world: World, andreas: tuple[Actor, Actor]
+) -> None:
+    first, second = andreas
     database = await create_database(world.editor, world.general, "Assignments")
     owner = await add_property(world.editor, database, "Owner", "person")
     row = await create_row(world.editor, database, "Unassigned")
 
     async with connect(await token(api, world.editor)) as client:
         roster = await ok(client, "list_members", workspace_id=world.acme)
-        viewer = next(
-            member for member in roster.data["members"] if member["id"] == str(duplicate.id)
-        )
-        for name, message in [
-            ("  VIEWER  ", "more than one person"),
-            ("Outsider", "unknown person"),
+        assert {
+            member["id"] for member in roster.data["members"] if member["name"] == "Andrea Rossi"
+        } == {str(first.id), str(second.id)}
+        for name, messages in [
+            ("  ANDREA ROSSI  ", ("more than one person", "Use a user id")),
+            ("Outsider", ("unknown person",)),
         ]:
             refused = await call(
                 client, "update_row", row_id=row["id"], base_version=0, values={"Owner": [name]}
             )
             assert refused.error["code"] == "database.invalid"
-            assert message in refused.error["message"]
+            for message in messages:
+                assert message in refused.error["message"]
+        unchanged = await get_row(world.editor, row)
+        assert (unchanged["version"], unchanged["values"]) == (row["version"], row["values"])
+        refused = await call(
+            client,
+            "create_rows",
+            database_id=database["id"],
+            rows=[
+                {"title": "First", "values": {"Owner": [str(first.id)]}},
+                {"title": "Ambiguous", "values": {"Owner": ["Andrea Rossi"]}},
+            ],
+        )
+        assert refused.error["code"] == "database.invalid"
+        assert "more than one person" in refused.error["message"]
+        assert "Use a user id" in refused.error["message"]
+        assert await titles(world.editor, database) == ["Unassigned"]
+        for person in andreas:
+            assert await my_tasks(person) == []
+            assert await notification_kinds(person) == []
+
         updated = await ok(
             client,
             "update_row",
             row_id=row["id"],
             base_version=0,
-            values={"Owner": ["  aDmIn  ", viewer["id"]]},
+            values={"Owner": [str(second.id)]},
         )
         created = await ok(
             client,
             "create_rows",
             database_id=database["id"],
-            rows=[{"title": "New assignment", "values": {owner["id"]: ["Editor"]}}],
+            rows=[
+                {"title": "New assignment", "values": {owner["id"]: ["  eDiToR  ", str(first.id)]}}
+            ],
         )
         [new] = created.data["rows"]
         read = await ok(client, "get_row", row_id=new["id"])
 
     assert updated.data["row"]["values"][owner["id"]]["value"] == [
-        {"id": str(world.admin.id), "name": "Admin"},
-        {"id": viewer["id"], "name": "Viewer"},
+        {"id": str(second.id), "name": "Andrea Rossi"},
     ]
     assert read.data["row"]["values"][owner["id"]]["value"] == [
-        {"id": str(world.editor.id), "name": "Editor"}
+        {"id": str(world.editor.id), "name": "Editor"},
+        {"id": str(first.id), "name": "Andrea Rossi"},
     ]
+    assert [r["id"] for r in await my_tasks(first)] == [new["id"]]
+    assert [r["id"] for r in await my_tasks(second)] == [row["id"]]
 
 
 @pytest.mark.parametrize("id_status", ["unused", "active", "suspended"])

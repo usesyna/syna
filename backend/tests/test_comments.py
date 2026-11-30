@@ -23,6 +23,7 @@ from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import document, service, tasks
 
 from .conftest import Actor, World
+from .test_notifications import kinds as notification_kinds
 from .test_whiteboards import create as create_board
 
 NOTIFYING = (
@@ -506,6 +507,29 @@ async def test_the_mirror_of_a_page_is_commented_on_as_the_page(
 
 
 # --- Mentions -----------------------------------------------------------------
+
+
+async def test_mention_distinguishes_members_with_the_same_name(
+    world: World, andreas: tuple[Actor, Actor], notified: list[events.Event]
+) -> None:
+    other, intended = andreas
+    target = await page(world.owner, world.general, level_rank=0)
+    created = await open_thread(world.owner, target["id"], [mention(intended)])
+
+    assert created["references"]["users"] == [{"id": str(intended.id), "name": "Andrea Rossi"}]
+    [event] = [event for event in notified if event.action == "comment.mention"]
+    assert event.payload["recipient_ids"] == [str(intended.id)]
+    assert await notification_kinds(intended) == ["comment_mention"]
+    assert await notification_kinds(other) == []
+
+    # Both ids survive reference resolution when both names appear in the same thread.
+    await reply(world.owner, created["thread"]["id"], [mention(other)])
+    read = await other.client.get(f"/comment-threads/{created['thread']['id']}")
+    assert read.status_code == 200, read.text
+    assert {(u["id"], u["name"]) for u in read.json()["references"]["users"]} == {
+        (str(intended.id), "Andrea Rossi"),
+        (str(other.id), "Andrea Rossi"),
+    }
 
 
 async def test_mentioning_someone_who_cannot_read_the_page_does_not_reach_them(

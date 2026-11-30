@@ -483,6 +483,16 @@ async def world(api: Api) -> World:
     )
 
 
+@pytest.fixture
+async def andreas(api: Api, world: World) -> tuple[Actor, Actor]:
+    first = await api.join(world.owner, world.acme, "andrea@one.example")
+    second = await api.join(world.owner, world.acme, "andrea@two.example")
+    for member in (first, second):
+        renamed = await member.client.patch("/auth/me", json={"name": "Andrea Rossi"})
+        assert renamed.status_code == 200, renamed.text
+    return first, second
+
+
 # --- Realtime streams -------------------------------------------------------
 
 
