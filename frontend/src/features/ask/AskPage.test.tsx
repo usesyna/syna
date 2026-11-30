@@ -274,3 +274,60 @@ it('asks a handed question where the address says, even on a saved conversation 
   await waitFor(() => expect(ask).toHaveBeenCalledOnce())
   expect(ask.mock.calls[0]![0]).toMatchObject({ question: 'hello', workspace_id: 'w2' })
 })
+
+const north = { id: 'w1', slug: 'north', name: 'North', kind: 'company', role: 'viewer' }
+const south = { id: 'w2', slug: 'south', name: 'South', kind: 'company', role: 'editor' }
+
+/** The ask screen of North, where North and South are read and South has two projects. */
+function renderAsk(entry: string, setUp: (client: QueryClient) => void = () => {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(queryKeys.me, { user: { id: 'me', name: 'Ada' }, workspaces: [north, south] })
+  client.setQueryData(queryKeys.instance, {})
+  client.setQueryData(queryKeys.projects('w1'), [])
+  client.setQueryData(queryKeys.projects('w2'), [
+    { id: 'p1', slug: 'general', name: 'General', workspace_id: 'w2', is_default: true },
+    { id: 'p2', slug: 'migration', name: 'Migration', workspace_id: 'w2', is_default: false },
+  ])
+  client.setQueryData(api.askKeys.preferences, { log_questions: false })
+  setUp(client)
+  const router = createMemoryRouter([{ path: '/w/:workspace/ask/*', element: <AskPage /> }], {
+    initialEntries: [entry],
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <ShellPageContext.Provider
+          value={{
+            workspace: north as Workspace,
+            setTitle: () => {},
+            topBarSlots: { actions: document.body, level: null, presence: null },
+            allWorkspaces: true,
+          }}
+        >
+          <RouterProvider router={router} />
+        </ShellPageContext.Provider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+  return { router, client }
+}
+
+it.each(['?scope=all&workspace=south&q=hello', '?project=&q=hello'])(
+  'keeps a handed question as a draft when its scope is empty or contradictory (%s)',
+  async (search) => {
+    await i18n.changeLanguage('en')
+    vi.stubGlobal('fetch', async () => Response.json({ show_intro: false }))
+    const ask = vi.spyOn(stream, 'askStream').mockImplementation(() => new Promise(() => {}))
+    renderAsk(`/w/north/ask${search}`)
+
+    const composer = screen.getByRole('textbox', { name: 'Your question' })
+    await waitFor(() => expect(composer).toHaveValue('hello'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The requested workspace or project is unavailable.',
+    )
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    expect(ask).not.toHaveBeenCalled()
+  },
+)

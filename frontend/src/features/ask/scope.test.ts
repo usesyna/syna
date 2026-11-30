@@ -43,6 +43,13 @@ describe('ask scope', () => {
     expect(read('workspace=north&project_id=p2')).toBeNull()
     expect(read('workspace_id=w1&project_id=p2')).toBeNull()
     expect(read('project_id=p9')).toBeNull()
+    // Empty or contradictory parts never fall back to a default or to every workspace.
+    expect(read('project=')).toBeNull()
+    expect(read('workspace=&project=release')).toBeNull()
+    expect(read('scope=all&workspace=south')).toBeNull()
+    expect(read('scope=all&project_id=p2')).toBeNull()
+    expect(read('scope=everything')).toBeNull()
+    expect(read('scope=')).toBeNull()
     expect(scopeOfConversation({ workspace_id: 'w9', project_id: null }, places)).toBeNull()
   })
 

@@ -81,7 +81,8 @@ export const SCOPE_PARAMS = ['scope', 'workspace', 'workspace_id', 'project', 'p
  * conversation; a project by its slug, in the named workspace or the one in the path, or
  * by its ID. Without any of them, the default: every workspace, unless the sidebar shows
  * one workspace only. Null while what the address names cannot be found among what the
- * person reads (yet), or when its parts do not belong together.
+ * person reads (yet), or when its parts are empty or do not belong together: `scope=all`
+ * never widens a workspace or project named next to it.
  */
 export function scopeFromParams(
   params: URLSearchParams,
@@ -89,7 +90,11 @@ export function scopeFromParams(
   current: Workspace,
   allByDefault: boolean,
 ): Scope | null {
-  if (params.get('scope') === 'all') return { kind: 'all' }
+  const given = SCOPE_PARAMS.filter((name) => params.has(name))
+  if (given.some((name) => !params.get(name))) return null
+  if (params.has('scope')) {
+    return params.get('scope') === 'all' && given.length === 1 ? { kind: 'all' } : null
+  }
   const named = params.get('workspace')
   const byId = params.get('workspace_id')
   const workspace = named
