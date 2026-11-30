@@ -247,6 +247,23 @@ describe('the new project dialog', () => {
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: databaseKeys.list(workspace.id) })
   })
 
+  it('keeps the audience chosen for a blank project when going back to it', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.click(screen.getByRole('button', { name: 'Blank project' }))
+    expect(screen.getByRole('radio', { name: /Everyone in Acme/ })).toBeChecked()
+    await user.click(screen.getByRole('radio', { name: /Only people you add/ }))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('button', { name: 'Blank project' }))
+    expect(screen.getByRole('radio', { name: /Only people you add/ })).toBeChecked()
+
+    // A template is a new draft and starts from its own default.
+    await user.click(screen.getByRole('radio', { name: /Everyone in Acme/ }))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('button', { name: /Customize/ }))
+    expect(screen.getByRole('radio', { name: /Only people you add/ })).toBeChecked()
+  })
+
   it('creates a blank project without a template', async () => {
     const user = userEvent.setup()
     open()

@@ -137,6 +137,8 @@ function CreateProjectForm({
   const [selection, setSelection] = useState<string | null>(null)
   // The template picked on leaving the gallery; null once Blank project is chosen.
   const [chosen, setChosen] = useState<ProjectTemplate['id'] | null>(null)
+  // The draft last configured: a template id, 'blank', or null before the first.
+  const [draft, setDraft] = useState<string | null>(null)
   const [skip, setSkip] = useState<ReadonlySet<string>>(new Set())
   const language: Language = i18n.resolvedLanguage?.startsWith('it') ? 'it' : 'en'
   const templates = useQuery({
@@ -196,6 +198,15 @@ function CreateProjectForm({
       fact_review_mode: 'auto',
       template: chosen ? { id: chosen, language, skip: [...skip] } : null,
     })
+  }
+
+  function configure(next: ProjectTemplate['id'] | null) {
+    // A new draft starts from its default audience; returning to the same one keeps the choice.
+    // A project made from a template starts private: people are added once it is ready.
+    if ((next ?? 'blank') !== draft) setVisibility(next ? 'private' : 'workspace')
+    setDraft(next ?? 'blank')
+    setChosen(next)
+    setStep('configure')
   }
 
   function toggle(part: string, include: boolean) {
@@ -266,25 +277,14 @@ function CreateProjectForm({
               {t('create.selected')}: <strong className="text-fg">{selected.name}</strong>
             </p>
           ) : null}
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setChosen(null)
-              setVisibility('workspace')
-              setStep('configure')
-            }}
-          >
+          <Button variant="ghost" onClick={() => configure(null)}>
             {t('create.blank')}
           </Button>
           <Button
             variant="primary"
             disabled={!selected}
             onClick={() => {
-              if (!selected) return
-              setChosen(selected.id)
-              // A project made from a template starts private: people are added once it is ready.
-              setVisibility('private')
-              setStep('configure')
+              if (selected) configure(selected.id)
             }}
           >
             {t('create.customize')}
