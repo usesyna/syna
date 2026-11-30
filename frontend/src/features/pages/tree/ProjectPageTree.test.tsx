@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { ProjectPageTree } from './ProjectPageTree'
+import type { DragEvent } from 'react'
+import { ProjectPageTree, startDragging, stopDragging } from './ProjectPageTree'
 
 const workspace = { id: 'workspace', slug: 'acme', name: 'Acme' } as Workspace
 const project = { id: 'project', slug: 'general', name: 'General', role: 'editor' } as Project
@@ -66,4 +67,67 @@ it.each([null, 'parent'])('creates an HTML page in the tree under %s', async (pa
       private: false,
     }),
   )
+})
+
+it('names the files that stay behind before a dragged page moves to another project', async () => {
+  const lab = { id: 'lab', slug: 'lab', name: 'Lab', role: 'editor' } as Project
+  const change = {
+    from_project_id: project.id,
+    to_project_id: lab.id,
+    items: 1,
+    gained_total: 0,
+    gained_access: [],
+    widening: false,
+    files_staying: [{ id: 'a1', name: 'shared.pdf' }],
+  }
+  const moves: unknown[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (request.method === 'POST' && path.endsWith('/move')) {
+        const body = (await request.json()) as { dry_run?: boolean }
+        if (!body.dry_run) moves.push(body)
+        return Response.json({
+          ...parent,
+          applied: !body.dry_run,
+          move_change: change,
+          undo_token: null,
+        })
+      }
+      return Response.json(path.endsWith('/projects') ? [project, lab] : [])
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <MemoryRouter>
+          <ProjectPageTree workspace={workspace} project={lab} pathname="/w/acme/p/general" />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+  const row = screen.getByRole('link', { name: 'Lab' })
+  startDragging(
+    {
+      id: parent.id,
+      projectId: project.id,
+      parentId: null,
+      ancestorIds: [],
+      nextSiblingId: null,
+      title: 'Parent',
+    },
+    { dataTransfer: { setData: () => {}, effectAllowed: 'none' } } as unknown as DragEvent,
+  )
+  fireEvent.dragOver(row)
+  fireEvent.drop(row)
+
+  const dialog = await screen.findByRole('dialog')
+  await waitFor(() => expect(dialog).toHaveTextContent(/1 file stays in General/))
+  expect(dialog).toHaveTextContent('shared.pdf')
+  expect(moves).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Move here' }))
+  await waitFor(() => expect(moves).toEqual([expect.objectContaining({ confirm_widening: false })]))
+  stopDragging()
 })

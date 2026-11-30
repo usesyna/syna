@@ -71,7 +71,7 @@ import { isProjectCurrent } from '@/features/sidebar/places'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { dropPosition, dropTarget, stepTarget } from './drop'
 import type { DropPosition, DropRow } from './drop'
-import { MoveDialog } from './MoveDialog'
+import { FilesStaying, MoveDialog } from './MoveDialog'
 
 // Long lists open a page of rows at a time.
 const BATCH = 50
@@ -242,9 +242,11 @@ export function ProjectPageTree({
       }
       // Into another project: when somebody gains access, they are shown before it moves.
       const preview = isBoard ? previewWhiteboardMove : previewMove
+      // Files that stay behind are named first too.
       preview(item.id, target).then((outcome) => {
-        if (outcome.move_change?.widening)
-          setWidening({ page: item, target, change: outcome.move_change })
+        const change = outcome.move_change
+        if (change && (change.widening || change.files_staying.length > 0))
+          setWidening({ page: item, target, change })
         else apply()
       }, failed)
     },
@@ -400,26 +402,29 @@ export function ProjectPageTree({
           }
         }}
         title={t('move.title', { title: widening?.page.title || t('untitled') })}
-        confirmLabel={tCommon('widening.confirmMove')}
+        confirmLabel={
+          widening?.change.widening ? tCommon('widening.confirmMove') : t('move.submit')
+        }
         pending={moveMutation.isPending || moveBoard.isPending}
         error={moveMutation.error ?? moveBoard.error}
         onConfirm={() => {
           if (!widening) return
           const done = { onSuccess: () => setWidening(null) }
+          const confirmWidening = widening.change.widening
           if (widening.page.kind === 'whiteboard') {
             moveBoard.mutate(
-              { whiteboardId: widening.page.id, target: widening.target, confirmWidening: true },
+              { whiteboardId: widening.page.id, target: widening.target, confirmWidening },
               done,
             )
           } else {
             moveMutation.mutate(
-              { pageId: widening.page.id, target: widening.target, confirmWidening: true },
+              { pageId: widening.page.id, target: widening.target, confirmWidening },
               done,
             )
           }
         }}
       >
-        {widening ? (
+        {widening?.change.widening ? (
           <MoveAudience
             workspaceId={workspace.id}
             change={widening.change}
@@ -434,6 +439,7 @@ export function ProjectPageTree({
             error={undefined}
           />
         ) : null}
+        {widening ? <FilesStaying workspaceId={workspace.id} change={widening.change} /> : null}
       </ConfirmDialog>
       {moving ? (
         <MoveDialog

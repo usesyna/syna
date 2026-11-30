@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import { useLevels, useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
+import type { Schemas } from '@/api/client'
 import { MoveAudience } from '@/components/AudienceGain'
 import { FormAlert } from '@/components/FormAlert'
 import { levelName } from '@/components/LevelTag'
@@ -85,7 +86,6 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
   // A refusal at the last moment carries the fresh change: it replaces what was shown.
   const refused = wideningOf(move.error)
   const change = refused ?? preview.data?.move_change
-  const staying = change?.files_staying ?? []
   const raisedTo =
     choice?.levelRank != null && choice.levelRank > page.level_rank && workspace.kind !== 'personal'
       ? levels.data?.find((level) => level.rank === choice.levelRank)
@@ -173,12 +173,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
               error={preview.error}
             />
           ) : null}
-          {crossing && staying.length > 0 ? (
-            <Callout tone="warning">
-              {tPages('move.filesStay', { count: staying.length, project: project.name })}{' '}
-              {staying.map((file) => file.name ?? tPages('move.privateFile')).join(', ')}
-            </Callout>
-          ) : null}
+          {crossing ? <FilesStaying workspaceId={workspace.id} change={change} /> : null}
           {raisedTo ? (
             <Callout tone="warning">
               {t('move.raised', { level: levelName(raisedTo, tCommon) })}
@@ -204,6 +199,27 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The files the pages show that stay in the project they leave, named, when there are any. */
+export function FilesStaying({
+  workspaceId,
+  change,
+}: {
+  workspaceId: string
+  change: Schemas['ContentMoveChange'] | null | undefined
+}) {
+  const { t } = useTranslation('pages')
+  const projects = useProjects(workspaceId)
+  const files = change?.files_staying ?? []
+  if (!change || files.length === 0) return null
+  const project = projects.data?.find((entry) => entry.id === change.from_project_id)
+  return (
+    <Callout tone="warning">
+      {t('move.filesStay', { count: files.length, project: project?.name ?? '' })}{' '}
+      {files.map((file) => file.name ?? t('move.privateFile')).join(', ')}
+    </Callout>
   )
 }
 
