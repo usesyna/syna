@@ -225,6 +225,31 @@ describe('the new project dialog', () => {
     })
   })
 
+  it('waits for the plan before creating when the translated templates fail to load', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.click(screen.getByRole('button', { name: /Customize/ }))
+    get.mockRejectedValue(new Error('offline'))
+    await act(() => i18n.changeLanguage('it'))
+    const dialog = within(screen.getByRole('dialog', { name: 'Personalizza progetto' }))
+    expect(await dialog.findByRole('alert')).toBeVisible()
+    await user.type(dialog.getByRole('textbox', { name: 'Nome del progetto' }), 'Riva{Enter}')
+    expect(dialog.getByRole('button', { name: 'Crea progetto' })).toBeDisabled()
+    expect(post).not.toHaveBeenCalled()
+
+    get.mockResolvedValue({
+      data: [{ ...client, name: 'Progetto cliente' }, release],
+      response: new Response(null, { status: 200 }),
+    })
+    await user.click(dialog.getByRole('button', { name: 'Riprova' }))
+    expect(await dialog.findByText('Da Progetto cliente')).toBeVisible()
+    await user.click(dialog.getByRole('button', { name: 'Crea progetto' }))
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      body: { name: 'Riva', template: { id: 'client', language: 'it', skip: [] } },
+    })
+  })
+
   it('refreshes the database list only when the project starts with a database', async () => {
     const user = userEvent.setup()
     const queries = open()

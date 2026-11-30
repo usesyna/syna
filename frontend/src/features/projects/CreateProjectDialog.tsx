@@ -154,6 +154,9 @@ function CreateProjectForm({
   })
   const selected = templates.data?.find((item) => item.id === selection) ?? templates.data?.[0]
   const template = chosen ? templates.data?.find((item) => item.id === chosen) : undefined
+  // The chosen template is not loaded, as after a failed change of language: nothing is created
+  // until its plan is on screen again.
+  const planMissing = chosen !== null && !template
 
   // Levels the creator may assign: up to their own clearance.
   const allowed = (levels.data ?? []).filter((item) => item.rank <= workspace.clearance_rank)
@@ -192,7 +195,7 @@ function CreateProjectForm({
   function submit(event: FormEvent) {
     event.preventDefault()
     // A second Enter while the project is being created must not create it twice.
-    if (create.isPending) return
+    if (create.isPending || planMissing) return
     setShowErrors(true)
     if (!name.trim() || chosenLevel === null) return
     create.mutate({
@@ -310,13 +313,13 @@ function CreateProjectForm({
     <form
       onSubmit={submit}
       noValidate
-      className={cn('flex min-h-0 max-w-[calc(100vw-2rem)] flex-col', template ? 'w-240' : 'w-130')}
+      className={cn('flex min-h-0 max-w-[calc(100vw-2rem)] flex-col', chosen ? 'w-240' : 'w-130')}
     >
-      <DialogHeader title={t(template ? 'create.customizeTitle' : 'create.title')} />
+      <DialogHeader title={t(chosen ? 'create.customizeTitle' : 'create.title')} />
       <DialogBody
         className={cn(
           'min-h-0 overflow-y-auto',
-          template ? 'grid gap-x-8 gap-y-5 md:grid-cols-2' : 'space-y-5',
+          chosen ? 'grid gap-x-8 gap-y-5 md:grid-cols-2' : 'space-y-5',
         )}
       >
         <div className="space-y-5">
@@ -408,7 +411,7 @@ function CreateProjectForm({
             </fieldset>
           ) : null}
         </div>
-        {template ? (
+        {chosen ? (
           <section aria-labelledby="creation-plan" className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3
@@ -423,7 +426,16 @@ function CreateProjectForm({
                   .join(' · ')}
               </span>
             </div>
-            <CreationPlan items={plan} />
+            {template ? <CreationPlan items={plan} /> : null}
+            {planMissing && templates.isError ? (
+              <LoadError error={templates.error} onRetry={() => void templates.refetch()} />
+            ) : null}
+            {planMissing && !templates.isError ? (
+              <div aria-busy="true" className="space-y-3 py-3">
+                <Skeleton />
+                <Skeleton />
+              </div>
+            ) : null}
             {plan.some((item) => item.kind === 'automation') ? (
               <p className="text-xs text-fg-subtle">{t('create.pausedNote')}</p>
             ) : null}
@@ -438,7 +450,7 @@ function CreateProjectForm({
           type="submit"
           variant="primary"
           loading={create.isPending}
-          disabled={chosenLevel === null || create.isPending}
+          disabled={chosenLevel === null || create.isPending || planMissing}
         >
           {t('create.submit')}
         </Button>
