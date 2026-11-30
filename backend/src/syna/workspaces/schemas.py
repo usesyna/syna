@@ -266,6 +266,13 @@ class ProjectVisibilityChange(BaseModel):
     )
 
 
+class StayingFile(BaseModel):
+    """A file of the project left that the moved pages show, but that other content uses."""
+
+    id: uuid.UUID = Field(description="The attachment, as in the file blocks of the pages.")
+    name: str | None = Field(description="Null for a file kept to the audience of its source.")
+
+
 class ContentMoveChange(BaseModel):
     """Who gains access when content moves to another project (pages, whiteboards)."""
 
@@ -281,6 +288,11 @@ class ContentMoveChange(BaseModel):
         description="Whether the move needs `confirm_widening`: somebody gains access, or the "
         "content leaves a private project for one open to the whole workspace (everyone "
         "who joins later gains access too)."
+    )
+    files_staying: list[StayingFile] = Field(
+        default_factory=list,
+        description="Files the moved pages show that stay in the project they leave, because "
+        "pages that stay or other content there use them. The others move with the pages.",
     )
 
 

@@ -1178,6 +1178,7 @@ async def test_moving_into_a_wider_project_is_previewed_and_confirmed(
         "gained_total": 1,
         "gained_access": [{"role": "editor", "clearance_rank": 10, "count": 1}],
         "widening": True,
+        "files_staying": [],
     }
 
     preview = await world.owner.client.post(url, json={**into_general, "dry_run": True})

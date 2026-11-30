@@ -1,0 +1,261 @@
+"""Moving pages to another project carries the files they show, with sources and facts."""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.config import get_settings
+from syna.db import SessionLocal
+from syna.memory import service as memory
+from syna.memory.models import FactEvidence, FactOrigin, MemoryItem
+from syna.pages import document, service
+from syna.storage.models import Attachment
+
+from .conftest import Actor, Api, World
+from .test_pages import create
+from .test_project_files import files, paste, shows, upload
+from .test_whiteboards_embedding import store
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "storage_dir", root)
+    return root
+
+
+async def move(actor: Actor, page_id: str, project_id: str, **body) -> dict:
+    response = await actor.client.post(
+        f"/pages/{page_id}/move", json={"project_id": project_id, "parent_id": None, **body}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def where(db: AsyncSession, attachment_id: str) -> tuple[str, int]:
+    row = (
+        await db.execute(
+            select(Attachment.project_id, Attachment.level_rank).where(
+                Attachment.id == uuid.UUID(attachment_id)
+            )
+        )
+    ).one()
+    return str(row.project_id), row.level_rank
+
+
+async def item(db: AsyncSession, item_id: str | uuid.UUID) -> MemoryItem | None:
+    return await db.scalar(
+        select(MemoryItem)
+        .where(MemoryItem.id == uuid.UUID(str(item_id)))
+        .execution_options(populate_existing=True)
+    )
+
+
+async def evidence(db: AsyncSession, fact_id: uuid.UUID) -> set[tuple[str, str]]:
+    rows = await db.execute(
+        select(FactEvidence.source_id, FactEvidence.project_id).where(
+            FactEvidence.fact_id == fact_id
+        )
+    )
+    return {(str(source), str(project)) for source, project in rows}
+
+
+async def fact(db: AsyncSession, *source_ids: str) -> uuid.UUID:
+    created = await memory.create_fact(
+        db,
+        None,
+        body=f"Derived from {len(source_ids)}",
+        evidence_ids=[uuid.UUID(i) for i in source_ids],
+        origin=FactOrigin.AUTO,
+    )
+    await db.commit()
+    return created.id
+
+
+async def store_only(page_id: str, *blocks: dict) -> None:
+    """Store a document as the realtime server does, without the pass that follows."""
+    doc = document.load(None)
+    document.replace_content(
+        doc, {"type": "doc", "content": [{"type": "blockGroup", "content": list(blocks)}]}
+    )
+    plain, snapshot = document.derive(doc)
+    async with SessionLocal() as session:
+        await service.store_content(
+            session,
+            uuid.UUID(page_id),
+            state=doc.get_update(),
+            text=plain,
+            snapshot=snapshot,
+            editor_id=None,
+        )
+        await session.commit()
+
+
+async def listed(actor: Actor, project_id: str) -> set[str]:
+    return {entry["attachment_id"] for entry in (await files(actor, project_id))["files"]}
+
+
+async def test_a_page_takes_its_files_with_their_sources_facts_and_evidence(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [report] = await upload(world.owner.client, world.general, ("report.txt", b"numbers"))
+    pasted = await paste(world.owner, world.general, "chart.png", b"png", "image/png")
+    derived = await fact(db, report["item"]["id"])
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(report["attachment_id"]), shows(pasted["id"], "image"))
+
+    moved = await move(world.owner, plan["id"], lab)
+
+    assert moved["move_change"]["files_staying"] == []
+    for attachment_id in (report["attachment_id"], pasted["id"]):
+        assert (await where(db, attachment_id))[0] == lab
+        status = (await world.owner.client.get(f"/attachments/{attachment_id}/content")).status_code
+        assert status == 200
+    assert await listed(world.owner, lab) == {report["attachment_id"], pasted["id"]}
+    assert await listed(world.owner, world.general) == set()
+    assert str((await item(db, report["item"]["id"])).project_id) == lab
+    assert str((await item(db, derived)).project_id) == lab
+    assert await evidence(db, derived) == {(report["item"]["id"], lab)}
+
+    # Moving back restores the original placement.
+    await move(world.owner, plan["id"], world.general)
+    assert (await where(db, report["attachment_id"]))[0] == world.general
+    assert (await where(db, pasted["id"]))[0] == world.general
+    assert str((await item(db, derived)).project_id) == world.general
+    assert await evidence(db, derived) == {(report["item"]["id"], world.general)}
+
+
+async def test_a_subtree_takes_the_files_of_its_pages_also_in_the_trash(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [one, two] = await upload(world.owner.client, world.general, ("a.txt", b"a"), ("b.txt", b"b"))
+    root = await create(world.owner, world.general, "Root", level_rank=0)
+    child = await create(world.owner, world.general, "Child", parent_id=root["id"], level_rank=0)
+    gone = await create(world.owner, world.general, "Gone", parent_id=child["id"], level_rank=0)
+    await store(child["id"], shows(one["attachment_id"]))
+    await store(gone["id"], shows(two["attachment_id"]))
+    trashed = await world.owner.client.delete(f"/pages/{gone['id']}")
+    assert trashed.status_code in (200, 204), trashed.text
+
+    await move(world.owner, root["id"], lab)
+
+    assert [(await where(db, f["attachment_id"]))[0] for f in (one, two)] == [lab, lab]
+    assert {str((await item(db, f["item"]["id"])).project_id) for f in (one, two)} == {lab}
+
+
+async def test_a_file_another_page_uses_stays_and_is_named(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [shared, own] = await upload(
+        world.owner.client, world.general, ("shared.txt", b"s"), ("own.txt", b"o")
+    )
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    other = await create(world.owner, world.general, "Other", level_rank=0)
+    await store(plan["id"], shows(shared["attachment_id"]), shows(own["attachment_id"]))
+    await store(other["id"], shows(shared["attachment_id"]))
+    staying = [{"id": shared["attachment_id"], "name": "shared.txt"}]
+
+    preview = await move(world.owner, plan["id"], lab, dry_run=True)
+    assert preview["applied"] is False
+    assert preview["move_change"]["files_staying"] == staying
+    assert (await where(db, own["attachment_id"]))[0] == world.general
+
+    moved = await move(world.owner, plan["id"], lab)
+    assert moved["move_change"]["files_staying"] == staying
+    assert (await where(db, shared["attachment_id"]))[0] == world.general
+    assert str((await item(db, shared["item"]["id"])).project_id) == world.general
+    assert (await where(db, own["attachment_id"]))[0] == lab
+
+
+async def test_a_file_shown_by_a_page_not_yet_indexed_stays(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    pasted = await paste(world.owner, world.general, "chart.png", b"png", "image/png")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    other = await create(world.owner, world.general, "Other", level_rank=0)
+    await store(plan["id"], shows(pasted["id"], "image"))
+    # Stored, but not yet through the debounced pass that derives its references.
+    await store_only(other["id"], shows(pasted["id"], "image"))
+
+    moved = await move(world.owner, plan["id"], lab)
+
+    assert [f["id"] for f in moved["move_change"]["files_staying"]] == [pasted["id"]]
+    assert (await where(db, pasted["id"]))[0] == world.general
+
+
+async def test_a_file_whose_source_is_part_of_a_tree_of_items_stays(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [mail, attached] = await upload(
+        world.owner.client, world.general, ("mail.txt", b"m"), ("attached.txt", b"a")
+    )
+    await db.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == uuid.UUID(attached["item"]["id"]))
+        .values(parent_id=uuid.UUID(mail["item"]["id"]))
+    )
+    await db.commit()
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(mail["attachment_id"]), shows(attached["attachment_id"]))
+
+    moved = await move(world.owner, plan["id"], lab)
+
+    staying = moved["move_change"]["files_staying"]
+    assert sorted(f["name"] for f in staying) == ["attached.txt", "mail.txt"]
+    assert {(await where(db, f["attachment_id"]))[0] for f in (mail, attached)} == {world.general}
+
+
+async def test_a_fact_resting_on_evidence_that_stays_stays_with_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [moving, kept] = await upload(
+        world.owner.client, world.general, ("moving.txt", b"m"), ("kept.txt", b"k")
+    )
+    both = await fact(db, moving["item"]["id"], kept["item"]["id"])
+    alone = await fact(db, moving["item"]["id"])
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(moving["attachment_id"]))
+
+    await move(world.owner, plan["id"], lab)
+
+    assert str((await item(db, moving["item"]["id"])).project_id) == lab
+    assert str((await item(db, kept["item"]["id"])).project_id) == world.general
+    # The fact stays with the evidence that stays, and loses only the one that left.
+    mixed = await item(db, both)
+    assert str(mixed.project_id) == world.general
+    assert mixed.evidence_lost is False
+    assert await evidence(db, both) == {(kept["item"]["id"], world.general)}
+    assert str((await item(db, alone)).project_id) == lab
+    assert await evidence(db, alone) == {(moving["item"]["id"], lab)}
+
+
+async def test_files_are_raised_to_a_more_confidential_parent_and_never_lowered(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [low] = await upload(world.owner.client, world.general, ("low.txt", b"l"), level_rank="0")
+    [high] = await upload(world.owner.client, world.general, ("high.txt", b"h"), level_rank="30")
+    derived = await fact(db, low["item"]["id"])
+    parent = await create(world.owner, lab, "Vault", level_rank=20)
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(low["attachment_id"]), shows(high["attachment_id"]))
+
+    response = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"project_id": lab, "parent_id": parent["id"]}
+    )
+    assert response.status_code == 200, response.text
+
+    assert await where(db, low["attachment_id"]) == (lab, 20)
+    assert (await item(db, low["item"]["id"])).level_rank == 20
+    assert (await item(db, derived)).level_rank == 20
+    assert await where(db, high["attachment_id"]) == (lab, 30)
+    assert (await item(db, high["item"]["id"])).level_rank == 30

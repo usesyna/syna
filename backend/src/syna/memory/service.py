@@ -1677,6 +1677,102 @@ async def publish_project_move(
             await _emit(session, "move", item, audit=False, from_project_id=source_id)
 
 
+def tied_to_project() -> ColumnElement[bool]:
+    """Items that cannot leave their project on their own: kept in sync by a connection,
+    read by an audience, or part of a tree of items."""
+    child = aliased(MemoryItem)
+    return or_(
+        MemoryItem.connection_id.is_not(None),
+        MemoryItem.audience_id.is_not(None),
+        MemoryItem.parent_id.is_not(None),
+        select(child.id).where(child.parent_id == MemoryItem.id).exists(),
+    )
+
+
+async def move_sources(
+    session: AsyncSession,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    level_ranks: Mapping[uuid.UUID, int],
+) -> list[uuid.UUID]:
+    """Move sources of a project to another one, with the facts derived only from them.
+
+    For the files that follow the pages showing them. A source ends at least at the level
+    given for it and a fact at least at the level of its evidence: no level goes down. A
+    fact that also rests on evidence that stays, or that is tied to its project
+    (:func:`tied_to_project`), stays: its evidence from the moving sources goes, and it
+    is flagged when none is left. Items and evidence move in one statement, so the
+    composite foreign keys hold. Returns the ids of the items moved.
+    """
+    if not level_ranks:
+        return []
+    sources = list(
+        await session.scalars(
+            select(MemoryItem)
+            .where(MemoryItem.id.in_(level_ranks), MemoryItem.project_id == source_id)
+            .order_by(MemoryItem.id)
+            .with_for_update()
+        )
+    )
+    levels = {item.id: max(item.level_rank, level_ranks[item.id]) for item in sources}
+    facts = [fact for fact in await _derived_facts(session, list(levels)) if fact.id not in levels]
+    evidence: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for fact_id, evidence_id in await session.execute(
+        select(FactEvidence.fact_id, FactEvidence.source_id).where(
+            FactEvidence.fact_id.in_([fact.id for fact in facts])
+        )
+    ):
+        evidence.setdefault(fact_id, set()).add(evidence_id)
+    tied = set(
+        await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.id.in_([fact.id for fact in facts]), tied_to_project()
+            )
+        )
+    )
+    staying = []
+    for fact in facts:
+        if fact.id in tied or not evidence[fact.id] <= levels.keys():
+            staying.append(fact)
+            continue
+        levels[fact.id] = max(fact.level_rank, *(levels[i] for i in evidence[fact.id]))
+    moving = list(levels)
+    await session.execute(
+        delete(FactEvidence).where(
+            FactEvidence.source_id.in_(moving), FactEvidence.fact_id.not_in(moving)
+        )
+    )
+    for fact in staying:
+        if evidence[fact.id] <= levels.keys():
+            fact.evidence_lost = True
+    await session.flush()
+    moved_evidence = (
+        update(FactEvidence)
+        .where(FactEvidence.fact_id.in_(moving))
+        .values(project_id=target_id)
+        .cte("moved_evidence")
+    )
+    moved = list(
+        await session.scalars(
+            update(MemoryItem)
+            .where(MemoryItem.id.in_(moving))
+            .values(
+                project_id=target_id,
+                level_rank=case(levels, value=MemoryItem.id, else_=MemoryItem.level_rank),
+                updated_at=MemoryItem.updated_at,
+            )
+            .add_cte(moved_evidence)
+            .returning(MemoryItem.id)
+            .execution_options(synchronize_session=False)
+        )
+    )
+    for item in await session.scalars(
+        select(MemoryItem).where(MemoryItem.id.in_(moved)).execution_options(populate_existing=True)
+    ):
+        await _emit(session, "move", item, audit=False, from_project_id=source_id)
+    return moved
+
+
 async def _find_page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem | None:
     return await session.scalar(
         select(MemoryItem)

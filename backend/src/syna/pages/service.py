@@ -56,16 +56,20 @@ from syna.auth.models import User
 from syna.change_history import changed as history_changed
 from syna.config import get_settings
 from syna.errors import ApiError
+from syna.files.models import MemoryFile
 from syna.memory import access as memory_access
+from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import dependencies, display, document, verification
 from syna.pages.models import (
     PRIVATE_PAGE_KINDS,
     Page,
     PageKind,
+    PageReference,
     PageRevision,
     PageRevisionAgent,
     PageRevisionKind,
+    ReferenceTarget,
 )
 from syna.pages.move_history import Location, MoveHistory, siblings
 from syna.pages.move_history import changed as move_history_changed
@@ -86,10 +90,10 @@ from syna.pages.schemas import (
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
 from syna.storage.download import INLINE_TYPES
-from syna.storage.models import Attachment, AttachmentPurpose
+from syna.storage.models import LISTED_PURPOSES, Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
-from syna.workspaces.schemas import ContentMoveChange
+from syna.workspaces.schemas import ContentMoveChange, StayingFile
 from syna.workspaces.service import (
     ensure_level_exists,
     ensure_widening_confirmed,
@@ -929,6 +933,147 @@ async def _follow_covers(session: AsyncSession, page_ids: Sequence[uuid.UUID]) -
         await storage.set_attachment_level(session, [attachment_id], level_rank=level_rank)
 
 
+async def _carried_files(
+    session: AsyncSession, page: Page, page_ids: Sequence[uuid.UUID]
+) -> tuple[dict[uuid.UUID, set[uuid.UUID]], list[StayingFile]]:
+    """The files of the project that pages leaving it show: the ones that go with them (by
+    the pages that show each) and the ones that stay.
+
+    A file stays when anything else holds it in the project: a page that stays (or one of
+    another project) shows or cites it, or its memory item is tied to the project
+    (``memory.tied_to_project``). A page whose references are not derived yet counts by its
+    content. The rows are locked, items first as their own changes do, until the move ends.
+    """
+    shown: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for page_id, content in await session.execute(
+        select(Page.id, Page.content_json).where(Page.id.in_(page_ids))
+    ):
+        for attachment_id in document.attachment_ids(content):
+            shown.setdefault(attachment_id, set()).add(page_id)
+    if not shown:
+        return {}, []
+    candidates = (
+        select(Attachment.id)
+        .where(
+            Attachment.id.in_(shown),
+            Attachment.project_id == page.project_id,
+            Attachment.purpose.in_(LISTED_PURPOSES),
+        )
+        .scalar_subquery()
+    )
+    await session.execute(
+        select(MemoryItem.id)
+        .join(MemoryFile, MemoryFile.item_id == MemoryItem.id)
+        .where(MemoryFile.attachment_id.in_(candidates))
+        .order_by(MemoryItem.id)
+        .with_for_update(of=MemoryItem)
+    )
+    rows = (
+        await session.execute(
+            select(
+                Attachment.id,
+                Attachment.file_name,
+                MemoryItem.id.label("item_id"),
+                MemoryItem.audience_id,
+                memory.tied_to_project().label("tied"),
+            )
+            .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)
+            .outerjoin(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+            .where(Attachment.id.in_(candidates))
+            .order_by(Attachment.id)
+            .with_for_update(of=Attachment)
+        )
+    ).all()
+    if not rows:
+        return {}, []
+    item_of = {row.item_id: row.id for row in rows if row.item_id is not None}
+    used = {
+        item_of.get(target_id, target_id)
+        for target_id in await session.scalars(
+            select(PageReference.target_id).where(
+                PageReference.page_id.not_in(page_ids),
+                or_(
+                    and_(
+                        PageReference.target_type == ReferenceTarget.ATTACHMENT,
+                        PageReference.target_id.in_([row.id for row in rows]),
+                    ),
+                    and_(
+                        PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
+                        PageReference.target_id.in_(list(item_of)),
+                    ),
+                ),
+            )
+        )
+    }
+    for content in await session.scalars(
+        select(Page.content_json).where(
+            Page.workspace_id == page.workspace_id,
+            Page.memory_sync_requested_at.is_not(None),
+            Page.id.not_in(page_ids),
+            or_(*(cast(Page.content_json, Text).contains(str(row.id)) for row in rows)),
+        )
+    ):
+        used |= document.attachment_ids(content)
+    moving: dict[uuid.UUID, set[uuid.UUID]] = {}
+    staying = []
+    for row in rows:
+        if row.id in used or row.tied:
+            staying.append(
+                StayingFile(id=row.id, name=row.file_name if row.audience_id is None else None)
+            )
+        else:
+            moving[row.id] = shown[row.id]
+    return moving, staying
+
+
+async def _carry_files(
+    session: AsyncSession,
+    files: Mapping[uuid.UUID, set[uuid.UUID]],
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+) -> None:
+    """Move the files that went with pages to their project, with their memory items and the
+    facts derived only from them. A file ends at least as confidential as the most
+    confidential page that shows it; no level goes down."""
+    if not files:
+        return
+    levels = dict(
+        (
+            await session.execute(
+                select(Page.id, Page.level_rank).where(
+                    Page.id.in_({page_id for pages in files.values() for page_id in pages})
+                )
+            )
+        ).all()
+    )
+    floors = {
+        attachment_id: max(levels[page_id] for page_id in pages)
+        for attachment_id, pages in files.items()
+    }
+    for floor in set(floors.values()):
+        await storage.align_attachments(
+            session,
+            [attachment_id for attachment_id, rank in floors.items() if rank == floor],
+            project_id=target_id,
+            level_rank=floor,
+        )
+    items = dict(
+        (
+            await session.execute(
+                select(MemoryFile.item_id, MemoryFile.attachment_id).where(
+                    MemoryFile.attachment_id.in_(list(floors))
+                )
+            )
+        ).all()
+    )
+    await memory.move_sources(
+        session,
+        source_id,
+        target_id,
+        {item_id: floors[attachment_id] for item_id, attachment_id in items.items()},
+    )
+
+
 async def _drop_cover_image(session: AsyncSession, page: Page) -> None:
     """Let go of the image of the cover: the page owns its attachment, which goes with it."""
     if page.cover_attachment_id is not None:
@@ -1239,6 +1384,7 @@ async def move_page(
         before_id = await sibling_before(session, principal, before_id, target_project, parent_id)
 
     change = None
+    carried: dict[uuid.UUID, set[uuid.UUID]] = {}
     if target_project != page.project_id:
         if page.audience_id is not None:
             raise _private_move()
@@ -1271,6 +1417,9 @@ async def move_page(
             {max(rank, floor) for rank in levels},
             len(levels),
         )
+        # A project merge brings all the files of the project along on its own.
+        if not whole_tree:
+            carried, change.files_staying = await _carried_files(session, page, moving)
     if dry_run:
         return [], change
     ensure_widening_confirmed(
@@ -1328,6 +1477,7 @@ async def move_page(
             session, page.workspace_id, origin["project_id"], target_project, affected
         )
     await _follow_covers(session, affected or raised)
+    await _carry_files(session, carried, origin["project_id"], target_project)
     if changing_location:
         await events.emit(
             session,
