@@ -102,4 +102,14 @@ describe('search page operators', () => {
     expect(input.value).toBe('okta ')
     expect(input.selectionStart).toBe(5)
   })
+
+  it('keeps a filter chosen while an operator waits for the pause', () => {
+    const input = renderPage('/search?q=okta')
+    typeAt(input, 'okta kind:fact ', 15)
+    fireEvent.click(screen.getByRole('button', { name: 'Verified' }))
+    expect(url().get('verified')).toBe('1')
+    act(() => void vi.advanceTimersByTime(200))
+    expect(url().get('kind')).toBe('fact')
+    expect(url().get('verified')).toBe('1')
+  })
 })

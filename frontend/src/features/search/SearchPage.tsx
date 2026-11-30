@@ -77,6 +77,12 @@ export function SearchPage() {
     },
     [setParams],
   )
+  // The router hands `update` the params of its own render: the pause, which fires later,
+  // takes the latest one so a filter chosen meanwhile is kept.
+  const latestUpdate = useRef(update)
+  useLayoutEffect(() => {
+    latestUpdate.current = update
+  }, [update])
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(typingTimer.current), [])
   // Where the caret goes when the pause rewrites the field, so typing carries on in place.
@@ -98,7 +104,7 @@ export function SearchPage() {
         caretAfter.current = { text: q, at }
         setDraft(q)
       }
-      update({ q: q.trim(), ...filters })
+      latestUpdate.current({ q: q.trim(), ...filters })
     }, TYPING_MS)
   }
   /** Searches for a value at once: Enter, a recent search, an example, clearing. */
