@@ -457,6 +457,37 @@ async def test_option_to_person_conversion_requires_a_choice_for_a_shared_name(
     ]
 
 
+async def test_option_to_person_conversion_resolves_each_option_on_its_own(
+    world: World, andreas: tuple[Actor, Actor]
+) -> None:
+    _, intended = andreas
+    renamed = await world.admin.client.patch("/auth/me", json={"name": "Editor, Andrea Rossi"})
+    assert renamed.status_code == 200, renamed.text
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(
+        world.editor,
+        database,
+        "Owner",
+        "multi_select",
+        options=[{"name": "Andrea Rossi"}, {"name": "Editor"}],
+    )
+    andrea = option_id(prop, "Andrea Rossi")
+    editor = option_id(prop, "Editor")
+    row = await create_row(world.editor, database, values={prop["id"]: [editor, andrea]})
+    url = f"/databases/{database['id']}/properties/{prop['id']}/convert"
+    refused = await world.editor.client.post(url, json={"type": "person"})
+    assert refused.status_code == 422, refused.text
+    assert "Andrea Rossi" in refused.json()["detail"]
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == [editor, andrea]
+
+    mapping = {andrea: [str(intended.id)]}
+    await convert(world, database, prop, "person", mapping=mapping)
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == [
+        str(world.editor.id),
+        str(intended.id),
+    ]
+
+
 async def test_automatic_person_conversion_does_not_assign_suspended_members(world: World) -> None:
     database = await create_database(world.editor, world.general)
     prop = await add_property(world.editor, database, "Assignee", "text")

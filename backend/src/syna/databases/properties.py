@@ -796,6 +796,14 @@ def convert(
         if new.type is T.MULTI_SELECT:
             return ids, len(ids) != len(source)
         return (ids[0] if ids else None), len(source) > 1 or not ids
+    if old.type in OPTION_TYPES and new.type is T.PERSON and lookup is not None:
+        source = value if isinstance(value, list) else [value]
+        found = [
+            lookup(option["name"]) if (option := old.option(item)) is not None else None
+            for item in source
+        ]
+        people = [person for person in found if person is not None]
+        return list(dict.fromkeys(people)), len(people) != len(source)
     if old.type is T.NUMBER and new.type is T.CHECKBOX:
         return value != 0, False
     if old.type is T.CHECKBOX and new.type is T.NUMBER:
