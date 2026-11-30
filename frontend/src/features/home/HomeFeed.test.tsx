@@ -323,3 +323,83 @@ it('keeps a row both changed and assigned in each list, with the queue actions i
   expect(brief.queryByRole('region', { name: 'Due' })).toBeNull()
   expect(screen.getByRole('button', { name: /Undo/ })).toBeVisible()
 })
+
+it('moves through the briefing with J/K and arrows without acting on the queue', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const at = (hour: number) => `2026-11-23T0${hour}:00:00Z`
+  const page = (id: string, hour: number) => ({
+    id,
+    workspace_id: workspace.id,
+    project_slug: 'general',
+    project_name: 'General',
+    title: 'Page ' + id,
+    updated_at: at(hour),
+  })
+  const review = (id: string, hour: number) => ({
+    id,
+    workspace_id: workspace.id,
+    title: 'Fact ' + id,
+    pending: true,
+    raised_at: at(hour),
+  })
+  const mention = (id: string, hour: number) => ({
+    id,
+    workspace_id: workspace.id,
+    kind: 'mention',
+    source: { type: 'conversation', id: 'c' + id },
+    target: { type: 'message', id },
+    place: '#launch',
+    excerpt: 'Mention ' + id,
+    path: '/messages/c?message=' + id,
+    created_at: at(hour),
+  })
+  const feed = {
+    ...empty,
+    changes: [page('c1', 9), page('c2', 8), page('c3', 7)],
+    reviews: [review('v1', 9), review('v2', 8), review('v3', 7)],
+    mentions: [mention('m1', 6), mention('m2', 5), mention('m3', 4)],
+  }
+  const posts: string[] = []
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (request.method === 'POST') {
+      posts.push(url.pathname)
+      return Response.json({})
+    }
+    if (url.pathname.endsWith('/me/home')) return Response.json(feed)
+    if (url.pathname.endsWith('/capture/inbox')) return Response.json([])
+    if (url.searchParams.get('section') === 'navigation')
+      return Response.json({ projects: [], favourites: [] })
+    return Response.json({ conversations: [] })
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <MemoryRouter>
+          <HomeFeed spaces={[workspace]} userId="ada" />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  const queue = within(screen.getByRole('region', { name: 'Do now' }))
+  expect(queue.getByRole('button', { name: /Approve/ })).toBeVisible()
+  const link = (name: string) => brief.getByRole('link', { name: new RegExp(name) })
+  link('Page c1').focus()
+  fireEvent.keyDown(document.activeElement!, { key: 'j' })
+  expect(link('Page c2')).toHaveFocus()
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+  expect(link('Fact v1')).toHaveFocus()
+  fireEvent.keyDown(document.activeElement!, { key: 'k' })
+  expect(link('Page c2')).toHaveFocus()
+  fireEvent.keyDown(document.activeElement!, { key: 'a' })
+  fireEvent.keyDown(document.activeElement!, { key: 's' })
+  expect(posts).toEqual([])
+  expect(queue.getByText('Fact v3')).toBeVisible()
+  fireEvent.keyDown(window, { key: 'a' })
+  await waitFor(() => expect(posts).toEqual(['/api/v1/memory/items/v3/review']))
+  client.clear()
+})

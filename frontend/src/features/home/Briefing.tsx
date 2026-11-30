@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -40,6 +41,20 @@ function when(iso: string, language: string, today: string, withTime = true) {
         ? { weekday: withTime ? 'short' : 'long', ...time }
         : { month: 'short', day: 'numeric' }
   return new Intl.DateTimeFormat(language, options).format(date)
+}
+
+/** Arrow keys and J/K move between the links of the briefing, never the queue. */
+function navigate(event: KeyboardEvent<HTMLElement>) {
+  const forward = event.key === 'ArrowDown' || event.key === 'j'
+  const backward = event.key === 'ArrowUp' || event.key === 'k'
+  if ((!forward && !backward) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+    return
+  event.preventDefault()
+  const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>('a[href]')]
+  const current = (event.target as Element).closest('li')?.querySelector('a[href]')
+  const index = links.findIndex((link) => link === current)
+  const next = index < 0 ? 0 : Math.max(0, Math.min(index + (forward ? 1 : -1), links.length - 1))
+  links[next]?.focus()
 }
 
 /** Items of the queue keep its actions when the briefing lists them instead. */
@@ -238,7 +253,7 @@ export function Briefing({
           }}
         />
       </header>
-      <div id="home-brief-list">
+      <div id="home-brief-list" onKeyDown={navigate}>
         {groups.map(([group, items]) => {
           const Icon = icons[group]
           return (

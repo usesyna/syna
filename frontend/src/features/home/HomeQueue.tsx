@@ -139,6 +139,7 @@ export function HomeQueue({
   const label = useWorkspaceLabel()
   const { hidden: snoozed, today } = useInboxVisibility(userId)
   const [index, setIndex] = useState(0)
+  const section = useRef<HTMLElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const groups = prioritise(items, today, snoozed, expanded)
   const selected = Math.min(index, groups.queue.length - 1)
@@ -159,6 +160,12 @@ export function HomeQueue({
       )
         return
       const item = groups.queue[selected]
+      // Changes apply to the selected item only from the queue or with nothing focused.
+      const here =
+        !(event.target instanceof Element) ||
+        event.target === document.body ||
+        !!section.current?.contains(event.target)
+      if (event.key !== 'j' && event.key !== 'k' && !here) return
       if (event.key === 'z' && undo) {
         event.preventDefault()
         reverse()
@@ -251,7 +258,7 @@ export function HomeQueue({
   }
   return (
     <>
-      <section aria-labelledby="home-queue">
+      <section ref={section} aria-labelledby="home-queue">
         <header className="mb-2 flex flex-wrap items-center gap-2">
           <h2 id="home-queue" className="flex-1 font-display text-lg font-semibold">
             {t('feed.queue')}
