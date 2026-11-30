@@ -317,6 +317,29 @@ async def test_a_pending_fact_stays_when_more_editors_would_review_it(
     assert inbox.status_code in (403, 404)
 
 
+async def test_a_saved_answer_from_a_carried_source_is_withdrawn(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    [report] = await upload(world.owner.client, world.general, ("report.txt", b"r"), level_rank="0")
+    answer = await create(world.owner, world.general, "Answer", level_rank=0)
+    await dependencies.record(
+        db,
+        uuid.UUID(world.acme),
+        "page",
+        uuid.UUID(answer["id"]),
+        [uuid.UUID(report["item"]["id"])],
+    )
+    await db.commit()
+    assert (await world.editor.client.get(f"/pages/{answer['id']}")).status_code == 200
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(report["attachment_id"]))
+
+    await move(world.owner, plan["id"], world.secret)
+
+    assert (await where(db, report["attachment_id"]))[0] == world.secret
+    assert (await world.editor.client.get(f"/pages/{answer['id']}")).status_code in (403, 404)
+
+
 async def test_a_fact_whose_recorded_inputs_the_target_cannot_read_blocks_the_move(
     api: Api, world: World, db: AsyncSession
 ) -> None:

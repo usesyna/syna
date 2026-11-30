@@ -1547,7 +1547,7 @@ async def move_page(
             session, page.workspace_id, origin["project_id"], target_project, affected
         )
     await _follow_covers(session, affected or raised)
-    await _carry_files(session, carried, affected, origin["project_id"], target_project)
+    sources = await _carry_files(session, carried, affected, origin["project_id"], target_project)
     if changing_location:
         await events.emit(
             session,
@@ -1566,7 +1566,12 @@ async def move_page(
                 # What went along, so that the event is listed only to who can read all of it.
                 **({"page_ids": affected, "whiteboard_ids": boards_moved} if affected else {}),
             },
-            payload=_with_boards({}, boards_moved),
+            # Content derived from the files and items that went along is withdrawn too,
+            # except what went along with its inputs (checked readable where it went).
+            payload=_with_boards(
+                {"source_ids": sources, "retained_ids": sources} if sources else {},
+                boards_moved,
+            ),
         )
     else:
         await events.emit(
