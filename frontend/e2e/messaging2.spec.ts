@@ -453,14 +453,13 @@ test('a guest is invited to one channel, sees only that, and is tagged', async (
   await guestContext.close()
 })
 
-// Times out on CI runners: see issue #95.
-test.fixme('who may invite guests follows the workspace setting, chosen under People', async () => {
+test('who may invite guests follows the workspace setting, chosen under People', async () => {
   const managed = await adaContext.request.put(
     `/api/v1/conversations/${channelId}/members/${idaId}`,
     { data: { is_manager: true } },
   )
   expect(managed.ok()).toBe(true)
-  const inviteIn = async (page: Page) => {
+  const expectInviteIn = async (page: Page, allowed: boolean) => {
     await page.goto(`/w/${slug}/c/${channelId}`)
     await page.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Details' }).click()
@@ -468,9 +467,10 @@ test.fixme('who may invite guests follows the workspace setting, chosen under Pe
     await details.getByRole('tab', { name: 'Members' }).click()
     await expect(details.getByRole('button', { name: /^Add/ })).toBeVisible()
     const invite = details.getByRole('button', { name: 'Invite a guest' })
-    const shown = await invite.isVisible()
+    if (allowed) await expect(invite).toBeVisible()
+    else await expect(invite).toHaveCount(0)
     await page.keyboard.press('Escape')
-    return shown
+    await expect(details).toBeHidden()
   }
   const choose = async (name: RegExp, saved: string) => {
     await adaPage.goto(`/settings/w/${slug}/people`)
@@ -484,15 +484,15 @@ test.fixme('who may invite guests follows the workspace setting, chosen under Pe
   await adaPage.goto(`/settings/w/${slug}/people`)
   await expect(adaPage.getByRole('heading', { name: 'Guests', level: 2 })).toBeVisible()
   await expect(adaPage.getByRole('radio', { name: /^Admins Only owners/ })).toBeChecked()
-  expect(await inviteIn(idaPage)).toBe(false)
-  expect(await inviteIn(adaPage)).toBe(true)
+  await expectInviteIn(idaPage, false)
+  await expectInviteIn(adaPage, true)
 
   await choose(/^Admins and channel managers/, 'Channel managers can invite guests too')
-  expect(await inviteIn(idaPage)).toBe(true)
+  await expectInviteIn(idaPage, true)
 
   await choose(/^Nobody/, 'Guests are switched off')
-  expect(await inviteIn(adaPage)).toBe(false)
-  expect(await inviteIn(idaPage)).toBe(false)
+  await expectInviteIn(adaPage, false)
+  await expectInviteIn(idaPage, false)
 
   await choose(/^Admins Only owners/, 'Only admins invite guests now')
 })
