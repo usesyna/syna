@@ -79,4 +79,26 @@ describe('typed operators', () => {
       filters: { kind: 'fact' },
     })
   })
+
+  it('leaves operators inside quoted phrases alone', () => {
+    expect(parseOperators('"the kind:fact label" kind:fact')).toEqual({
+      q: '"the kind:fact label"',
+      filters: { kind: 'fact' },
+    })
+    expect(parseOperators('"open kind:fact')).toEqual({ q: '"open kind:fact', filters: {} })
+  })
+
+  it('keeps repeated spaces when no operator is taken', () => {
+    expect(parseOperators('release  train').q).toBe('release  train')
+    expect(parseOperators('release  train kind:fact  now').q).toBe('release  train now')
+  })
+
+  it('leaves the word at the caret alone, wherever it is', () => {
+    const text = 'source:j okta'
+    expect(parseOperators(text, false, 8)).toEqual({ q: text, filters: {} })
+    expect(parseOperators('source:jira okta kind:fact', false, 11)).toEqual({
+      q: 'source:jira okta',
+      filters: { kind: 'fact' },
+    })
+  })
 })

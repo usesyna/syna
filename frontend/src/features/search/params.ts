@@ -107,32 +107,49 @@ export type OperatorFilters = Partial<Pick<SearchState, 'kind' | 'source' | 'dat
 
 const YES = ['yes', 'true', '1']
 
+// A word is a run of text with quoted phrases kept whole; an open quote runs to the end.
+const TOKEN = /\s+|(?:"[^"]*(?:"|$)|[^\s"])+/g
+const OPERATOR = /^(kind|source|date|verified):([^\s"]+)$/i
+
 /**
  * Pulls typed operators such as `kind:fact`, `source:jira`, `date:month` and
- * `verified:yes` out of the text. Unknown names or values stay in the text.
- * Unless `final`, the last word is left alone: it may still be being typed.
+ * `verified:yes` out of the text. Unknown names or values stay in the text, and
+ * so does anything inside quotes. Unless `final`, the word at the caret (the last
+ * word when no caret is given) is left alone: it may still be being typed.
  */
 export function parseOperators(
   text: string,
   final = true,
+  caret = text.length,
 ): { q: string; filters: OperatorFilters } {
   const filters: OperatorFilters = {}
-  const words = text.split(/(\s+)/)
-  const last = words.length - 1
-  const kept = words.map((word, index) => {
-    if (!final && index === last) return word
-    const match = /^(kind|source|date|verified):(\S+)$/i.exec(word)
-    if (!match) return word
-    const name = match[1]!.toLowerCase()
-    const value = match[2]!.toLowerCase()
-    if (name === 'kind' && KINDS.includes(value as MemoryKind)) filters.kind = value as MemoryKind
-    else if (name === 'date' && DATE_RANGES.includes(value as DateRange))
-      filters.date = value as DateRange
-    else if (name === 'source') filters.source = value
-    else if (name === 'verified' && YES.includes(value)) filters.verified = true
-    else return word
-    return ''
-  })
-  const q = kept.join('').replace(/\s+/g, ' ').trim()
+  const out: string[] = []
+  let consumed = false
+  for (const match of text.matchAll(TOKEN)) {
+    const word = match[0]
+    const start = match.index
+    const typing = !final && caret >= start && caret <= start + word.length && /\S/.test(word)
+    const found = typing ? null : OPERATOR.exec(word)
+    if (found) {
+      const name = found[1]!.toLowerCase()
+      const value = found[2]!.toLowerCase()
+      let taken = true
+      if (name === 'kind' && KINDS.includes(value as MemoryKind)) filters.kind = value as MemoryKind
+      else if (name === 'date' && DATE_RANGES.includes(value as DateRange))
+        filters.date = value as DateRange
+      else if (name === 'source') filters.source = value
+      else if (name === 'verified' && YES.includes(value)) filters.verified = true
+      else taken = false
+      if (taken) {
+        consumed = true
+        continue
+      }
+    }
+    // Whitespace left next to a removed operator collapses into one space.
+    if (consumed && /^\s/.test(word) && /\s$/.test(out.join(''))) continue
+    out.push(word)
+  }
+  const joined = out.join('')
+  const q = joined.trim()
   return { q: final ? q : q + (/\s$/.test(text) && q ? ' ' : ''), filters }
 }
