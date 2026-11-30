@@ -13,6 +13,18 @@ describe('calloutLook', () => {
     expect(look.box.background).toBe('var(--color-info-soft)')
   })
 
+  it('uses the success colour for a chosen green and the secondary one for a decision', () => {
+    // Under another palette the secondary colour is not green: the two must not be mixed up.
+    expect(calloutLook({ tone: 'note', color: 'green' }).box.background).toBe(
+      'var(--color-success-soft)',
+    )
+    expect(calloutLook({ tone: 'decision', color: 'green' }).accent.color).toBe(
+      'var(--color-success-text)',
+    )
+    expect(calloutLook({ tone: 'decision' }).box.background).toBe('var(--color-secondary-soft)')
+    expect(calloutLook({ tone: 'decision' }).accent.color).toBe('var(--color-secondary-text)')
+  })
+
   it('ignores a choice it does not know', () => {
     expect(calloutLook({ tone: 'sparkle', icon: 'x', color: 'pink' })).toMatchObject({
       tone: 'note',
