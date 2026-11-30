@@ -3,8 +3,10 @@
 import enum
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, string_enum
@@ -46,3 +48,20 @@ class McpFeedback(Base):
     done_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+
+
+class McpIdempotencyKey(Base):
+    """A write a token made with an ``idempotency_key`` (``syna.mcp.idempotency``): the same
+    key from the same token, within a day, answers with the ids of this result instead of
+    writing again. Ids only: what they name is read again with the tools that read it."""
+
+    __tablename__ = "mcp_idempotency_keys"
+    __table_args__ = (UniqueConstraint("token_id", "key"),)
+
+    token_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("personal_access_tokens.id", ondelete="CASCADE")
+    )
+    key: Mapped[str] = mapped_column(String(255))
+    tool: Mapped[str] = mapped_column(String(120))
+    # The ids of the first result; null while the call that claimed the key runs.
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
