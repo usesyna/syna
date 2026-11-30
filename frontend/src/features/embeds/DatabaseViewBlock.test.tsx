@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ import { databaseKeys } from '@/features/databases/api'
 import { DatabaseScreen } from '@/features/databases/DatabaseScreen'
 import type { Database, QueryResult, Row } from '@/features/databases/model/types'
 import type { PageOut } from '@/features/pages/api'
+import { peopleKeys } from '@/features/people/api'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import { EmbeddedView } from './DatabaseViewBlock'
@@ -27,7 +28,6 @@ vi.mock('@/features/databases/live', () => ({
 vi.mock('@/features/pages/page/PageSections', () => ({ PageSections: () => null }))
 
 const date = '2026-11-24T08:00:00Z'
-const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
 const project = { id: 'project', slug: 'project' } as Project
 const rows: Row[] = Array.from({ length: 76 }, (_, index) => ({
   id: String(index + 1),
@@ -55,7 +55,9 @@ function setup(
   all: boolean,
   grouped = false,
   failPage = false,
+  configure?: (client: QueryClient, database: Database, workspace: Workspace) => void,
 ) {
+  const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
   const database = {
     id: 'db',
     project_id: project.id,
@@ -124,6 +126,7 @@ function setup(
     return { data, response: { ok: true } }
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  configure?.(client, database, workspace)
   client.setQueryData(queryKeys.me, { user: { id: 'reader', name: 'Reader' } })
   client.setQueryData(databaseKeys.detail(database.id), database)
   return render(
@@ -217,6 +220,32 @@ const surfaces = [
   ['embedded table', true, 'table'],
   ['embedded list', true, 'list'],
 ] as const
+
+it('skips a pasted assignee with two matching workspace members in an embedded table', async () => {
+  const { container } = setup(true, 'table', false, false, false, (client, database, workspace) => {
+    workspace.kind = 'company'
+    database.role = 'editor'
+    database.templates = []
+    database.properties.push({
+      id: 'owner',
+      name: 'Owner',
+      type: 'person',
+      config: {},
+      deleted_at: null,
+    })
+    client.setQueryData(peopleKeys.members(workspace.id), [
+      { user_id: 'first', name: 'Andrea Rossi' },
+      { user_id: 'second', name: 'Andrea Rossi' },
+    ])
+  })
+  await screen.findByText('Row 1')
+  fireEvent.mouseDown(container.querySelector('[data-cell][data-row="0"][data-col="2"]')!)
+  fireEvent.paste(screen.getByRole('grid'), {
+    clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'Andrea Rossi' : '') },
+  })
+  expect(await screen.findByText('1 cell skipped')).toBeVisible()
+  expect(post.mock.calls.every(([path]) => path.endsWith('/query'))).toBe(true)
+})
 
 it.each(surfaces)('shows 25 rows at a time in the %s', async (_name, embedded, layout) => {
   const { container } = setup(embedded, layout, false)
