@@ -31,111 +31,133 @@ export const calloutBlock = createReactBlockSpec(
     content: 'inline',
   },
   {
-    render: function CalloutRender({ block, editor, contentRef }) {
-      const { t } = useTranslation('pages')
-      const { tone, icon, color } = block.props
-      const look = calloutLook(block.props)
-      const Icon = look.Icon
-      const update = (props: {
-        tone?: CalloutTone
-        icon?: '' | CalloutIcon
-        color?: '' | CalloutColor
-      }) => editor.updateBlock(block, { type: 'callout', props })
-      const label = t('editor.calloutStyle')
-      return (
-        <div
-          style={look.box}
-          className="syna-callout flex w-full items-start gap-2.5 rounded-md border py-3 pr-4 pl-3 leading-normal"
-        >
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                contentEditable={false}
-                disabled={!editor.isEditable}
-                aria-label={label}
-                title={label}
-                style={look.accent}
-                className="mt-[0.25em] flex shrink-0 rounded-xs enabled:cursor-pointer enabled:hover:bg-muted"
-              >
-                <Icon aria-hidden />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="w-60 space-y-3" contentEditable={false}>
-              <Group title={t('editor.calloutType')}>
-                {CALLOUT_TONES.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={tone === value}
-                    onClick={() => update({ tone: value })}
-                    className={cn(
-                      'rounded-xs px-2 py-1 text-xs enabled:cursor-pointer hover:bg-muted',
-                      tone === value && 'bg-muted font-medium',
-                    )}
-                  >
-                    {t(`editor.tones.${value}`)}
-                  </button>
-                ))}
-              </Group>
-              <Group title={t('editor.calloutIcon')}>
-                <Choice
-                  label={t('editor.calloutDefault')}
-                  active={!icon}
-                  onClick={() => update({ icon: '' })}
-                >
-                  <span className="text-xs">{t('editor.calloutAuto')}</span>
-                </Choice>
-                {CALLOUT_ICON_KEYS.map((key) => {
-                  const Glyph = CALLOUT_ICONS[key]
-                  return (
-                    <Choice
-                      key={key}
-                      label={t(`editor.icons.${key}`)}
-                      active={icon === key}
-                      onClick={() => update({ icon: key })}
-                    >
-                      <Glyph aria-hidden />
-                    </Choice>
-                  )
-                })}
-              </Group>
-              <Group title={t('editor.calloutColor')}>
-                <Choice
-                  label={t('editor.calloutDefault')}
-                  active={!color}
-                  onClick={() => update({ color: '' })}
-                >
-                  <span className="text-xs">{t('editor.calloutAuto')}</span>
-                </Choice>
-                {CALLOUT_COLOR_KEYS.map((key) => (
-                  <Choice
-                    key={key}
-                    label={t(`editor.colors.${key}`)}
-                    active={color === key}
-                    onClick={() => update({ color: key })}
-                  >
-                    <span
-                      aria-hidden
-                      style={{
-                        background: CALLOUT_COLORS[key].soft,
-                        color: CALLOUT_COLORS[key].text,
-                      }}
-                      className="flex size-5 items-center justify-center rounded-full border border-border"
-                    >
-                      {color === key && <Check className="size-3" />}
-                    </span>
-                  </Choice>
-                ))}
-              </Group>
-            </PopoverContent>
-          </Popover>
-          <p ref={contentRef} className="min-w-0 flex-1" />
-        </div>
-      )
-    },
+    render: ({ block, editor, contentRef }) => (
+      <CalloutView
+        props={block.props}
+        editable={editor.isEditable}
+        onChange={(props) => editor.updateBlock(block, { type: 'callout', props })}
+        contentRef={contentRef}
+      />
+    ),
   },
 )
+
+type CalloutProps = {
+  tone?: CalloutTone
+  icon?: '' | CalloutIcon
+  color?: '' | CalloutColor
+}
+
+/** The callout as it is drawn; the editor wires its props, its edits and its text. */
+export function CalloutView({
+  props,
+  editable,
+  onChange,
+  contentRef,
+}: {
+  props: CalloutProps
+  editable: boolean
+  onChange: (props: CalloutProps) => void
+  contentRef: React.Ref<HTMLParagraphElement>
+}) {
+  const { t } = useTranslation('pages')
+  const { tone, icon, color } = props
+  const look = calloutLook(props)
+  const Icon = look.Icon
+  const update = onChange
+  const label = `${t('editor.calloutStyle')}: ${t(`editor.tones.${look.tone}`)}`
+  return (
+    <div
+      style={look.box}
+      className="syna-callout flex w-full items-start gap-2.5 rounded-md border py-3 pr-4 pl-3 leading-normal"
+    >
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            contentEditable={false}
+            disabled={!editable}
+            aria-label={label}
+            title={label}
+            style={look.accent}
+            className="mt-[0.25em] flex shrink-0 rounded-xs enabled:cursor-pointer enabled:hover:bg-muted"
+          >
+            <Icon aria-hidden />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-60 space-y-3" contentEditable={false}>
+          <Group title={t('editor.calloutType')}>
+            {CALLOUT_TONES.map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={tone === value}
+                onClick={() => update({ tone: value })}
+                className={cn(
+                  'rounded-xs px-2 py-1 text-xs enabled:cursor-pointer hover:bg-muted',
+                  tone === value && 'bg-muted font-medium',
+                )}
+              >
+                {t(`editor.tones.${value}`)}
+              </button>
+            ))}
+          </Group>
+          <Group title={t('editor.calloutIcon')}>
+            <Choice
+              label={t('editor.calloutDefault')}
+              active={!icon}
+              onClick={() => update({ icon: '' })}
+            >
+              <span className="text-xs">{t('editor.calloutAuto')}</span>
+            </Choice>
+            {CALLOUT_ICON_KEYS.map((key) => {
+              const Glyph = CALLOUT_ICONS[key]
+              return (
+                <Choice
+                  key={key}
+                  label={t(`editor.icons.${key}`)}
+                  active={icon === key}
+                  onClick={() => update({ icon: key })}
+                >
+                  <Glyph aria-hidden />
+                </Choice>
+              )
+            })}
+          </Group>
+          <Group title={t('editor.calloutColor')}>
+            <Choice
+              label={t('editor.calloutDefault')}
+              active={!color}
+              onClick={() => update({ color: '' })}
+            >
+              <span className="text-xs">{t('editor.calloutAuto')}</span>
+            </Choice>
+            {CALLOUT_COLOR_KEYS.map((key) => (
+              <Choice
+                key={key}
+                label={t(`editor.colors.${key}`)}
+                active={color === key}
+                onClick={() => update({ color: key })}
+              >
+                <span
+                  aria-hidden
+                  style={{
+                    background: CALLOUT_COLORS[key].soft,
+                    color: CALLOUT_COLORS[key].text,
+                  }}
+                  className="flex size-5 items-center justify-center rounded-full border border-border"
+                >
+                  {color === key && <Check className="size-3" />}
+                </span>
+              </Choice>
+            ))}
+          </Group>
+        </PopoverContent>
+      </Popover>
+      <p ref={contentRef} className="min-w-0 flex-1" />
+    </div>
+  )
+}
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
