@@ -243,23 +243,7 @@ function BoundEditor({
     provider.awareness.on('change', onAwarenessChange)
     onAwareness()
 
-    controlsRef.current = {
-      reconnect: sync.reconnect,
-      focusStart: (typed) => {
-        // Focus moved before the first sync is lost while the document loads.
-        const focus = () =>
-          requestAnimationFrame(() => {
-            const first = editor.document[0]
-            if (first) editor.setTextCursorPosition(first, 'start')
-            editor.focus()
-            const text = typed?.()
-            if (text && session.writable()) typeInto(editor.prosemirrorView, text)
-          })
-        if (provider.synced) focus()
-        else provider.once('sync', focus)
-      },
-    }
-    onReady?.()
+    controlsRef.current = { reconnect: sync.reconnect }
 
     return () => {
       stopped = true
@@ -276,12 +260,23 @@ function BoundEditor({
     onStatus,
     onPeople,
     controlsRef,
-    onReady,
     offlineUpdates,
     canEdit,
     queryClient,
     pageId,
   ])
+
+  useEffect(() => {
+    if (!ready || !onReady) return
+    if (!editable || !canEdit) return onReady(null)
+    return onReady((typed) => {
+      if (!session.writable() || !editor.isEditable) return
+      const first = editor.document[0]
+      if (first) editor.setTextCursorPosition(first, 'start')
+      editor.focus()
+      if (typed) typeInto(editor.prosemirrorView, typed)
+    })
+  }, [ready, onReady, editable, canEdit, editor, session])
 
   const toolbars = (
     <>

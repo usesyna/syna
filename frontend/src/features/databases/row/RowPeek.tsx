@@ -27,6 +27,7 @@ import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
 import { PageSections } from '@/features/pages/page/PageSections'
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
+import { useTitleFocus } from '@/features/pages/page/holdTyping'
 import { TitleField } from '@/features/pages/page/TitleField'
 import { uploadAttachment } from '@/features/pages/page/upload'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
@@ -63,17 +64,7 @@ export default function RowPeek({
     void invalidateRows(queryClient, database.id)
   })
   const controlsRef = useRef<EditorControls | null>(null)
-  // Enter in the title before the editor has loaded still lands in the text.
-  const focusWhenReady = useRef(false)
-  const onReady = useCallback(() => {
-    if (!focusWhenReady.current) return
-    focusWhenReady.current = false
-    controlsRef.current?.focusStart()
-  }, [])
-  const focusText = () => {
-    if (controlsRef.current) controlsRef.current.focusStart()
-    else focusWhenReady.current = true
-  }
+  const { requestFocus, onEditorReady } = useTitleFocus()
   const [writable, setWritable] = useState(false)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [titlePending, setTitlePending] = useState(false)
@@ -278,7 +269,7 @@ export default function RowPeek({
                 <TitleField
                   page={page.data}
                   editable={editable}
-                  onEnter={focusText}
+                  onEnter={requestFocus}
                   onPendingChange={setTitlePending}
                   className={
                     mode === 'side'
@@ -302,7 +293,7 @@ export default function RowPeek({
                 onWriteCapability={setWritable}
                 onPeople={onPeople}
                 controlsRef={controlsRef}
-                onReady={onReady}
+                onReady={onEditorReady}
                 uploadFile={uploadFile}
               />
               <PageSections workspace={workspace} page={page.data} />

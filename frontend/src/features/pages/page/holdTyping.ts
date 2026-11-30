@@ -1,34 +1,68 @@
+import { useCallback, useEffect, useRef } from 'react'
+
 // The longest the keys are held for a text that is still loading; then they go where they go.
 const HOLD_MS = 10_000
+type FocusStart = (typed: string) => void
 
 /**
- * Leaving the title with Enter before the text can take the cursor: what is typed
- * meanwhile is kept for the text instead of landing in the title. The returned
- * function stops holding and gives back what was typed.
+ * Hands the cursor from a title to its body on Enter. Until the body has synced, what is typed
+ * is kept for it instead of landing in the title; focus moving elsewhere lets the keys go.
  */
-export function holdTyping(): () => string {
-  let typed = ''
-  let holding = true
-  const keep = (event: KeyboardEvent) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
-    if (event.key.length === 1) typed += event.key
-    else if (event.key === 'Backspace') typed = typed.slice(0, -1)
-    else return
-    event.preventDefault()
-  }
-  const release = () => {
-    if (holding) {
-      holding = false
+export function useTitleFocus() {
+  const body = useRef<FocusStart | null | undefined>(undefined)
+  const pending = useRef<{ title: HTMLTextAreaElement; release: () => string } | null>(null)
+
+  useEffect(() => () => void pending.current?.release(), [])
+
+  function requestFocus(title: HTMLTextAreaElement) {
+    pending.current?.release()
+    const active = document.activeElement
+    if (!title.isConnected || (active !== title && active !== document.body)) return
+    if (body.current !== undefined) {
+      body.current?.('')
+      return
+    }
+
+    let typed = ''
+    const keep = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
+      if (event.key.length === 1) typed += event.key
+      else if (event.key === 'Backspace') typed = typed.slice(0, -1)
+      else return
+      event.preventDefault()
+    }
+    const release = () => {
       clearTimeout(timer)
       window.removeEventListener('keydown', keep, true)
+      document.removeEventListener('focusin', release, true)
       window.removeEventListener('pointerdown', release, true)
+      window.removeEventListener('blur', release)
+      pending.current = null
+      return typed
     }
-    return typed
+    const timer = setTimeout(release, HOLD_MS)
+    pending.current = { title, release }
+    window.addEventListener('keydown', keep, true)
+    document.addEventListener('focusin', release, true)
+    window.addEventListener('pointerdown', release, true)
+    window.addEventListener('blur', release)
+    title.blur()
   }
-  const timer = setTimeout(release, HOLD_MS)
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-  window.addEventListener('keydown', keep, true)
-  // A click elsewhere means the person moved on.
-  window.addEventListener('pointerdown', release, true)
-  return release
+
+  const onEditorReady = useCallback((focusStart: FocusStart | null) => {
+    body.current = focusStart
+    const request = pending.current
+    if (request) {
+      const typed = request.release()
+      if (request.title.isConnected && document.activeElement === document.body) {
+        if (focusStart) focusStart(typed)
+        else request.title.focus()
+      }
+    }
+    return () => {
+      body.current = undefined
+    }
+  }, [])
+
+  return { requestFocus, onEditorReady }
 }

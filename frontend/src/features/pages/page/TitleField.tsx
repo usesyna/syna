@@ -17,7 +17,7 @@ interface TitleFieldProps {
   autoFocus?: boolean
   className?: string
   /** Enter moves on to the text. */
-  onEnter: () => void
+  onEnter: (title: HTMLTextAreaElement) => void
   /** Reports whether a change of title is waiting to be stored. */
   onPendingChange: (pending: boolean) => void
 }
@@ -197,7 +197,7 @@ export function TitleField({
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault()
             save(draft)
-            onEnter()
+            onEnter(event.currentTarget)
           }
         }}
         className={`${titleClasses} block w-full resize-none overflow-hidden bg-transparent p-0 text-fg outline-none placeholder:text-fg-disabled`}

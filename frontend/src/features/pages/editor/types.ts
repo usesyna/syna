@@ -12,11 +12,6 @@ export interface PagePerson {
 export interface EditorControls {
   /** Try the connection again, for example after signing in in another tab. */
   reconnect: () => void
-  /**
-   * Put the cursor at the start of the text. `typed` gives back what was typed
-   * while the text was not ready yet, to write there.
-   */
-  focusStart: (typed?: () => string) => void
 }
 
 export interface CollaborativeEditorProps {
@@ -34,8 +29,8 @@ export interface CollaborativeEditorProps {
   onStatus: (status: SyncStatus) => void
   onPeople: (people: PagePerson[]) => void
   controlsRef: RefObject<EditorControls | null>
-  /** Called once the controls are in place. */
-  onReady?: () => void
+  /** Registers the focus action once the body has synced. A read-only body supplies null. */
+  onReady?: (focusStart: ((typed: string) => void) | null) => () => void
   onContentChange?: (hasContent: boolean) => void
   /** Stores a pasted, dropped or chosen file and resolves to its URL. */
   uploadFile: (file: File) => Promise<string>

@@ -73,7 +73,7 @@ import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
 import type { SyncStatus } from './syncStatus'
-import { holdTyping } from './holdTyping'
+import { useTitleFocus } from './holdTyping'
 import { TitleField } from './TitleField'
 import { VersionsPanel } from './VersionsPanel'
 
@@ -194,9 +194,7 @@ function PageView({
   const phone = useMediaQuery(PHONE)
   const offlineUpdates = useRef<Uint8Array[]>([])
   const controlsRef = useRef<EditorControls | null>(null)
-  // Enter in the title before the editor has loaded still lands in the text.
-  // Enter in the title before the text was ready: what was typed since, for the text.
-  const focusWhenReady = useRef<(() => string) | null>(null)
+  const { requestFocus, onEditorReady } = useTitleFocus()
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [people, setPeople] = useState<PagePerson[]>([])
   const [writable, setWritable] = useState(false)
@@ -288,20 +286,6 @@ function PageView({
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const resumeEditing = useCallback(() => setStatus({ kind: 'loading' }), [])
   const onPeople = useCallback((next: PagePerson[]) => setPeople(next), [])
-  const onReady = useCallback(() => {
-    const typed = focusWhenReady.current
-    if (!typed) return
-    focusWhenReady.current = null
-    controlsRef.current?.focusStart(typed)
-  }, [])
-  // Leaving before the text was ready lets go of the keys.
-  useEffect(() => () => void focusWhenReady.current?.(), [])
-  const focusText = () => {
-    // Until the text takes the cursor, keys go to it, never back into the title.
-    const typed = holdTyping()
-    if (controlsRef.current) controlsRef.current.focusStart(typed)
-    else focusWhenReady.current = typed
-  }
 
   const nameOf = (id: string | null) => {
     if (!id) return null
@@ -625,7 +609,7 @@ function PageView({
             onEnter={
               isHtml
                 ? () => htmlBody.current?.querySelector<HTMLElement>('.cm-content')?.focus()
-                : focusText
+                : requestFocus
             }
             onPendingChange={setTitlePending}
             className={
@@ -725,7 +709,7 @@ function PageView({
             onPeople={onPeople}
             onContentChange={isRow ? undefined : setLiveHasContent}
             controlsRef={controlsRef}
-            onReady={onReady}
+            onReady={onEditorReady}
             uploadFile={uploadFile}
           />
         )}

@@ -23,6 +23,7 @@ import { TrashedNotice } from '@/features/pages/page/PageNotices'
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
 import { isStopped } from '@/features/pages/page/syncStatus'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
+import { useTitleFocus } from '@/features/pages/page/holdTyping'
 import { TitleField } from '@/features/pages/page/TitleField'
 import { uploadAttachment } from '@/features/pages/page/upload'
 import { PageIcon } from '@/features/pages/PageIcon'
@@ -174,20 +175,11 @@ function PageBody({
   const me = useMe().data!.user
   const restore = useRestorePage()
   const controlsRef = useRef<EditorControls | null>(null)
-  const focusWhenReady = useRef(false)
+  const { requestFocus, onEditorReady } = useTitleFocus()
   const [writable, setWritable] = useState(false)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const onPeople = useCallback(() => undefined, [])
-  const onReady = useCallback(() => {
-    if (!focusWhenReady.current) return
-    focusWhenReady.current = false
-    controlsRef.current?.focusStart()
-  }, [])
-  const focusText = () => {
-    if (controlsRef.current) controlsRef.current.focusStart()
-    else focusWhenReady.current = true
-  }
   const levelRef = useRef(page.level_rank)
   useEffect(() => {
     levelRef.current = page.level_rank
@@ -228,7 +220,7 @@ function PageBody({
         <TitleField
           page={page}
           editable={editable}
-          onEnter={focusText}
+          onEnter={requestFocus}
           onPendingChange={() => undefined}
         />
       </div>
@@ -273,7 +265,7 @@ function PageBody({
               onWriteCapability={setWritable}
               onPeople={onPeople}
               controlsRef={controlsRef}
-              onReady={onReady}
+              onReady={onEditorReady}
               uploadFile={uploadFile}
             />
           </div>
