@@ -1,0 +1,153 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { queryKeys } from '@/api/hooks'
+import type { Workspace } from '@/api/hooks'
+import type { components } from '@/api/schema'
+import i18n from '@/i18n'
+import { CreateProjectDialog, creationPlan } from './CreateProjectDialog'
+
+const post = vi.fn()
+vi.mock('@/api/client', async (original) => {
+  const actual = await original<typeof import('@/api/client')>()
+  return { ...actual, api: { ...actual.api, POST: (...args: unknown[]) => post(...args) } }
+})
+
+const workspace = {
+  id: 'w1',
+  slug: 'acme',
+  name: 'Acme',
+  role: 'admin',
+  kind: 'company',
+  clearance_rank: 20,
+} as Workspace
+const client: components['schemas']['ProjectTemplateOut'] = {
+  id: 'client',
+  name: 'Client project',
+  description: 'A one-pager, kickoff notes and a decision log.',
+  pages: [
+    { id: 'project', title: 'Project one-pager' },
+    { id: 'meeting-notes', title: 'Meeting notes' },
+  ],
+  database: {
+    title: 'Decisions',
+    views: ['All decisions', 'To review'],
+    automations: ['On the review date, notify the decision maker.'],
+  },
+}
+const release: components['schemas']['ProjectTemplateOut'] = {
+  id: 'release',
+  name: 'Product release',
+  description: 'A launch plan and the issues to close.',
+  pages: [{ id: 'launch', title: 'Launch plan' }],
+  database: null,
+}
+
+function open() {
+  const queries = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  })
+  queries.setQueryData(queryKeys.projects(workspace.id), [
+    { id: 'p0', slug: 'general', name: 'General', is_default: true, default_level_rank: 10 },
+  ])
+  queries.setQueryData(queryKeys.levels(workspace.id), [
+    { id: 'l0', rank: 0, name: 'Public', color: '#16a34a' },
+    { id: 'l10', rank: 10, name: 'Internal', color: '#2563eb' },
+  ])
+  queries.setQueryData(['project-templates', workspace.id, 'en'], [client, release])
+  render(
+    <QueryClientProvider client={queries}>
+      <MemoryRouter>
+        <CreateProjectDialog
+          workspace={workspace}
+          workspaceLabel="Acme"
+          open
+          onOpenChange={() => {}}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  post.mockReset()
+  post.mockResolvedValue({
+    data: { id: 'p1', slug: 'riva', name: 'Riva' },
+    response: new Response(null, { status: 201 }),
+  })
+})
+
+describe('creationPlan', () => {
+  it('keeps the starting page and drops automations with their database', () => {
+    const titles = (skip: string[]) =>
+      creationPlan(client, new Set(skip)).map((item) => `${item.kind}:${item.title}`)
+    expect(titles([])).toEqual([
+      'page:Project one-pager',
+      'page:Meeting notes',
+      'database:Decisions',
+      'view:All decisions',
+      'view:To review',
+      'automation:On the review date, notify the decision maker.',
+    ])
+    expect(titles(['project', 'meeting-notes', 'automations'])).toEqual([
+      'page:Project one-pager',
+      'database:Decisions',
+      'view:All decisions',
+      'view:To review',
+    ])
+    expect(titles(['database'])).toEqual(['page:Project one-pager', 'page:Meeting notes'])
+  })
+})
+
+describe('the new project dialog', () => {
+  it('updates the plan as parts are left out and sends them with the template', async () => {
+    const user = userEvent.setup()
+    open()
+    const gallery = within(screen.getByRole('dialog', { name: 'New project from a template' }))
+    expect(gallery.getByRole('button', { name: /Client project/, pressed: true })).toBeVisible()
+    await user.click(gallery.getByRole('button', { name: /Product release/ }))
+    expect(gallery.getByRole('heading', { name: 'Product release' })).toBeVisible()
+    await user.click(gallery.getByRole('button', { name: /Client project/ }))
+    await user.click(gallery.getByRole('button', { name: /Customize/ }))
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Customize project' }))
+    const plan = within(dialog.getByRole('region', { name: 'Will be created' }))
+    expect(plan.getByText('Meeting notes')).toBeVisible()
+    expect(dialog.getByRole('checkbox', { name: /Project one-pager/ })).toBeDisabled()
+    await user.click(dialog.getByRole('checkbox', { name: /Meeting notes/ }))
+    expect(plan.queryByText('Meeting notes')).toBeNull()
+    await user.click(dialog.getByRole('checkbox', { name: /^Decisions/ }))
+    expect(plan.queryByText('All decisions')).toBeNull()
+    expect(dialog.getByRole('checkbox', { name: /notify the decision maker/ })).toBeDisabled()
+
+    await user.type(dialog.getByRole('textbox', { name: 'Project name' }), 'Riva')
+    await user.click(dialog.getByRole('button', { name: 'Create project' }))
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledExactlyOnceWith('/api/v1/workspaces/{workspace_id}/projects', {
+        params: { path: { workspace_id: 'w1' } },
+        body: {
+          name: 'Riva',
+          visibility: 'workspace',
+          default_level_rank: 10,
+          fact_review_mode: 'auto',
+          template: { id: 'client', language: 'en', skip: ['meeting-notes', 'database'] },
+        },
+      }),
+    )
+  })
+
+  it('creates a blank project without a template', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.click(screen.getByRole('button', { name: 'Blank project' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'New project' }))
+    expect(dialog.queryByRole('region', { name: 'Will be created' })).toBeNull()
+    await user.type(dialog.getByRole('textbox', { name: 'Project name' }), 'Riva')
+    await user.click(dialog.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ body: { name: 'Riva', template: null } })
+  })
+})
