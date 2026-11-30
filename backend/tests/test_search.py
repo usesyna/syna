@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import dataclasses
 import itertools
 import time
 import uuid
@@ -295,6 +296,22 @@ async def test_pages_of_results_are_stable_and_complete(db: AsyncSession, world:
         "/search", params={"q": "heron", "cursor": page_cursor(seen)}
     )
     assert mismatch.status_code == 422
+
+
+def test_cursors_issued_before_the_database_filter_still_match() -> None:
+    legacy = (
+        "SearchFilters("
+        + ", ".join(
+            f"{f.name}={getattr(search_service.SearchFilters(), f.name)!r}"
+            for f in dataclasses.fields(search_service.SearchFilters)
+            if f.name != "database_id"
+        )
+        + ")"
+    )
+    assert search_service._filters_part(search_service.SearchFilters()) == legacy
+    with_database = search_service.SearchFilters(database_id=uuid.uuid4())
+    assert search_service._filters_part(with_database) != legacy
+    assert str(with_database.database_id) in search_service._filters_part(with_database)
 
 
 def page_cursor(_: list[str]) -> str:

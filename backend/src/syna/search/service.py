@@ -840,6 +840,14 @@ def _clean(query: str) -> str:
 # --- Cursor -----------------------------------------------------------------
 
 
+def _filters_part(filters: SearchFilters) -> str:
+    """The filters as cursors tie to them; an unset database filter leaves them as they were."""
+    text = str(filters)
+    if filters.database_id is None:
+        text = text.replace(", database_id=None)", ")")
+    return text
+
+
 def _fingerprint(*parts: object) -> str:
     canonical = json.dumps(parts, default=str, sort_keys=True)
     return hashlib.sha256(canonical.encode()).hexdigest()[:16]
@@ -895,7 +903,7 @@ async def search(
         query,
         sorted(map(str, workspace_ids)) if workspace_ids is not None else None,
         sorted(map(str, project_ids)) if project_ids is not None else None,
-        filters,
+        _filters_part(filters),
         match,
     )
     offset = _decode_cursor(cursor, fingerprint) if cursor else 0
