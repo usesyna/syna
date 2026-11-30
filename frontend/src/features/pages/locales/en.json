@@ -335,7 +335,30 @@
     "blocks": "Blocks",
     "callout": "Callout",
     "calloutHelp": "A note, a decision or a warning that must not be missed",
-    "calloutTone": "Callout: {{tone}}. Change the type",
+    "calloutStyle": "Callout style",
+    "calloutType": "Type",
+    "calloutIcon": "Icon",
+    "calloutColor": "Colour",
+    "calloutDefault": "Follow the type",
+    "calloutAuto": "Auto",
+    "icons": {
+      "note": "note",
+      "flag": "flag",
+      "alert": "alert",
+      "idea": "idea",
+      "info": "info",
+      "check": "done",
+      "star": "star",
+      "question": "question"
+    },
+    "colors": {
+      "gray": "gray",
+      "green": "green",
+      "amber": "amber",
+      "red": "red",
+      "blue": "blue",
+      "orange": "orange"
+    },
     "tones": {
       "note": "note",
       "decision": "decision",
