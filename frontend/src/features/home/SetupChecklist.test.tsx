@@ -208,3 +208,16 @@ it('offers a retry when a conversation could not be read', async () => {
     unmount()
   }
 })
+
+it('offers a retry when the page tree could not be read', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/pages') ? Response.json({}, { status: 500 }) : quiet(url),
+  )
+  try {
+    expect(await screen.findByText("We couldn't check your progress.")).toBeVisible()
+    expect(screen.queryByText('Needs readable content')).toBeNull()
+  } finally {
+    unmount()
+  }
+})

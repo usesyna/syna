@@ -23,7 +23,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useTokens } from '@/features/account/tokens'
 import { askKeys, getConversation, useConversations } from '@/features/ask/api'
-import { useHasPages } from '@/features/pages/ProjectPages'
+import { usePagesProbe } from '@/features/pages/ProjectPages'
 import { canEditIn } from '@/features/pages/roles'
 import { useInvites, useMembers } from '@/features/people/api'
 import { useConnections } from '@/features/sources/api'
@@ -88,7 +88,13 @@ export function SetupChecklist({
   const projects = useProjects(workspace.id)
   // What the model may process: above this level a page or a source never reaches an answer.
   const ceiling = rules.data ? (rules.data.external_processing_max_rank ?? null) : undefined
-  const hasPages = useHasPages(workspace.id, ceiling ?? null)
+  const pages = usePagesProbe(workspace.id, ceiling ?? null)
+  // A page tree that could not be read says nothing about whether there are pages.
+  const hasPages = pages.found
+    ? true
+    : pages.pending || pages.failed.length
+      ? undefined
+      : false
   const conversations = useConversations('', workspace.id)
   // An answer counts once it finished with a source the person can read, so look inside. The
   // history is read a few conversations at a time, until one qualifies or none is left.
@@ -160,6 +166,7 @@ export function SetupChecklist({
     connections,
     projects,
     rules,
+    ...pages.failed,
     members,
     invites,
     ...(agentsAvailable ? [tokens] : []),
