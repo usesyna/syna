@@ -12,6 +12,10 @@ keeps them. Toggle lists, callouts, columns, files and images with a caption or 
 setting are written as ``:::`` directives (see ``syna.pages.markdown``), so a page read and
 written back keeps them. An image or a file of the instance stays one only when it is an
 attachment of the page's workspace that the caller can read; otherwise it is a link.
+
+Read with block ids, each top-level block of a page is preceded by a line
+``<!-- block:<id> -->``: the id that ``update_page`` changes that block by. Those lines
+are not part of the page: Markdown written back with them leaves them out.
 """
 
 import re
@@ -56,6 +60,10 @@ _REFERENCE_NODES = {
 _WHITEBOARD_ADDRESS = re.compile(r"syna://whiteboard/([0-9a-fA-F-]{36})")
 _HTML_ADDRESS = re.compile(r"syna://html-page/([0-9a-fA-F-]{36})(?:/height/([0-9]{1,4}))?")
 _DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0-9a-fA-F-]{36}))?")
+# The id of a block, as the editor makes them; one of another shape is never shown.
+BLOCK_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+_BLOCK_ID = re.compile(BLOCK_ID_PATTERN)
+_BLOCK_MARKER = re.compile(r"^[ \t]*<!-- block:[A-Za-z0-9_-]{1,64} -->[ \t]*(?:\r?\n|$)", re.M)
 
 
 # Results travel as text only: a structured copy of the data would double what the client
@@ -179,6 +187,47 @@ def to_markdown(
     """
     if not content:
         return ""
+    return page_content_to_markdown(
+        _linked(content, cited, mentioned, whiteboards, views), directives=True
+    )
+
+
+def to_markdown_blocks(
+    content: Json | None,
+    cited: dict[uuid.UUID, str | None],
+    mentioned: dict[uuid.UUID, str | None],
+    whiteboards: dict[uuid.UUID, str | None] | None = None,
+    views: dict[tuple[uuid.UUID, uuid.UUID], str] | None = None,
+) -> str:
+    """The Markdown of :func:`to_markdown`, written block by block, each top-level block
+    preceded by its id. A block that reads as nothing (an empty paragraph, or an embed the
+    reader may not see) is left out, as it is from the Markdown of the page."""
+    if not content:
+        return ""
+    parts = []
+    for block in document.top_level_nodes(_linked(content, cited, mentioned, whiteboards, views)):
+        text = page_content_to_markdown(
+            {"type": "doc", "content": [{"type": "blockGroup", "content": [block]}]},
+            directives=True,
+        ).strip()
+        if not text:
+            continue
+        block_id = (block.get("attrs") or {}).get("id")
+        if isinstance(block_id, str) and _BLOCK_ID.fullmatch(block_id):
+            text = f"<!-- block:{block_id} -->\n{text}"
+        parts.append(text)
+    return "\n\n".join(parts)
+
+
+def _linked(
+    content: Json,
+    cited: dict[uuid.UUID, str | None],
+    mentioned: dict[uuid.UUID, str | None],
+    whiteboards: dict[uuid.UUID, str | None] | None,
+    views: dict[tuple[uuid.UUID, uuid.UUID], str] | None,
+) -> Json:
+    """Page content with citations, mentions and embedded blocks as ``syna://`` links, and
+    without those whose ids may not be disclosed."""
     titles = {"memory": cited, "page": mentioned}
     boards = whiteboards or {}
     views = views or {}
@@ -239,11 +288,12 @@ def to_markdown(
             }
         return node
 
-    return page_content_to_markdown(_map_inline(content, link), directives=True)
+    return _map_inline(content, link)
 
 
 def from_markdown(markdown: str, attachments: Collection[uuid.UUID] = ()) -> Json:
     """Convert Markdown, keeping images and files of the attachments the caller can read."""
+    markdown = _BLOCK_MARKER.sub("", markdown)
 
     def embed(target: str, wiki: bool = False) -> Image | None:
         if wiki:

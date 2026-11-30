@@ -1390,7 +1390,9 @@ class _RenderedPage:
     whiteboards: list[Json]
 
 
-async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -> _RenderedPage:
+async def _render(
+    call: Call, page: Page, snapshot: Json | None, names: Names, *, block_ids: bool = False
+) -> _RenderedPage:
     item_ids, page_ids = content.references(snapshot)
     items = await _readable_items(call.session, call.principal, item_ids)
     mentioned = await _readable_pages(call.session, call.principal, page_ids)
@@ -1423,7 +1425,7 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
             .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
         )
         views = {(database_id, view_id): name for database_id, view_id, name in rows}
-    markdown = content.to_markdown(
+    markdown = (content.to_markdown_blocks if block_ids else content.to_markdown)(
         snapshot,
         {item_id: items[item_id].title or "" for item_id in items},
         {page_id: mentioned[page_id].title for page_id in mentioned},
@@ -1453,6 +1455,13 @@ class GetPage(ReadTarget):
     id: Id | None = Field(
         default=None, validation_alias=AliasChoices("id", "page_id"), description=_READ_ONE
     )
+    with_block_ids: bool = Field(
+        default=False,
+        description=(
+            "Put a line <!-- block:<id> --> above each top-level block: the block_id that "
+            "update_page edits one block by. The lines are not part of the page."
+        ),
+    )
 
 
 @tool(
@@ -1468,7 +1477,8 @@ class GetPage(ReadTarget):
         ":::child-pages, :::file, :::image) are part of the page: keep them when you "
         "write it back. 'version' is the base_version of update_page. A database row starts "
         "with its values, then its body ('body': what update_page writes; values change with "
-        "update_row); a database shows its description and properties."
+        "update_row); a database shows its description and properties. With with_block_ids, "
+        "each top-level block shows its id, to change one block with update_page."
     ),
 )
 async def get_page(call: Call, args: GetPage) -> Outcome:
@@ -1481,12 +1491,16 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
                 .where(Page.id.in_(args.ids), Page.trashed_at.is_(None))
             )
         )
+
+        async def read(call: Call, page_id: uuid.UUID) -> Outcome:
+            return await read_page(call, page_id, block_ids=args.with_block_ids)
+
         return await _read_each(
-            call, args.ids, read_page, "pages", _max_chars(call, args), _WHOLE_PAGE, readable
+            call, args.ids, read, "pages", _max_chars(call, args), _WHOLE_PAGE, readable
         )
     assert args.id is not None
     return _capped(
-        await read_page(call, args.id),
+        await read_page(call, args.id, block_ids=args.with_block_ids),
         _max_chars(call, args),
         args.offset,
         _WHOLE_PAGE,
@@ -1494,8 +1508,9 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
     )
 
 
-async def read_page(call: Call, page_id: uuid.UUID) -> Outcome:
-    """A page, its text whole (see :func:`get_page`)."""
+async def read_page(call: Call, page_id: uuid.UUID, *, block_ids: bool = False) -> Outcome:
+    """A page, its text whole (see :func:`get_page`); with ``block_ids``, the id of each
+    top-level block above it."""
     found = await pages.get_page(call.session, call.principal, page_id, in_trash=False)
     await rooms.flush(found.page.id)
     page = found.page
@@ -1514,7 +1529,7 @@ async def read_page(call: Call, page_id: uuid.UUID) -> Outcome:
     )
     crumbs = await pages.breadcrumbs(call.session, call.principal, page)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
-    rendered = await _render(call, page, snapshot, names)
+    rendered = await _render(call, page, snapshot, names, block_ids=block_ids)
     structure, heading = await _database_part(call, page)
     body = rendered.markdown.strip()
     markdown = "\n\n".join(part for part in (heading, body) if part)
@@ -2498,34 +2513,58 @@ async def create_page_from_template(call: Call, args: CreatePageFromTemplate) ->
     )
 
 
+# The modes of update_page that change one top-level block, by its id.
+_BLOCK_MODES = ("replace_block", "delete_block", "insert_after")
+
+
 class UpdatePage(Arguments):
     id: Id
-    markdown: str = Field(
+    markdown: str | None = Field(
+        default=None,
         max_length=1_000_000,
         description=(
             "Markdown, as get_page returns it. Keep the syna:// links to keep citations and "
             "links to pages, and the :::toggle, :::callout, ::::columns, :::child-pages, "
             ":::file and :::image blocks and ![name](url) images to keep toggle lists, "
             "callouts, columns, the list of sub-pages, files and images. A callout "
-            f"takes {CALLOUT_OPTIONS}."
+            f"takes {CALLOUT_OPTIONS}. Required, except with delete_block."
         ),
     )
-    mode: Literal["replace", "append"] = Field(
+    mode: Literal["replace", "append", "replace_block", "delete_block", "insert_after"] = Field(
         default="replace",
         description=(
             "replace: the page becomes this Markdown. append: it is added after the current "
-            "content, which stays as it is."
+            "content, which stays as it is. replace_block: the block block_id (with the blocks "
+            "nested in it) becomes this Markdown. delete_block: the block block_id is removed. "
+            "insert_after: this Markdown is added right after the block block_id. The rest of "
+            "the page stays as it is."
+        ),
+    )
+    block_id: str | None = Field(
+        default=None,
+        pattern=content.BLOCK_ID_PATTERN,
+        description=(
+            "With replace_block, delete_block and insert_after: the id of a top-level block, "
+            "as get_page shows it with with_block_ids."
         ),
     )
     base_version: int | None = Field(
         default=None,
         ge=0,
         description=(
-            "The version get_page returned. Required to replace: if the page changed since, "
-            "nothing is written. Optional to append."
+            "The version get_page returned. Required, except to append (optional there): if "
+            "the page changed since, nothing is written."
         ),
     )
     title: Title | None = Field(default=None, description="A new title.")
+
+    @model_validator(mode="after")
+    def _arguments_of_the_mode(self) -> "UpdatePage":
+        if (self.block_id is None) == (self.mode in _BLOCK_MODES):
+            raise ValueError("block_id goes with replace_block, delete_block and insert_after")
+        if (self.markdown is None) != (self.mode == "delete_block"):
+            raise ValueError("Give markdown, except with delete_block")
+        return self
 
 
 @tool(
@@ -2537,15 +2576,17 @@ class UpdatePage(Arguments):
         "Change a page you can edit, from Markdown. 'replace' needs the base_version you read "
         "with get_page and fails with page.version_conflict when someone changed the page "
         "since: read it again and retry, and read the whole page first (get_page cuts long "
-        "ones). 'append' adds to the end, after the current content. "
+        "ones). 'append' adds to the end, after the current content. 'replace_block', "
+        "'delete_block' and 'insert_after' change one top-level block by the block_id that "
+        "get_page shows with with_block_ids, and need base_version as well. "
         "People editing the page at the same time receive the change; its history records "
         "that an agent wrote it. On a database row it writes the row's body, never its "
         "values (see update_row)."
     ),
 )
 async def update_page(call: Call, args: UpdatePage) -> Outcome:
-    if args.mode == "replace" and args.base_version is None:
-        raise ToolError("request.invalid", "base_version is required to replace a page")
+    if args.mode != "append" and args.base_version is None:
+        raise ToolError("request.invalid", "base_version is required, except to append")
     found = await pages.get_page(call.session, call.principal, args.id, Role.EDITOR, in_trash=False)
     if found.page.kind not in DOCUMENT_KINDS:
         raise ToolError(
@@ -2553,16 +2594,34 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         )
     found = await pages.lock_for_content(call.session, found)
     page_id = found.page.id
-    markdown, has_inserted_answer = take_inserted_answer(args.markdown)
+    markdown, has_inserted_answer = take_inserted_answer(args.markdown or "")
+    if args.mode in ("replace_block", "insert_after") and not markdown.strip():
+        raise ToolError("request.invalid", "markdown is empty: remove a block with delete_block")
     page_content = await content.from_markdown_for(
         call.session, call.principal, found.page.workspace_id, markdown
     )
+    # What a block mode puts in the page: the blocks the agent may change next.
+    written = (
+        [
+            str((node.get("attrs") or {}).get("id"))
+            for node in document.top_level_nodes(page_content)
+        ]
+        if args.mode in ("replace_block", "insert_after")
+        else []
+    )
 
     def write(doc: Doc) -> bool:
-        if args.mode == "append":
-            document.append_content(doc, page_content)
-        else:
-            document.replace_content(doc, page_content)
+        match args.mode:
+            case "append":
+                document.append_content(doc, page_content)
+            case "replace":
+                document.replace_content(doc, page_content)
+            case "replace_block":
+                document.replace_block(doc, str(args.block_id), page_content)
+            case "insert_after":
+                document.insert_after_block(doc, str(args.block_id), page_content)
+            case "delete_block":
+                document.delete_block(doc, str(args.block_id))
         return True
 
     result: Outcome | None = None
@@ -2586,13 +2645,22 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             return
         page = fresh.page
         names = await Names.load(session, [page.workspace_id], [page.project_id])
-        verb = "Appended to" if args.mode == "append" else "Replaced the content of"
+        verb = {
+            "append": "Appended to",
+            "replace": "Replaced the content of",
+            "replace_block": f"Replaced the block {args.block_id} of",
+            "delete_block": f"Deleted the block {args.block_id} of",
+            "insert_after": f"Inserted after the block {args.block_id} of",
+        }[args.mode]
+        blocks = {"block_ids": written} if args.mode in _BLOCK_MODES else {}
         result = Outcome(
             {
                 "page": {**await _readable_summary(call, page, names), "version": version},
                 "mode": args.mode,
+                **blocks,
             },
-            f"{verb} the page: {_page_line(page, names)} (now version {version})",
+            f"{verb} the page: {_page_line(page, names)} (now version {version})"
+            + (f"\nNew blocks: {', '.join(written)}" if written else ""),
         )
 
     try:
@@ -2605,7 +2673,10 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             target_type="page",
             editor_id=found.access.user_id,
             base_version=args.base_version,
-            metadata=lambda: {"mode": args.mode},
+            metadata=lambda: {
+                "mode": args.mode,
+                **({"block_id": args.block_id} if args.block_id is not None else {}),
+            },
             agent_revision=pages.AgentRevision(
                 revision_agent(call),
                 _agent_label(call),
@@ -2627,6 +2698,12 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         raise ToolError("page.too_large", f"The page would be too large: {too_large}") from None
     except PageGone:
         raise ToolError("page.not_found", "Page not found") from None
+    except document.AnchorError:
+        raise ToolError(
+            "page.block_not_found",
+            f"The page has no top-level block {args.block_id}. Read it again with get_page "
+            "and with_block_ids.",
+        ) from None
     return result if result is not None else call.committed[-1]
 
 

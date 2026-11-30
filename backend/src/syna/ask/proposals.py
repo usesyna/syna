@@ -806,6 +806,11 @@ async def _current_page(
     principal: Principal, conversation_id: uuid.UUID, page_id: uuid.UUID, args: Any
 ) -> tuple[str, int]:
     """The page as Markdown and its version, read as the assistant reads it."""
+    if args.mode not in ("replace", "append"):
+        # The person confirms a change of a page on a preview of the whole page.
+        raise ProposalRefused(
+            "request.invalid", "Propose a change of a page with the replace or append mode."
+        )
     invoke, tools = _mcp()
     read = await invoke.invoke(
         principal, tools.AssistantActor(conversation_id), "get_page", {"id": str(page_id)}

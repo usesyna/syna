@@ -388,8 +388,8 @@ NAMES_NO_CONTENT = {
 # of the target conversation, a comment thread of the target, a property or view of the
 # database. The whiteboard elements are consumed when recording provenance.
 NAMES_PART_OF_TARGET = {
-    "derived_elements", "message_id", "scheduled_message_id", "thread_id", "property_id",
-    "property_ids", "view_id",
+    "block_id", "derived_elements", "message_id", "scheduled_message_id", "thread_id",
+    "property_id", "property_ids", "view_id",
 }  # fmt: skip
 
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
