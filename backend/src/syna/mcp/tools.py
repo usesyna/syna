@@ -2338,7 +2338,9 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
     )
     # A page nobody could open yet: its content is stored with it, in one transaction.
     markdown, has_inserted_answer = take_inserted_answer(args.markdown)
-    state, text, snapshot = _new_state(content.from_markdown(markdown))
+    state, text, snapshot = _new_state(
+        await content.from_markdown_for(call.session, call.principal, page.workspace_id, markdown)
+    )
     version = await pages.store_content(
         call.session,
         page.id,
@@ -2495,7 +2497,9 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
     found = await pages.lock_for_content(call.session, found)
     page_id = found.page.id
     markdown, has_inserted_answer = take_inserted_answer(args.markdown)
-    page_content = content.from_markdown(markdown)
+    page_content = await content.from_markdown_for(
+        call.session, call.principal, found.page.workspace_id, markdown
+    )
 
     def write(doc: Doc) -> bool:
         if args.mode == "append":

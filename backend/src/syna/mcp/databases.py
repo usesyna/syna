@@ -1058,7 +1058,11 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
         if entry.body.strip():
             # A row nobody could open yet: its body is stored with it, in one transaction.
             body, has_inserted_answer = take_inserted_answer(entry.body)
-            state, text, snapshot = _new_state(content.from_markdown(body))
+            state, text, snapshot = _new_state(
+                await content.from_markdown_for(
+                    call.session, call.principal, found.page.workspace_id, body
+                )
+            )
             await pages.store_content(
                 call.session,
                 row_id,
