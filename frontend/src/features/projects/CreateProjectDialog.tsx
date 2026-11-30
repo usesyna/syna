@@ -27,6 +27,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { automationKeys } from '@/features/automations/api'
+import { databaseKeys } from '@/features/databases/api'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -170,6 +171,9 @@ function CreateProjectForm({
     onSuccess: async (project) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspace.id) })
       if (chosen) void queryClient.invalidateQueries({ queryKey: automationKeys.all })
+      if (chosen && template?.database !== null && !skip.has(DATABASE)) {
+        void queryClient.invalidateQueries({ queryKey: databaseKeys.list(workspace.id) })
+      }
       notify({ title: t('create.created', { name: project.name }) })
       onDone(project.id)
       void navigate(paths.project(workspace.slug, project.slug))

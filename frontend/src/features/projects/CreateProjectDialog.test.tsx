@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import type { components } from '@/api/schema'
+import { databaseKeys } from '@/features/databases/api'
 import i18n from '@/i18n'
 import { CreateProjectDialog, creationPlan } from './CreateProjectDialog'
 
@@ -85,6 +86,7 @@ function open() {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return queries
 }
 
 beforeEach(async () => {
@@ -221,6 +223,28 @@ describe('the new project dialog', () => {
     expect(post.mock.calls[0]?.[1]).toMatchObject({
       body: { name: 'Riva', template: { id: 'client', language: 'it', skip: [] } },
     })
+  })
+
+  it('refreshes the database list only when the project starts with a database', async () => {
+    const user = userEvent.setup()
+    const queries = open()
+    const invalidate = vi.spyOn(queries, 'invalidateQueries')
+    await user.click(screen.getByRole('button', { name: /Customize/ }))
+    await user.type(screen.getByRole('textbox', { name: 'Project name' }), 'Riva{Enter}')
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: databaseKeys.list(workspace.id) }),
+    )
+    invalidate.mockClear()
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('button', { name: /Product release/ }))
+    await user.click(screen.getByRole('button', { name: /Customize/ }))
+    await user.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.projects(workspace.id) }),
+    )
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: databaseKeys.list(workspace.id) })
   })
 
   it('creates a blank project without a template', async () => {
