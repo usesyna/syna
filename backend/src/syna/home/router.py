@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.orm import aliased
 
 from syna import permissions
 from syna.auth.principal import PrincipalDep
@@ -24,7 +26,7 @@ router = APIRouter(tags=["home"])
 
 #: Changes by others over a weekend still reach Monday's briefing.
 CHANGES_SINCE = timedelta(days=3)
-#: Unread replies and direct messages shown, newest first.
+#: Unread replies and direct messages shown, the newest of each place first.
 REPLIES = 10
 REPLY_KINDS = ("direct_message", "thread_reply", "comment_reply")
 
@@ -57,7 +59,8 @@ class HomeFeed(BaseModel):
     reviews: list[HomeReview]
     mentions: list[notifications.NotificationItem]
     replies: list[notifications.NotificationItem] = Field(
-        description="Unread direct messages and replies to the caller, newest first."
+        description="The newest unread direct message or reply to the caller in each "
+        "conversation or page, newest first."
     )
     sources: list[HomeSource] = Field(
         description="Sources the caller sees that are stopped by an error or failing."
@@ -132,16 +135,28 @@ async def get_home(
                 )
             )
         )
+        # The newest unread reply of each conversation or page, so one busy place
+        # cannot use up the limit.
+        newest = (
+            select(Notification)
+            .where(
+                visible,
+                Notification.kind.in_(REPLY_KINDS),
+                Notification.read_at.is_(None),
+            )
+            .ext(distinct_on(Notification.source_type, Notification.source_id))
+            .order_by(
+                Notification.source_type,
+                Notification.source_id,
+                Notification.created_at.desc(),
+                Notification.id,
+            )
+            .subquery()
+        )
+        latest = aliased(Notification, newest)
         replies.extend(
             await session.scalars(
-                select(Notification)
-                .where(
-                    visible,
-                    Notification.kind.in_(REPLY_KINDS),
-                    Notification.read_at.is_(None),
-                )
-                .order_by(Notification.created_at.desc(), Notification.id)
-                .limit(REPLIES)
+                select(latest).order_by(latest.created_at.desc(), latest.id).limit(REPLIES)
             )
         )
     replies = sorted(replies, key=lambda n: n.created_at, reverse=True)

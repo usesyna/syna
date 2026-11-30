@@ -179,6 +179,17 @@ async def test_replies_hold_unread_direct_messages_apart_from_mentions(world: Wo
     assert (await home(world.editor, world.other))["replies"] == []
 
 
+async def test_replies_keep_the_newest_of_each_conversation(world: World) -> None:
+    quiet = await open_direct(world.admin, world.acme, world.editor)
+    await post(world.admin, quiet, "Lunch tomorrow?")
+    busy = await open_direct(world.owner, world.acme, world.editor)
+    for n in range(12):
+        await post(world.owner, busy, f"Update {n}")
+    replies = (await home(world.editor))["replies"]
+    assert [r["excerpt"] for r in replies] == ["Update 11", "Lunch tomorrow?"]
+    assert [r["source"]["id"] for r in replies] == [busy["id"], quiet["id"]]
+
+
 async def test_sources_needing_attention_follow_who_sees_them(
     world: World, db: AsyncSession, monkeypatch
 ) -> None:
