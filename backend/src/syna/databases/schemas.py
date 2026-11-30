@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraint
 from syna.databases.charts import ChartBucketKey, ChartResult
 from syna.databases.models import DatabaseViewLayout
 from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
+from syna.errors import ErrorResponse
 from syna.pages.schemas import PageBreadcrumb
 from syna.workspaces.models import Role
 
@@ -639,6 +640,7 @@ class DatabaseImportColumn(BaseModel):
     invalid: int = Field(description="Cells that cannot be read as this type.")
     new_options: list[str]
     reason: str | None
+    blocking_reason: ErrorResponse | None = None
 
 
 class DatabaseImportOutcome(BaseModel):

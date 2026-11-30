@@ -12,7 +12,7 @@ change of type (``properties.parse_text``), so an export imports back.
 import csv
 import io
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,11 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions
 from syna.databases import rows, service
 from syna.databases.access import DatabaseAccess, Reader, get_database, load_database
-from syna.databases.compute import row_from
+from syna.databases.compute import fitting_value, row_from
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
     OPTION_TYPES,
+    AmbiguousPerson,
+    MemberLookup,
     Property,
     PropertyType,
     Schema,
@@ -34,7 +36,7 @@ from syna.databases.properties import (
     parse_text,
 )
 from syna.databases.query import QuerySpec, plan
-from syna.errors import ApiError
+from syna.errors import ErrorResponse
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
@@ -102,9 +104,36 @@ async def rows_csv(
     output = io.StringIO()
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow([_inert(prop.name) for prop in props])
+    members = (
+        await service.member_lookup(session, found.page.workspace_id)
+        if any(prop.type is T.PERSON for prop in props)
+        else None
+    )
     for row in loaded:
-        writer.writerow([_inert(await computer.text(row, schema, prop)) for prop in props])
+        cells = []
+        for prop in props:
+            cell = await computer.text(row, schema, prop)
+            if prop.type is T.PERSON and members is not None:
+                ids = fitting_value(row, prop) or []
+                cell = _person_cell(prop, cell, ids, members)
+            cells.append(_inert(cell))
+        writer.writerow(cells)
     return output.getvalue(), len(loaded)
+
+
+def _person_cell(prop: Property, label: str, ids: list[str], members: MemberLookup) -> str:
+    """Keep readable names when importing the exported cell selects the same people."""
+    try:
+        parsed, valid = parse_text(prop, _inert(label), members.resolve)
+        if valid and parsed == ids:
+            return label
+    except AmbiguousPerson:
+        pass
+    separator = ", "
+    # A display name can even spell a list of UUIDs. Spaces between IDs are optional.
+    while len(ids) > 1 and separator.join(ids) in members.by_name:
+        separator += " "
+    return separator.join(ids)
 
 
 @dataclass
@@ -117,6 +146,7 @@ class ImportColumn:
     invalid: int = 0
     new_options: list[str] = field(default_factory=list)
     reason: str | None = None
+    blocking_reason: ErrorResponse | None = None
 
 
 @dataclass
@@ -179,34 +209,24 @@ def _plan_columns(
     return columns
 
 
-async def _lookups(
-    session: AsyncSession,
-    principal: Principal,
-    schema: Schema,
-    column: ImportColumn,
-    workspace_id: uuid.UUID,
-) -> Mapping[str, str | None]:
-    prop = schema.require(column.property_id or "")
-    if prop.type is T.PERSON:
-        _, people = await service.member_lookup(session, workspace_id)
-        return people
-    if prop.type is T.RELATION:
-        reader = Reader(principal)
-        targets = await session.execute(
-            select(Page.id, Page.title)
-            .where(
-                Page.parent_id == uuid.UUID(prop.config["database_id"]),
-                Page.kind == PageKind.ROW,
-                Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
-            )
-            .order_by(Page.created_at, Page.id)
+async def _relation_lookup(
+    session: AsyncSession, principal: Principal, prop: Property
+) -> Callable[[str], str | None]:
+    reader = Reader(principal)
+    targets = await session.execute(
+        select(Page.id, Page.title)
+        .where(
+            Page.parent_id == uuid.UUID(prop.config["database_id"]),
+            Page.kind == PageKind.ROW,
+            Page.trashed_at.is_(None),
+            reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
         )
-        lookup: dict[str, str] = {}
-        for target in targets:
-            lookup.setdefault(target.title.casefold(), str(target.id))
-        return lookup
-    return {}
+        .order_by(Page.created_at, Page.id)
+    )
+    lookup: dict[str, str] = {}
+    for target in targets:
+        lookup.setdefault(target.title.casefold(), str(target.id))
+    return lambda label: lookup.get(label.casefold())
 
 
 def _option_names(prop: Property, cells: list[str]) -> list[str]:
@@ -241,7 +261,12 @@ async def import_csv(
         raise invalid("No column maps to a property of this database")
 
     workspace_id = found.page.workspace_id
-    lookups: dict[str, Mapping[str, str | None]] = {}
+    members = (
+        await service.member_lookup(session, workspace_id)
+        if any(column.action == "map" and column.type is T.PERSON for column in columns)
+        else None
+    )
+    lookups: dict[str, Callable[[str], str | None]] = {}
     for index, column in enumerate(columns):
         if column.action != "map":
             continue
@@ -262,14 +287,20 @@ async def import_csv(
                     ],
                 },
             )
-        lookups[column.name] = await _lookups(session, principal, schema, column, workspace_id)
+        if prop.type is T.PERSON and members is not None:
+            lookups[column.name] = members.resolve
+        elif prop.type is T.RELATION:
+            lookups[column.name] = await _relation_lookup(session, principal, prop)
         for cell in cells:
             try:
-                _, valid = parse_text(prop, cell, lookups[column.name])
-            except ApiError as error:
+                _, valid = parse_text(prop, cell, lookups.get(column.name))
+            except AmbiguousPerson as error:
                 if not dry_run:
                     raise
                 column.reason = column.reason or error.detail
+                column.blocking_reason = column.blocking_reason or ErrorResponse(
+                    code=error.code, detail=error.detail, params=error.params
+                )
                 valid = False
             if not valid:
                 column.invalid += 1

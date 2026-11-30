@@ -3,12 +3,14 @@
 import csv
 import io
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import rows as rows_service
+from syna.databases import service
 from syna.databases.access import DatabaseAccess, get_database
 from syna.db import engine
 from syna.errors import ApiError
@@ -170,20 +172,32 @@ async def test_round_trip(world: World) -> None:
     assert records[3:] == records[1:3]
 
 
+@pytest.mark.parametrize("name", ["Andrea Rossi", "Rossi, Andrea"])
 async def test_import_requires_an_email_for_a_shared_person_name(
-    world: World, andreas: tuple[Actor, Actor]
+    world: World, andreas: tuple[Actor, Actor], name: str
 ) -> None:
     first, second = andreas
+    if "," in name:
+        for actor, display in [
+            (first, name),
+            (second, name),
+            (world.admin, "Rossi"),
+            (world.viewer, "Andrea"),
+        ]:
+            renamed = await actor.client.patch("/auth/me", json={"name": display})
+            assert renamed.status_code == 200, renamed.text
     database = await create_database(world.editor, world.general)
     owner = await add_property(world.editor, database, "Owner", "person")
     url = f"/databases/{database['id']}/import"
-    csv_text = f"Name,Owner\nFirst,{first.email}\nSecond,Andrea Rossi\n"
+    csv_text = f'Name,Owner\nFirst,{first.email}\nSecond,"{name}"\n'
 
     preview = await world.editor.client.post(url, json={"csv": csv_text})
     assert preview.status_code == 200, preview.text
     column = next(c for c in preview.json()["columns"] if c["name"] == "Owner")
     assert column["invalid"] == 1
-    assert "Andrea Rossi" in column["reason"]
+    assert name in column["reason"]
+    assert column["blocking_reason"]["code"] == "database_property.ambiguous_person"
+    assert column["blocking_reason"]["params"] == {"name": name}
     assert "email" in column["reason"]
 
     refused = await world.editor.client.post(url, json={"csv": csv_text, "dry_run": False})
@@ -192,7 +206,7 @@ async def test_import_requires_an_email_for_a_shared_person_name(
     assert await titles(world.editor, database) == []
 
     clarified = await world.editor.client.post(
-        url, json={"csv": csv_text.replace("Andrea Rossi", second.email), "dry_run": False}
+        url, json={"csv": csv_text.replace(name, second.email), "dry_run": False}
     )
     assert clarified.status_code == 200, clarified.text
     imported = (await run_query(world.editor, database))["rows"]
@@ -200,6 +214,62 @@ async def test_import_requires_an_email_for_a_shared_person_name(
         "First": [str(first.id)],
         "Second": [str(second.id)],
     }
+
+
+async def test_person_columns_share_one_lookup_and_preserve_distinct_emails(
+    world: World, api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await api.join(world.owner, world.acme, "gross@example.com")
+    second = await api.join(world.owner, world.acme, "groß@example.com")
+    database = await create_database(world.editor, world.general)
+    owner = await add_property(world.editor, database, "Owner", "person")
+    reviewer = await add_property(world.editor, database, "Reviewer", "person")
+    source = await add_property(world.editor, database, "Source", "text")
+    text = "Name,Owner,Reviewer,Source\n"
+    for actor in (first, second):
+        email = actor.email.replace("gro", "GRO")
+        text += f"{actor.id},{email},{email},{email}\n"
+    lookup = AsyncMock(wraps=service.member_lookup)
+    monkeypatch.setattr(service, "member_lookup", lookup)
+    for dry_run in (True, False):
+        response = await world.editor.client.post(
+            f"/databases/{database['id']}/import", json={"csv": text, "dry_run": dry_run}
+        )
+        assert response.status_code == 200, response.text
+        lookup.assert_awaited_once()
+        lookup.reset_mock()
+
+    converted = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{source['id']}/convert", json={"type": "person"}
+    )
+    assert converted.status_code == 200, converted.text
+    records = (await run_query(world.editor, database))["rows"]
+    assert {row["title"] for row in records} == {str(first.id), str(second.id)}
+    for row in records:
+        for prop in (owner, reviewer, source):
+            assert row["values"][prop["id"]] == [row["title"]]
+
+
+async def test_export_preserves_person_whose_name_is_another_members_email(world: World) -> None:
+    renamed = await world.viewer.client.patch("/auth/me", json={"name": world.admin.email})
+    assert renamed.status_code == 200, renamed.text
+    database = await create_database(world.editor, world.general)
+    owner = await add_property(world.editor, database, "Owner", "person")
+    intended = [str(world.viewer.id), str(world.admin.id)]
+    # Another display name also collides with the comma-separated fallback IDs.
+    renamed = await world.owner.client.patch("/auth/me", json={"name": ", ".join(intended)})
+    assert renamed.status_code == 200, renamed.text
+    await create_row(world.editor, database, "Original", values={owner["id"]: intended})
+
+    url = f"/databases/{database['id']}"
+    exported = await world.editor.client.get(f"{url}/export")
+    assert exported.status_code == 200
+    imported = await world.editor.client.post(
+        f"{url}/import", json={"csv": exported.text, "dry_run": False}
+    )
+    assert imported.status_code == 200, imported.text
+    records = (await run_query(world.editor, database))["rows"]
+    assert [row["values"][owner["id"]] for row in records] == [intended, intended]
 
 
 async def test_import_maps_creates_and_reports(world: World, api) -> None:
@@ -220,6 +290,7 @@ async def test_import_maps_creates_and_reports(world: World, api) -> None:
     assert columns["Full name"]["property_id"] == "title"
     assert columns["Type"]["new_options"] == ["Partner"]
     assert columns["Score"]["invalid"] == 1
+    assert columns["Score"]["blocking_reason"] is None
     assert (columns["City"]["action"], columns["City"]["type"]) == ("create", "text")
 
     done = await world.editor.client.post(

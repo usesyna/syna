@@ -52,6 +52,7 @@ from syna.databases.properties import (
     COMPUTED,
     OPTION_TYPES,
     REFERENCE_TYPES,
+    MemberLookup,
     Property,
     PropertyType,
     Schema,
@@ -780,8 +781,8 @@ class Conversion:
 
 async def member_lookup(
     session: AsyncSession, workspace_id: uuid.UUID, *, active_only: bool = False
-) -> tuple[dict[str, str], dict[str, str | None]]:
-    """Names by id, and ids by email or folded name. A shared name maps to None."""
+) -> MemberLookup:
+    """Workspace members indexed by ID, account email and display name."""
     statement = (
         select(User.id, User.name, User.email)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
@@ -796,17 +797,10 @@ async def member_lookup(
             .with_for_update(read=True, of=(User, WorkspaceMember))
         )
     rows = await session.execute(statement)
-    names, emails = {}, {}
-    lookup: dict[str, str | None] = {}
+    lookup = MemberLookup()
     for row in rows:
-        user_id = str(row.id)
-        names[user_id] = row.name
-        name = row.name.strip().casefold()
-        lookup[name] = None if name in lookup else user_id
-        emails[row.email.casefold()] = user_id
-    # An email identifies its owner even if someone uses it as a display name.
-    lookup.update(emails)
-    return names, lookup
+        lookup.add(str(row.id), row.name, row.email)
+    return lookup
 
 
 async def _ensure_reads_every_row(
@@ -923,12 +917,12 @@ async def convert_property(
             .with_for_update(of=DatabaseRow)
         )
     ).all()
-    names, lookup = await member_lookup(
+    members = await member_lookup(
         session,
         found.page.workspace_id,
         active_only=type is T.PERSON,
     )
-    names_for_render = names if old.type is T.PERSON else {}
+    names_for_render = members.names if old.type is T.PERSON else {}
 
     new = Property(old.id, old.name, type)
     makes_options = (
@@ -960,12 +954,12 @@ async def convert_property(
     previous = old if carried is not None else None
     new.config = await _complete_config(session, principal, found, schema, new, config, previous)
 
-    resolved = clean_conversion_mapping(old, new, mapping, names) if mapping else {}
+    resolved = clean_conversion_mapping(old, new, mapping, members.names) if mapping else {}
 
     def transformed(stored: Any) -> tuple[Any, bool, bool]:
         if resolved:
-            return mapped_conversion(old, new, stored, resolved, lookup)
-        result, was_lost = convert(old, new, stored, names_for_render, lookup)
+            return mapped_conversion(old, new, stored, resolved, members.resolve)
+        result, was_lost = convert(old, new, stored, names_for_render, members.resolve)
         return result, was_lost, False
 
     def convert_stored(stored: Any) -> tuple[Any, bool, bool]:

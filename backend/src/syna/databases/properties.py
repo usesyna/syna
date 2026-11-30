@@ -28,7 +28,7 @@ import math
 import re
 import secrets
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
@@ -598,23 +598,47 @@ def _parse_date_part(text: str) -> str | None:
     return None
 
 
-def _reference_id(label: str, lookup: Mapping[str, str | None]) -> str | None:
-    key = label.strip().casefold()
-    if key in lookup and lookup[key] is None:
-        raise invalid(
-            f"More than one person named {label!r}. Use their email or choose a person explicitly."
+class AmbiguousPerson(ApiError):
+    def __init__(self, name: str):
+        super().__init__(
+            422,
+            "database_property.ambiguous_person",
+            f"More than one person named {name!r}. Use their email or choose a person explicitly.",
+            params={"name": name},
         )
-    return lookup.get(key)
+
+
+@dataclass
+class MemberLookup:
+    names: dict[str, str] = field(default_factory=dict)
+    by_email: dict[str, str] = field(default_factory=dict)
+    by_name: dict[str, str | None] = field(default_factory=dict)
+
+    def add(self, user_id: str, name: str, email: str) -> None:
+        self.names[user_id] = name
+        self.by_email[email.lower()] = user_id
+        folded = name.strip().casefold()
+        self.by_name[folded] = None if folded in self.by_name else user_id
+
+    def resolve(self, label: str) -> str | None:
+        label = label.strip()
+        if label in self.names:
+            return label
+        if user_id := self.by_email.get(label.lower()):
+            return user_id
+        folded = label.casefold()
+        if folded in self.by_name and self.by_name[folded] is None:
+            raise AmbiguousPerson(label)
+        return self.by_name.get(folded)
 
 
 def parse_text(
-    prop: Property, text: str, lookup: Mapping[str, str | None] | None = None
+    prop: Property, text: str, lookup: Callable[[str], str | None] | None = None
 ) -> tuple[Any, bool]:
     """Read a value of this property from text (CSV cells, type changes).
 
     Returns ``(stored value, ok)``: ``ok`` is false when non-empty text could
-    not be read and is lost. ``lookup`` maps folded names to ids for options
-    (when the property has none of its own), people and related rows.
+    not be read and is lost. The lookup resolves people or related rows.
     """
     kind = prop.type
     text = text.replace("\x00", "").strip()
@@ -626,9 +650,12 @@ def parse_text(
     if not text:
         return ([] if kind in LIST_TYPES else None), True
     if kind in (T.PERSON, T.RELATION):
-        lookup = lookup or {}
+        if lookup is None:
+            return [], False
+        if kind is T.PERSON and (person := lookup(text)) is not None:
+            return [person], True
         parts = [part.strip() for part in text.split(",") if part.strip()]
-        found = [_reference_id(part, lookup) for part in parts]
+        found = [lookup(part) for part in parts]
         ids = list(dict.fromkeys(item for item in found if item is not None))
         return ids, len(ids) == len(parts)
     try:
@@ -708,7 +735,7 @@ def mapped_conversion(
     new: Property,
     value: Any,
     mapping: Mapping[str, list[str]],
-    lookup: Mapping[str, str | None],
+    lookup: Callable[[str], str | None],
 ) -> tuple[Any, bool, bool]:
     """Convert option by option when a cell uses a mapped source."""
     sources = value if isinstance(value, list) else [value]
@@ -723,7 +750,7 @@ def mapped_conversion(
             ids = mapping[source]
         elif new.type is T.PERSON:
             option = old.option(source)
-            person = _reference_id(option["name"], lookup) if option else None
+            person = lookup(option["name"]) if option else None
             ids = [person] if person is not None else []
         else:
             ids = [source] if new.option(source) is not None else []
@@ -746,7 +773,7 @@ def convert(
     new: Property,
     value: Any,
     names: Mapping[str, str] | None = None,
-    lookup: Mapping[str, str | None] | None = None,
+    lookup: Callable[[str], str | None] | None = None,
 ) -> tuple[Any, bool]:
     """A stored value of ``old`` as a stored value of ``new``: ``(value, lost)``.
 
