@@ -1482,8 +1482,8 @@ async def move_page(
                 page,
                 page_levels,
                 target_project,
-                only=receipt.files if receipt is not None else None,
-                only_items=receipt.items if receipt is not None else None,
+                only=history.undo_files if history is not None else None,
+                only_items=history.undo_items if history is not None else None,
             )
         going = {**placed, **carried.files, **carried.items}
         # Everything that goes has its inputs readable where it goes, judging the inputs

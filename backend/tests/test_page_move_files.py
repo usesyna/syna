@@ -694,3 +694,36 @@ async def test_two_remembered_moves_of_a_page_with_a_file_undo_one_after_the_oth
     assert again.status_code == 200, again.text
     assert again.json()["project_id"] == world.general
     assert (await where(db, ours["attachment_id"]))[0] == world.general
+
+
+async def test_the_undo_token_stays_short_however_much_a_move_carries(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [ours] = await upload(world.owner.client, world.general, ("ours.txt", b"o"), level_rank="0")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(ours["attachment_id"]))
+    many = {uuid.uuid4(): 0 for _ in range(5100)}
+    real = service._carried_files
+    taken_back = []
+
+    async def carrying_many(*args, **kwargs):
+        carried = await real(*args, **kwargs)
+        if kwargs["only_items"] is None:
+            carried.items.update(many)
+        else:
+            taken_back.append(set(kwargs["only_items"]))
+        return carried
+
+    monkeypatch.setattr(service, "_carried_files", carrying_many)
+
+    moved = await move(world.owner, plan["id"], lab, remember=True)
+    assert len(moved["undo_token"]) <= 2048
+    assert (await where(db, ours["attachment_id"]))[0] == lab
+
+    undone = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"parent_id": None, "undo_token": moved["undo_token"]}
+    )
+    assert undone.status_code == 200, undone.text
+    assert (await where(db, ours["attachment_id"]))[0] == world.general
+    assert taken_back == [{uuid.UUID(ours["item"]["id"]), *many}]

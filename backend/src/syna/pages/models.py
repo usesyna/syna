@@ -37,6 +37,8 @@ class UndoCheckpoint(Base):
     # Older checkpoints stored only the preceding sequence.
     previous: Mapped[dict[str, tuple[int | None, int | None] | int | None]] = mapped_column(JSONB)
     replayed: Mapped[dict[str, tuple[int | None, int | None]]] = mapped_column(JSONB)
+    # What went along with a tree move ("files", "items"): its undo takes back only these.
+    carried: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB)
 
 
 class ContentDependency(Base):

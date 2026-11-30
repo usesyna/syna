@@ -183,6 +183,8 @@ class Replay:
     previous: Transitions = field(default_factory=dict, init=False)
     replayed: Transitions = field(default_factory=dict, init=False)
     tokens: dict[str, str] = field(default_factory=dict, init=False)
+    # Stored with the checkpoint for the action to read back on its undo.
+    carried: dict[str, list[str]] | None = field(default=None, init=False)
     _checkpoints: dict[uuid.UUID, UndoCheckpoint] = field(default_factory=dict, init=False)
     _loaded: set[uuid.UUID] = field(default_factory=set, init=False)
 
@@ -198,6 +200,11 @@ class Replay:
             )
             self._checkpoints.update((record.id, record) for record in records)
             self._loaded.update(ids)
+
+    async def checkpoint(self, id_: uuid.UUID) -> UndoCheckpoint | None:
+        """A checkpoint of the actor, when it has not expired."""
+        await self._load({id_})
+        return self._checkpoints.get(id_)
 
     async def check(
         self,
@@ -338,6 +345,7 @@ class Replay:
                 expires_at=self.expires,
                 previous=self.previous,
                 replayed=self.replayed,
+                carried=self.carried,
             )
         )
 

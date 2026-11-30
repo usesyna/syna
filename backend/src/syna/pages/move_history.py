@@ -39,9 +39,6 @@ class Receipt(BaseModel):
     state: str
     expires_at: datetime
     checkpoint: uuid.UUID | None = None
-    # The files and memory items that went along with the pages: an undo takes back only these.
-    files: list[uuid.UUID] = []
-    items: list[uuid.UUID] = []
 
 
 def changed() -> ApiError:
@@ -183,6 +180,10 @@ class MoveHistory:
         self.replay_id: uuid.UUID | None = None
         self.files: list[uuid.UUID] = []
         self.items: list[uuid.UUID] = []
+        # On an undo, the files and memory items that went along with the move it reverses,
+        # kept with its checkpoint: the undo takes back only these.
+        self.undo_files: list[uuid.UUID] | None = None
+        self.undo_items: list[uuid.UUID] | None = None
 
     async def carry(
         self, session: AsyncSession, files: list[uuid.UUID], items: list[uuid.UUID]
@@ -204,12 +205,17 @@ class MoveHistory:
             from syna.pages import branch_history
 
             await branch_history.lock_schemas(session, [node.id])
+        if self.receipt is not None:
+            stored = (
+                await self.replay.checkpoint(self.receipt.checkpoint)
+                if self.receipt.checkpoint is not None
+                else None
+            )
+            carried = (stored.carried if stored is not None else None) or {}
+            self.undo_files = [uuid.UUID(id_) for id_ in carried.get("files", ())]
+            self.undo_items = [uuid.UUID(id_) for id_ in carried.get("items", ())]
         state, order = await _state(
-            session,
-            node,
-            destination,
-            self.principal,
-            self.receipt.files if self.receipt is not None else (),
+            session, node, destination, self.principal, self.undo_files or ()
         )
         original = None
         before_id = destination.before_id
@@ -282,10 +288,13 @@ class MoveHistory:
                 state=change_history.digest(state.sequences, order),
                 expires_at=self.replay.expires,
                 checkpoint=self.replay.id,
-                files=self.files,
-                items=self.items,
             ).model_dump_json()
         )
+        if self.files or self.items:
+            self.replay.carried = {
+                "files": [str(id_) for id_ in self.files],
+                "items": [str(id_) for id_ in self.items],
+            }
         state.include(
             await _sibling_sequences(session, self.principal, self.origin, self.destination)
         )
