@@ -66,6 +66,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'level.name_taken': 'levelNameTaken',
   'project_member.already_member': 'alreadyProjectMember',
   'project_member.not_workspace_member': 'notWorkspaceMember',
+  'project_template.part': 'projectTemplatePart',
   'user.last_instance_admin': 'lastInstanceAdmin',
   'models.embedding_provider': 'embeddingProvider',
   'job.not_found': 'jobNotFailed',
@@ -167,6 +168,7 @@ type ErrorKey =
   | 'levelNameTaken'
   | 'alreadyProjectMember'
   | 'notWorkspaceMember'
+  | 'projectTemplatePart'
   | 'lastInstanceAdmin'
   | 'embeddingProvider'
   | 'jobNotFailed'

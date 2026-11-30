@@ -59,6 +59,16 @@ describe('errorMessage', () => {
     expect(errorMessage(error, t)).toContain('such as a workspace owner')
   })
 
+  it('explains in Italian when a template part can no longer be left out', async () => {
+    await i18n.loadLanguages('it')
+    const error = new ApiError(422, {
+      code: 'project_template.part',
+      detail: 'These parts are not optional in this template',
+    })
+    expect(errorKey(error)).toBe('projectTemplatePart')
+    expect(errorMessage(error, i18n.getFixedT('it'))).toContain('Torna indietro')
+  })
+
   it('shows the detail of an unknown code', () => {
     const error = new ApiError(409, { code: 'thing.new_rule', detail: 'A new rule applies' })
     expect(errorMessage(error, t)).toBe('The server refused this: A new rule applies')

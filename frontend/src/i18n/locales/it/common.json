@@ -277,7 +277,8 @@
     "databaseRuleAudience": "Alcuni lettori della destinazione non possono aprire il database di origine. Scegli una destinazione più riservata.",
     "databaseRuleEvent": "Usa l’evento sulla riga per eseguire la regola, oppure fai una prova.",
     "databaseRuleStale": "La riga è cambiata dopo l’esecuzione della regola.",
-    "databaseRulePublished": "Il valore non può essere confermato mentre la riga è pubblicata."
+    "databaseRulePublished": "Il valore non può essere confermato mentre la riga è pubblicata.",
+    "projectTemplatePart": "Alcuni elementi di questo modello non si possono più escludere. Torna indietro, controlla gli elementi da includere e riprova."
   },
   "load": {
     "chunk": "Impossibile caricare questa parte dell’app.",
