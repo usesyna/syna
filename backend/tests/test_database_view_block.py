@@ -185,6 +185,29 @@ async def test_agents_read_a_database_shown_in_a_page_as_a_reference_and_keep_it
     ]
 
 
+async def test_get_page_uses_database_title_after_embedded_view_is_deleted(
+    world: World, api: Api
+) -> None:
+    from .mcp_support import connect, ok
+
+    host = await page(world.editor, world.general, "Host")
+    tasks = await create_database(world.editor, world.general, "Tasks")
+    view = await world.editor.client.post(
+        f"/databases/{tasks['id']}/views", json={"name": "Sprint"}
+    )
+    view_id = view.json()["id"]
+    await store(host["id"], view_block(tasks["id"], view_id))
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        uri = f"syna://database/{tasks['id']}/views/{view_id}"
+        before = await ok(client, "get_page", id=host["id"])
+        assert before.data["markdown"] == f"[Sprint]({uri})"
+        removed = await world.editor.client.delete(f"/database-views/{view_id}")
+        assert removed.status_code == 204
+        after = await ok(client, "get_page", id=host["id"])
+        assert after.data["markdown"] == f"[Tasks]({uri})"
+
+
 def test_markdown_export_writes_a_link_line_without_a_title() -> None:
     from syna.pages.markdown import page_content_to_markdown
 

@@ -1393,7 +1393,9 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
     if mentioned and view_ids:
         rows = await call.session.execute(
             select(DatabaseView.database_id, DatabaseView.id, DatabaseView.name).where(
-                DatabaseView.database_id.in_(mentioned), DatabaseView.id.in_(view_ids)
+                DatabaseView.database_id.in_(mentioned),
+                DatabaseView.id.in_(view_ids),
+                DatabaseView.deleted_at.is_(None),
             )
         )
         views = {(database_id, view_id): name for database_id, view_id, name in rows}
