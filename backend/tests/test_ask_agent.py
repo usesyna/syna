@@ -11,6 +11,7 @@ import json
 import re
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import httpx2
 import pytest
@@ -39,6 +40,7 @@ from syna.storage.models import Attachment
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, update_row
+from syna.messaging.models import Message
 from .messaging import add_member, create_channel, post
 from .search_support import note, run_jobs
 from .test_messaging_derived import item_ids, mirror_now
@@ -1730,6 +1732,12 @@ async def test_a_page_in_the_trash_read_among_others_is_not_shown_to_the_model(
     world: World, agent: ScriptedAgent
 ) -> None:
     kept = await create_page(world.editor, world.general, "Kept plan", level_rank=10)
+    await db.execute(
+        update(Message)
+        .where(Message.conversation_id == uuid.UUID(channel["id"]))
+        .values(created_at=datetime(2026, 1, 1, 12, tzinfo=UTC))
+    )
+    await db.commit()
     trashed = await create_page(world.editor, world.general, "Binned secret", level_rank=10)
     response = await world.editor.client.delete(f"/pages/{trashed['id']}")
     assert response.status_code == 204, response.text
