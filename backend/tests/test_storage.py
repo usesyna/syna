@@ -3,9 +3,11 @@
 import hashlib
 import uuid
 from collections.abc import AsyncIterator
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from fastapi import UploadFile
 from httpx import AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -182,6 +184,34 @@ async def test_attachment_owned_by_another_domain_is_out_of_reach_of_the_access_
     assert (await service.usage(db)).bytes == 18
     response = await content_response(owned)
     assert b"".join([chunk async for chunk in response.body_iterator]) == b"between two people"
+
+
+async def test_blob_cleanup_follows_savepoints(
+    world: World, db: AsyncSession, storage_dir: Path
+) -> None:
+    async def store() -> Path:
+        attachment = await service.create_owned_attachment(
+            db,
+            UploadFile(BytesIO(b"notes")),
+            workspace_id=uuid.UUID(world.acme),
+            user_id=world.editor.id,
+            file_name="notes.txt",
+            content_type="text/plain",
+        )
+        return storage_dir / attachment.storage_key
+
+    committed = await store()
+    await db.commit()
+    outer = await store()
+    savepoint = await db.begin_nested()
+    assert (await store()).is_file()
+    await savepoint.rollback()
+    assert set(_files(storage_dir)) == {committed, outer}
+    async with db.begin_nested():
+        released = await store()
+    assert set(_files(storage_dir)) == {committed, outer, released}
+    await db.rollback()
+    assert _files(storage_dir) == [committed]
 
 
 async def test_uploads_above_the_size_limit_are_refused_without_leftovers(
