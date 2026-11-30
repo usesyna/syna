@@ -831,10 +831,11 @@ async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
     page_ids = event.payload.get("page_ids")
     if page_ids is not None:
         conditions.append(Page.id.in_(page_ids))
-    # A move keeps the level the files that went along were given: it never goes down.
+    # A move keeps the level the files that went along were given, also when it raises the
+    # page under a parent: it never goes down.
     level = (
         func.greatest(Attachment.level_rank, Page.level_rank)
-        if event.action == "page.move"
+        if event.action == "page.move" or event.metadata.get("reason") == "move"
         else Page.level_rank
     )
     await session.execute(

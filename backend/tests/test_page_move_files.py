@@ -582,3 +582,24 @@ async def test_the_mcp_move_names_the_files_that_stay(
     assert f"1 file(s) stay in {general}" in moved.text
     assert "shared.txt" in moved.text
     assert (await where(db, shared["attachment_id"]))[0] == world.general
+
+
+async def test_an_imported_file_keeps_its_level_under_a_less_confidential_parent(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    high = await paste(world.owner, world.general, "high.png", b"h", "image/png", level_rank="30")
+    vault = await create(world.owner, lab, "Vault", level_rank=20)
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(high["id"], "image"))
+    await imported(db, world, plan["id"], high["id"])
+
+    response = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"project_id": lab, "parent_id": vault["id"]}
+    )
+    assert response.status_code == 200, response.text
+
+    # The move raises the page to 20, and the file it carried stays at 30.
+    assert await where(db, high["id"]) == (lab, 30)
+    download = await world.admin.client.get(f"/attachments/{high['id']}/content")
+    assert download.status_code in (403, 404)
