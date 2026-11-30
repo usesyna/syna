@@ -253,14 +253,8 @@ export function useUpdatePage() {
     onMutate: ({ pageId, title, icon }) => {
       const isCurrent = guardHistoryAccount(queryClient)
       if (title == null && icon === undefined) return { isCurrent }
-      // Leave first reads alone: only cached data that is about to be patched needs protecting.
-      const cached = ({ state }: { state: { data: unknown } }) => state.data !== undefined
-      void queryClient.cancelQueries({
-        queryKey: pageKeys.page(pageId),
-        exact: true,
-        predicate: cached,
-      })
-      void queryClient.cancelQueries({ queryKey: ['pages', 'children'], predicate: cached })
+      void queryClient.cancelQueries({ queryKey: pageKeys.page(pageId), exact: true })
+      void queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
       let all = pageEdits.get(queryClient)
       if (!all) {
         all = new Map()
