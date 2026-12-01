@@ -720,7 +720,10 @@ async def get_database_view(
     """A view of a database, or the view of a database block in a page."""
     view, found = await _any_view_and_database(view_id, principal, session, edit=False)
     return await _view(
-        view, Schema(found.database.properties), Computer(session, Reader(principal))
+        view,
+        Schema(found.database.properties),
+        Computer(session, Reader(principal)),
+        found.page.project_id,
     )
 
 
