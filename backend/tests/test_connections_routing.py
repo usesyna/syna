@@ -1,0 +1,518 @@
+"""Routing rules: where the new items of a connection go, and who may decide it."""
+
+import secrets
+import uuid
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audiences.models import AudienceMember
+from syna.connections import engine, service
+from syna.connections.models import (
+    Connection,
+    ConnectionScope,
+    ConnectionState,
+    RoutedItem,
+    RouteState,
+    RouteVia,
+    RoutingRule,
+    UnroutedItem,
+)
+from syna.connections.routing import Matcher, RouteConditions
+from syna.memory.content import Author, SourceItem
+from syna.workspaces.models import Role, WorkspaceMember
+
+from .conftest import Actor, World
+from .connection_fakes import TOKEN, Scenario, install, item, items_of, load
+from .test_connections_engine import connect, sync
+
+# --- Conditions -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("conditions", "matched"),
+    [
+        ({}, True),
+        ({"labels": ["OPS"]}, True),
+        ({"labels": ["infra"]}, False),
+        ({"fields": {"repository": ["acme/syna-*"]}}, True),
+        ({"fields": {"repository": ["acme/other"]}}, False),
+        ({"fields": {"participants": ["ada*"]}}, True),
+        ({"fields": {"private": ["false"]}}, True),
+        ({"fields": {"missing": ["*"]}}, False),
+        ({"authors": ["*@acme.com"]}, True),
+        ({"authors": ["Grace"]}, False),
+        ({"item_types": ["issue", "pull_request"]}, True),
+        ({"text_contains": "the CACHE"}, True),
+        ({"text_contains": "roll*"}, False),
+        ({"labels": ["ops"], "fields": {"repository": ["acme/other"]}}, False),
+    ],
+)
+def test_every_condition_must_hold_and_any_of_its_values_will_do(
+    conditions: dict, matched: bool
+) -> None:
+    source = SourceItem(
+        external_id="1",
+        type="issue",
+        title="Deploy notes",
+        body="Rolled out the cache.",
+        labels=("ops", "backend"),
+        author=Author(name="Ada", external_id="ada@acme.com"),
+        metadata={
+            "repository": "Acme/Syna-Web",
+            "participants": ["Ada Lovelace", "Bob"],
+            "private": False,
+        },
+    )
+    assert Matcher.of(conditions).matches(source) is matched
+
+
+def test_conditions_refuse_what_they_do_not_know() -> None:
+    with pytest.raises(ValidationError):
+        RouteConditions.model_validate({"label": ["ops"]})
+    with pytest.raises(ValidationError):
+        RouteConditions.model_validate({"fields": {"a.b": ["x"]}})
+
+
+# --- Helpers ----------------------------------------------------------------
+
+
+async def add_rule(actor: Actor, connection_id: uuid.UUID, **payload) -> dict:
+    response = await actor.client.post(
+        f"/connections/{connection_id}/routing-rules", json=_json(payload)
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _json(payload: dict) -> dict:
+    return {
+        key: str(value) if isinstance(value, uuid.UUID) else value for key, value in payload.items()
+    }
+
+
+async def held(db: AsyncSession) -> dict[str, UnroutedItem]:
+    db.expire_all()
+    return {row.external_id: row for row in await db.scalars(select(UnroutedItem))}
+
+
+async def instance_connection(db: AsyncSession, world: World) -> uuid.UUID:
+    """An active instance connection with Acme as its fallback workspace and no project."""
+    connection = Connection(
+        workspace_id=uuid.UUID(world.acme),
+        project_id=None,
+        level_rank=None,
+        scope=ConnectionScope.INSTANCE,
+        created_by_id=world.owner.id,
+        connector_key="fake",
+        name="Fake",
+        config={},
+        hook_id=secrets.token_urlsafe(32),
+        state=ConnectionState.ACTIVE,
+        cursor={},
+        secret_fields=[],
+    )
+    engine.write_secrets(connection, {"token": TOKEN})
+    db.add(connection)
+    await db.commit()
+    return connection.id
+
+
+# --- Routing ----------------------------------------------------------------
+
+
+async def test_a_connection_without_rules_writes_as_before(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+
+    await sync(connection_id)
+
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.project_id), stored.level_rank) == (world.general, 10)
+    assert await db.scalar(select(func.count()).select_from(RoutedItem)) == 0
+
+
+async def test_rules_choose_where_new_items_go_and_the_first_match_wins(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(
+            pages=[
+                [
+                    item(1, labels=("ops",), metadata={"repository": "acme/syna-web"}),
+                    item(2, labels=("ops",)),
+                    item(3),
+                ]
+            ]
+        ),
+    )
+    connection_id = await connect(db, world)
+    first = await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"fields": {"repository": ["acme/syna-*"]}},
+        project_id=world.secret,
+        level_rank=20,
+    )
+    second = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    assert [first["state"], second["state"]] == ["active", "active"]
+    assert [first["position"], second["position"]] == [0, 1]
+
+    run = await sync(connection_id)
+
+    assert (run.created, run.skipped) == (3, 0)
+    stored = await items_of(db, connection_id)
+    assert (str(stored["1"].project_id), stored["1"].level_rank) == (world.secret, 20)
+    assert (str(stored["2"].workspace_id), str(stored["2"].project_id)) == (
+        world.other,
+        world.other_general,
+    )
+    assert stored["2"].level_rank == 10
+    assert (str(stored["3"].project_id), stored["3"].level_rank) == (world.general, 10)
+    log = {row.item_id: row for row in await db.scalars(select(RoutedItem))}
+    assert (str(log[stored["1"].id].rule_id), log[stored["1"].id].via) == (
+        first["id"],
+        RouteVia.RULE,
+    )
+    assert str(log[stored["2"].id].rule_id) == second["id"]
+    assert (log[stored["3"].id].rule_id, log[stored["3"].id].via) == (None, RouteVia.DEFAULT)
+
+
+async def test_an_imported_item_keeps_its_place_and_children_follow_their_parent(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await connect(db, world)
+    await sync(connection_id)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+
+    scenario.pages.append(
+        [
+            item(1, labels=("ops",), title="Renamed"),
+            item(2, labels=("ops",)),
+            item(3, type="comment", parent_external_id="2"),
+        ]
+    )
+    await sync(connection_id)
+
+    stored = await items_of(db, connection_id)
+    assert (stored["1"].title, str(stored["1"].project_id)) == ("Renamed", world.general)
+    assert str(stored["2"].project_id) == world.secret
+    # The comment matches no rule: it goes where its issue went, attached to it.
+    assert str(stored["3"].project_id) == world.secret
+    assert stored["3"].parent_id == stored["2"].id
+    via = await db.scalar(select(RoutedItem.via).where(RoutedItem.item_id == stored["3"].id))
+    assert via is RouteVia.PARENT
+
+
+async def test_a_restricted_item_goes_to_the_top_level_of_the_workspace_it_is_filed_in(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",), restricted=True)]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+
+    await sync(connection_id)
+
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.workspace_id), stored.level_rank) == (world.other, 30)
+    routed = await db.scalar(select(RoutedItem.level_rank).where(RoutedItem.item_id == stored.id))
+    assert routed == 10
+
+
+async def test_reordering_rules_changes_which_one_wins(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    secret = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    general = await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.general,
+        level_rank=20,
+    )
+    url = f"/connections/{connection_id}/routing-rules/order"
+
+    response = await world.admin.client.put(url, json={"rule_ids": [general["id"]]})
+    assert response.status_code == 422
+    response = await world.admin.client.put(url, json={"rule_ids": [general["id"], secret["id"]]})
+    assert response.status_code == 200, response.text
+    assert [rule["id"] for rule in response.json()] == [general["id"], secret["id"]]
+
+    await sync(connection_id)
+
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.project_id), stored.level_rank) == (world.general, 20)
+    listed = await world.admin.client.get(f"/connections/{connection_id}/routing-rules")
+    assert [rule["id"] for rule in listed.json()] == [general["id"], secret["id"]]
+
+
+# --- Who decides ------------------------------------------------------------
+
+
+async def test_a_rule_files_only_where_its_author_administers_never_below_the_connection(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch)
+    connection_id = await connect(db, world)
+    url = f"/connections/{connection_id}/routing-rules"
+
+    async def status(actor: Actor, **payload) -> int:
+        return (await actor.client.post(url, json=_json(payload))).status_code
+
+    # The editor sees the shared connection but does not manage it.
+    assert await status(world.editor, project_id=world.general) == 403
+    # The admin has no access to the other workspace, and is cleared up to 20.
+    assert await status(world.admin, project_id=world.other_general) == 404
+    assert await status(world.admin, project_id=world.general, level_rank=30) == 403
+    # Never below the level of the connection, wherever it files.
+    assert await status(world.owner, project_id=world.general, level_rank=0) == 422
+    assert await status(world.owner, project_id=world.other_general, level_rank=0) == 422
+    assert await status(world.owner, project_id=world.general, private=True) == 422
+    assert await db.scalar(select(func.count()).select_from(RoutingRule)) == 0
+
+    created = await add_rule(world.admin, connection_id, project_id=world.general)
+    assert created["level_rank"] == 10
+
+    response = await world.admin.client.delete(f"{url}/{created['id']}")
+    assert response.status_code == 204
+    assert await db.scalar(select(func.count()).select_from(RoutingRule)) == 0
+
+
+async def test_a_rule_whose_author_lost_access_pauses_and_holds_what_it_takes(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.admin,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.general,
+        level_rank=20,
+    )
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+            WorkspaceMember.user_id == world.admin.id,
+        )
+        .values(role=Role.EDITOR)
+    )
+    await db.commit()
+
+    run = await sync(connection_id)
+
+    # Held, not dropped, and not sent on to the connection's own project.
+    assert (run.created, run.skipped) == (1, 1)
+    assert set(await items_of(db, connection_id)) == {"2"}
+    waiting = (await held(db))["1"]
+    assert (str(waiting.rule_id), str(waiting.workspace_id)) == (rule["id"], world.acme)
+    assert waiting.item["title"] == "Item 1"
+    paused = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
+    assert paused.state is RouteState.PAUSED
+    assert paused.state_message_code == "connection.rule.author_cannot_file"
+
+    # Saved again by someone who may: it files again, the waiting item first.
+    response = await world.owner.client.patch(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", json={}
+    )
+    assert response.status_code == 200, response.text
+    assert (response.json()["state"], response.json()["created_by_id"]) == (
+        "active",
+        str(world.owner.id),
+    )
+    scenario.pages.append([item(1, labels=("ops",), title="Again")])
+    await sync(connection_id)
+
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.project_id), stored.level_rank, stored.title) == (
+        world.general,
+        20,
+        "Again",
+    )
+    assert await held(db) == {}
+
+
+async def test_a_rule_below_the_level_the_connection_rose_to_pauses(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.admin, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    response = await world.admin.client.patch(
+        f"/connections/{connection_id}", json={"level_rank": 20}
+    )
+    assert response.status_code == 200, response.text
+
+    await sync(connection_id)
+
+    assert await items_of(db, connection_id) == {}
+    assert set(await held(db)) == {"1"}
+    paused = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
+    assert paused.state_message_code == "connection.rule.below_connection_level"
+
+
+async def test_a_pending_rule_holds_its_items_until_an_admin_of_the_workspace_accepts_it(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    response = await world.editor.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "secrets": {"token": TOKEN},
+        },
+    )
+    assert response.status_code == 201, response.text
+    connection_id = uuid.UUID(response.json()["id"])
+    await service.activate(db, world.editor.principal, connection_id)
+    await db.commit()
+    url = f"/connections/{connection_id}/routing-rules"
+    # An editor of the project cannot route; an admin of the project can, pending acceptance.
+    response = await world.editor.client.post(url, json={"project_id": world.general})
+    assert response.status_code == 403
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/members",
+        json={"user_id": str(world.editor.id), "role": "admin"},
+    )
+    assert response.status_code == 201, response.text
+    rule = await add_rule(
+        world.editor, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    assert (rule["state"], rule["private"]) == ("pending", True)
+
+    run = await sync(connection_id)
+
+    assert (run.created, run.skipped) == (1, 1)
+    assert str((await held(db))["1"].rule_id) == rule["id"]
+    # The admins of the workspace see the rules into it, and accept them.
+    listed = await world.admin.client.get(f"/workspaces/{world.acme}/routing-rules")
+    assert [found["id"] for found in listed.json()] == [rule["id"]]
+    accept = f"{url}/{rule['id']}/accept"
+    assert (await world.viewer.client.post(accept)).status_code == 404
+    response = await world.admin.client.post(accept)
+    assert response.status_code == 200, response.text
+    assert (response.json()["state"], response.json()["accepted_by_id"]) == (
+        "active",
+        str(world.admin.id),
+    )
+    assert (await world.admin.client.post(accept)).status_code == 409
+
+    scenario.pages.append([item(1, labels=("ops",), title="Again")])
+    await sync(connection_id)
+
+    connection = await load(db, connection_id)
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.project_id), stored.level_rank) == (world.general, 10)
+    assert connection.audience_id is not None
+    assert stored.audience_id == connection.audience_id
+    assert await held(db) == {}
+
+
+async def test_a_private_personal_connection_files_into_another_workspace_for_its_owner_alone(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "secrets": {"token": TOKEN},
+        },
+    )
+    connection_id = uuid.UUID(response.json()["id"])
+    await service.activate(db, world.owner.principal, connection_id)
+    await db.commit()
+    url = f"/connections/{connection_id}/routing-rules"
+    response = await world.owner.client.post(
+        url, json={"project_id": world.other_general, "private": False}
+    )
+    assert response.status_code == 422
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    assert rule["private"] is True
+
+    await sync(connection_id)
+
+    stored = (await items_of(db, connection_id))["1"]
+    assert str(stored.workspace_id) == world.other
+    connection = await load(db, connection_id)
+    assert stored.audience_id is not None
+    assert stored.audience_id != connection.audience_id
+    members = await db.scalars(
+        select(AudienceMember.user_id).where(AudienceMember.audience_id == stored.audience_id)
+    )
+    assert list(members) == [world.owner.id]
+
+
+# --- Instance connections ---------------------------------------------------
+
+
+async def test_an_instance_connection_holds_what_no_rule_takes_in_its_workspace(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(
+        monkeypatch,
+        Scenario(pages=[[item(1, labels=("ops",)), item(2), item(3, parent_external_id="2")]]),
+    )
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={"connector": "fake", "name": "All", "scope": "instance"},
+    )
+    assert response.status_code == 422
+    connection_id = await instance_connection(db, world)
+    # Instance admins manage it; workspace admins do not even see it.
+    assert (await world.admin.client.get(f"/connections/{connection_id}")).status_code == 404
+    url = f"/connections/{connection_id}/routing-rules"
+    assert (await world.admin.client.get(url)).status_code == 404
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    assert rule["level_rank"] == 10
+
+    run = await sync(connection_id)
+
+    assert (run.created, run.skipped) == (1, 2)
+    assert set(await items_of(db, connection_id)) == {"1"}
+    waiting = await held(db)
+    assert set(waiting) == {"2", "3"}
+    assert (str(waiting["2"].workspace_id), waiting["2"].rule_id) == (world.acme, None)
+    assert waiting["3"].parent_external_id == "2"
+
+    # The source deletes the parent: what waits of it, and of its children, goes too.
+    scenario.pages.append(["2", item(4)])
+    run = await sync(connection_id)
+    assert run.deleted == 1
+    assert set(await held(db)) == {"4"}
+
+    # A full sync forgets what waits and the source no longer has.
+    scenario.pages = [[item(1, labels=("ops",))]]
+    connection = await load(db, connection_id)
+    connection.cursor = {}
+    await db.commit()
+    await sync(connection_id)
+    assert await held(db) == {}
+    assert set(await items_of(db, connection_id)) == {"1"}
