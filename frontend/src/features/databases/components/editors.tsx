@@ -504,14 +504,16 @@ export function PersonEditor({
   const [search, setSearch] = useState(initial?.trim() ?? '')
   const people = useMemo(() => {
     const list = members.length
-      ? members.map((member) => ({ id: member.user_id, name: member.name }))
-      : [{ id: me.id, name: me.name }]
+      ? members.map((member) => ({ id: member.user_id, name: member.name, email: member.email }))
+      : [{ id: me.id, name: me.name, email: '' }]
     return [...list].sort((a, b) =>
       a.id === me.id ? -1 : b.id === me.id ? 1 : a.name.localeCompare(b.name),
     )
   }, [members, me])
   const query = search.trim().toLocaleLowerCase()
-  const shown = people.filter((person) => person.name.toLocaleLowerCase().includes(query))
+  const shown = people.filter((person) =>
+    [person.name, person.email].some((text) => text.toLocaleLowerCase().includes(query)),
+  )
   return (
     <PickerShell
       label={prop.name}
@@ -570,6 +572,10 @@ export function PersonEditor({
             {person.name}
             {person.id === me.id ? (
               <span className="ml-1.5 text-xs font-normal text-fg-subtle">{t('picker.you')}</span>
+            ) : null}
+            {/* Tells two people with the same name apart. */}
+            {person.email ? (
+              <span className="ml-1.5 text-xs font-normal text-fg-subtle">{person.email}</span>
             ) : null}
           </span>
           {selected.includes(person.id) ? (
