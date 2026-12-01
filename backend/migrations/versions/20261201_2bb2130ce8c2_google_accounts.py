@@ -72,7 +72,7 @@ def upgrade() -> None:
     op.create_table(
         "google_revocations",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
-        sa.Column("subject", sa.String(length=255), nullable=False),
+        sa.Column("subject", sa.String(length=255), nullable=True),
         sa.Column("project", sa.String(length=255), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=True),
         sa.Column("refresh_token", sa.Text(), nullable=True),

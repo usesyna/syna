@@ -121,7 +121,13 @@ class FakeGoogle:
                 return Response(400, json={"error": "unauthorized_client"})
             access = "ya29." + secrets.token_urlsafe(8)
             self.access_tokens.add(access)
-            return Response(200, json={"access_token": access, "expires_in": 3599})
+            answer = {"access_token": access, "expires_in": 3599}
+            if "openid" in self.refresh_tokens[form["refresh_token"]]:
+                # With every access token, an id token naming the account.
+                answer["id_token"] = self._id_token(
+                    client_id, self.subjects[form["refresh_token"]], "nora@gmail.com", {}
+                )
+            return Response(200, json=answer)
         grant = self.grants.pop(form.get("code", ""), None)
         if grant is None or form.get("redirect_uri") != REDIRECT_URI:
             return Response(400, json={"error": "invalid_grant"})
@@ -132,17 +138,7 @@ class FakeGoogle:
         self.refresh_tokens[refresh] = grant["scopes"]
         self.subjects[refresh] = grant["subject"]
         self.projects[refresh] = project_of(client_id)
-        claims = {
-            "iss": "https://accounts.google.com",
-            "aud": client_id,
-            "sub": grant["subject"],
-            "email": grant["email"],
-            "email_verified": True,
-            "iat": int(time.time()),
-            "exp": int(time.time()) + 3600,
-            **self.id_token_claims,
-        }
-        claims = {key: value for key, value in claims.items() if value is not DROPPED}
+        id_token = self._id_token(client_id, grant["subject"], grant["email"], self.id_token_claims)
         return Response(
             200,
             json={
@@ -151,9 +147,23 @@ class FakeGoogle:
                 "refresh_token": refresh,
                 "scope": " ".join(grant["scopes"]),
                 "token_type": "Bearer",
-                "id_token": jwt.encode(claims, "not-checked-" * 4, algorithm="HS256"),
+                "id_token": id_token,
             },
         )
+
+    def _id_token(self, client_id: str, subject: str, email: str, over: dict[str, Any]) -> str:
+        claims = {
+            "iss": "https://accounts.google.com",
+            "aud": client_id,
+            "sub": subject,
+            "email": email,
+            "email_verified": True,
+            "iat": int(time.time()),
+            "exp": int(time.time()) + 3600,
+            **over,
+        }
+        claims = {key: value for key, value in claims.items() if value is not DROPPED}
+        return jwt.encode(claims, "not-checked-" * 4, algorithm="HS256")
 
     def _spaces(self, request: httpx.Request) -> Response:
         token = request.headers.get("authorization", "").removeprefix("Bearer ")
@@ -468,6 +478,65 @@ async def test_an_id_token_that_cannot_be_accepted_gives_the_grant_back(
     # The refresh token Google issued is revoked at once.
     assert len(google.revoked) == 1
     assert google.refresh_tokens == {}
+
+
+async def test_an_id_token_refused_on_reconnecting_keeps_the_grant_of_its_account(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    [kept] = google.refresh_tokens
+    google.id_token_claims = {"email": DROPPED}
+    assert await connect(world.editor, google) == {"google_error": "google.email_missing"}
+    # Revoking the token just issued would have ended the grant the person has.
+    assert google.revoked == []
+    assert kept in google.refresh_tokens
+    assert (await account_of(world.editor))["connected"] is True
+    assert (await start(world.editor, channel)).status_code == 201
+
+
+async def test_an_id_token_refused_while_google_is_down_is_given_back_later(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    google.id_token_claims = {"email": DROPPED}
+    google.revoke_answer = httpx.ReadTimeout
+    assert await connect(world.editor, google) == {"google_error": "google.email_missing"}
+    [issued] = google.refresh_tokens
+    # Kept, encrypted, to be revoked once Google answers.
+    pending = await db.scalar(select(GoogleRevocation))
+    assert pending is not None
+    assert crypto.decrypt(pending.refresh_token) == issued
+    await db.rollback()
+    google.revoke_answer = None
+    assert await retry_due(db) == 1
+    assert google.refresh_tokens == {}
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["alone", "shared"])
+async def test_an_id_token_naming_no_account_is_given_back_once_its_account_is_known(
+    db: AsyncSession, world: World, google: FakeGoogle, shared: bool
+) -> None:
+    if shared:
+        await connect(world.admin, google)
+    google.id_token_claims = {"sub": DROPPED}
+    assert (await connect(world.editor, google))["google_error"] == "google.unreachable"
+    # Nothing is revoked before Google says whose grant it is.
+    assert google.revoked == []
+    pending = await db.scalar(select(GoogleRevocation))
+    assert pending is not None
+    assert pending.subject is None
+    await db.rollback()
+    assert await retry_due(db) == 1
+    if shared:
+        # The admin keeps a grant of the same account: revoking would end it.
+        assert google.revoked == []
+        assert await db.scalar(select(GoogleRevocation)) is None
+        assert (await account_of(world.admin))["connected"] is True
+    else:
+        assert google.refresh_tokens == {}
+        done = await db.scalar(select(GoogleRevocation))
+        assert done is not None
+        assert (done.subject, done.revoked_at is not None) == ("google-subject-1", True)
 
 
 async def test_a_grant_beyond_what_was_asked_for_is_not_kept(

@@ -44,6 +44,16 @@ class GoogleError(Exception):
         self.detail = detail
 
 
+class RejectedGrant(GoogleError):
+    """Google issued a refresh token for a consent that cannot be accepted: the caller gives
+    it back. ``subject``: the Google account the id token names, when it names one."""
+
+    def __init__(self, failure: GoogleError, refresh_token: str, subject: str | None) -> None:
+        super().__init__(failure.code, failure.detail)
+        self.refresh_token = refresh_token
+        self.subject = subject
+
+
 @dataclass(frozen=True)
 class Grant:
     """What a completed consent gives: the refresh token and whose it is."""
@@ -149,9 +159,30 @@ def _claims(id_token: object, client_id: str) -> dict[str, Any]:
         raise _unreachable() from None
 
 
+def _subject_of(id_token: object) -> str | None:
+    """The Google account an id token from the token endpoint names, whatever else it says:
+    only to tell whose grant is given back, never to accept one."""
+    try:
+        claims = jwt.decode(
+            str(id_token),
+            options={
+                "verify_signature": False,
+                "verify_exp": False,
+                "verify_iat": False,
+                "verify_nbf": False,
+                "verify_aud": False,
+                "verify_iss": False,
+            },
+        )
+    except jwt.PyJWTError:
+        return None
+    subject = claims.get("sub")
+    return subject if isinstance(subject, str) and subject else None
+
+
 async def exchange_code(*, code: str, redirect_uri: str, verifier: str) -> Grant:
     """The grant of a completed consent. When Google issued a refresh token but the account
-    it names cannot be accepted, the token is revoked before failing."""
+    it names cannot be accepted, raises :class:`RejectedGrant` with the token to give back."""
     status, body = await _post_token(
         {
             "grant_type": "authorization_code",
@@ -170,9 +201,8 @@ async def exchange_code(*, code: str, redirect_uri: str, verifier: str) -> Grant
         subject, email = claims.get("sub"), claims.get("email")
         if not isinstance(subject, str) or not isinstance(email, str) or "@" not in email:
             raise GoogleError("google.email_missing", "Google did not share the account's address")
-    except GoogleError:
-        await revoke(refresh_token)
-        raise
+    except GoogleError as failure:
+        raise RejectedGrant(failure, refresh_token, _subject_of(body.get("id_token"))) from None
     return Grant(
         refresh_token=refresh_token,
         scopes=str(body.get("scope") or "").split(),
@@ -193,6 +223,21 @@ async def access_token(refresh_token: str) -> str:
     if status != 200 or not isinstance(body.get("access_token"), str):
         raise GoogleError("google.refused", "Google refused to give access: try again later")
     return body["access_token"]
+
+
+async def subject_of_grant(refresh_token: str) -> str | None:
+    """The Google account a grant belongs to, named by the id token Google sends with a
+    fresh access token; None when Google no longer accepts the grant. Raises
+    :class:`GoogleError` when that cannot be told now."""
+    status, body = await _post_token(
+        {"grant_type": "refresh_token", "refresh_token": refresh_token}
+    )
+    if status == 400 and body.get("error") == "invalid_grant":
+        return None
+    subject = _subject_of(body.get("id_token")) if status == 200 else None
+    if subject is None:
+        raise _unreachable()
+    return subject
 
 
 async def revoke(token: str) -> bool:

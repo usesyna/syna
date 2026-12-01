@@ -164,9 +164,28 @@ async def complete(
     """Exchange the code and store the grant, which must hold every scope asked for, those
     naming the account included, for a person still active in a session still open."""
     started = await session.scalar(select(func.clock_timestamp()))
-    grant = await oauth.exchange_code(
-        code=code, redirect_uri=redirect_uri(), verifier=attempt.verifier
-    )
+    try:
+        grant = await oauth.exchange_code(
+            code=code, redirect_uri=redirect_uri(), verifier=attempt.verifier
+        )
+    except oauth.RejectedGrant as rejected:
+        # Given back as any grant refused, under the same locks; a Google account the id
+        # token does not name is found out first, by the periodic task.
+        await lock_person(session, user_id)
+        project = oauth.project()
+        if rejected.subject is None:
+            session.add(
+                GoogleRevocation(
+                    subject=None,
+                    project=project,
+                    user_id=user_id,
+                    refresh_token=crypto.encrypt(rejected.refresh_token),
+                )
+            )
+            await session.flush()
+        else:
+            await release(session, user_id, project, rejected.subject, rejected.refresh_token)
+        raise GoogleError(rejected.code, rejected.detail) from None
     # Google answered while nothing was locked: whatever happened meanwhile is read again.
     signed_in = await lock_person(session, user_id) and await session.scalar(
         select(UserSession.id).where(
@@ -462,31 +481,43 @@ async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
     pending = GoogleRevocation.id == revocation_id, GoogleRevocation.revoked_at.is_(None)
     owner = (
         await session.execute(
-            select(GoogleRevocation.project, GoogleRevocation.subject).where(*pending)
+            select(
+                GoogleRevocation.project, GoogleRevocation.subject, GoogleRevocation.refresh_token
+            ).where(*pending)
         )
     ).first()
     if owner is None:
         return
+    subject, over = owner.subject, False
+    token = _decrypted(owner.refresh_token or "")
+    if subject is None and token is not None:
+        # Whose grant it is decides whether revoking it would end someone else's.
+        try:
+            subject = await oauth.subject_of_grant(token)
+            over = subject is None
+        except GoogleError:
+            pass
     # The Google account first, then the row, as a connection cancelling it does.
-    await _lock_subject(session, owner.project, owner.subject)
+    if subject is not None:
+        await _lock_subject(session, owner.project, subject)
     row = await session.scalar(
         select(GoogleRevocation)
         .where(*pending)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if row is None:
-        # Cancelled by a connection, or confirmed by another worker, meanwhile.
+    if row is None or row.subject != owner.subject:
+        # Cancelled, confirmed or resolved by another worker meanwhile.
         return
+    row.subject = subject
     audit = {"target_type": "user", "target_id": row.user_id}
-    if await _shared(session, row.project, row.subject):
+    if subject is not None and await _shared(session, row.project, subject):
         # The same Google account was connected again meanwhile: revoking would end it.
         await session.delete(row)
         await events.emit(
             session, "google_account.revoke", metadata={"revocation": "shared"}, **audit
         )
         return
-    token = _decrypted(row.refresh_token or "")
     if token is None:
         # Unreadable with the key of the server: nothing can revoke it any more.
         await session.delete(row)
@@ -499,7 +530,9 @@ async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
         )
         return
     row.attempts += 1
-    if await oauth.revoke(token):
+    # A grant Google no longer accepts is over already; one of an account still unknown
+    # is not revoked, since it may be someone's in Syna.
+    if over or (subject is not None and await oauth.revoke(token)):
         row.refresh_token = None
         row.revoked_at = func.clock_timestamp()
         await events.emit(

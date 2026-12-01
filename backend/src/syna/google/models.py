@@ -71,7 +71,9 @@ class GoogleRevocation(Base):
     __tablename__ = "google_revocations"
     __table_args__ = (Index("ix_google_revocations_project_subject", "project", "subject"),)
 
-    subject: Mapped[str] = mapped_column(String(255))
+    # None for a grant whose id token named no Google account: the periodic task asks Google
+    # whose it is before revoking it.
+    subject: Mapped[str | None] = mapped_column(String(255))
     project: Mapped[str] = mapped_column(String(255))
     # Whose grant it was, for the audit log.
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
