@@ -58,6 +58,7 @@ from syna.automations.schemas import (
     RuleConditions,
     RuleDefinition,
 )
+from syna.automations.webhooks import uses_webhook
 from syna.connections.models import Connection
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -147,6 +148,15 @@ async def owner_access(
             (
                 "The owner of this rule no longer has access to this workspace: an admin can take "
                 "it over."
+            ),
+        )
+    if not workspace.role.at_least(Role.ADMIN) and uses_webhook(rule.action):
+        return (
+            None,
+            PAUSE_OWNER,
+            (
+                "The owner of this rule, which sends to a webhook, is no longer an admin: an "
+                "admin can take it over."
             ),
         )
     if rule.project_id is None:
@@ -1319,6 +1329,7 @@ async def dry_run(
         recipient_ids=preview.get("recipient_ids", []),
         unchanged=not ctx.written and ctx.skipped.get("unchanged", 0) > 0,
         connection_inputs=preview.get("connection_inputs"),
+        webhook_payload=preview.get("webhook_payload"),
         statements=[
             AutomationDryRunStatement(text=text, source_ids=ids)
             for text, ids in preview.get("statements", [])

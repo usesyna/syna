@@ -29,7 +29,7 @@ from syna.ask.provenance import restricted_sources
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.principal import principal_of_user
-from syna.automations import actions, defaults, engine, living, publications
+from syna.automations import actions, defaults, engine, living, publications, webhooks
 from syna.automations.models import (
     AutomationPageBlock,
     AutomationPublication,
@@ -162,7 +162,8 @@ class _Reach:
         return True
 
     def edits(self, rule: AutomationRule) -> bool:
-        if rule.project_id is None:
+        if rule.project_id is None or webhooks.uses_webhook(rule.action):
+            # What a rule sends out of Syna is for admins to decide.
             return self.workspace.role.at_least(Role.ADMIN)
         role = self.projects.get(rule.project_id)
         return role is not None and role.at_least(Role.EDITOR)
@@ -183,7 +184,8 @@ async def get_rule(
         raise _not_found()
     can_edit = reach.edits(rule)
     if edit and not can_edit:
-        role = "admin" if rule.project_id is None else "editor"
+        admin = rule.project_id is None or webhooks.uses_webhook(rule.action)
+        role = "admin" if admin else "editor"
         raise ApiError(
             status.HTTP_403_FORBIDDEN,
             "permission.role_required",
@@ -526,6 +528,23 @@ async def _check_references(
             raise _invalid("unknown_recipient", "Every recipient must be a member of the workspace")
     if action.type == "connection_action":
         await _check_connection(session, principal, workspace_id, project_id, definition)
+    if action.type == "webhook":
+        await webhooks.check_rule(
+            session,
+            principal,
+            workspace_id,
+            _sources(project_id, definition),
+            action,
+            min_level_rank=definition.conditions.min_level_rank,
+        )
+
+
+def _sources(project_id: uuid.UUID | None, definition: RuleDefinition) -> set[uuid.UUID]:
+    """The projects whose content the rule acts on; empty: any project."""
+    conditions = set(definition.conditions.project_ids)
+    if project_id is None:
+        return conditions
+    return {project_id} if not conditions or project_id in conditions else conditions
 
 
 async def _check_approver(

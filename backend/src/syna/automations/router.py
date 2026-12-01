@@ -7,8 +7,8 @@ from fastapi import APIRouter, Query, status
 
 from syna import errors, permissions
 from syna.auth.principal import PrincipalDep
-from syna.automations import defaults, engine, living, service
-from syna.automations.models import AutomationRule
+from syna.automations import defaults, engine, living, service, webhooks
+from syna.automations.models import AutomationRule, AutomationWebhook
 from syna.automations.schemas import (
     AutomationDryRun,
     AutomationDryRunRequest,
@@ -24,6 +24,10 @@ from syna.automations.schemas import (
     AutomationRunOut,
     AutomationRunPage,
     AutomationRunQueued,
+    AutomationWebhookCreate,
+    AutomationWebhookDeliveryOut,
+    AutomationWebhookOut,
+    AutomationWebhookUpdate,
     RowAutomationChangeOut,
 )
 from syna.db import SessionDep
@@ -408,3 +412,122 @@ async def review_database_row_automation_change(
 
     await review(session, principal, row_id, change_id, decision)
     await session.commit()
+
+
+# --- Webhooks -----------------------------------------------------------------
+
+
+async def _webhook_out(
+    session: SessionDep, webhook: AutomationWebhook, secret: str | None = None
+) -> AutomationWebhookOut:
+    return webhooks.webhook_out(
+        webhook, rule_count=await webhooks.rule_count(session, webhook.id), secret=secret
+    )
+
+
+@router.get("/workspaces/{workspace_id}/automation-webhooks", responses=errors.responses(403, 404))
+async def list_automation_webhooks(
+    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[AutomationWebhookOut]:
+    """The webhooks rules can send to: admins only."""
+    found = await webhooks.list_webhooks(session, principal, workspace_id)
+    return [await _webhook_out(session, webhook) for webhook in found]
+
+
+@router.post(
+    "/workspaces/{workspace_id}/automation-webhooks",
+    status_code=status.HTTP_201_CREATED,
+    responses=errors.responses(403, 404, 409, 422),
+)
+async def create_automation_webhook(
+    workspace_id: uuid.UUID,
+    payload: AutomationWebhookCreate,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationWebhookOut:
+    """An address outside Syna that rules send signed requests to: admins only.
+
+    It carries only content of its project (or of any project when none is given), at
+    or below `level_rank` (at most the caller's clearance), never content of a private
+    audience. The answer carries the signing secret, shown once. Requests carry
+    `X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`
+    (`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the secret).
+
+    Needs a browser session and, with two-step verification on, a recent second step.
+    Audited with what it may send.
+    """
+    webhook, secret = await webhooks.create_webhook(session, principal, workspace_id, payload)
+    await session.commit()
+    return await _webhook_out(session, webhook, secret)
+
+
+@router.patch("/automation-webhooks/{webhook_id}", responses=errors.responses(403, 404, 409, 422))
+async def update_automation_webhook(
+    webhook_id: uuid.UUID,
+    payload: AutomationWebhookUpdate,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationWebhookOut:
+    """Rename a webhook, change its address or its level. A new address or a lower level
+    drops the requests still waiting; changing either needs a browser session and a recent
+    second step."""
+    webhook = await webhooks.update_webhook(session, principal, webhook_id, payload)
+    await session.commit()
+    return await _webhook_out(session, webhook)
+
+
+@router.delete(
+    "/automation-webhooks/{webhook_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=errors.responses(403, 404, 409),
+)
+async def delete_automation_webhook(
+    webhook_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """Delete a webhook no rule sends to (409 `automation_webhook.in_use` otherwise)."""
+    await webhooks.delete_webhook(session, principal, webhook_id)
+    await session.commit()
+
+
+@router.post("/automation-webhooks/{webhook_id}/secret", responses=errors.responses(403, 404))
+async def rotate_automation_webhook_secret(
+    webhook_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationWebhookOut:
+    """A new signing secret, shown once: requests are signed with it from now on."""
+    webhook, secret = await webhooks.rotate_secret(session, principal, webhook_id)
+    await session.commit()
+    return await _webhook_out(session, webhook, secret)
+
+
+@router.post("/automation-webhooks/{webhook_id}/resume", responses=errors.responses(403, 404))
+async def resume_automation_webhook(
+    webhook_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationWebhookOut:
+    """Send again after an automatic pause. What happened meanwhile is not sent."""
+    webhook = await webhooks.resume(session, principal, webhook_id)
+    await session.commit()
+    return await _webhook_out(session, webhook)
+
+
+@router.post("/automation-webhooks/{webhook_id}/test", responses=errors.responses(403, 404))
+async def send_automation_webhook_test(
+    webhook_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationWebhookDeliveryOut:
+    """Send a `ping` now (`{"type": "ping", "workspace_id", "webhook_id"}`), also while
+    paused, and tell how it went."""
+    delivery = await webhooks.send_test(session, principal, webhook_id)
+    await session.commit()
+    return webhooks.delivery_out(delivery)
+
+
+@router.get("/automation-webhooks/{webhook_id}/deliveries", responses=errors.responses(403, 404))
+async def list_automation_webhook_deliveries(
+    webhook_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[AutomationWebhookDeliveryOut]:
+    """The latest requests sent to the webhook, newest first: status, attempts, last answer
+    code and error. Never their content."""
+    deliveries = await webhooks.list_deliveries(session, principal, webhook_id, limit=limit)
+    return [webhooks.delivery_out(delivery) for delivery in deliveries]

@@ -1,0 +1,463 @@
+"""Outgoing webhooks: admins create them, rules send ids and chosen fields, signed, retried,
+paused and logged, and never content above the webhook's level or of a private audience."""
+
+import hashlib
+import hmac
+import ipaddress
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import net
+from syna.audiences import service as audiences
+from syna.automations import webhooks
+from syna.automations.models import (
+    AutomationWebhook,
+    AutomationWebhookDelivery,
+    WebhookDeliveryStatus,
+)
+from syna.db import SessionLocal
+from syna.memory.models import MemoryItem
+
+from .automation_support import create_rule, only_defaults, run_due, runs_of
+from .conftest import Api, World
+from .database_support import add_property, create_database, create_row, update_row
+from .search_support import imported, note
+
+URL = "https://hooks.example.com/syna"
+
+
+@pytest.fixture(autouse=True)
+def public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every name resolves to a public address: nothing is looked up for real."""
+
+    async def resolve(host: str, port: int) -> list:
+        return [ipaddress.ip_address("93.184.215.14")]
+
+    monkeypatch.setattr(net, "_resolve", resolve)
+
+
+class Receiver:
+    """A fake receiver: records the requests and answers with ``status``."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.status = 200
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return httpx.Response(self.status)
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+
+    def bodies(self) -> list[dict]:
+        return [json.loads(request.content) for request in self.requests]
+
+
+@pytest.fixture
+def receiver(monkeypatch: pytest.MonkeyPatch) -> Receiver:
+    fake = Receiver()
+    monkeypatch.setattr(webhooks, "client", fake.client)
+    return fake
+
+
+def verify(secret: str, request: httpx.Request) -> bool:
+    """What a receiver does."""
+    timestamp = request.headers["X-Syna-Timestamp"]
+    expected = hmac.new(
+        secret.encode(), timestamp.encode() + b"." + request.content, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest("sha256=" + expected, request.headers["X-Syna-Signature"])
+
+
+async def create_webhook(world: World, **fields) -> dict:
+    response = await world.admin.client.post(
+        f"/workspaces/{world.acme}/automation-webhooks",
+        json={"name": "n8n", "url": URL, "level_rank": 10, **fields},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def webhook_rule(world: World, webhook: dict, **fields) -> dict:
+    return {
+        "name": "To n8n",
+        "project_id": world.general,
+        "trigger": {"type": "memory_item", "debounce_seconds": 0},
+        "conditions": {"text_contains": "deploy"},
+        "action": {"type": "webhook", "webhook_id": webhook["id"], "fields": ["title"]},
+        **fields,
+    }
+
+
+async def deliveries(webhook: dict) -> list[AutomationWebhookDelivery]:
+    async with SessionLocal() as session:
+        rows = await session.scalars(
+            select(AutomationWebhookDelivery)
+            .where(AutomationWebhookDelivery.webhook_id == uuid.UUID(webhook["id"]))
+            .order_by(AutomationWebhookDelivery.created_at)
+        )
+        return list(rows)
+
+
+async def attempt_all(webhook: dict) -> None:
+    for delivery in await deliveries(webhook):
+        await webhooks.attempt(delivery.id)
+
+
+# --- Configuration ----------------------------------------------------------
+
+
+async def test_admins_create_webhooks_within_their_clearance_and_the_secret_is_shown_once(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"/workspaces/{world.acme}/automation-webhooks"
+    refused = await world.editor.client.post(url, json={"name": "x", "url": URL, "level_rank": 0})
+    assert refused.status_code == 403
+    assert (await world.editor.client.get(url)).status_code == 403
+    above = await world.admin.client.post(url, json={"name": "x", "url": URL, "level_rank": 30})
+    assert above.json()["code"] in (
+        "automation_webhook.level_above_clearance",
+        "automation_webhook.unknown_level",
+    )
+    http = await world.admin.client.post(
+        url, json={"name": "x", "url": "http://hooks.example.com/x", "level_rank": 0}
+    )
+    assert http.json()["code"] == "automation_webhook.url_blocked"
+    for literal in ("https://127.0.0.1/x", "https://169.254.169.254/latest", "https://[::1]/x"):
+        blocked = await world.admin.client.post(
+            url, json={"name": "x", "url": literal, "level_rank": 0}
+        )
+        assert blocked.status_code == 422, literal
+
+    async def private(host: str, port: int) -> list:
+        return [ipaddress.ip_address("10.1.2.3")]
+
+    monkeypatch.setattr(net, "_resolve", private)
+    intranet = await world.admin.client.post(
+        url, json={"name": "x", "url": "https://intranet.example.com/x", "level_rank": 0}
+    )
+    assert intranet.json()["code"] == "automation_webhook.url_blocked"
+    monkeypatch.undo()
+
+    async def public(host: str, port: int) -> list:
+        return [ipaddress.ip_address("93.184.215.14")]
+
+    monkeypatch.setattr(net, "_resolve", public)
+    webhook = await create_webhook(world, project_id=world.general)
+    secret = webhook["secret"]
+    assert secret.startswith("syna_whsec_")
+    [listed] = (await world.admin.client.get(url)).json()
+    assert listed["secret"] is None
+    assert (listed["project_id"], listed["level_rank"], listed["active"]) == (
+        world.general,
+        10,
+        True,
+    )
+    taken = await world.admin.client.post(url, json={"name": "N8N", "url": URL, "level_rank": 0})
+    assert taken.json()["code"] == "automation_webhook.name_taken"
+    rotated = await world.admin.client.post(f"/automation-webhooks/{webhook['id']}/secret")
+    assert rotated.json()["secret"] not in (None, secret)
+
+    [created] = await api.audit(world.owner, world.acme, action="automation_webhook.create")
+    reach = created["metadata"]["reach"]
+    assert reach["level_rank"] == 10
+    assert reach["project_ids"] == [world.general]
+    assert reach["private_audiences"] is False
+    audit = str(await api.audit(world.owner, world.acme))
+    assert secret not in audit
+    assert rotated.json()["secret"] not in audit
+    assert "/syna" not in audit
+
+
+# --- Rules ------------------------------------------------------------------
+
+
+async def test_only_admins_create_rules_that_send_to_a_webhook_within_its_scope(
+    world: World,
+) -> None:
+    webhook = await create_webhook(world, project_id=world.general)
+    url = f"/workspaces/{world.acme}/automation-rules"
+    by_editor = await world.editor.client.post(url, json=webhook_rule(world, webhook))
+    assert by_editor.status_code == 403
+    elsewhere = await world.admin.client.post(
+        url, json=webhook_rule(world, webhook, project_id=None)
+    )
+    assert elsewhere.json()["code"] == "automation_rule.webhook_scope"
+    too_high = await world.admin.client.post(
+        url, json=webhook_rule(world, webhook, conditions={"min_level_rank": 20})
+    )
+    assert too_high.json()["code"] == "automation_rule.webhook_scope"
+    scheduled = await world.admin.client.post(
+        url,
+        json=webhook_rule(
+            world,
+            webhook,
+            trigger={"type": "schedule", "every": "interval", "interval_minutes": 60},
+        ),
+    )
+    assert scheduled.status_code == 422
+    unknown = await world.admin.client.post(
+        url,
+        json=webhook_rule(
+            world, webhook, action={"type": "webhook", "webhook_id": str(uuid.uuid4())}
+        ),
+    )
+    assert unknown.json()["code"] == "automation_rule.unknown_webhook"
+    content = await world.admin.client.post(
+        url,
+        json=webhook_rule(
+            world,
+            webhook,
+            action={"type": "webhook", "webhook_id": webhook["id"], "fields": ["secret_field"]},
+        ),
+    )
+    assert content.status_code == 422
+    rule = await create_rule(world.admin, world.acme, **webhook_rule(world, webhook))
+    assert rule["action"] == {
+        "type": "webhook",
+        "webhook_id": webhook["id"],
+        "fields": ["title"],
+    }
+    # Editors of the project see it, and only admins change it.
+    shown = await world.editor.client.get(f"/automation-rules/{rule['id']}")
+    assert shown.json()["can_edit"] is False
+    renamed = await world.editor.client.patch(
+        f"/automation-rules/{rule['id']}", json={"enabled": False}
+    )
+    assert renamed.status_code == 403
+    # A webhook in use stays.
+    removed = await world.admin.client.delete(f"/automation-webhooks/{webhook['id']}")
+    assert removed.json()["code"] == "automation_webhook.in_use"
+    [listed] = (
+        await world.admin.client.get(f"/workspaces/{world.acme}/automation-webhooks")
+    ).json()
+    assert listed["rule_count"] == 1
+
+
+async def test_deliveries_carry_ids_and_chosen_fields_signed_and_nothing_beyond_the_level(
+    world: World, receiver: Receiver, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        **webhook_rule(world, webhook, project_id=None),
+    )
+    item = await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    secret_item = await note(
+        db, world.admin, world.general, "Board", "Deploy the merger plan.", level_rank=20
+    )
+    dm = await audiences.create_audience(db, uuid.UUID(world.acme), [world.admin.id])
+    await db.commit()
+    private_item = await imported(
+        db, world.general, "Personal", "deploy notes", level_rank=0, audience_id=dm.id
+    )
+    await run_due()
+    await attempt_all(webhook)
+
+    [request] = receiver.requests
+    assert verify(webhook["secret"], request)
+    [delivery] = await deliveries(webhook)
+    assert request.headers["X-Syna-Delivery"] == str(delivery.id)
+    assert request.headers["X-Syna-Event"] == "rule.matched"
+    body = json.loads(request.content)
+    assert body["id"] == str(delivery.id)
+    assert body["rule"] == {"id": rule["id"], "name": "To n8n", "trigger": "memory_item"}
+    assert body["item"] == {
+        "id": str(item.id),
+        "kind": "source",
+        "project_id": world.general,
+        "level_rank": item.level_rank,
+        "title": "Release",
+    }
+    assert "Friday" not in request.content.decode()
+    assert delivery.status is WebhookDeliveryStatus.DELIVERED
+    assert delivery.payload is None
+    assert delivery.response_status == 200
+
+    runs = {run.target_id: run for run in await runs_of(rule["id"])}
+    assert runs[item.id].written_count == 1
+    assert runs[secret_item.id].skipped == {"confidentiality": 1}
+    assert private_item.id not in runs or runs[private_item.id].written_count == 0
+
+    log = await world.admin.client.get(f"/automation-webhooks/{webhook['id']}/deliveries")
+    [entry] = log.json()
+    assert (entry["status"], entry["attempts"], entry["response_status"]) == ("delivered", 1, 200)
+    assert entry["rule_id"] == rule["id"]
+    assert "Release" not in log.text
+    viewer = await world.editor.client.get(f"/automation-webhooks/{webhook['id']}/deliveries")
+    assert viewer.status_code == 403
+
+
+async def test_what_may_no_longer_go_out_is_dropped_before_it_is_sent(
+    world: World, receiver: Receiver, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def later(*args, **kwargs) -> None:
+        """The attempt is made by hand below."""
+
+    monkeypatch.setattr(webhooks, "_enqueue", later)
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    await create_rule(world.admin, world.acme, **webhook_rule(world, webhook, project_id=None))
+    item = await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await run_due()
+    [waiting] = await deliveries(webhook)
+    assert waiting.status is WebhookDeliveryStatus.PENDING
+    await db.execute(update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=20))
+    await db.commit()
+    await attempt_all(webhook)
+    assert receiver.requests == []
+    [dropped] = await deliveries(webhook)
+    assert dropped.status is WebhookDeliveryStatus.DROPPED
+    assert dropped.payload is None
+    assert "no longer within" in (dropped.error or "")
+
+
+async def test_failures_are_retried_with_backoff_then_pause_the_webhook(
+    world: World, receiver: Receiver, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    rule = await create_rule(
+        world.admin, world.acme, **webhook_rule(world, webhook, project_id=None)
+    )
+    receiver.status = 503
+    await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await run_due()
+    [delivery] = await deliveries(webhook)
+    while delivery.status is WebhookDeliveryStatus.PENDING:
+        # Each retry waits for its delay of the backoff.
+        assert delivery.next_attempt_at is not None
+        assert (
+            delivery.next_attempt_at - delivery.last_attempt_at
+            == webhooks.BACKOFF[delivery.attempts - 1]
+        )
+        await webhooks.attempt(delivery.id)
+        [delivery] = await deliveries(webhook)
+    assert delivery.attempts == webhooks.MAX_ATTEMPTS == len(receiver.requests)
+    assert delivery.status is WebhookDeliveryStatus.FAILED
+    assert delivery.response_status == 503
+    assert delivery.error == "The address answered with the status 503"
+    assert len({request.headers["X-Syna-Delivery"] for request in receiver.requests}) == 1
+
+    # Failing long enough pauses the webhook; its rules skip it until an admin resumes it.
+    monkeypatch.setattr(webhooks, "PAUSE_AFTER_FAILURES", webhooks.MAX_ATTEMPTS + 1)
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationWebhook)
+            .where(AutomationWebhook.id == uuid.UUID(webhook["id"]))
+            .values(failing_since=datetime.now(UTC) - timedelta(hours=2))
+        )
+        await session.commit()
+    await note(db, world.editor, world.general, "Hotfix", "Deploy the hotfix.")
+    await run_due()
+    shown = (await world.admin.client.get(f"/workspaces/{world.acme}/automation-webhooks")).json()
+    assert shown[0]["active"] is False
+    assert "failed attempts" in shown[0]["pause_reason"]
+    await note(db, world.editor, world.general, "Rollback", "Deploy the rollback.")
+    await run_due()
+    latest = (await runs_of(rule["id"]))[-1]
+    assert latest.skipped == {"webhook_paused": 1}
+    resumed = await world.admin.client.post(f"/automation-webhooks/{webhook['id']}/resume")
+    assert resumed.json()["active"] is True
+
+
+async def test_a_test_request_is_signed_and_logged(world: World, receiver: Receiver) -> None:
+    webhook = await create_webhook(world)
+    response = await world.admin.client.post(f"/automation-webhooks/{webhook['id']}/test")
+    assert response.status_code == 200, response.text
+    assert (response.json()["event_type"], response.json()["status"]) == ("ping", "delivered")
+    [request] = receiver.requests
+    assert verify(webhook["secret"], request)
+    assert json.loads(request.content)["type"] == "ping"
+
+
+async def test_a_rule_whose_owner_is_no_longer_an_admin_pauses(
+    api: Api, world: World, receiver: Receiver, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    rule = await create_rule(
+        world.admin, world.acme, **webhook_rule(world, webhook, project_id=world.general)
+    )
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
+    )
+    assert response.status_code == 200, response.text
+    await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await run_due()
+    assert receiver.requests == []
+    shown = await world.owner.client.get(f"/automation-rules/{rule['id']}")
+    assert shown.json()["pause_code"] == "owner_lost_access"
+
+
+async def test_a_row_step_sends_the_chosen_properties_of_the_row(
+    world: World, receiver: Receiver
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world, project_id=world.general)
+    database = await create_database(world.editor, world.general)
+    stage = (await add_property(world.editor, database, "Stage", "text"))["id"]
+    notes = (await add_property(world.editor, database, "Notes", "text"))["id"]
+    owner = (await add_property(world.editor, database, "Owner", "person"))["id"]
+    row = await create_row(
+        world.editor, database, "Ship it", values={stage: "open", notes: "private notes"}
+    )
+    step = {"type": "webhook", "webhook_id": webhook["id"], "properties": [stage]}
+    rule_fields = {
+        "project_id": world.general,
+        "name": "Done to n8n",
+        "trigger": {"type": "property_changed", "property": stage, "to": "done"},
+        "action": {
+            "type": "database_action",
+            "database_id": database["id"],
+            "operation": "steps",
+            "steps": [step],
+        },
+    }
+    url = f"/workspaces/{world.acme}/automation-rules"
+    assert (await world.editor.client.post(url, json=rule_fields)).status_code == 403
+    people = {
+        **rule_fields,
+        "action": {**rule_fields["action"], "steps": [{**step, "properties": [owner]}]},
+    }
+    assert (await world.admin.client.post(url, json=people)).status_code == 422
+    await create_rule(world.admin, world.acme, **rule_fields)
+    await update_row(world.editor, row, {stage: "done"})
+    await run_due()
+    await attempt_all(webhook)
+    [body] = receiver.bodies()
+    assert body["rule"]["trigger"] == "property_changed"
+    assert body["item"]["page_id"] == row["id"]
+    assert body["row"] == {
+        "id": row["id"],
+        "database_id": database["id"],
+        "properties": [{"id": stage, "name": "Stage", "type": "text", "value": "done"}],
+    }
+    assert "private notes" not in json.dumps(body)
+
+
+async def test_a_dry_run_shows_the_payload_without_sending(
+    world: World, receiver: Receiver, db: AsyncSession
+) -> None:
+    webhook = await create_webhook(world)
+    rule = await create_rule(
+        world.admin, world.acme, **webhook_rule(world, webhook, project_id=None)
+    )
+    item = await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    preview = await world.admin.client.post(
+        f"/automation-rules/{rule['id']}/dry-run", json={"item_id": str(item.id)}
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["status"] == "would_write"
+    assert preview.json()["webhook_payload"]["item"]["title"] == "Release"
+    assert receiver.requests == []
+    assert await deliveries(webhook) == []

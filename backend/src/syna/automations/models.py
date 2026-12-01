@@ -243,6 +243,101 @@ class AutomationOutboundWrite(Base):
     url: Mapped[str | None] = mapped_column(Text)
 
 
+class AutomationWebhook(UpdatedAtMixin, Base):
+    """An address outside Syna that rules send signed requests to (``webhooks``).
+
+    Admins create it for the workspace or for one project (``project_id``): it
+    carries only content of that scope, at or below ``level_rank``, and never
+    content of a private audience. The secret is encrypted. After repeated
+    failures it is paused (``paused_at``) with the reason, until an admin resumes it.
+    """
+
+    __tablename__ = "automation_webhooks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "level_rank"],
+            ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
+            name="fk_automation_webhooks_level",
+        ),
+        UniqueConstraint("workspace_id", "name"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    # None: content of any project of the workspace.
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    url: Mapped[str] = mapped_column(String(2048))
+    secret: Mapped[str] = mapped_column(Text)
+    # The most confidential level whose content it may carry.
+    level_rank: Mapped[int] = mapped_column(Integer)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pause_reason: Mapped[str | None] = mapped_column(String(300))
+    # The current run of failed attempts: when it started and how long it is.
+    failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class WebhookDeliveryStatus(enum.StrEnum):
+    # Waiting for its next attempt.
+    PENDING = "pending"
+    DELIVERED = "delivered"
+    # Every attempt failed.
+    FAILED = "failed"
+    # Not sent: the webhook was paused or changed, or the item may no longer go out.
+    DROPPED = "dropped"
+
+
+class AutomationWebhookDelivery(Base):
+    """A signed request a rule sends to a webhook, and how it went.
+
+    ``payload`` is what is sent; it is cleared once the delivery is settled, so the
+    log keeps the status only. ``key`` names the run, item and step it was sent
+    for: a run done again records it once.
+    """
+
+    __tablename__ = "automation_webhook_deliveries"
+    __table_args__ = (
+        Index(None, "webhook_id", "created_at"),
+        Index(
+            "ix_automation_webhook_deliveries_pending",
+            "next_attempt_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
+        UniqueConstraint("key"),
+    )
+
+    webhook_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("automation_webhooks.id", ondelete="CASCADE")
+    )
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="SET NULL"), index=True
+    )
+    item_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memory_items.id", ondelete="SET NULL"), index=True
+    )
+    key: Mapped[str | None] = mapped_column(String(200))
+    event_type: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    status: Mapped[WebhookDeliveryStatus] = mapped_column(
+        string_enum(WebhookDeliveryStatus, "status")
+    )
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The HTTP status of the last answer, when there was one.
+    response_status: Mapped[int | None] = mapped_column(Integer)
+    # What went wrong with the last attempt, in plain language.
+    error: Mapped[str | None] = mapped_column(String(300))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class AutomationModelUsage(Base):
     """The model calls of a workspace's automations on one day (UTC), dry runs included.
 

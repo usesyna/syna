@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
-from syna.automations import actions, engine, origin
+from syna.automations import actions, engine, origin, webhooks
 from syna.automations.database_rules import _notify
 from syna.automations.models import AutomationRowChange, AutomationRowDeadline, AutomationRule
 from syna.automations.schemas import RowValue, RuleDefinition
@@ -41,6 +41,8 @@ from syna.workspaces.models import WorkspaceMember
 from syna.workspaces.settings import get_settings
 
 WRITABLE = (STORED - REFERENCE_TYPES) | {T.TITLE}
+# What a webhook step may send of a row: plain values, never people or references.
+WEBHOOK_PROPERTIES = WRITABLE - {T.PERSON}
 MODEL_WRITABLE = WRITABLE - {T.PERSON}
 PREVIEW_ROWS = 10
 DATE_BATCH = 50
@@ -171,6 +173,17 @@ async def validate_steps(
                 )
                 for key in step.property_inputs.values():
                     _property(schema, key, WRITABLE - {T.PERSON})
+            case "webhook":
+                await webhooks.check_rule(
+                    session,
+                    principal,
+                    database.page.workspace_id,
+                    {database.page.project_id},
+                    step,
+                    min_level_rank=definition.conditions.min_level_rank,
+                )
+                for key in step.properties:
+                    _property(schema, key, WEBHOOK_PROPERTIES)
 
 
 def calendar_day(start: str, zone: ZoneInfo) -> date:
@@ -520,6 +533,14 @@ async def _apply(
                     pending.append((step.property, value))
                     continue
                 ctx.written += 1
+            elif step.type == "webhook":
+                await webhooks.send_for(
+                    ctx,
+                    item,
+                    step=step,
+                    index=index,
+                    row=_webhook_row(database, row, schema, current, step.properties),
+                )
             else:
                 property_inputs = {
                     key: render(
@@ -552,6 +573,31 @@ async def _apply(
     if pending:
         ctx.written += len(pending)
         await rows.announce_automation_change(session, row.id)
+
+
+def _webhook_row(
+    database: DatabaseAccess,
+    row: RowAccess,
+    schema: Schema,
+    current: dict[str, Any],
+    properties: list[str],
+) -> dict[str, Any]:
+    """The row's ids and the chosen properties as plain text."""
+    chosen = []
+    for key in properties:
+        prop = schema.get(key)
+        if prop is None or prop.type not in WEBHOOK_PROPERTIES:
+            raise invalid()
+        value = row.page.title if prop.type is T.TITLE else current.get(prop.id)
+        chosen.append(
+            {
+                "id": prop.id,
+                "name": prop.name,
+                "type": prop.type.value,
+                "value": render(prop, value),
+            }
+        )
+    return {"id": str(row.id), "database_id": str(database.id), "properties": chosen}
 
 
 @dataclass

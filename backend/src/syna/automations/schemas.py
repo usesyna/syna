@@ -318,6 +318,40 @@ class RuleConnectionAction(_Shape):
         return self
 
 
+# Fields of an item a webhook may carry besides its ids, chosen in the rule.
+WebhookField = Literal[
+    "title",
+    "url",
+    "source_type",
+    "item_type",
+    "author_name",
+    "occurred_at",
+    "labels",
+    "summary",
+    "body",
+]
+WEBHOOK_FIELDS: tuple[str, ...] = get_args(WebhookField)
+
+
+class RuleWebhookAction(_Shape):
+    """Send a signed request to a webhook of the workspace (``/automation-webhooks``) with
+    the ids of the item and the rule, and only the fields chosen here.
+
+    Nothing is sent of an item above the webhook's level, outside its project or of a
+    private audience. Only admins create and change these rules.
+    """
+
+    type: Literal["webhook"] = "webhook"
+    webhook_id: uuid.UUID
+    fields: list[WebhookField] = Field(default_factory=list, max_length=len(WEBHOOK_FIELDS))
+
+    @model_validator(mode="after")
+    def _distinct_fields(self) -> "RuleWebhookAction":
+        if len(set(self.fields)) != len(self.fields):
+            raise ValueError("Fields must be distinct")
+        return self
+
+
 class RuleLivingBlockAction(_Shape):
     """Keep a block of a page answering an instruction, grounded with citations."""
 
@@ -376,13 +410,28 @@ class RowConnectionStep(RuleConnectionAction):
     property_inputs: dict[str, str] = Field(default_factory=dict, max_length=20)
 
 
+class RowWebhookStep(RuleWebhookAction):
+    """A webhook step of a row rule: also the values of these properties of the row."""
+
+    properties: list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] = Field(
+        default_factory=list, max_length=30
+    )
+
+    @model_validator(mode="after")
+    def _distinct_properties(self) -> "RowWebhookStep":
+        if len(set(self.properties)) != len(self.properties):
+            raise ValueError("Properties must be distinct")
+        return self
+
+
 RowStep = Annotated[
     RowSetStep
     | RowCreateStep
     | RowDuplicateStep
     | RowNotifyStep
     | RowModelStep
-    | RowConnectionStep,
+    | RowConnectionStep
+    | RowWebhookStep,
     Field(discriminator="type"),
 ]
 
@@ -415,12 +464,17 @@ RuleAction = Annotated[
     | RuleNotifyAction
     | RuleConnectionAction
     | RuleLivingBlockAction
-    | RuleDatabaseAction,
+    | RuleDatabaseAction
+    | RuleWebhookAction,
     Field(discriminator="type"),
 ]
 
 # Actions that act on one memory item at a time; the others write a page region.
-ITEM_ACTIONS = frozenset({"summarise", "extract_facts", "classify", "notify", "connection_action"})
+ITEM_ACTIONS = frozenset(
+    {"summarise", "extract_facts", "classify", "notify", "connection_action", "webhook"}
+)
+# Actions that react to an event only, never to a schedule or a manual run.
+EVENT_ACTIONS = frozenset({"notify", "connection_action", "webhook"})
 PAGE_ACTIONS = frozenset({"digest", "living_block"})
 # Actions that call a model; a digest uses one when there is one.
 MODEL_ACTIONS = frozenset({"summarise", "extract_facts", "classify", "living_block"})
@@ -435,11 +489,10 @@ class RuleDefinition(_Shape):
 
     @model_validator(mode="after")
     def _consistent(self) -> "RuleDefinition":
-        if self.action.type in ("notify", "connection_action") and self.trigger.type not in (
-            "memory_item",
-            "page",
-        ):
-            raise ValueError("Notifications and connection actions react to a memory or page event")
+        if self.action.type in EVENT_ACTIONS and self.trigger.type not in ("memory_item", "page"):
+            raise ValueError(
+                "Notifications, connection actions and webhooks react to a memory or page event"
+            )
         if (
             self.trigger.type in {*ROW_EVENT_TYPES, "date_reached"}
             and self.action.type != "database_action"
@@ -557,13 +610,22 @@ class RowConnectionStepOut(RowConnectionStep, _Complete):
     pass
 
 
+class RowWebhookStepOut(RowWebhookStep, _Complete):
+    pass
+
+
+class RuleWebhookActionOut(RuleWebhookAction, _Complete):
+    pass
+
+
 RowStepOut = Annotated[
     RowSetStepOut
     | RowCreateStepOut
     | RowDuplicateStep
     | RowNotifyStepOut
     | RowModelStep
-    | RowConnectionStepOut,
+    | RowConnectionStepOut
+    | RowWebhookStepOut,
     Field(discriminator="type"),
 ]
 
@@ -591,7 +653,8 @@ RuleActionOut = Annotated[
     | RuleNotifyActionOut
     | RuleConnectionActionOut
     | RuleLivingBlockActionOut
-    | RuleDatabaseActionOut,
+    | RuleDatabaseActionOut
+    | RuleWebhookActionOut,
     Field(discriminator="type"),
 ]
 
@@ -665,7 +728,7 @@ class AutomationRunOut(BaseModel):
             "readable by every reader of the target channel), "
             "no_access, conditions, unchanged, duplicate, rejected_output, too_short, "
             "budget, waiting_for_model, page_unavailable, channel_unavailable, "
-            "connection_paused."
+            "connection_paused, webhook_paused."
         )
     )
     model_calls: int
@@ -751,6 +814,9 @@ class AutomationDryRun(BaseModel):
     labels: list[str] = Field(default_factory=list)
     recipient_ids: list[uuid.UUID] = Field(default_factory=list)
     connection_inputs: dict[str, Any] | None = None
+    webhook_payload: dict[str, Any] | None = Field(
+        default=None, description="The body a webhook would receive, without its delivery id."
+    )
     statements: list[AutomationDryRunStatement] = Field(default_factory=list)
     model_calls: int = 0
     rows: list[AutomationRowPreview] = Field(default_factory=list)
@@ -853,3 +919,70 @@ class RowAutomationChangeOut(BaseModel):
     state: Literal["applied", "pending", "undone", "dismissed"]
     can_change: bool
     created_row: bool
+
+
+# --- Webhooks ---------------------------------------------------------------
+
+WebhookName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+WebhookUrl = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2048)]
+
+
+class AutomationWebhookCreate(BaseModel):
+    name: WebhookName
+    url: WebhookUrl = Field(
+        description=(
+            "An https address on a public host, unless the operator allows the host in "
+            "`SYNA_CONNECTOR_ALLOWED_HOSTS`."
+        )
+    )
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Only content of this project; null: of any project."
+    )
+    level_rank: int = Field(
+        ge=0, description="The most confidential level whose content it may carry."
+    )
+
+
+class AutomationWebhookUpdate(BaseModel):
+    """Fields to change; the others keep their value. The project stays."""
+
+    name: WebhookName | None = None
+    url: WebhookUrl | None = None
+    level_rank: int | None = Field(default=None, ge=0)
+
+
+class AutomationWebhookOut(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID | None
+    name: str
+    url: str
+    level_rank: int
+    active: bool = Field(description="False while paused after repeated failures.")
+    paused_at: datetime | None
+    pause_reason: str | None
+    failing_since: datetime | None
+    failure_count: int
+    rule_count: int = Field(description="How many rules send to it.")
+    created_by_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+    secret: str | None = Field(
+        default=None, description="The signing secret: only when created and when rotated."
+    )
+
+
+class AutomationWebhookDeliveryOut(BaseModel):
+    """A request sent to a webhook: its status only, never its content."""
+
+    id: uuid.UUID
+    rule_id: uuid.UUID | None
+    event_type: str
+    status: Literal["pending", "delivered", "failed", "dropped"]
+    attempts: int
+    response_status: int | None
+    error: str | None
+    created_at: datetime
+    last_attempt_at: datetime | None
+    next_attempt_at: datetime | None
+    delivered_at: datetime | None

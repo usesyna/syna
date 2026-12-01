@@ -1129,12 +1129,19 @@ async def _extend_lease(ctx: RunContext, session: AsyncSession) -> None:
     )
 
 
+async def webhook(ctx: RunContext, item: MemoryItem) -> None:
+    from syna.automations import webhooks
+
+    await webhooks.send_for(ctx, item)
+
+
 ITEM_ACTIONS = {
     "summarise": summarise,
     "extract_facts": extract_facts,
     "classify": classify,
     "notify": notify,
     "connection_action": connection_action,
+    "webhook": webhook,
 }
 
 
