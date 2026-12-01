@@ -26,11 +26,11 @@ from .conftest import (
 def delay_workspace_lookup(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
     original = service._workspaces
 
-    async def slow_lookup(session, principal, workspace_ids):
+    async def slow_lookup(session, principal, *scope):
         await session.execute(
             text("/* search cancellation probe */ SELECT pg_sleep(:s)"), {"s": seconds}
         )
-        return await original(session, principal, workspace_ids)
+        return await original(session, principal, *scope)
 
     monkeypatch.setattr(service, "_workspaces", slow_lookup)
 
