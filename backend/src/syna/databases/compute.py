@@ -5,7 +5,7 @@ caches them for one request. References only ever resolve to what the reader
 can read:
 
 * a relation cell lists the readable related rows and nothing else (no count
-  of the hidden ones);
+  of the hidden ones), and a page cell the readable standalone pages;
 * a rollup aggregates over the readable related rows only, and nothing in its
   result tells a related row that is hidden from one that does not exist;
 * a formula sees the same values, so it cannot reveal more than the cells.
@@ -323,13 +323,16 @@ class Computer:
         self.users: dict[uuid.UUID, str] = {}
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
         self.subpages: dict[uuid.UUID, list[Any]] = {}
+        # Standalone pages named by page cells: readable ones, None for the others.
+        self.pages: dict[uuid.UUID, Any] = {}
         # Where each readable file is: workspace, project and level.
         self.file_places: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         # What a result was made from, apart from what was only preloaded for it: the rows
         # whose cells or values were given, related or rolled up, and the files named.
         self.consumed: dict[uuid.UUID, RowData] = {}
         self.consumed_subpages: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
-        # Other pages a result was made from: the page whose block owns the view queried.
+        # Other pages a result was made from: pages named by page cells, and the page whose
+        # block owns the view queried.
         self.consumed_pages: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
         self.consumed_files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
@@ -442,6 +445,33 @@ class Computer:
         for child in children:
             self.subpages[child.parent_id].append(child)
 
+    async def load_pages(self, ids: Iterable[uuid.UUID]) -> None:
+        missing = list({page_id for page_id in ids if page_id not in self.pages})
+        if not missing:
+            return
+        found = await self.session.execute(
+            select(Page.id, Page.title, Page.icon, Page.project_id, Page.level_rank).where(
+                Page.id.in_(missing),
+                Page.kind == PageKind.DOC,
+                Page.trashed_at.is_(None),
+                self.reader.page_visible(
+                    Page.id, Page.project_id, Page.level_rank, Page.audience_id
+                ),
+            )
+        )
+        for page in found:
+            self.pages[page.id] = page
+        for page_id in missing:
+            self.pages.setdefault(page_id, None)
+
+    async def linked_pages(self, value: Any) -> list[Any]:
+        """The readable standalone pages a page cell names; hidden ones are left out silently."""
+        ids = _uuids(value)
+        await self.load_pages(ids)
+        pages = [page for page in (self.pages.get(page_id) for page_id in ids) if page]
+        self.consumed_pages.update((page.id, (page.project_id, page.level_rank)) for page in pages)
+        return pages
+
     async def readable_subpages(self, row: RowData) -> list[Any]:
         await self.load_subpages([row])
         children = self.subpages[row.id]
@@ -461,6 +491,7 @@ class Computer:
         users: set[uuid.UUID] = set()
         files: set[uuid.UUID] = set()
         related: set[uuid.UUID] = set()
+        linked: set[uuid.UUID] = set()
         props = schema.active if properties is None else properties
         for row in rows:
             if properties is None:
@@ -473,7 +504,10 @@ class Computer:
                     files.update(_uuids(value))
                 elif prop.type is T.RELATION:
                     related.update(_uuids(value))
+                elif prop.type is T.PAGE:
+                    linked.update(_uuids(value))
         await self.load_users(users)
+        await self.load_pages(linked)
         await self.load_files(files)
         await self.load_rows(related)
         if any(prop.type is T.SUB_PAGES for prop in props):
@@ -555,6 +589,11 @@ class Computer:
                 {"id": str(item.id), "title": item.title, "icon": item.icon}
                 for item in await self.related(row, prop)
             ]
+        if kind is T.PAGE:
+            return [
+                {"id": str(page.id), "title": page.title, "icon": page.icon}
+                for page in await self.linked_pages(stored)
+            ]
         if kind is T.SUB_PAGES:
             return [
                 {"id": str(child.id), "title": child.title, "icon": child.icon, "kind": child.kind}
@@ -615,6 +654,8 @@ class Computer:
             names = {file["id"]: file["file_name"] for file in await self.readable_files(stored)}
         elif kind is T.RELATION:
             names = {str(item.id): item.title for item in await self.related(row, prop)}
+        elif kind is T.PAGE:
+            names = {str(page.id): page.title for page in await self.linked_pages(stored)}
         return render(prop, stored, names)
 
     # --- Values, as formulas and rollups read them -------------------------
@@ -768,6 +809,8 @@ class Computer:
             return [file["file_name"] for file in await self.readable_files(stored)]
         if kind is T.RELATION:
             return [item.title for item in await self.related(row, prop)]
+        if kind is T.PAGE:
+            return [page.title for page in await self.linked_pages(stored)]
         if kind is T.SUB_PAGES:
             children = await self.readable_subpages(row)
             self._spend(len(children))

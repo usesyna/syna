@@ -300,7 +300,12 @@ async def apply(
         try:
             cleaned, _ = rows.clean_input(schema, {property_id: value})
             await rows.check_references(
-                session, database.principal, database.page.workspace_id, schema, cleaned
+                session,
+                database.principal,
+                database.page.workspace_id,
+                schema,
+                cleaned,
+                project_id=database.page.project_id,
             )
         except ApiError:
             skipped.extend(indices)

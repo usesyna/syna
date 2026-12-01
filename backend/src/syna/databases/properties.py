@@ -13,6 +13,7 @@ checkbox           ``true`` / ``false``
 person             a list of user ids
 files              a list of attachment ids
 relation           a list of row ids of the related database
+page               a list of ids of standalone pages (kind ``doc``) of the project
 =================  ===========================================================
 
 An empty value is stored as an absent key. ``title`` lives in the page title,
@@ -54,6 +55,7 @@ class PropertyType(enum.StrEnum):
     PERSON = "person"
     FILES = "files"
     RELATION = "relation"
+    PAGE = "page"
     SUB_PAGES = "sub_pages"
     ROLLUP = "rollup"
     FORMULA = "formula"
@@ -80,6 +82,7 @@ STORED = frozenset(
         T.PERSON,
         T.FILES,
         T.RELATION,
+        T.PAGE,
     }
 )
 COMPUTED = frozenset({T.FORMULA, T.ROLLUP})
@@ -88,8 +91,8 @@ AUTOMATIC = frozenset(
 )
 OPTION_TYPES = frozenset({T.SELECT, T.MULTI_SELECT, T.STATUS})
 # Lists of ids; reference types point at content with its own access.
-LIST_TYPES = frozenset({T.MULTI_SELECT, T.PERSON, T.FILES, T.RELATION})
-REFERENCE_TYPES = frozenset({T.FILES, T.RELATION})
+LIST_TYPES = frozenset({T.MULTI_SELECT, T.PERSON, T.FILES, T.RELATION, T.PAGE})
+REFERENCE_TYPES = frozenset({T.FILES, T.RELATION, T.PAGE})
 TEXT_TYPES = frozenset({T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE})
 
 COLORS = ("default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
@@ -669,7 +672,7 @@ def parse_text(
         return False, folded in _FALSE
     if not text:
         return ([] if kind in LIST_TYPES else None), True
-    if kind in (T.PERSON, T.RELATION):
+    if kind in (T.PERSON, T.RELATION, T.PAGE):
         if lookup is None:
             return [], False
         if kind is T.PERSON and (person := lookup(text)) is not None:

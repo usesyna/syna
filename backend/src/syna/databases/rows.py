@@ -141,9 +141,14 @@ async def check_references(
     workspace_id: uuid.UUID,
     schema: Schema,
     cleaned: Mapping[str, Any],
+    *,
+    project_id: uuid.UUID,
 ) -> None:
-    """People must be members of the workspace; files and related rows readable by the caller."""
-    await check_all_references(session, principal, workspace_id, schema, [cleaned])
+    """People must be members of the workspace; files and related rows readable by the caller,
+    and pages standalone pages of the project of the database (``project_id``) it can read."""
+    await check_all_references(
+        session, principal, workspace_id, schema, [cleaned], project_id=project_id
+    )
 
 
 async def check_all_references(
@@ -152,6 +157,8 @@ async def check_all_references(
     workspace_id: uuid.UUID,
     schema: Schema,
     cleaned_rows: Sequence[Mapping[str, Any]],
+    *,
+    project_id: uuid.UUID,
 ) -> None:
     """:func:`check_references` for the values of many rows, in one query per property."""
     reader = Reader(principal)
@@ -159,7 +166,7 @@ async def check_all_references(
     for cleaned in cleaned_rows:
         for property_id, value in cleaned.items():
             prop = schema.get(property_id)
-            if prop is None or not value or prop.type not in (T.PERSON, T.FILES, T.RELATION):
+            if prop is None or not value or prop.type not in (T.PERSON, *REFERENCE_TYPES):
                 continue
             wanted.setdefault(property_id, set()).update(uuid.UUID(item) for item in value)
     for property_id, ids in wanted.items():
@@ -179,6 +186,14 @@ async def check_all_references(
                     Attachment.trashed_at.is_(None),
                     reader.can_read(Attachment.project_id, Attachment.level_rank),
                 )
+            elif prop.type is T.PAGE:
+                statement = select(Page.id).where(
+                    Page.id.in_(chunk),
+                    Page.kind == PageKind.DOC,
+                    Page.project_id == project_id,
+                    Page.trashed_at.is_(None),
+                    reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+                )
             else:
                 statement = select(Page.id).where(
                     Page.id.in_(chunk),
@@ -193,6 +208,7 @@ async def check_all_references(
                 T.PERSON: "a person who is not a member of this workspace",
                 T.FILES: "a file that was not found",
                 T.RELATION: "a related row that was not found",
+                T.PAGE: "a page of this project that was not found",
             }[prop.type]
             raise invalid(f"{prop.name}: {what}")
 
@@ -272,7 +288,7 @@ def merge(
         if prop is not None and prop.type in REFERENCE_TYPES:
             kept = [item for item in _ids(current.get(property_id)) if item not in readable]
             value = list(dict.fromkeys([*value, *kept]))
-            if prop.type is T.FILES and len(value) > MAX_LIST:
+            if prop.type in (T.FILES, T.PAGE) and len(value) > MAX_LIST:
                 raise invalid(f"{prop.name}: at most {MAX_LIST} items")
         if is_empty(value):
             result.pop(property_id, None)
@@ -832,7 +848,9 @@ async def create_row(
     database = await lock_with_partners(session, found.id, exclusive=True)
     schema = Schema(database.properties)
     raw, _ = await new_values(schema)
-    await check_references(session, principal, found.page.workspace_id, schema, raw)
+    await check_references(
+        session, principal, found.page.workspace_id, schema, raw, project_id=found.page.project_id
+    )
     if apply_status_defaults:
         _status_defaults(schema, raw)
     number = database.next_number
@@ -905,7 +923,14 @@ async def create_rows(
         cleaned, value_title = clean_input(schema, values)
         titles.append(clean_value(title_prop, title or value_title or ""))
         cleaned_rows.append(cleaned)
-    await check_all_references(session, principal, found.page.workspace_id, schema, cleaned_rows)
+    await check_all_references(
+        session,
+        principal,
+        found.page.workspace_id,
+        schema,
+        cleaned_rows,
+        project_id=found.page.project_id,
+    )
     highest = await session.scalar(
         select(func.max(DatabaseRow.position)).where(DatabaseRow.id.in_(_rows_of(found.id)))
     )
@@ -1003,7 +1028,14 @@ async def update_row(
     cleaned, value_title = clean_input(schema, values or {})
     if title is None:
         title = value_title
-    await check_references(session, principal, found.page.workspace_id, schema, cleaned)
+    await check_references(
+        session,
+        principal,
+        found.page.workspace_id,
+        schema,
+        cleaned,
+        project_id=found.page.project_id,
+    )
     readable = await readable_references(session, Reader(principal), schema, [row.values])
     before = dict(row.values)
     after = merge(schema, before, cleaned, readable)
@@ -1016,7 +1048,12 @@ async def update_row(
         attachment_id = await upload()
         cleaned[property_id] = [str(attachment_id)]
         await check_references(
-            session, principal, found.page.workspace_id, schema, {property_id: cleaned[property_id]}
+            session,
+            principal,
+            found.page.workspace_id,
+            schema,
+            {property_id: cleaned[property_id]},
+            project_id=found.page.project_id,
         )
         after[property_id] = [*existing, str(attachment_id)]
 
@@ -1355,7 +1392,14 @@ async def bulk_update(
         raise invalid("Titles are changed one row at a time")
     if not cleaned:
         raise invalid("Pass at least one value")
-    await check_references(session, principal, database.page.workspace_id, schema, cleaned)
+    await check_references(
+        session,
+        principal,
+        database.page.workspace_id,
+        schema,
+        cleaned,
+        project_id=database.page.project_id,
+    )
     locked = [await _lock_row(session, page.id) for page in rows_]
     readable = await readable_references(
         session, Reader(principal), schema, [row.values for row in locked]
@@ -1699,9 +1743,9 @@ async def row_detail(session: AsyncSession, found: RowAccess) -> DatabaseRowDeta
 
 
 def reads_other_content(schema: Schema, prop: Property, seen: frozenset[str] = frozenset()) -> bool:
-    """Whether a cell shows content of other rows or files: relations, files, rollups,
-    and formulas that read one of them, directly or through other formulas."""
-    if prop.type in (T.RELATION, T.FILES, T.ROLLUP, T.SUB_PAGES):
+    """Whether a cell shows content of other rows, pages or files: relations, files, pages,
+    rollups, and formulas that read one of them, directly or through other formulas."""
+    if prop.type in (T.RELATION, T.FILES, T.PAGE, T.ROLLUP, T.SUB_PAGES):
         return True
     if prop.type is not T.FORMULA or prop.id in seen:
         return False
@@ -1819,7 +1863,14 @@ async def _template_values(
     values: Mapping[str, Any],
 ) -> dict[str, Any]:
     cleaned, _ = clean_input(schema, values)
-    await check_references(session, principal, database.page.workspace_id, schema, cleaned)
+    await check_references(
+        session,
+        principal,
+        database.page.workspace_id,
+        schema,
+        cleaned,
+        project_id=database.page.project_id,
+    )
     return {key: value for key, value in cleaned.items() if not is_empty(value)}
 
 

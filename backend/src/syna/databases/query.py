@@ -149,6 +149,7 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.MULTI_SELECT: _LIST_OPS,
     T.PERSON: _LIST_OPS,
     T.RELATION: _LIST_OPS,
+    T.PAGE: _LIST_OPS,
     T.FILES: ("is_empty", "is_not_empty"),
     T.DATE: _DATE_OPS,
     T.CREATED_TIME: _DATE_OPS,
@@ -161,7 +162,7 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.SUB_PAGES: ("is_not_empty", "is_empty"),
     T.BUTTON: (),
 }
-NOT_SORTABLE = frozenset({T.RELATION, T.FILES})
+NOT_SORTABLE = frozenset({T.RELATION, T.FILES, T.PAGE})
 GROUPABLE = frozenset({T.SELECT, T.STATUS, T.MULTI_SELECT, T.PERSON, T.RELATION})
 RELATIVE_DATES = {
     "today": timedelta(0),
@@ -231,6 +232,8 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
         return "me" if value == "me" else _uuid_text(value, "a person")
     if kind is T.RELATION:
         return _uuid_text(value, "a row")
+    if kind is T.PAGE:
+        return _uuid_text(value, "a page")
     if kind is T.CHECKBOX:
         if not isinstance(value, bool):
             raise invalid(f"{prop.name}: expected true or false")
@@ -392,7 +395,7 @@ def _like(value: str, pattern: str) -> str:
 
 
 def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[bool]:
-    """Whether a relation or files cell points to something the reader can read."""
+    """Whether a relation, page or files cell points to something the reader can read."""
     items = func.jsonb_array_elements_text(_list(prop)).table_valued("value")
     if files:
         target = Attachment
@@ -409,6 +412,7 @@ def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[
             ctx.reader.page_visible(
                 target.c.id, target.c.project_id, target.c.level_rank, target.c.audience_id
             ),
+            target.c.kind == PageKind.DOC if prop.type is T.PAGE else true(),
         )
     return exists(select(1).select_from(items).join(target, condition))
 
@@ -532,11 +536,11 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
         return or_(column.is_(None), column != target)
     if kind in (T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME):
         return _date_leaf(prop, operator, value, ctx)
-    if kind in (T.RELATION, T.FILES):
+    if kind in (T.RELATION, T.FILES, T.PAGE):
         if operator in ("is_empty", "is_not_empty"):
             present = _references(prop, ctx, files=kind is T.FILES)
             return present if operator == "is_not_empty" else not_(present)
-        # Only a readable row can be looked for: anything else matches nothing.
+        # Only a readable row or page can be looked for: anything else matches nothing.
         contains = (
             _bool(DatabaseRow.values.contains({prop.id: [value]}))
             if value in ctx.readable_targets
@@ -1139,23 +1143,30 @@ async def plan_for_reader(
     )
     leaves = _leaves(tree)
     relation_targets = []
+    page_targets = []
     for leaf in leaves:
         prop = schema.get(leaf["property"])
-        if prop is None or prop.type is not T.RELATION:
+        if prop is None or prop.type not in (T.RELATION, T.PAGE):
             continue
         if leaf["operator"] in ("contains", "does_not_contain"):
             try:
-                relation_targets.append(_uuid_text(leaf["value"], "a row"))
+                target = _uuid_text(leaf["value"], "a row")
             except ApiError:
                 continue
+            (page_targets if prop.type is T.PAGE else relation_targets).append(target)
+    if page_targets:
+        linked = await computer.linked_pages(page_targets)
+        # Which rows contain a page depends on it being readable: linked_pages notes it.
+        ctx.readable_targets.update(str(page.id) for page in linked)
     if relation_targets:
         await computer.load_rows(uuid.UUID(target) for target in relation_targets)
-        ctx.readable_targets = {
+        readable_rows = {
             target
             for target in relation_targets
             if isinstance(computer.rows.get(uuid.UUID(target)), RowData)
         }
-        for target in ctx.readable_targets:
+        ctx.readable_targets.update(readable_rows)
+        for target in readable_rows:
             # Which rows contain it depends on it being readable.
             computer.consume(computer.rows[uuid.UUID(target)])
     ctx.computed, orders = await _computed_inputs(
@@ -1189,14 +1200,15 @@ async def _reference_targets(
     schema: Schema,
     leaves: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Whether a relation or files cell is empty is decided in SQL by the rows and files it
-    points to that the reader can read (:func:`_references`): which rows match depends on
-    them. The computer reads them, so that they count among what the result was made from."""
+    """Whether a relation, page or files cell is empty is decided in SQL by the rows, pages
+    and files it points to that the reader can read (:func:`_references`): which rows match
+    depends on them. The computer reads them, so that they count among what the result was
+    made from."""
     for leaf in leaves:
         prop = schema.get(leaf["property"])
         if (
             prop is None
-            or prop.type not in (T.RELATION, T.FILES)
+            or prop.type not in (T.RELATION, T.FILES, T.PAGE)
             or leaf["operator"] not in ("is_empty", "is_not_empty")
         ):
             continue
@@ -1207,6 +1219,9 @@ async def _reference_targets(
             if prop.type is T.FILES:
                 await computer.load_files(batch)
                 computer.consume_files(batch)
+                continue
+            if prop.type is T.PAGE:
+                await computer.linked_pages(list(batch))
                 continue
             await computer.load_rows(batch)
             for row_id in batch:

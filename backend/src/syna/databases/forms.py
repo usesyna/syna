@@ -292,6 +292,7 @@ async def save(
         found.page.workspace_id,
         schema,
         inputs.hidden,
+        project_id=found.page.project_id,
     )
     if settings.enabled and not inputs.content.fields:
         raise invalid()

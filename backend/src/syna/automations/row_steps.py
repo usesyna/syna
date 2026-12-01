@@ -398,7 +398,12 @@ async def _apply(
                     continue
                 if ctx.dry_run:
                     await rows.check_references(
-                        session, ctx.principal, ctx.workspace.id, schema, changes
+                        session,
+                        ctx.principal,
+                        ctx.workspace.id,
+                        schema,
+                        changes,
+                        project_id=database.page.project_id,
                     )
                     preview["values"].update(changes)
                 else:
@@ -436,7 +441,12 @@ async def _apply(
                     target_schema = Schema(target.database.properties)
                     values = _evaluate(step.values, ctx, row, schema, target_schema, now, current)
                     await rows.check_references(
-                        session, ctx.principal, ctx.workspace.id, target_schema, values
+                        session,
+                        ctx.principal,
+                        ctx.workspace.id,
+                        target_schema,
+                        values,
+                        project_id=target.page.project_id,
                     )
                     values[step.relation_property] = [str(row.id)]
                 if not ctx.dry_run:

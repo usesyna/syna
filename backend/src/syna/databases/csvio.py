@@ -232,6 +232,27 @@ async def _relation_lookup(
     return lambda label: lookup.get(label.casefold())
 
 
+async def _page_lookup(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> Callable[[str], str | None]:
+    """Standalone pages of the project the caller reads, by title (the oldest of a name)."""
+    reader = Reader(principal)
+    targets = await session.execute(
+        select(Page.id, Page.title)
+        .where(
+            Page.project_id == project_id,
+            Page.kind == PageKind.DOC,
+            Page.trashed_at.is_(None),
+            reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+        )
+        .order_by(Page.created_at, Page.id)
+    )
+    lookup: dict[str, str] = {}
+    for target in targets:
+        lookup.setdefault(target.title.casefold(), str(target.id))
+    return lambda label: lookup.get(label.casefold())
+
+
 def _option_names(prop: Property, cells: list[str]) -> list[str]:
     """Names in the cells that are not options of the property yet."""
     known = {option["name"].casefold() for option in prop.options}
@@ -313,6 +334,8 @@ async def import_csv(
             lookups[column.name] = _choosing(members, people or {})
         elif prop.type is T.RELATION:
             lookups[column.name] = await _relation_lookup(session, principal, prop)
+        elif prop.type is T.PAGE:
+            lookups[column.name] = await _page_lookup(session, principal, found.page.project_id)
         for cell in cells:
             try:
                 _, valid = parse_text(prop, cell, lookups.get(column.name))

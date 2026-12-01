@@ -1,0 +1,148 @@
+"""The page property: rows that point at standalone pages of their project."""
+
+import csv
+import io
+
+from .conftest import Actor, World
+from .database_support import (
+    add_property,
+    create_database,
+    create_row,
+    get_row,
+    run_query,
+    update_row,
+)
+
+
+async def page(actor: Actor, project_id: str, title: str, **fields) -> dict:
+    response = await actor.client.post(
+        f"/projects/{project_id}/pages", json={"title": title, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def write(actor: Actor, row: dict, values: dict) -> int:
+    current = await get_row(actor, row)
+    response = await actor.client.patch(
+        f"/database-rows/{row['id']}",
+        json={"base_version": current["version"], "values": values},
+    )
+    return response.status_code
+
+
+async def test_page_cells_name_readable_pages_of_the_project_only(world: World) -> None:
+    owner, editor, viewer = world.owner, world.editor, world.viewer
+    database = await create_database(owner, world.general, level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    assert prop["type"] == "page"
+    assert prop["config"] == {}
+    public = await page(owner, world.general, "Handbook", icon="📘", level_rank=0)
+    internal = await page(owner, world.general, "Plan", level_rank=10)
+    secret = await page(owner, world.general, "Board minutes", level_rank=20)
+    row = await create_row(owner, database, "Launch", level_rank=0)
+    key = prop["id"]
+
+    await update_row(owner, row, {key: [public["id"], internal["id"], secret["id"]]})
+    assert [item["title"] for item in (await get_row(owner, row))["values"][key]] == [
+        "Handbook",
+        "Plan",
+        "Board minutes",
+    ]
+    assert (await get_row(editor, row))["values"][key] == [
+        {"id": public["id"], "title": "Handbook", "icon": "📘"},
+        {"id": internal["id"], "title": "Plan", "icon": None},
+    ]
+    assert [item["id"] for item in (await get_row(viewer, row))["values"][key]] == [public["id"]]
+
+    # An editor replaces what it sees: the page hidden from it stays.
+    await update_row(editor, row, {key: [internal["id"]]})
+    assert [item["id"] for item in (await get_row(owner, row))["values"][key]] == [
+        internal["id"],
+        secret["id"],
+    ]
+
+    # Only standalone pages of the project the editor can read.
+    other_row = await create_row(owner, database, "Other")
+    elsewhere = await page(owner, world.secret, "Elsewhere")
+    trashed = await page(owner, world.general, "Old")
+    assert (await owner.client.delete(f"/pages/{trashed['id']}")).status_code == 204
+    for target in (secret["id"], elsewhere["id"], trashed["id"], other_row["id"], database["id"]):
+        assert await write(editor, row, {key: [target]}) == 422
+    assert await write(editor, row, {key: ["not an id"]}) == 422
+
+    # A trashed page leaves the cell of every reader.
+    assert (await owner.client.delete(f"/pages/{internal['id']}")).status_code == 204
+    assert [item["id"] for item in (await get_row(owner, row))["values"][key]] == [secret["id"]]
+
+
+async def test_page_cells_filter_but_do_not_sort(world: World) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    key = prop["id"]
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    secret = await page(owner, world.general, "Board minutes", level_rank=20)
+    linked = await create_row(owner, database, "Linked")
+    hidden = await create_row(owner, database, "Hidden link")
+    await create_row(owner, database, "Empty")
+    await update_row(owner, linked, {key: [handbook["id"]]})
+    await update_row(owner, hidden, {key: [secret["id"]]})
+
+    async def matching(actor: Actor, operator: str, value: str | None = None) -> list[str]:
+        condition = {"property": key, "operator": operator, "value": value}
+        result = await run_query(actor, database, filter=condition, sorts=[])
+        return sorted(row["title"] for row in result["rows"])
+
+    assert await matching(editor, "contains", handbook["id"]) == ["Linked"]
+    assert await matching(editor, "does_not_contain", handbook["id"]) == ["Empty", "Hidden link"]
+    # A page the reader cannot read is never found, and a cell of only hidden pages is empty.
+    assert await matching(editor, "contains", secret["id"]) == []
+    assert await matching(editor, "is_empty") == ["Empty", "Hidden link"]
+    assert await matching(owner, "is_not_empty") == ["Hidden link", "Linked"]
+
+    response = await owner.client.post(
+        f"/databases/{database['id']}/query",
+        json={"sorts": [{"property": key, "direction": "ascending"}]},
+    )
+    assert response.status_code == 422
+
+
+async def test_page_cells_import_by_title_and_export_readable_titles(world: World) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    plan = await page(owner, world.general, "Plan", level_rank=0)
+    await page(owner, world.general, "Board minutes", level_rank=20)
+    await page(owner, world.secret, "Elsewhere")
+
+    body = io.StringIO()
+    csv.writer(body).writerows(
+        [
+            ["Name", "Docs"],
+            ["Both", "Handbook, plan"],
+            ["Hidden", "Board minutes"],
+            ["Other project", "Elsewhere"],
+        ]
+    )
+    preview = await editor.client.post(
+        f"/databases/{database['id']}/import", json={"csv": body.getvalue(), "dry_run": True}
+    )
+    assert preview.status_code == 200, preview.text
+    column = next(item for item in preview.json()["columns"] if item["name"] == "Docs")
+    assert column["invalid"] == 2
+    done = await editor.client.post(
+        f"/databases/{database['id']}/import", json={"csv": body.getvalue(), "dry_run": False}
+    )
+    assert done.status_code == 200, done.text
+    result = await run_query(editor, database)
+    cells = {row["title"]: row["values"].get(prop["id"]) for row in result["rows"]}
+    assert [item["id"] for item in cells["Both"]] == [handbook["id"], plan["id"]]
+    assert cells["Hidden"] == []
+    assert cells["Other project"] == []
+
+    exported = (await editor.client.get(f"/databases/{database['id']}/export")).text
+    records = list(csv.reader(io.StringIO(exported)))
+    docs = records[0].index("Docs")
+    assert {record[0]: record[docs] for record in records[1:]}["Both"] == "Handbook, Plan"
