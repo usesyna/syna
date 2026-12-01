@@ -27,6 +27,7 @@ import type { Whiteboard } from '@/features/whiteboards/api'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { ownViewName } from './embedState'
 import { useHost } from './parts'
 import { openBoard, requestEmbed, useEmbedRequest } from './state'
 
@@ -411,7 +412,7 @@ function DatabasePicker({
           api.POST('/api/v1/databases/{database_id}/views', {
             params: { path: { database_id: database.data.id } },
             body: {
-              name: database.data.title || tDb('layouts.table'),
+              name: ownViewName(database.data.title, tDb('layouts.table')),
               layout: 'table',
               config: initialConfig('table', database.data) as Record<string, unknown>,
               page_id: pageId,

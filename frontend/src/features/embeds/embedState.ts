@@ -48,6 +48,14 @@ export function ownViewState({
   return pending ? 'loading' : 'fallback'
 }
 
+/** The name of a new view for a page: the database's title, within a view name's 120 characters. */
+export function ownViewName(title: string, fallback: string): string {
+  return Array.from(title.trim() || fallback)
+    .slice(0, 120)
+    .join('')
+    .trim()
+}
+
 /** Keeps a height within what a page can show comfortably. */
 export function clampHeight(height: number, min: number, max: number): number {
   if (!Number.isFinite(height)) return min

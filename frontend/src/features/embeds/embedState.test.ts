@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampHeight, embedState, ownViewState } from './embedState'
+import { clampHeight, embedState, ownViewName, ownViewState } from './embedState'
 
 describe('embedState', () => {
   it('waits while nothing is known', () => {
@@ -64,5 +64,15 @@ describe('ownViewState', () => {
 
   it('offers to retry when reading it failed otherwise', () => {
     expect(ownViewState({ pending: false, found: false, failure: 'other' })).toBe('error')
+  })
+})
+
+describe('ownViewName', () => {
+  it('names the view after the database, within the length of a view name', () => {
+    expect(ownViewName('Tasks', 'Table')).toBe('Tasks')
+    expect(ownViewName('  ', 'Table')).toBe('Table')
+    const long = ownViewName('x'.repeat(119) + '😀'.repeat(5), 'Table')
+    expect(Array.from(long)).toHaveLength(120)
+    expect(long.endsWith('😀')).toBe(true)
   })
 })
