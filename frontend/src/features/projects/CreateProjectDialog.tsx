@@ -157,6 +157,9 @@ function CreateProjectForm({
   // The chosen template is not loaded, as after a failed change of language: nothing is created
   // until its plan is on screen again.
   const planMissing = chosen !== null && !template
+  // The plan on screen is the previous language's while the new one loads: it is not what the
+  // project would be created with.
+  const planStale = chosen !== null && templates.isPlaceholderData
 
   // Levels the creator may assign: up to their own clearance.
   const allowed = (levels.data ?? []).filter((item) => item.rank <= workspace.clearance_rank)
@@ -195,7 +198,7 @@ function CreateProjectForm({
   function submit(event: FormEvent) {
     event.preventDefault()
     // A second Enter while the project is being created must not create it twice.
-    if (create.isPending || planMissing) return
+    if (create.isPending || planMissing || planStale) return
     setShowErrors(true)
     if (!name.trim() || chosenLevel === null) return
     create.mutate({
@@ -450,7 +453,7 @@ function CreateProjectForm({
           type="submit"
           variant="primary"
           loading={create.isPending}
-          disabled={chosenLevel === null || create.isPending || planMissing}
+          disabled={chosenLevel === null || create.isPending || planMissing || planStale}
         >
           {t('create.submit')}
         </Button>

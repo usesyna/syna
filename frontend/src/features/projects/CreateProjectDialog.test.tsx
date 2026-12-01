@@ -237,11 +237,16 @@ describe('the new project dialog', () => {
     const user = userEvent.setup()
     open()
     await user.click(screen.getByRole('button', { name: /Customize/ }))
+    get.mockResolvedValue({
+      data: [{ ...client, name: 'Progetto cliente' }, release],
+      response: new Response(null, { status: 200 }),
+    })
     await act(() => i18n.changeLanguage('it'))
     expect(get).toHaveBeenCalledWith(
       '/api/v1/workspaces/{workspace_id}/project-templates',
       expect.objectContaining({ params: expect.objectContaining({ query: { language: 'it' } }) }),
     )
+    expect(await screen.findByText('Da Progetto cliente')).toBeVisible()
     await user.type(screen.getByRole('textbox', { name: 'Nome del progetto' }), 'Riva{Enter}')
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
     expect(post.mock.calls[0]?.[1]).toMatchObject({
@@ -261,11 +266,21 @@ describe('the new project dialog', () => {
     expect(dialog.getByRole('button', { name: 'Crea progetto' })).toBeDisabled()
     expect(post).not.toHaveBeenCalled()
 
-    get.mockResolvedValue({
-      data: [{ ...client, name: 'Progetto cliente' }, release],
-      response: new Response(null, { status: 200 }),
-    })
+    // While the retry is pending, the English plan is back on screen but is not the one sent.
+    let load: (value: unknown) => void = () => {}
+    get.mockReturnValue(new Promise((resolve) => (load = resolve)))
     await user.click(dialog.getByRole('button', { name: 'Riprova' }))
+    expect(await dialog.findByText('Da Client project')).toBeVisible()
+    expect(dialog.getByRole('button', { name: 'Crea progetto' })).toBeDisabled()
+    await user.type(dialog.getByRole('textbox', { name: 'Nome del progetto' }), '{Enter}')
+    expect(post).not.toHaveBeenCalled()
+
+    await act(async () =>
+      load({
+        data: [{ ...client, name: 'Progetto cliente' }, release],
+        response: new Response(null, { status: 200 }),
+      }),
+    )
     expect(await dialog.findByText('Da Progetto cliente')).toBeVisible()
     await user.click(dialog.getByRole('button', { name: 'Crea progetto' }))
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
