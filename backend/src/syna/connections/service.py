@@ -6,7 +6,9 @@ that takes a ``principal`` decides what that caller may do through ``syna.permis
 * a shared connection is managed by the workspace owners and admins, and seen
   (with its actions) by the editors of its target project;
 * a personal connection is seen and managed by its owner alone, who must be an
-  editor of the workspace.
+  editor of the workspace;
+* an instance connection is seen and managed by instance admins alone, in a
+  browser session, whatever its default project.
 
 Anything else is "not found", so a connection never reveals that it exists.
 """
@@ -79,10 +81,12 @@ __all__ = [
     "estimate",
     "get_connection",
     "health_sentence",
+    "instance_admin",
     "item_counts",
     "keep_restricted",
     "list_actions",
     "list_connections",
+    "list_instance_connections",
     "list_unrestricted",
     "pause_connection",
     "preview_audience",
@@ -170,6 +174,8 @@ def _can_see(
     audiences: set[uuid.UUID],
 ) -> bool:
     """Seen like the content it imports (project, level, audience), then by role."""
+    if connection.scope is ConnectionScope.INSTANCE or connection.level_rank is None:
+        return False  # Instance admins alone: see :func:`get_connection`.
     if project is None or project.clearance_rank < connection.level_rank:
         return False
     if connection.audience_id is not None and connection.audience_id not in audiences:
@@ -209,6 +215,12 @@ def needs_attention(principal: Principal, scope: CTE) -> ColumnElement[bool]:
     )
 
 
+async def instance_admin(session: AsyncSession, principal: Principal) -> bool:
+    """Whether the caller manages instance connections: an instance admin, in a browser
+    session, never through a token, whatever it is limited to."""
+    return principal.token_id is None and await permissions.is_instance_admin(session, principal)
+
+
 async def _audiences(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
     """The audiences whose content the credential reaches."""
     return set(await session.scalars(permissions.audiences_reached(principal)))
@@ -230,9 +242,15 @@ async def get_connection(
         with_for_update={"key_share": True} if lock else None,
         populate_existing=lock,
     )
-    # Instance connections without a project of their own are managed by instance admins.
-    if connection is None or connection.project_id is None:
+    if connection is None:
         raise _not_found()
+    if connection.scope is ConnectionScope.INSTANCE:
+        # Its credentials reach every workspace its rules file into, whatever its default
+        # project: workspace roles grant nothing on it.
+        if not await instance_admin(session, principal):
+            raise _not_found()
+        return connection
+    assert connection.project_id is not None  # Only an instance connection may lack one.
     workspace = await permissions.get_workspace_access(session, principal, connection.workspace_id)
     if workspace is None:
         raise _not_found()
@@ -270,11 +288,32 @@ async def list_connections(
         .where(Connection.workspace_id.in_(workspaces))
         .order_by(Connection.created_at, Connection.id)
     )
-    return [
-        connection
-        for connection in rows
-        if _can_see(connection, principal, projects.get(connection.project_id), audiences)
-    ]
+    admin: bool | None = None
+    seen = []
+    for connection in rows:
+        if connection.scope is ConnectionScope.INSTANCE:
+            if admin is None:
+                admin = await instance_admin(session, principal)
+            if admin:
+                seen.append(connection)
+        elif _can_see(connection, principal, projects.get(connection.project_id), audiences):
+            seen.append(connection)
+    return seen
+
+
+async def list_instance_connections(
+    session: AsyncSession, principal: Principal
+) -> list[Connection]:
+    """For instance admins: every instance connection, whatever its workspace."""
+    if not await instance_admin(session, principal):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This action requires an instance admin")
+    return list(
+        await session.scalars(
+            select(Connection)
+            .where(Connection.scope == ConnectionScope.INSTANCE)
+            .order_by(Connection.created_at, Connection.id)
+        )
+    )
 
 
 async def _project_access(
@@ -419,15 +458,27 @@ async def create_connection(
     it keeps what it imports for its owner alone unless ``private=False``. The
     project defaults to the default project of the workspace and the level to
     the project's; the caller must edit the project and be cleared for the level.
+
+    An instance connection needs an instance admin in a browser session who
+    administers ``workspace_id``, its fallback: what no rule takes goes to
+    ``project_id`` when given, and otherwise waits there, unrouted.
     """
-    if scope is ConnectionScope.INSTANCE:
-        raise _invalid("Instance connections are created by instance admins")
-    minimum = Role.ADMIN if scope is ConnectionScope.SHARED else Role.EDITOR
+    instance = scope is ConnectionScope.INSTANCE
+    if instance:
+        permissions.ensure_browser_session(principal)
+        if not await instance_admin(session, principal):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "Instance connections are created by instance admins"
+            )
+    minimum = Role.EDITOR if scope is ConnectionScope.PERSONAL else Role.ADMIN
     await permissions.require_workspace_access(session, principal, workspace_id, minimum)
     connector = _connector(connector_key)
-    if scope is ConnectionScope.SHARED and private:
+    if scope is not ConnectionScope.PERSONAL and private:
         raise _invalid("Only a personal connection can keep what it imports private")
-    project_id, level_rank = await _target(session, principal, workspace_id, project_id, level_rank)
+    target: tuple[uuid.UUID | None, int | None] = (None, None)
+    if not instance or project_id is not None:
+        target = await _target(session, principal, workspace_id, project_id, level_rank)
+    project_id, level_rank = target
     personal = scope is ConnectionScope.PERSONAL
     connection = Connection(
         workspace_id=workspace_id,
@@ -533,12 +584,13 @@ async def _retarget(
         return
     if (
         (was_private and not private)
+        or connection.level_rank is None
         or level_rank < connection.level_rank
         or project_id != connection.project_id
     ):
         # What it imports from now on may reach other people.
         permissions.ensure_browser_session(principal)
-    before = await preview_audience(session, connection)
+    before = None if connection.project_id is None else await preview_audience(session, connection)
     after = await preview_audience(
         session, connection, project_id=project_id, level_rank=level_rank, private=private
     )
@@ -551,9 +603,9 @@ async def _retarget(
         "from": {"project_id": connection.project_id, "level_rank": connection.level_rank},
         "to": {"project_id": project_id, "level_rank": level_rank},
         "private": {"from": was_private, "to": private},
-        "audience_before": before.total,
+        "audience_before": before.total if before else 0,
         "audience_after": after.total,
-        "gained": after.total - before.total,
+        "gained": after.total - (before.total if before else 0),
     }
     connection.project_id, connection.level_rank = project_id, level_rank
     if engine.release_lease(connection) and connection.state is ConnectionState.ACTIVE:

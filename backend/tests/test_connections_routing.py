@@ -154,6 +154,32 @@ async def instance_connection(
     return connection.id
 
 
+async def create_instance(world: World, **payload) -> uuid.UUID:
+    """An instance connection set up and activated through the API by the instance admin."""
+    response = await world.owner.client.post(
+        "/instance/connections",
+        json=_json(
+            {
+                "connector": "fake",
+                "name": "All",
+                "workspace_id": world.acme,
+                "secrets": {"token": TOKEN},
+                **payload,
+            }
+        ),
+    )
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert (created["scope"], created["state"]) == ("instance", "draft")
+    connection_id = created["id"]
+    response = await world.owner.client.post(f"/connections/{connection_id}/check")
+    assert response.json()["ok"] is True, response.text
+    response = await world.owner.client.post(f"/connections/{connection_id}/activate")
+    assert response.status_code == 200, response.text
+    assert response.json()["state"] == "active"
+    return uuid.UUID(connection_id)
+
+
 # --- Routing ----------------------------------------------------------------
 
 
@@ -517,7 +543,7 @@ async def test_an_instance_connection_holds_what_no_rule_takes_in_its_workspace(
         json={"connector": "fake", "name": "All", "scope": "instance"},
     )
     assert response.status_code == 422
-    connection_id = await instance_connection(db, world)
+    connection_id = await create_instance(world)
     # Instance admins manage it; workspace admins do not even see it.
     assert (await world.admin.client.get(f"/connections/{connection_id}")).status_code == 404
     url = f"/connections/{connection_id}/routing-rules"
@@ -570,6 +596,59 @@ async def test_purging_its_workspace_removes_an_instance_connection_without_a_pr
 
     db.expire_all()
     assert await db.get(Connection, connection_id) is None
+
+
+async def test_an_instance_connection_goes_through_its_lifecycle_with_instance_admins_alone(
+    db: AsyncSession, world: World, api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1)]]))
+    payload = {"connector": "fake", "name": "All", "workspace_id": world.acme}
+    # A workspace admin is no instance admin, and a token of one is not enough.
+    response = await world.admin.client.post("/instance/connections", json=payload)
+    assert response.status_code == 403
+    token, _ = await api.token(world.owner)
+    assert (await token.post("/instance/connections", json=payload)).status_code == 403
+    assert (await token.get("/instance/connections")).status_code == 403
+
+    connection_id = await create_instance(world, project_id=world.general)
+    url = f"/connections/{connection_id}"
+
+    listed = await world.owner.client.get("/instance/connections")
+    assert [found["id"] for found in listed.json()] == [str(connection_id)]
+    found = (await world.owner.client.get(url)).json()
+    assert found["project_id"] == world.general
+    # A default project gives nothing to the people of its workspace: the credentials
+    # reach every workspace the rules file into.
+    for client in (world.admin.client, world.editor.client, token):
+        assert (await client.get(url)).status_code == 404
+        assert (await client.post(f"{url}/pause")).status_code == 404
+        assert (
+            await client.post(f"{url}/actions/create_note", json={"input": {"title": "x"}})
+        ).status_code == 404
+    listed = await world.admin.client.get(f"/workspaces/{world.acme}/connections")
+    assert listed.json() == []
+
+    await sync(connection_id)
+    assert set(await items_of(db, connection_id)) == {"1"}
+    response = await world.owner.client.patch(url, json={"name": "Everything"})
+    assert response.status_code == 200, response.text
+    assert (await world.owner.client.post(f"{url}/pause")).json()["state"] == "paused"
+    assert (await world.owner.client.post(f"{url}/resume")).json()["state"] == "active"
+    response = await world.owner.client.delete(url, params={"items": "keep"})
+    assert response.status_code == 204
+    assert await db.get(Connection, connection_id) is None
+
+
+async def test_an_instance_connection_without_a_default_project_is_listed_without_one(
+    world: World, monkeypatch
+) -> None:
+    install(monkeypatch)
+    connection_id = await create_instance(world)
+
+    found = (await world.owner.client.get(f"/connections/{connection_id}")).json()
+    assert (found["project_id"], found["level_rank"]) == (None, None)
+    listed = await world.owner.client.get(f"/workspaces/{world.acme}/connections")
+    assert [connection["id"] for connection in listed.json()] == [str(connection_id)]
 
 
 # --- Downgrade --------------------------------------------------------------
