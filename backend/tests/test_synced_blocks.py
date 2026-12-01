@@ -652,10 +652,21 @@ async def test_blocks_of_text_become_a_synced_block_in_their_place(
         text_block("after", "paragraph", "After"),
     )
     url = f"/pages/{page['id']}/synced-blocks"
-    both = await world.editor.client.post(url, json={"title": "Mine", "replace_ids": ["owner"]})
-    assert both.status_code == 422
+    seen = {"title": "Status", "lines": ["Owner: Sara", "Ship it", "Later"]}
 
-    made = await world.editor.client.post(url, json={"replace_ids": ["owner", "title", "list"]})
+    # Not one run of blocks: the one between them would move.
+    apart = await world.editor.client.post(url, json={**seen, "replace_ids": ["title", "list"]})
+    assert (apart.status_code, apart.json()["code"]) == (409, "synced_block.blocks_missing")
+    # Not the text the caller saw: an edit of theirs has not arrived yet.
+    stale = await world.editor.client.post(
+        url, json={**seen, "lines": ["Owner: Sar"], "replace_ids": ["owner", "title", "list"]}
+    )
+    assert (stale.status_code, stale.json()["code"]) == (409, "synced_block.blocks_changed")
+    assert await count_blocks(db) == 0
+
+    made = await world.editor.client.post(
+        url, json={**seen, "replace_ids": ["owner", "title", "list"]}
+    )
     assert made.status_code == 201, made.text
     created = made.json()
     assert (created["block"]["title"], created["block"]["lines"]) == (

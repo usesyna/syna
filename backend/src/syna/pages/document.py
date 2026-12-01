@@ -1099,8 +1099,8 @@ def take_synced_text(doc: Doc, container_ids: list[str], node: Json) -> tuple[st
     """Put ``node`` in place of blocks of the page that sit side by side, as one change,
     and return their text as the title and the lines of a synced block: the first block is
     the title when it is a heading or wholly bold; every other block, nested ones included,
-    is a line. `AnchorError` when a block is not in the page or not beside the others,
-    `NotText` when one holds anything but text."""
+    is a line. `AnchorError` when a block is not in the page or the blocks are not one run
+    of siblings, `NotText` when one holds anything but text."""
     parent, _, _ = _container_of(doc, container_ids[0])
     siblings = {
         child.attributes.get("id"): (index, child)
@@ -1110,6 +1110,8 @@ def take_synced_text(doc: Doc, container_ids: list[str], node: Json) -> tuple[st
     if any(container_id not in siblings for container_id in container_ids):
         raise AnchorError("The blocks are not side by side in the page")
     chosen = sorted(dict(siblings[container_id] for container_id in container_ids).items())
+    if [index for index, _ in chosen] != list(range(chosen[0][0], chosen[0][0] + len(chosen))):
+        raise AnchorError("The blocks are not side by side in the page")
     lines = [line for _, container in chosen for line in _block_lines(container)]
     first = _elements_of(chosen[0][1])[0]
     title = lines.pop(0) if _is_title(first) else ""

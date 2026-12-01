@@ -202,19 +202,15 @@ async def create(
     Made either from ``title`` and ``lines``, shown where the slash menu was opened in the
     block ``anchor_id`` (:func:`document.place_block`), or from blocks of the page side by
     side (``replace_ids``), whose text it takes and whose place it takes
-    (:func:`document.take_synced_text`). Both are written through the page's room and
-    checked right before, under the locks held until the change commits: when the page
+    (:func:`document.take_synced_text`): then ``title`` and ``lines`` are that text as the
+    caller saw it, and nothing is made when the page holds other text there (an edit of
+    theirs not received yet, or someone else's). Both are written through the page's room
+    and checked right before, under the locks held until the change commits: when the page
     cannot take it, nothing is made, and nothing is left without a page showing it.
     """
     require_enabled()
     source = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     _document(source)
-    if replace_ids and (title.strip() or lines):
-        raise ApiError(
-            422,
-            "synced_block.content_given",
-            "A synced block made from blocks of the page takes their text",
-        )
     block_id = uuid.uuid4()
     container = document.synced_container(block_id)
 
@@ -242,6 +238,15 @@ async def create(
             ) from exc
         if len(made_title.strip()) > MAX_TITLE:
             raise _too_long()
+        if replace_ids and (made_title.strip(), clean_lines(made_lines)) != (
+            title.strip(),
+            clean_lines(lines),
+        ):
+            raise ApiError(
+                409,
+                "synced_block.blocks_changed",
+                "The page holds other text in those blocks than the one given",
+            )
         block = SyncedBlock(
             id=block_id,
             workspace_id=fresh.page.workspace_id,

@@ -98,9 +98,11 @@ class SyncedBlockCreate(SyncedBlockContent):
     replace_ids: list[Annotated[str, StringConstraints(pattern=BLOCK_ID_PATTERN)]] = Field(
         default_factory=list,
         max_length=MAX_LINES,
-        description="Blocks of text of the page, side by side, to make it from: it takes "
-        "their text (a first heading or wholly bold block as the title, the others as lines) "
-        "and their place. Leave `title` and `lines` empty with it.",
+        description="Blocks of text of the page, one run of siblings, to make it from: it "
+        "takes their text (a first heading or wholly bold block as the title, the others and "
+        "the blocks nested in them as lines) and their place. With it, `title` and `lines` "
+        "are that text as the caller sees it: 409 `synced_block.blocks_changed` when the "
+        "page holds other text there.",
     )
 
 
@@ -189,7 +191,8 @@ async def create_synced_block(
 ) -> SyncedBlockCreated:
     """Make a synced block whose original is this page and show it there, in one change of
     the page. The caller must edit the page. 409 `synced_block.blocks_missing` when the
-    page no longer holds `anchor_id` or `replace_ids`: nothing is made."""
+    page no longer holds `anchor_id` or `replace_ids` side by side, `synced_block.
+    blocks_changed` when those hold other text than the one given: nothing is made."""
     found, container_id = await service.create(
         session,
         principal,
