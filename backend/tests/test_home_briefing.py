@@ -178,6 +178,34 @@ async def test_overlapping_writes_call_once_and_show_only_what_is_still_readable
     assert len(model.requests) == 1
 
 
+async def test_each_workspace_call_sends_only_what_is_still_readable(
+    world: World, model: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await page(world.outsider, world.other_general, "Other plan", level_rank=0)
+    await page(world.admin, world.general, "Launch plan", level_rank=0)
+    started, release = asyncio.Event(), asyncio.Event()
+    complete = llm.complete
+
+    async def slow(*args, **kwargs):
+        if not started.is_set():
+            started.set()
+            await release.wait()
+        return await complete(*args, **kwargs)
+
+    monkeypatch.setattr(llm, "complete", slow)
+    written = asyncio.create_task(summary(world.editor, "POST"))
+    await started.wait()
+    # The editor leaves the other workspace while the first workspace's model writes.
+    removed = await world.owner.client.delete(
+        f"/workspaces/{world.other}/members/{world.editor.id}"
+    )
+    assert removed.status_code == 204, removed.text
+    release.set()
+    assert len((await written)["sentences"]) == 1
+    assert len(model.requests) == 1
+    assert not model.sent("Other plan")
+
+
 async def test_snoozed_items_reach_no_model_and_no_sentence(world: World, model: FakeChat) -> None:
     launch = await page(world.admin, world.general, "Launch plan", level_rank=0)
     memo = await page(world.admin, world.general, "Snoozed memo", level_rank=0)

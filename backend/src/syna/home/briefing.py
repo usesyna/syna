@@ -237,7 +237,10 @@ async def _shown(
     return shown
 
 
-async def _plans(session: AsyncSession, items: list[_Item]) -> list[_Plan]:
+async def _plans(session: AsyncSession, principal: Principal, items: list[_Item]) -> list[_Plan]:
+    # Titles are read only of what the principal can read now, whatever listed it.
+    readable = await _readable(session, principal, {(item.kind, item.id) for item in items})
+    items = [item for item in items if (item.kind, item.id) in readable]
     pages = [item.id for item in items if item.kind != "review"]
     facts = [item.id for item in items if item.kind == "review"]
     # The level and the item's own title: an untitled one is never described by its body.
@@ -309,7 +312,7 @@ async def read(
     if row is not None:
         shown = await _shown(session, principal, row.sentences, items)
         return BriefingSummaryOut(state="ready", sentences=shown)
-    return BriefingSummaryOut(state=_state(await _plans(session, items)))
+    return BriefingSummaryOut(state=_state(await _plans(session, principal, items)))
 
 
 async def _write(plan: _Plan, principal: Principal, language: Language) -> list[dict]:
@@ -371,7 +374,8 @@ async def write(
     """Today's summary, written now by each workspace's model if it was not yet.
 
     ``load`` gives what the briefing lists now: it is called once the writer's lock is
-    held, and again before answering, so nothing that changed meanwhile is shown."""
+    held, again before each workspace's call and before answering, so nothing that
+    changed meanwhile is sent or shown."""
     key = f"briefing:{principal.user_id}:{day.isoformat()}:{language}"
     # One writer per person and day: a second request waits and reads what it wrote.
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
@@ -380,10 +384,14 @@ async def write(
     if found.state != "available":
         return found
     sentences: list[dict] = []
-    for plan in await _plans(session, items):
+    for workspace_id in dict.fromkeys(item.workspace_id for item in items):
         if len(sentences) >= MAX_SENTENCES:
             break  # The rest would be cut: no more calls.
-        if not plan.items or plan.slot is None:
+        # An earlier call takes a while: access, the person's choices and titles may have
+        # changed meanwhile, so what this call sends is read again right before it.
+        own = [item for item in await load() if item.workspace_id == workspace_id]
+        plan = next(iter(await _plans(session, principal, own)), None)
+        if plan is None or not plan.items or plan.slot is None:
             continue
         try:
             sentences.extend(await _write(plan, principal, language))
