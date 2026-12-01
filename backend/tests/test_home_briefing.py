@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import llm
 from syna.home import briefing
 from syna.llm.models import LlmUsage
+from syna.notifications import preferences
 from syna.pages.models import Page
 from syna.workspaces.models import Project
 
@@ -385,3 +386,30 @@ async def test_settings_list_only_hidden_projects_the_caller_reaches_now(
         "/notifications/settings", json={"briefing_enabled": False}
     )
     assert response.json()["briefing_hidden_projects"] == [world.general]
+
+
+async def test_a_token_change_keeps_what_a_session_changed_meanwhile(
+    world: World, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scoped, _ = await api.token(world.owner, project_ids=[world.general])
+    read = preferences.get_preferences
+    calls = 0
+
+    async def racing(session: AsyncSession, user_id: uuid.UUID):
+        nonlocal calls
+        found = await read(session, user_id)
+        calls += 1
+        if calls == 2:
+            # Between the token's read and its write, the browser hides a project.
+            await settle(world.owner, briefing_hidden_projects=[world.general])
+        return found
+
+    monkeypatch.setattr(preferences, "get_preferences", racing)
+    response = await scoped.patch("/notifications/settings", json={"briefing_enabled": False})
+    assert response.status_code == 200, response.text
+    assert response.json()["briefing_enabled"] is False
+    assert response.json()["briefing_hidden_projects"] == [world.general]
+    monkeypatch.undo()
+    settings = (await world.owner.client.get("/notifications/settings")).json()
+    assert settings["briefing_hidden_projects"] == [world.general]
+    assert settings["briefing_enabled"] is False

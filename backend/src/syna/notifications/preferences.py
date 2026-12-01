@@ -90,7 +90,11 @@ class NotificationSettingsUpdate(BaseModel):
 
 async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> NotificationPreferences:
     row = await session.scalar(
-        select(NotificationSettings).where(NotificationSettings.user_id == user_id)
+        select(NotificationSettings)
+        .where(NotificationSettings.user_id == user_id)
+        # What was written since this session last read it, by another one or by a
+        # statement of its own.
+        .execution_options(populate_existing=True)
     )
     if row is None:
         return NotificationPreferences()
@@ -126,7 +130,8 @@ async def update_preferences(
     principal: Principal | None,
 ) -> NotificationPreferences:
     """``principal``: the caller, None for the server itself (the unsubscribe link), which
-    never changes :data:`SESSION_ONLY`."""
+    never changes :data:`SESSION_ONLY`. Only the fields present are written, so a change
+    made meanwhile by another request stays; the settings returned are those stored."""
     current = await get_preferences(session, user_id)
     changes = patch.model_dump(exclude_unset=True)
     if changes.keys() & SESSION_ONLY:
@@ -151,12 +156,16 @@ async def update_preferences(
             "Do-not-disturb hours need a start and an end",
         )
     values = updated.model_dump()
-    await session.execute(
-        insert(NotificationSettings)
-        .values(user_id=user_id, **values)
-        .on_conflict_do_update(index_elements=[NotificationSettings.user_id], set_=values)
-    )
-    return updated
+    written = insert(NotificationSettings).values(user_id=user_id, **values)
+    changed = {name: values[name] for name in changes}
+    if changed:
+        written = written.on_conflict_do_update(
+            index_elements=[NotificationSettings.user_id], set_=changed
+        )
+    else:
+        written = written.on_conflict_do_nothing()
+    await session.execute(written)
+    return await get_preferences(session, user_id)
 
 
 def _zone(name: str) -> ZoneInfo:
