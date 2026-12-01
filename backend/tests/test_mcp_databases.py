@@ -14,6 +14,7 @@ from syna.auth.principal import principal_of_token
 from syna.databases import access as database_access
 from syna.databases import calculations, compute, rows
 from syna.databases.models import DatabaseView
+from syna.databases.properties import PropertyType
 from syna.db import SessionLocal
 from syna.mcp import content, tools
 from syna.mcp import databases as mcp_databases
@@ -2069,5 +2070,22 @@ def test_read_only_tools_carry_the_formula_reference() -> None:
     read_only = tools.TOOLS["get_database"].description
     for name in ("percent_checked", "show_original", "count_unique", "sub_pages", "button"):
         assert name in read_only
+    # Every property type, the built-in title included, is listed on the read side.
+    for kind in PropertyType:
+        assert kind.value in read_only
     assert "cannot be added" in tools.TOOLS["add_property"].description
+
+
+def test_rollup_rules_are_the_same_in_every_description() -> None:
+    config = tools.TOOLS["add_property"].input_schema()["properties"]["config"]["description"]
+    for text in (
+        tools.TOOLS["get_database"].description,
+        tools.TOOLS["add_property"].description,
+        config,
+    ):
+        assert "earliest reads created_time, date, last_edited_time" in text
+        assert "min reads created_time, date, last_edited_time, number" in text
+        assert "sum reads number" in text
+        assert "percent_checked reads checkbox" in text
+        assert '"ignored" count' in text
     assert tools.TOOLS["get_database"].writes is False

@@ -335,7 +335,7 @@ def _check_formula(schema: Schema, expression: str, own_name: str) -> None:
             raise invalid(f"Formula: unknown property {name!r}")
 
 
-_ROLLUP_TARGETS = {
+ROLLUP_TARGETS = {
     "sum": {T.NUMBER},
     "average": {T.NUMBER},
     "min": {T.NUMBER, T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
@@ -390,7 +390,7 @@ async def _complete_config(
         target_prop = Schema(target.database.properties).get(str(cleaned.get("target_property_id")))
         if target_prop is None:
             raise invalid("A rollup needs a property of the related database")
-        allowed = _ROLLUP_TARGETS.get(cleaned["function"])
+        allowed = ROLLUP_TARGETS.get(cleaned["function"])
         if allowed and target_prop.type not in allowed | COMPUTED:
             raise invalid(f"{cleaned['function']} cannot read a {target_prop.type.value} property")
     return cleaned

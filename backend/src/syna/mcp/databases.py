@@ -43,6 +43,7 @@ from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseV
 from syna.databases.properties import (
     MAX_LIST,
     OPTION_TYPES,
+    ROLLUP_FUNCTIONS,
     Property,
     PropertyType,
     Schema,
@@ -698,14 +699,20 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
     )
 
 
-PROPERTY_TYPES = (
-    "text, number, select, multi_select, status, date, checkbox, url, email, phone, person, "
-    "files, relation, rollup, formula, created_time, created_by, last_edited_time, "
-    "last_edited_by, unique_id, button, sub_pages"
-)
-ROLLUP_FUNCTIONS = (
-    "count, count_values, count_unique, sum, average, min, max, earliest, latest, "
-    "percent_checked, show_original"
+PROPERTY_TYPES = ", ".join(kind.value for kind in PropertyType)
+ROLLUP_HELP = (
+    "Rollup functions: "
+    + ", ".join(ROLLUP_FUNCTIONS)
+    + ". When a rollup is configured its target must be of these types, or a formula or "
+    "rollup (which every function accepts): "
+    + "; ".join(
+        f"{function} reads {', '.join(sorted(kind.value for kind in kinds))}"
+        for function, kinds in service.ROLLUP_TARGETS.items()
+    )
+    + "; the other functions read any property. When a rollup is read, a related value "
+    "of a type its function does not read (such as text from a formula under sum, or "
+    "anything but dates under earliest) is skipped, and the cell then carries an "
+    '"ignored" count of the values left out instead of an error.'
 )
 FORMULA_HELP = (
     'Formula language: numbers, text in quotes, true and false; prop("Name") reads a '
@@ -715,8 +722,7 @@ FORMULA_HELP = (
     "if, and, or, not, concat, length, contains, lower, upper, replace, round, floor, "
     "ceil, abs, min, max, now, today, dateAdd, dateBetween, formatDate, empty, toNumber, "
     "format. A rollup or formula can read another formula or rollup. Errors are returned "
-    "per cell, and a formula or rollup that reads a failed value can fail too. Rollup "
-    f"functions: {ROLLUP_FUNCTIONS}."
+    "per cell, and a formula or rollup that reads a failed value can fail too. " + ROLLUP_HELP
 )
 
 
@@ -732,7 +738,8 @@ class GetDatabase(Arguments):
         "Read a database's structure: its description, its properties (id, name, type and "
         "configuration, such as the options of a select; types are "
         + PROPERTY_TYPES
-        + ", where rollup and formula are computed from other values) and its saved views (layout, "
+        + ", where title is the built-in name of every row and rollup and formula are computed "
+        "from other values) and its saved views (layout, "
         "filter, sorts, grouping, visible properties, calculations). Its rows are read with "
         "query_database. " + FORMULA_HELP
     ),
@@ -1418,13 +1425,7 @@ CONFIG_HELP = (
     'with a "group" (to_do, in_progress, complete) and "default_option_id"; number: '
     '{"format", "precision"}; date: {"date_format", "time_format"}; relation: '
     '{"database_id", "two_way", "related_property_name"}; rollup: {"relation_property_id", '
-    '"target_property_id" (ids or names), "function"}, where function is count, count_values, '
-    "count_unique, sum, average, min, max, earliest, latest, percent_checked or "
-    "show_original. Every function accepts a formula or rollup as target when you "
-    "configure it; what the target must give is checked per row when it is read: sum and "
-    "average numbers; min and max numbers or dates; earliest and latest dates (a formula "
-    "returning today() works); percent_checked true or false values; other functions "
-    "anything. Formula: "
+    '"target_property_id" (ids or names), "function"}; ' + ROLLUP_HELP + " Formula: "
     '{"expression"}, see the formula language in add_property; unique_id: '
     '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
     "it; an option left out is removed from every row."
