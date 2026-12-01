@@ -228,6 +228,8 @@ export function describeEvent(
         : t('events.projectOpen', { actor, name: text(meta.name) })
     case 'project.change_page_display':
       return t('events.projectPageDisplay', { actor })
+    case 'project.change_agent_guide':
+      return t('events.projectAgentGuide', { actor, name: text(meta.name) })
     case 'project.change_default_level':
       return t('events.projectLevel', {
         actor,
@@ -342,6 +344,7 @@ export const WORKSPACE_ACTIONS = [
   'project.change_visibility',
   'project.change_default_level',
   'project.change_page_display',
+  'project.change_agent_guide',
   'project.change_fact_review_mode',
   'project_member.add',
   'project_member.change_role',
