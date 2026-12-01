@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
@@ -54,6 +54,7 @@ const pair = {
   decided_by_id: null,
   decided_at: null,
   can_resolve: true,
+  current: true,
 }
 
 function renderPage(entry = '/') {
@@ -287,4 +288,57 @@ it('reads the pair again after a refused decision and binds the next one to it',
     ['r30', 'r60'],
     ['r45', 'r60'],
   ])
+})
+
+it('keeps saying why a decision was refused once the pair is gone, until the reviewer moves on', async () => {
+  await i18n.changeLanguage('en')
+  const other = {
+    ...pair,
+    id: 'other',
+    facts: [
+      fact('office', 'The office opens at nine.', 'r9'),
+      fact('late', 'It opens at ten.', 'r10'),
+    ],
+  }
+  let refused = false
+  let gone = false
+  stubApi(async (_request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      // The edited fact was compared again: its old pair is gone, under a new id.
+      return Response.json({ items: refused ? [other] : [pair, other], next_cursor: null })
+    }
+    if (pathname === '/api/v1/memory/contradictions/pair') {
+      gone = true
+      return Response.json(
+        { detail: 'Contradiction not found', code: 'contradiction.not_found' },
+        { status: 404 },
+      )
+    }
+    if (pathname === '/api/v1/memory/contradictions/pair/resolve') {
+      refused = true
+      return Response.json(
+        { detail: 'One of the facts changed.', code: 'contradiction.changed' },
+        { status: 409 },
+      )
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage()
+
+  fireEvent.click(await screen.findByRole('button', { name: /keep one fact/i }))
+  fireEvent.click(screen.getByRole('button', { name: /save decision/i }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'One of the facts changed since you opened it.',
+  )
+  // Once the queue is read again, no other pair takes the place of the refused one.
+  await waitFor(() => expect(gone).toBe(true))
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(screen.getByRole('alert')).toHaveTextContent('One of the facts changed')
+  expect(screen.queryByText('The office opens at nine.')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /keep one fact/i })).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Back to the queue' }))
+  const first = await screen.findByRole('region', { name: 'Fact 1' })
+  expect(within(first).getByText('The office opens at nine.')).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })

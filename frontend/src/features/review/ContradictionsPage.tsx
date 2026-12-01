@@ -79,8 +79,12 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
   const current = caseId ? (listed ?? explicit.data) : all[0]
   const unavailable = explicitId !== undefined && explicit.isError ? explicit.error : null
   const position = current ? all.indexOf(current) : -1
+  // Why the last decision on a pair was refused (a 409). It stays until the reviewer
+  // moves on, whatever the queue holds once read again: never another pair in its place.
+  const [refused, setRefused] = useState<{ id: string; message: string } | null>(null)
 
   function pick(id: string | null, view = history) {
+    setRefused(null)
     const next = new URLSearchParams()
     if (view) next.set('view', 'decisions')
     if (id) next.set('case', id)
@@ -120,7 +124,18 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
       </p>
 
       <div className="mt-6">
-        {queue.isPending || (explicitId !== undefined && explicit.isPending) ? (
+        {refused ? (
+          <div role="alert" className="mb-6 grid justify-items-start gap-3">
+            <Callout tone="warning" className="w-full">
+              {refused.message}
+            </Callout>
+            <Button size="sm" onClick={() => pick(null)}>
+              {t('contradictions.unavailable.back')}
+            </Button>
+          </div>
+        ) : null}
+        {refused && current?.id !== refused.id ? null : queue.isPending ||
+          (explicitId !== undefined && explicit.isPending) ? (
           <ReviewSkeleton />
         ) : queue.isError ? (
           <LoadError error={queue.error} onRetry={() => void queue.refetch()} />
@@ -146,6 +161,12 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
               key={current.id}
               pair={current}
               onResolved={() => pick(others[position]?.id ?? others[0]?.id ?? null)}
+              onRefused={(message) => {
+                // The pair is named in the link, so a queue read again shows no other.
+                pick(current.id)
+                setRefused({ id: current.id, message })
+              }}
+              onStart={() => setRefused(null)}
             />
             {others.length ? (
               <section aria-labelledby="pair-list" className="mt-10">
@@ -218,15 +239,24 @@ function PairRow({ pair, onPick }: { pair: Contradiction; onPick: () => void }) 
   )
 }
 
-function CaseView({ pair, onResolved }: { pair: Contradiction; onResolved: () => void }) {
+function CaseView({
+  pair,
+  onResolved,
+  onRefused,
+  onStart,
+}: {
+  pair: Contradiction
+  onResolved: () => void
+  /** A decision was refused (a 409): the page says why, whatever it shows next. */
+  onRefused: (message: string) => void
+  onStart?: () => void
+}) {
   const { t, i18n } = useTranslation('review')
   const workspace = useCurrentWorkspace()
   const isPersonal = useIsPersonal()
   const names = usePeopleNames(workspace)
   const project = useProjects(workspace.id).data?.find((item) => item.id === pair.project_id)
   const [action, setAction] = useState<Resolution | null>(null)
-  // Why the last decision was refused once the pair was read again (a 409).
-  const [refused, setRefused] = useState<string | null>(null)
   const open = pair.status === 'open'
   // A decision is bound to the facts as shown: when they change, an open form starts over.
   const revisions = pair.facts.map((fact) => fact.item.review_revision ?? '')
@@ -277,35 +307,28 @@ function CaseView({ pair, onResolved }: { pair: Contradiction; onResolved: () =>
             onDone={onResolved}
             onRefused={(message) => {
               setAction(null)
-              setRefused(message)
+              onRefused(message)
             }}
           />
         ) : (
-          <div className="grid gap-2">
-            {refused ? (
-              <p role="alert" className="text-sm text-warning-text">
-                {refused}
-              </p>
-            ) : null}
-            <div
-              className="flex flex-wrap gap-2"
-              role="group"
-              aria-label={t('contradictions.resolveLabel')}
-            >
-              {choices.map(({ key, icon: Icon }) => (
-                <Button
-                  key={key}
-                  size="sm"
-                  onClick={() => {
-                    setRefused(null)
-                    setAction(key)
-                  }}
-                >
-                  <Icon aria-hidden />
-                  {t(`contradictions.choose.${key}`)}
-                </Button>
-              ))}
-            </div>
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label={t('contradictions.resolveLabel')}
+          >
+            {choices.map(({ key, icon: Icon }) => (
+              <Button
+                key={key}
+                size="sm"
+                onClick={() => {
+                  onStart?.()
+                  setAction(key)
+                }}
+              >
+                <Icon aria-hidden />
+                {t(`contradictions.choose.${key}`)}
+              </Button>
+            ))}
           </div>
         )
       ) : open ? (
@@ -481,12 +504,13 @@ function DecisionForm({
       onDone()
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
-        await queryClient.invalidateQueries({ queryKey: contradictionKeys.all })
+        // Said first: the pair read again may be gone, and this form with it.
         onRefused(
           caught.code === 'contradiction.changed'
             ? t('contradictions.changed')
             : errorMessage(caught),
         )
+        await queryClient.invalidateQueries({ queryKey: contradictionKeys.all })
         return
       }
       setError(errorMessage(caught))
