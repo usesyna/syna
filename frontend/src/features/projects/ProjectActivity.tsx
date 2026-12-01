@@ -196,6 +196,8 @@ function ActivityItems({
                 }
               }
               summary={() => kind}
+              // A page stands for its latest change: another one is another write.
+              eventKey={(item) => `${item.id}@${item.activity_at}`}
             >
               {(item) => (
                 <li key={item.id}>

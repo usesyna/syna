@@ -14,27 +14,43 @@ export function GroupedWrites<T extends { id: string }>({
   items,
   writerOf,
   summary,
+  eventKey = (item) => item.id,
   children,
 }: {
   items: readonly T[]
   writerOf: (item: T) => Writer | null
   summary: (items: T[]) => Summary
+  /** One write: an item that stands for its latest write only (a page) adds its time. */
+  eventKey?: (item: T) => string
   children: (item: T) => ReactNode
 }) {
   const { t } = useTranslation('audit')
-  // Held here, by event: a refresh that adds a write to an open burst keeps it open.
+  // Held here, by write: a refresh that adds a write to an open burst keeps it open.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
-  return groupWrites(items, writerOf).map((group) => {
+  const groups = groupWrites(items, writerOf)
+  const bursts = groups.filter((group) => group.items.length > 1 && group.writer)
+  // A burst keeps its key while any of its writes stays listed, whichever end it gains or
+  // loses writes at: it is not mounted again, and keeps the focus inside it.
+  const [keys, setKeys] = useState<ReadonlyMap<string, string>>(new Map())
+  const keyed = new Map<string, string>()
+  for (const group of bursts) {
+    const ids = group.items.map(eventKey)
+    const used = new Set(keyed.values())
+    const known = ids.map((id) => keys.get(id)).find((key) => key && !used.has(key))
+    const key = known ?? ids.find((id) => !used.has(id)) ?? ids[0]!
+    for (const id of ids) keyed.set(id, key)
+  }
+  if ([...keyed].some(([id, key]) => keys.get(id) !== key)) setKeys(keyed)
+  return groups.map((group) => {
     const first = group.items[0]
     if (group.items.length === 1 || !group.writer) return children(first)
     const agent =
       group.writer.name || t(group.writer.assistant ? 'groups.assistant' : 'mcp.unknownClient')
-    const ids = group.items.map((item) => item.id)
+    const ids = group.items.map(eventKey)
     const open = ids.some((id) => expanded.has(id))
     return (
       <WriteDisclosure
-        // The oldest write: newer ones arrive on top of a burst without remounting it.
-        key={ids.at(-1)}
+        key={keyed.get(ids[0]!)}
         label={t(`groups.${summary(group.items)}`, { agent, count: group.items.length })}
         expanded={open}
         onToggle={() =>

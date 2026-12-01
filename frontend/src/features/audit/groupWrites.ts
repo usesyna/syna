@@ -7,7 +7,12 @@ export interface Writer {
 
 function sameWriter(previous: Writer, current: Writer) {
   if (previous.userId !== current.userId || previous.assistant !== current.assistant) return false
-  if (previous.tokenId || current.tokenId) return previous.tokenId === current.tokenId
+  // One token can serve several clients: each is its own agent.
+  if (previous.tokenId || current.tokenId) {
+    return (
+      previous.tokenId === current.tokenId && (previous.name ?? null) === (current.name ?? null)
+    )
+  }
   return current.assistant || Boolean(current.name && previous.name === current.name)
 }
 

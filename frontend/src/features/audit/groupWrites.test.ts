@@ -6,7 +6,8 @@ it('groups adjacent writes without sorting, dropping, or crossing an actor bound
   const agent = { tokenId: 'one', name: 'Import', userId: 'ada' }
   const writers: (Writer | null)[] = [
     agent,
-    { ...agent, name: 'Renamed' },
+    agent,
+    { ...agent, name: 'Another client' },
     { ...agent, tokenId: 'two' },
     { ...agent, tokenId: 'two', userId: 'bob' },
     null,
@@ -24,6 +25,7 @@ it('groups adjacent writes without sorting, dropping, or crossing an actor bound
     [5],
     [6],
     [7],
+    [8],
   ])
   expect(groups.flatMap((group) => group.items)).toEqual(events)
 })
