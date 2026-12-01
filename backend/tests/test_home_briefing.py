@@ -16,7 +16,7 @@ from syna.llm.models import LlmUsage
 from syna.pages.models import Page
 
 from .ask_support import FakeChat, install_models
-from .conftest import Actor, World, wait_for_waiters
+from .conftest import Actor, Api, World, wait_for_waiters
 from .database_support import add_property, create_database, create_row
 from .test_favourites import page
 from .test_llm import set_ceiling
@@ -288,3 +288,21 @@ async def test_what_is_due_is_read_on_the_readers_calendar(world: World, model: 
     )
     assert response.status_code == 422
     assert response.json()["code"] == "briefing.time_zone"
+
+
+async def test_a_token_sees_and_replaces_no_hidden_project_beyond_its_reach(
+    world: World, api: Api
+) -> None:
+    hidden = [world.general, world.secret, world.other_general]
+    await settle(world.owner, briefing_hidden_projects=hidden)
+    scoped, _ = await api.token(world.owner, project_ids=[world.general])
+    settings = (await scoped.get("/notifications/settings")).json()
+    assert settings["briefing_hidden_projects"] == [world.general]
+    response = await scoped.patch("/notifications/settings", json={"briefing_hidden_projects": []})
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.session_required"
+    # What a token may change still answers with its own reach only.
+    response = await scoped.patch("/notifications/settings", json={"briefing_enabled": False})
+    assert response.json()["briefing_hidden_projects"] == [world.general]
+    settings = (await world.owner.client.get("/notifications/settings")).json()
+    assert settings["briefing_hidden_projects"] == hidden

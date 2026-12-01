@@ -101,7 +101,10 @@ async def mark_centre_notifications_read(
 async def get_notification_settings(
     principal: PrincipalDep, session: SessionDep
 ) -> NotificationSettingsOut:
+    """The caller's settings. An access token sees only the projects it reaches among those
+    the briefing leaves out."""
     found = await preferences.get_preferences(session, principal.user_id)
+    found = await preferences.shown_to(session, principal, found)
     return NotificationSettingsOut(**found.model_dump(), **channels.available())
 
 
@@ -111,11 +114,12 @@ async def update_notification_settings(
 ) -> NotificationSettingsOut:
     """Change the settings present in the body; the others keep their value.
 
-    `push_enabled` and `message_text` decide what leaves the server towards devices, and
-    `paused_until` who is interrupted: a browser session only (403 `auth.session_required`
-    for an access token). A change of `paused_until` is shown to the people who see the
-    caller (`status.changed`) and counts towards the changes of status (429
-    `status.rate_limited`)."""
+    `push_enabled` and `message_text` decide what leaves the server towards devices,
+    `paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:
+    a browser session only (403 `auth.session_required` for an access token). An access
+    token sees only the projects it reaches among those the briefing leaves out. A change of
+    `paused_until` is shown to the people who see the caller (`status.changed`) and counts
+    towards the changes of status (429 `status.rate_limited`)."""
     if payload.model_fields_set & preferences.SESSION_ONLY:
         # Before anything is counted or announced.
         permissions.ensure_browser_session(principal)
@@ -129,6 +133,7 @@ async def update_notification_settings(
     if pausing and updated.paused_until != before.paused_until:
         await presence.announce(session, principal.user_id)
     await session.commit()
+    updated = await preferences.shown_to(session, principal, updated)
     return NotificationSettingsOut(**updated.model_dump(), **channels.available())
 
 
