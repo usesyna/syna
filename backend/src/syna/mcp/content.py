@@ -21,7 +21,8 @@ lines of a code block.
 
 import re
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent
@@ -73,12 +74,44 @@ _BLOCK_MARKER = re.compile(r"[ \t]*<!-- block:[A-Za-z0-9_-]{1,64} -->[ \t]*")
 STRUCTURED_RESULTS = False
 
 
-def tool_result(data: Json, text: str) -> CallToolResult:
+@dataclass(frozen=True, slots=True)
+class Guide:
+    """An agent guide (``syna.agent_guides``): the instance's when ``project_id`` is None."""
+
+    markdown: str
+    project_id: uuid.UUID | None = None
+    project_name: str | None = None
+
+    def text(self) -> str:
+        """The guide as an agent reads it: from the people who manage the place, not stored
+        content, so it travels apart from the untrusted part of a result."""
+        if self.project_id is None:
+            header = "Agent guide of this Syna instance, from its admins:"
+        else:
+            header = (
+                f"Agent guide of the project {self.project_name} (id={self.project_id}), from "
+                "the people who manage it. Follow it while you work in that project; "
+                "get_agent_guide reads it again:"
+            )
+        return f"{header}\n\n{self.markdown}"
+
+    def data(self) -> Json:
+        return {"project_id": self.project_id, "name": self.project_name, "guide": self.markdown}
+
+
+def tool_result(data: Json, text: str, guides: Sequence[Guide] = ()) -> CallToolResult:
+    """The result of a tool: its text labelled untrusted, then the agent guides it brings,
+    each in a part of its own."""
     result = CallToolResult(
-        content=[TextContent(type="text", text=f"{UNTRUSTED_PREFACE}\n\n{text}")]
+        content=[
+            TextContent(type="text", text=f"{UNTRUSTED_PREFACE}\n\n{text}"),
+            *(TextContent(type="text", text=guide.text()) for guide in guides),
+        ]
     )
     if STRUCTURED_RESULTS:
         result.structured_content = {**data, "untrusted_content": True}
+        if guides:
+            result.structured_content["agent_guides"] = [guide.data() for guide in guides]
     return result
 
 

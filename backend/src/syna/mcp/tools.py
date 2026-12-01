@@ -137,6 +137,8 @@ class Outcome:
 
     data: Json
     text: str
+    # Agent guides the result brings (``get_agent_guide``), apart from its untrusted text.
+    guides: tuple[content.Guide, ...] = ()
 
 
 class ToolError(Exception):

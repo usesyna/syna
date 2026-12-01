@@ -23,6 +23,9 @@ Every request
    (DNS-rebinding protection), then dispatches to the handlers below, which
    read the principal of the request and call ``syna.mcp.tools``.
 
+The instructions end with the agent guide of the instance, and the first result of a call
+in a project brings the guide of that project (``syna.mcp.guides``).
+
 Access is decided by the services the tools call, with the token's principal:
 a token revoked or narrowed between two requests is refused at the next one.
 """
@@ -59,12 +62,12 @@ from mcp.types import (
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from syna import events, oauth
+from syna import agent_guides, events, oauth
 from syna.auth.principal import Principal, is_guest_only, principal_from_mcp_token
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.instance import settings as instance_settings
-from syna.mcp import content, invoke, tools
+from syna.mcp import content, guides, invoke, tools
 from syna.pages.markdown import CALLOUT_OPTIONS
 
 PATH = "/mcp"
@@ -129,8 +132,8 @@ async def list_tools(
     return ListToolsResult(tools=[_tool_definition(spec) for spec in tools.available(principal)])
 
 
-def _result(outcome: tools.Outcome) -> CallToolResult:
-    return content.tool_result(outcome.data, outcome.text)
+def _result(outcome: tools.Outcome, extra: tuple[content.Guide, ...] = ()) -> CallToolResult:
+    return content.tool_result(outcome.data, outcome.text, outcome.guides + extra)
 
 
 def _error(code: str, message: str, params: dict[str, Any] | None = None) -> CallToolResult:
@@ -151,13 +154,18 @@ def _error(code: str, message: str, params: dict[str, Any] | None = None) -> Cal
 
 
 async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
+    principal = _principal(ctx)
     invoked = await invoke.invoke(
-        _principal(ctx), tools.MCP, params.name, params.arguments, client_name=_client_name(ctx)
+        principal, tools.MCP, params.name, params.arguments, client_name=_client_name(ctx)
     )
     if invoked.error is not None:
         return _error(invoked.error.code, invoked.error.message, invoked.error.params)
     assert invoked.outcome is not None
-    return _result(invoked.outcome)
+    # The first result in a project brings its guide (``syna.mcp.guides``).
+    worked_in = guides.worked_in(invoked.loaded, params.arguments)
+    worked_in -= {guide.project_id for guide in invoked.outcome.guides}
+    first = await guides.first_guides(principal, worked_in)
+    return _result(invoked.outcome, tuple(first))
 
 
 # --- Resources: pages and memory items an agent can attach ------------------
@@ -396,6 +404,12 @@ class McpEndpoint:
                 principal.is_bot or await is_guest_only(session, principal.user_id)
             ):
                 principal = None
+            if principal is not None:
+                # The instructions carry the guide of the instance as it is now: the same
+                # for every request, whichever answers ``initialize`` or ``server/discover``.
+                server.instructions = guides.instructions(
+                    INSTRUCTIONS, await agent_guides.instance_guide(session)
+                )
         if principal is None:
             return _refusal(
                 status.HTTP_401_UNAUTHORIZED,

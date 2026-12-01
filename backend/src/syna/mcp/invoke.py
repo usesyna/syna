@@ -29,6 +29,7 @@ from syna.mcp import conversations as _conversations  # noqa: F401
 from syna.mcp import databases as _databases  # noqa: F401
 from syna.mcp import feedback as _feedback  # noqa: F401
 from syna.mcp import files as _files  # noqa: F401
+from syna.mcp import guides as _guides  # noqa: F401
 from syna.mcp import html_pages as _html_pages  # noqa: F401
 from syna.mcp import idempotency, tools
 from syna.mcp import organisation as _organisation  # noqa: F401

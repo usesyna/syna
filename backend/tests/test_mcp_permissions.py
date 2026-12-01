@@ -272,6 +272,8 @@ INTERNAL_TOOLS = {
     "list_workspaces",
     "list_projects",
     "list_members",
+    # The guides of the instance and of a project, settings of Syna.
+    "get_agent_guide",
     "search",
     "get_memory_item",
     "list_pages",

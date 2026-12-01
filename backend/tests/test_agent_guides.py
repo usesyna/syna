@@ -1,0 +1,207 @@
+"""Agent guides: the instance's and a project's, kept as settings and sent to MCP agents."""
+
+import pytest
+
+from syna.agent_guides import MAX_LENGTH
+from syna.mcp.guides import deliveries
+from syna.mcp.server import INSTRUCTIONS, rate_limit
+
+from .conftest import Api, World
+from .mcp_support import call, connect, ok
+
+INSTANCE_GUIDE = "Recipes live in the **Kitchen** project."
+PROJECT_GUIDE = "The *Pantry* database holds the shopping list; zanzibar marks staples."
+
+
+@pytest.fixture(autouse=True)
+def _fresh_state() -> None:
+    rate_limit.clear()
+    deliveries.clear()
+
+
+async def token(api: Api, actor, **fields) -> str:
+    _, created = await api.token(actor, **fields)
+    return created["token"]
+
+
+async def set_instance_guide(world: World, **body) -> dict:
+    response = await world.owner.client.put("/instance/agent-guide", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def set_project_guide(world: World, project_id: str, **body) -> dict:
+    response = await world.owner.client.put(f"/projects/{project_id}/agent-guide", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# --- Settings ----------------------------------------------------------------
+
+
+async def test_the_instance_guide_is_written_by_an_admin_and_read_by_everyone(
+    api: Api, world: World
+) -> None:
+    empty = await world.editor.client.get("/instance/agent-guide")
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["markdown"] == ""
+    assert empty.json()["max_length"] == MAX_LENGTH
+
+    refused = await world.editor.client.put(
+        "/instance/agent-guide", json={"markdown": INSTANCE_GUIDE}
+    )
+    assert refused.status_code == 403
+
+    # The editor sends the document of the page editor; the guide is kept as Markdown.
+    written = await world.owner.client.get("/instance/agent-guide")
+    assert written.status_code == 200
+    saved = await set_instance_guide(world, markdown=INSTANCE_GUIDE)
+    assert saved["markdown"] == INSTANCE_GUIDE
+    again = await set_instance_guide(world, content=saved["content"])
+    assert again["markdown"] == INSTANCE_GUIDE
+
+    read = await world.viewer.client.get("/instance/agent-guide")
+    assert read.json()["markdown"] == INSTANCE_GUIDE
+    assert read.json()["content"]["type"] == "doc"
+
+    events = await api.audit(world.owner)
+    assert any(
+        event["action"] == "instance.change_settings"
+        and event["metadata"].get("changes") == {"agent_guide": True}
+        for event in events
+    )
+
+    cleared = await set_instance_guide(world, markdown="")
+    assert cleared["markdown"] == ""
+
+
+async def test_a_guide_is_checked(world: World) -> None:
+    both = await world.owner.client.put(
+        "/instance/agent-guide", json={"markdown": "a", "content": {"type": "doc"}}
+    )
+    assert both.status_code == 422
+    too_long = await world.owner.client.put(
+        "/instance/agent-guide", json={"markdown": "word " * (MAX_LENGTH // 4)}
+    )
+    assert too_long.status_code == 422
+    assert too_long.json()["code"] == "agent_guide.too_long"
+    broken = await world.owner.client.put(
+        "/instance/agent-guide", json={"content": {"type": "doc", "content": [1]}}
+    )
+    assert broken.status_code == 422
+
+
+async def test_the_project_guide_is_written_by_its_admins_and_read_by_its_members(
+    api: Api, world: World
+) -> None:
+    refused = await world.editor.client.put(
+        f"/projects/{world.general}/agent-guide", json={"markdown": PROJECT_GUIDE}
+    )
+    assert refused.status_code == 403
+    saved = await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    assert saved["markdown"] == PROJECT_GUIDE
+
+    read = await world.viewer.client.get(f"/projects/{world.general}/agent-guide")
+    assert read.status_code == 200
+    assert read.json()["markdown"] == PROJECT_GUIDE
+
+    # Out of reach: the project does not exist for them.
+    assert (
+        await world.outsider.client.get(f"/projects/{world.general}/agent-guide")
+    ).status_code == 404
+    assert (
+        await world.editor.client.get(f"/projects/{world.secret}/agent-guide")
+    ).status_code == 404
+
+    events = await api.audit(world.owner, world.acme)
+    assert any(
+        event["action"] == "project.change_agent_guide" and event["target_id"] == world.general
+        for event in events
+    )
+
+
+# --- MCP ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_the_instructions_end_with_the_instance_guide(
+    api: Api, world: World, mode: str
+) -> None:
+    value = await token(api, world.editor)
+    async with connect(value, mode=mode) as client:
+        assert client.instructions == INSTRUCTIONS
+
+    await set_instance_guide(world, markdown=INSTANCE_GUIDE)
+    async with connect(value, mode=mode) as client:
+        assert client.instructions is not None
+        assert client.instructions.startswith(INSTRUCTIONS)
+        assert client.instructions.endswith(INSTANCE_GUIDE)
+        assert "Agent guide of this Syna instance" in client.instructions
+
+
+async def test_the_first_result_in_a_project_brings_its_guide(api: Api, world: World) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(client, "create_page", project_id=world.general, title="Plan")
+        # Apart from the untrusted part of the result, once.
+        assert len(created.raw.content) == 2
+        assert PROJECT_GUIDE not in created.raw.content[0].text
+        assert created.raw.content[1].text.endswith(PROJECT_GUIDE)
+        assert world.general in created.raw.content[1].text
+        assert created.data["agent_guides"] == [
+            {"project_id": world.general, "name": "General", "guide": PROJECT_GUIDE}
+        ]
+
+        page_id = created.data["page"]["id"]
+        read = await ok(client, "get_page", id=page_id)
+        assert len(read.raw.content) == 1
+        assert "agent_guides" not in read.data
+
+        # A changed guide comes again with the next result in the project.
+        await set_project_guide(world, world.general, markdown="Ask before you trash a page.")
+        reread = await ok(client, "get_page", id=page_id)
+        assert reread.raw.content[1].text.endswith("Ask before you trash a page.")
+
+        # A project without a guide brings nothing.
+        other = await ok(client, "list_pages", project_id=world.other_general)
+        assert len(other.raw.content) == 1
+
+        # The tool reads both guides at any time.
+        await set_instance_guide(world, markdown=INSTANCE_GUIDE)
+        guides = await ok(client, "get_agent_guide", project_id=world.general)
+        assert [part.text.split("\n\n", 1)[1] for part in guides.raw.content[1:]] == [
+            INSTANCE_GUIDE,
+            "Ask before you trash a page.",
+        ]
+        assert guides.data["instance_guide"] == INSTANCE_GUIDE
+        assert guides.data["project_guide"] == "Ask before you trash a page."
+
+
+async def test_a_guide_reaches_only_who_reaches_the_project(api: Api, world: World) -> None:
+    await set_project_guide(world, world.secret, markdown=PROJECT_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        refused = await call(client, "get_agent_guide", project_id=world.secret)
+        assert refused.is_error
+        assert refused.error["code"] == "project.not_found"
+        assert PROJECT_GUIDE not in refused.dump()
+        listed = await call(client, "list_pages", project_id=world.secret)
+        assert PROJECT_GUIDE not in listed.dump()
+        assert "zanzibar" not in listed.text
+
+    # A token limited to other projects does not get it either.
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    async with connect(
+        await token(api, world.owner, workspace_id=world.acme, project_ids=[world.secret])
+    ) as client:
+        guides = await ok(client, "get_agent_guide")
+        assert guides.data["project_guide"] is None
+        assert len(guides.raw.content) == 1
+
+
+async def test_a_guide_is_not_searchable(api: Api, world: World) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    await set_instance_guide(world, markdown=PROJECT_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        found = await ok(client, "search", query="zanzibar staples")
+        assert found.data["hits"] == []
+        assert len(found.raw.content) == 1
