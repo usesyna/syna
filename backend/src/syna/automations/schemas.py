@@ -318,8 +318,12 @@ class RuleConnectionAction(_Shape):
         return self
 
 
-# Fields of an item a webhook may carry besides its ids, chosen in the rule.
+# What a webhook may carry besides the ids, chosen in the rule: the rule's name, the kind
+# and level of the item, and fields of the item.
 WebhookField = Literal[
+    "rule_name",
+    "kind",
+    "level_rank",
     "title",
     "url",
     "source_type",

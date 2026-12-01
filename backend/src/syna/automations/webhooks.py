@@ -8,14 +8,17 @@ a JSON body::
 
     {"id": "<delivery id>", "type": "rule.matched", "at": "<ISO 8601>",
      "workspace_id": "<id>", "webhook_id": "<id>",
-     "rule": {"id": "<id>", "name": "...", "trigger": "memory_item"},
-     "item": {"id": "<id>", "kind": "source", "project_id": "<id>", "level_rank": 0,
+     "rule": {"id": "<id>", "trigger": "memory_item"},
+     "item": {"id": "<id>", "project_id": "<id>",
               "page_id": "<id of a page or row>", "external_id": "<id in its source>",
               ...the fields chosen in the rule},
      "row": {"id": "<id>", "database_id": "<id>",
              "properties": [{"id": "...", "name": "...", "type": "...", "value": "..."}]}}
 
-``row`` is there for a step of a row rule, with only the properties chosen in it.
+Besides the ids, only what the rule chose: ``rule_name`` adds ``rule.name``,
+``kind`` and ``level_rank`` add them to ``item``, and the fields of the item go in
+``item`` under their names. ``row`` is there for a step of a row rule, with only
+the properties chosen in it.
 A test request has the type ``ping`` and no ``rule``, ``item`` or ``row``.
 
 Headers, as for the events of a bot (``syna.messaging.outgoing``):
@@ -563,17 +566,14 @@ async def check_rule(
 
 
 def _item_part(item: MemoryItem, fields: list[str]) -> dict[str, Any]:
-    part: dict[str, Any] = {
-        "id": str(item.id),
-        "kind": item.kind.value,
-        "project_id": str(item.project_id),
-        "level_rank": item.level_rank,
-    }
+    part: dict[str, Any] = {"id": str(item.id), "project_id": str(item.project_id)}
     if item.kind is MemoryKind.PAGE and item.external_id:
         part["page_id"] = item.external_id
     elif item.kind is MemoryKind.SOURCE and item.external_id:
         part["external_id"] = item.external_id
     values: dict[str, Any] = {
+        "kind": item.kind.value,
+        "level_rank": item.level_rank,
         "title": item.title,
         "url": item.url,
         "source_type": item.source_type,
@@ -585,7 +585,8 @@ def _item_part(item: MemoryItem, fields: list[str]) -> dict[str, Any]:
         "body": (item.body or "")[:MAX_BODY_CHARS],
     }
     for name in fields:
-        part[name] = values[name]
+        if name in values:
+            part[name] = values[name]
     return part
 
 
@@ -598,12 +599,16 @@ def payload_of(
     row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The body of a request, without its delivery id and time."""
+    fields = list(action.fields)
+    rule_part: dict[str, Any] = {"id": str(rule.id), "trigger": trigger}
+    if "rule_name" in fields:
+        rule_part["name"] = rule.name
     payload: dict[str, Any] = {
         "type": EVENT,
         "workspace_id": str(webhook.workspace_id),
         "webhook_id": str(webhook.id),
-        "rule": {"id": str(rule.id), "name": rule.name, "trigger": trigger},
-        "item": _item_part(item, list(action.fields)),
+        "rule": rule_part,
+        "item": _item_part(item, fields),
     }
     if row is not None:
         payload["row"] = row

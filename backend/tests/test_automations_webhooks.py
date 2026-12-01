@@ -353,14 +353,8 @@ async def test_deliveries_carry_ids_and_chosen_fields_signed_and_nothing_beyond_
     assert request.headers["X-Syna-Event"] == "rule.matched"
     body = json.loads(request.content)
     assert body["id"] == str(delivery.id)
-    assert body["rule"] == {"id": rule["id"], "name": "To n8n", "trigger": "memory_item"}
-    assert body["item"] == {
-        "id": str(item.id),
-        "kind": "source",
-        "project_id": world.general,
-        "level_rank": item.level_rank,
-        "title": "Release",
-    }
+    assert body["rule"] == {"id": rule["id"], "trigger": "memory_item"}
+    assert body["item"] == {"id": str(item.id), "project_id": world.general, "title": "Release"}
     assert "Friday" not in request.content.decode()
     assert delivery.status is WebhookDeliveryStatus.DELIVERED
     assert delivery.payload is None
@@ -378,6 +372,57 @@ async def test_deliveries_carry_ids_and_chosen_fields_signed_and_nothing_beyond_
     assert "Release" not in log.text
     viewer = await world.editor.client.get(f"/automation-webhooks/{webhook['id']}/deliveries")
     assert viewer.status_code == 403
+
+
+async def test_a_rule_that_chose_no_field_sends_ids_only_and_more_only_when_chosen(
+    world: World, receiver: Receiver, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    plain = await create_rule(
+        world.admin,
+        world.acme,
+        **webhook_rule(
+            world,
+            webhook,
+            name="Merger watch",
+            action={"type": "webhook", "webhook_id": webhook["id"], "fields": []},
+        ),
+    )
+    item = await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await run_due()
+    await attempt_all(webhook)
+    [request] = receiver.requests
+    [delivery] = await deliveries(webhook)
+    body = json.loads(request.content)
+    assert body == {
+        "id": str(delivery.id),
+        "at": body["at"],
+        "type": "rule.matched",
+        "workspace_id": world.acme,
+        "webhook_id": webhook["id"],
+        "rule": {"id": plain["id"], "trigger": "memory_item"},
+        "item": {"id": str(item.id), "project_id": world.general},
+    }
+    assert "Merger" not in request.content.decode()
+
+    chosen = {"type": "webhook", "webhook_id": webhook["id"]}
+    response = await world.admin.client.patch(
+        f"/automation-rules/{plain['id']}",
+        json={"action": {**chosen, "fields": ["rule_name", "kind", "level_rank"]}},
+    )
+    assert response.status_code == 200, response.text
+    hotfix = await note(db, world.editor, world.general, "Hotfix", "Deploy the hotfix.")
+    await run_due()
+    await attempt_all(webhook)
+    latest = receiver.bodies()[-1]
+    assert latest["rule"]["name"] == "Merger watch"
+    assert latest["item"] == {
+        "id": str(hotfix.id),
+        "project_id": world.general,
+        "kind": "source",
+        "level_rank": hotfix.level_rank,
+    }
 
 
 async def test_what_may_no_longer_go_out_is_dropped_before_it_is_sent(
