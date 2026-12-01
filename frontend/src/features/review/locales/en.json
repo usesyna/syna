@@ -174,7 +174,8 @@
       "title": "Contradictions to review",
       "open": "Open the comparison",
       "row": "{{first}} / {{second}}",
-      "error": "Contradictions to review couldn’t load."
+      "error": "Contradictions to review couldn’t load.",
+      "countError": "Contradictions to review couldn’t be counted."
     }
   }
 }

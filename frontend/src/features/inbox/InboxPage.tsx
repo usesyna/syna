@@ -122,8 +122,10 @@ function Queue({
   const workspaces = useWorkspaces()
   const showsPairs = tab === 'all' || tab === 'review'
   const pairScope = shell.allWorkspaces ? undefined : workspace.id
-  // The count of every tab, whichever is shown; the list only where pairs belong.
-  const pairCount = useContradictionCount(pairScope).data ?? 0
+  // The count of every tab, whichever is shown; the list only where pairs belong. Until
+  // it is read, the totals it is part of are not shown rather than shown short.
+  const pairCountQuery = useContradictionCount(pairScope)
+  const pairCount = pairCountQuery.data
   const pairQuery = useContradictions(pairScope, undefined, 'open', showsPairs)
   const pairs = useMemo(
     () => (showsPairs ? (pairQuery.data?.pages.flatMap((page) => page.items) ?? []) : []),
@@ -131,8 +133,12 @@ function Queue({
   )
   const pairsLoading = showsPairs && pairQuery.isPending
   const pairsError = showsPairs && pairQuery.isError
-  totals.all += pairCount
-  totals.review += pairCount
+  if (pairCount !== undefined) {
+    totals.all += pairCount
+    totals.review += pairCount
+  }
+  const counted = (kind: keyof typeof totals) =>
+    Boolean(counts) && ((kind !== 'all' && kind !== 'review') || pairCount !== undefined)
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
   const { grouped, ordered } = useMemo(() => {
@@ -276,7 +282,7 @@ function Queue({
           <header className="flex flex-wrap items-center justify-between gap-2 px-1">
             <h1 className="font-display text-2xl font-semibold">
               {t('title')}
-              {counts && (
+              {counted(tab) && (
                 <>
                   {' '}
                   <span className="text-sm font-normal text-fg-subtle">{totals[tab]}</span>
@@ -313,7 +319,7 @@ function Queue({
                   kind === tab && 'border-secondary font-semibold text-fg',
                 )}
               >
-                {t(`tabs.${kind}`)} {counts && <Count value={totals[kind]} />}
+                {t(`tabs.${kind}`)} {counted(kind) && <Count value={totals[kind]} />}
               </button>
             ))}
           </div>
@@ -321,6 +327,14 @@ function Queue({
             <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
               <span>{t('countsError')}</span>
               <Button size="xs" onClick={retryCounts}>
+                {common('load.retry')}
+              </Button>
+            </div>
+          )}
+          {pairCountQuery.isError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
+              <span>{t('review:contradictions.inbox.countError')}</span>
+              <Button size="xs" onClick={() => void pairCountQuery.refetch()}>
                 {common('load.retry')}
               </Button>
             </div>
@@ -337,7 +351,7 @@ function Queue({
           {pairs.length > 0 && (
             <PairSection
               pairs={pairs}
-              total={Math.max(pairCount, pairs.length)}
+              total={pairCount}
               selected={pair?.id}
               onSelect={(id) => setPairId(id)}
               detail={phone ? pairDetail : undefined}
@@ -367,7 +381,7 @@ function Queue({
                     <WorkspaceMark workspace={first.workspace} />
                   )}
                   {groupBy === 'type' ? t(`groups.${first.kind}`) : label(first.workspace)}{' '}
-                  {counts && (
+                  {(groupBy === 'type' ? counted(first.kind) : counts) && (
                     <Count
                       value={
                         groupBy === 'type'
@@ -424,7 +438,8 @@ function PairSection({
   more,
 }: {
   pairs: Contradiction[]
-  total: number
+  /** Every open pair, when counted. */
+  total: number | undefined
   selected: string | undefined
   onSelect: (id: string) => void
   detail?: ReactNode
@@ -435,7 +450,7 @@ function PairSection({
     <section className="mt-4">
       <h2 className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold text-fg-muted">
         <GitCompareArrows aria-hidden className="size-4" />
-        {t('contradictions.inbox.title')} <Count value={total} />
+        {t('contradictions.inbox.title')} {total !== undefined && <Count value={total} />}
       </h2>
       <ul>
         {pairs.map((pair) => (

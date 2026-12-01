@@ -492,7 +492,10 @@ it('drops a cached older excerpt when the first page reports a new revision', as
 
 it('shows the server tab total when only one review is loaded', async () => {
   await show(items.filter((i) => i.kind === 'review'))
-  expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('2')
+  // Once the contradictions, none here, are counted too.
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('2'),
+  )
   expect(screen.getByRole('button', { name: /Mentions and replies/ })).toHaveTextContent('50')
 })
 
@@ -728,4 +731,30 @@ it('does not commit the shell when a refresh changes only the Inbox feed', async
     view.unmount()
     client.clear()
   }
+})
+
+it('shows no total short of the contradictions it could not count, and counts them again', async () => {
+  let failed = true
+  await show([], undefined, {
+    tab: 'people',
+    pairs: (url) =>
+      url.pathname.endsWith('/count')
+        ? failed
+          ? Response.json({}, { status: 503 })
+          : Response.json({ count: 7 })
+        : Response.json({ items: [], next_cursor: null }),
+  })
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Contradictions to review couldn’t be counted.',
+  )
+  // The review and all tabs would be short of the contradictions: no number.
+  expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent(/^To review\s*$/)
+  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent(/^All\s*$/)
+  expect(screen.getByRole('button', { name: /Mentions and replies/ })).toHaveTextContent('50')
+  failed = false
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('9'),
+  )
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
