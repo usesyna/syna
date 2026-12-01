@@ -540,6 +540,25 @@ async def test_imported_files_follow_the_move_decision_and_keep_their_level(
     assert level.status_code == 200, level.text
     assert await where(db, shared["id"]) == (world.general, 0)
 
+    # The file the move carried at 30 keeps it whatever then happens to its page: raised to
+    # 20, trashed and restored, lowered to 10. A reader cleared to 20 never downloads it.
+    async def kept_high() -> None:
+        assert await where(db, high["id"]) == (lab, 30)
+        download = await world.admin.client.get(f"/attachments/{high['id']}/content")
+        assert download.status_code in (403, 404)
+
+    await kept_high()
+    trashed = await world.owner.client.delete(f"/pages/{plan['id']}")
+    assert trashed.status_code in (200, 204), trashed.text
+    restored = await world.owner.client.post(f"/pages/{plan['id']}/restore")
+    assert restored.status_code == 200, restored.text
+    await kept_high()
+    lowered = await world.owner.client.put(
+        f"/pages/{plan['id']}/level", json={"level_rank": 10, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    await kept_high()
+
 
 async def test_files_are_raised_to_a_more_confidential_parent_and_never_lowered(
     api: Api, world: World, db: AsyncSession
