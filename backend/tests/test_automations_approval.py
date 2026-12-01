@@ -173,6 +173,35 @@ async def test_a_rejected_draft_is_never_posted_and_a_new_run_replaces_a_waiting
     ]
 
 
+async def test_a_replacing_draft_keeps_what_the_waiting_one_told_beyond_its_limit(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Customer update",
+        trigger={"type": "manual"},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "max_items": 1,
+            "approval": {"approver_id": str(world.editor.id)},
+        },
+    )
+    first = await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    second = await note(db, world.editor, world.general, "Launch", "Friday.", level_rank=0)
+    await run(world.admin, rule)
+
+    replaced, waiting = await drafts(rule)
+    assert replaced.state is PublicationState.REPLACED
+    cited = {item for _, sources in waiting.statements for item in sources}
+    assert {str(first.id), str(second.id)} <= cited
+
+
 async def test_a_rule_keeps_one_waiting_draft_at_most(world: World, db: AsyncSession) -> None:
     await only_defaults(world.acme)
     channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
@@ -751,6 +780,22 @@ async def test_a_page_draft_keeps_what_its_text_came_from_when_a_source_is_rebui
     [draft] = await drafts(rule)
     assert upstream.id in draft.input_ids
     assert str(upstream.id) in {source["id"] for source in draft.provenance}
+
+
+async def test_a_replacing_page_draft_keeps_what_the_waiting_one_told_beyond_its_limit(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Customer page")
+    rule = await page_rule(world, page, world.editor, max_items=1)
+    first = await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    await run(world.admin, rule)
+    second = await note(db, world.admin, world.general, "Launch", "Friday.")
+    await run(world.admin, rule)
+
+    _, waiting = await drafts(rule)
+    cited = {item for _, sources in waiting.statements for item in sources}
+    assert {str(first.id), str(second.id)} <= cited
 
 
 async def test_a_draft_whose_destination_is_out_of_reach_names_nothing_but_can_be_rejected(

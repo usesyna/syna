@@ -216,6 +216,17 @@ async def window_start(session: AsyncSession, rule_id: uuid.UUID) -> datetime | 
     )
 
 
+async def waiting_inputs(session: AsyncSession, rule_id: uuid.UUID) -> set[uuid.UUID]:
+    """What the draft still waiting was prepared from: what replaces it reads it again."""
+    inputs = await session.scalar(
+        select(AutomationPublication.input_ids).where(
+            AutomationPublication.rule_id == rule_id,
+            AutomationPublication.state == PublicationState.PENDING,
+        )
+    )
+    return set(inputs or ())
+
+
 async def withdraw(session: AsyncSession, rule_id: uuid.UUID) -> None:
     """The rule changed what it does: its waiting drafts are no longer what it would publish."""
     withdrawn = await session.scalars(

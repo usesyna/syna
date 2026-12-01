@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import String, delete, func, or_, select, update
+from sqlalchemy import Select, String, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1682,19 +1682,18 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     from syna.ask.provenance import private_projects
 
     private = await private_projects(ctx.session, ctx.principal.user_id)
+    query = readable_items(ctx.principal, workspace_id=ctx.workspace.id).where(
+        MemoryItem.project_id.in_(projects),
+        MemoryItem.level_rank <= channel.level_rank,
+        MemoryItem.audience_id.is_(None),
+        MemoryItem.updated_at >= since,
+    )
     changed = list(
         await ctx.session.scalars(
-            readable_items(ctx.principal, workspace_id=ctx.workspace.id)
-            .where(
-                MemoryItem.project_id.in_(projects),
-                MemoryItem.level_rank <= channel.level_rank,
-                MemoryItem.audience_id.is_(None),
-                MemoryItem.updated_at >= since,
-            )
-            .order_by(MemoryItem.updated_at.desc())
-            .limit(action.max_items)
+            query.order_by(MemoryItem.updated_at.desc()).limit(action.max_items)
         )
     )
+    changed = await _with_waiting(ctx, query, changed)
     ctx.inputs.update(item.id for item in changed)
     changed = await _caller_reads(ctx, changed)
     ctx.read += len(changed)
@@ -1738,6 +1737,25 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
                 provenance=provenance,
             )
     ctx.written += 1
+
+
+async def _with_waiting(
+    ctx: RunContext, query: Select, changed: list[MemoryItem]
+) -> list[MemoryItem]:
+    """With approval, the changes read and those of the draft still waiting that the limit
+    left out: its replacement tells them too, so none is lost when it is replaced."""
+    if ctx.action.approval is None or ctx.dry_run:
+        return changed
+    from syna.automations import publications
+
+    waiting = await publications.waiting_inputs(ctx.session, ctx.rule.id)
+    left_out = waiting - {item.id for item in changed}
+    if not left_out:
+        return changed
+    carried = await ctx.session.scalars(
+        query.where(MemoryItem.id.in_(left_out)).order_by(MemoryItem.updated_at.desc())
+    )
+    return [*changed, *carried]
 
 
 def _digest_message(title: str, statements: list[tuple[str, list[uuid.UUID]]]) -> str:
@@ -1895,21 +1913,22 @@ async def digest(ctx: RunContext) -> None:
         else:
             query = query.where(MemoryItem.updated_at >= since)
         private = await private_projects(ctx.session, ctx.principal.user_id)
+        query = query.where(
+            MemoryItem.project_id.in_(projects),
+            MemoryItem.level_rank <= scope.level_rank,
+            MemoryItem.audience_id.is_(None),
+            or_(
+                MemoryItem.kind != MemoryKind.PAGE,
+                MemoryItem.external_id != str(scope.page_id),
+            ),
+        )
         changed = list(
             await ctx.session.scalars(
-                query.where(
-                    MemoryItem.project_id.in_(projects),
-                    MemoryItem.level_rank <= scope.level_rank,
-                    MemoryItem.audience_id.is_(None),
-                    or_(
-                        MemoryItem.kind != MemoryKind.PAGE,
-                        MemoryItem.external_id != str(scope.page_id),
-                    ),
-                )
-                .order_by(MemoryItem.updated_at.desc())
-                .limit(action.max_items)
+                query.order_by(MemoryItem.updated_at.desc()).limit(action.max_items)
             )
         )
+        if not action.rows:
+            changed = await _with_waiting(ctx, query, changed)
         ctx.inputs.update(item.id for item in changed)
         changed = await _caller_reads(ctx, changed)
         ctx.read += len(changed)
