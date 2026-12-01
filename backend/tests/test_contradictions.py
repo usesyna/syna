@@ -228,7 +228,7 @@ async def test_a_check_never_waits_for_a_change_in_progress(world: World, fake: 
             select(MemoryItem.id).where(MemoryItem.id == first["id"]).with_for_update()
         )
         # The comparison would lock a fact a change holds: it waits for a later run.
-        await service.check(second["id"])
+        await service.check(uuid.UUID(second["id"]))
         assert comparisons(fake) == []
         async with SessionLocal() as session:
             later = await session.scalar(
@@ -509,7 +509,7 @@ async def test_an_edited_fact_is_compared_and_decided_on_again(
     )
     assert len(comparisons(fake)) == 1
     # Checking again the same texts sends nothing.
-    await service.check(first["id"])
+    await service.check(uuid.UUID(first["id"]))
     assert len(comparisons(fake)) == 1
 
     edited = await world.owner.client.patch(
@@ -535,7 +535,7 @@ async def test_an_edited_fact_is_compared_and_decided_on_again(
 async def test_an_agreement_is_not_listed_and_not_asked_twice(world: World, fake: FakeChat) -> None:
     judge(fake, "agree")
     first, _ = await pair(world)
-    await service.check(first["id"])
+    await service.check(uuid.UUID(first["id"]))
     assert len(comparisons(fake)) == 1
     assert await listed(world.owner) == []
     assert await listed(world.owner, status="resolved") == []
@@ -549,7 +549,7 @@ async def test_two_facts_checked_before_their_vectors_find_each_other(
     second = await fact(world.owner, world.general, SIXTY)
     # Both checks finish before either fact has vectors: nothing is similar yet.
     for created in (first, second):
-        await service.check(created["id"])
+        await service.check(uuid.UUID(created["id"]))
     async with SessionLocal() as session:
         await session.execute(
             text("DELETE FROM procrastinate_jobs WHERE task_name = :task AND status = 'todo'"),
