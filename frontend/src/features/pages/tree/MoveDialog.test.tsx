@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
 import type { Schemas } from '@/api/client'
 import { MoveDialog } from './MoveDialog'
@@ -76,10 +76,17 @@ vi.mock('../api', () => ({
     isError: false,
     error: null,
   }),
-  // Across projects the files stay and the site goes offline; within one, nothing.
-  useMovePreview: (_pageId: string, target: { projectId?: string } | null) =>
+  // Across projects the files stay and, for the pages that hold the start page of the site,
+  // the site goes offline; within one project, nothing.
+  useMovePreview: (pageId: string, target: { projectId?: string } | null) =>
     target?.projectId
-      ? { data: { move_change: change, site_offline: 'engineering' }, isPending: false }
+      ? {
+          data: {
+            move_change: change,
+            site_offline: pageId === 'pg1' || pageId === 'parent' ? 'engineering' : null,
+          },
+          isPending: false,
+        }
       : target
         ? { data: { move_change: null, site_offline: null }, isPending: false }
         : { isPending: false },
@@ -108,6 +115,8 @@ function renderDialog(page: Partial<Parameters<typeof MoveDialog>[0]['page']> = 
 }
 
 describe('MoveDialog', () => {
+  beforeEach(() => movePage.mockClear())
+
   it('names the files that stay behind in a move to another project', async () => {
     renderDialog()
     expect(screen.queryByText(/stay in General/)).toBeNull()
@@ -131,12 +140,18 @@ describe('MoveDialog', () => {
   })
 
   it('warns that a page moving with its parent takes the start page of the site along', async () => {
-    renderDialog({ has_children: true })
+    renderDialog({ id: 'parent', title: 'Parent', has_children: true })
     await userEvent.click(screen.getByText('Top level of Lab'))
     expect(
       await screen.findByText(/start page of the published site \/s\/engineering.*goes offline/),
     ).toBeVisible()
     expect(screen.queryByText(/is offline now/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Move here' }))
+    expect(movePage).toHaveBeenCalledTimes(1)
+    expect(movePage).toHaveBeenCalledWith(
+      expect.objectContaining({ pageId: 'parent', confirmSiteOffline: true }),
+      expect.anything(),
+    )
   })
 
   it('words the warning for a site that is offline already', async () => {
@@ -149,7 +164,8 @@ describe('MoveDialog', () => {
       )
       expect(screen.queryByText(/published site/)).toBeNull()
       await userEvent.click(screen.getByRole('button', { name: 'Move here' }))
-      expect(movePage).toHaveBeenLastCalledWith(
+      expect(movePage).toHaveBeenCalledTimes(1)
+      expect(movePage).toHaveBeenCalledWith(
         expect.objectContaining({ confirmSiteOffline: true }),
         expect.anything(),
       )
