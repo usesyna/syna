@@ -98,7 +98,7 @@ export function useDatabaseActions(database: Database) {
   const notify = useToast()
   const { show, dismiss } = useToastHandle()
   const id = database.id
-  const dueProperty = database.properties.find((prop) => prop.type === 'date')
+  const { properties } = database
   const { mutateAsync: saveFilter } = useMutation({
     mutationKey: databaseKeys.filterSave(id),
     mutationFn: ({ viewId, body }: FilterSave) => patchView(viewId, body),
@@ -107,6 +107,7 @@ export function useDatabaseActions(database: Database) {
   const history = databaseHistory(queryClient, id, workspaceId)
 
   return useMemo(() => {
+    const dueProperties = properties.filter((prop) => prop.type === 'date' && !prop.deleted_at)
     const detailKey = databaseKeys.detail(id)
     const current = () => queryClient.getQueryData<Database>(detailKey)
     const setDetail = (change: (db: Database) => Database) =>
@@ -696,7 +697,7 @@ export function useDatabaseActions(database: Database) {
             void queryClient.invalidateQueries({ queryKey: pageKeys.page(row.id) })
             void queryClient.invalidateQueries({ queryKey: ['pages', 'children'] })
           }
-          mergeSpreadsheetRow(queryClient, id, row, dueProperty)
+          mergeSpreadsheetRow(queryClient, id, row, dueProperties)
         }
         for (const row of result.created) {
           queryClient.setQueryData(databaseKeys.row(row.id), row)
@@ -734,7 +735,7 @@ export function useDatabaseActions(database: Database) {
       const at = historyOrder()
       const ids = [...new Set(changes.map(({ row }) => row.id))]
       const isCurrent = guardHistoryResponse(queryClient)
-      const optimistic = beginCellEdits(queryClient, id, changes, dueProperty)
+      const optimistic = beginCellEdits(queryClient, id, changes, dueProperties)
       const saving = queueRowWrites(history, ids, async () => {
         try {
           if (!isCurrent()) return writeHistoryCells(writeCells, [])
@@ -761,7 +762,7 @@ export function useDatabaseActions(database: Database) {
             for (const rowId of rejected) {
               void fetchRow(rowId).then(
                 (row) => {
-                  if (isCurrent()) mergeSpreadsheetRow(queryClient, id, row, dueProperty)
+                  if (isCurrent()) mergeSpreadsheetRow(queryClient, id, row, dueProperties)
                 },
                 (error: unknown) => {
                   if (isCurrent() && (isApiError(error, 403) || isApiError(error, 404))) {
@@ -1328,7 +1329,7 @@ export function useDatabaseActions(database: Database) {
       duplicateRow,
       moveRow,
     }
-  }, [id, workspaceId, dueProperty, history, queryClient, notify, show, dismiss, t, saveFilter])
+  }, [id, workspaceId, properties, history, queryClient, notify, show, dismiss, t, saveFilter])
 }
 
 export type DatabaseActions = ReturnType<typeof useDatabaseActions>

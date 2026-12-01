@@ -167,7 +167,7 @@ function setup(
     mode?: 'side' | 'center'
     onStep?: (direction: -1 | 1) => void
     onClose?: () => void
-    property?: Property
+    properties?: Property[]
   } = {},
 ) {
   const client = new QueryClient({
@@ -199,15 +199,15 @@ function Preview({
   mode = 'side',
   onStep = () => undefined,
   onClose = () => undefined,
-  property,
+  properties,
 }: {
   mode?: 'side' | 'center'
   onStep?: (direction: -1 | 1) => void
   onClose?: () => void
-  property?: Property
+  properties?: Property[]
 }) {
-  const current = property
-    ? { ...database, properties: [...database.properties, property] }
+  const current = properties
+    ? { ...database, properties: [...database.properties, ...properties] }
     : database
   const actions = useDatabaseActions(current)
   const context = {
@@ -355,6 +355,40 @@ describe('optimistic row properties', () => {
     expect(client.getQueryData(databaseKeys.row('row1'))).toEqual(unchecked)
   })
 
+  it('keeps the first populated live date in My Tasks when another cell is edited', async () => {
+    const due = '2026-12-01'
+    const row = {
+      ...initialRow,
+      values: { done: false, removed: { start: '2026-11-01' }, followup: { start: due } },
+    }
+    const write = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()
+    post.mockReturnValueOnce(write.promise)
+    const { client } = setup(rowPage(), [], {
+      properties: ['removed', 'empty', 'followup'].map((id) => ({
+        id,
+        name: id,
+        type: 'date',
+        config: {},
+        deleted_at: id === 'removed' ? NOW : null,
+      })),
+    })
+    await act(async () => {
+      client.setQueryData(databaseKeys.row(row.id), row)
+    })
+    const taskKey = ['tasks', 'u1', 'rows', {}, 0]
+    client.setQueryData(taskKey, {
+      tasks: [{ id: row.id, database_id: row.database_id, version: 1, due }],
+    })
+    await screen.findByText('editor')
+    fireEvent.click(field())
+    const task = () => client.getQueryData<Schemas['TaskFeed']>(taskKey)?.tasks[0]
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    expect(task()?.due).toBe(due)
+    const updated = { ...row, version: 2, values: { ...row.values, done: true } }
+    await act(async () => write.resolve(ok(saved(updated, row))))
+    expect(task()).toMatchObject({ version: 2, due })
+  })
+
   it('keeps pagination running and preserves an edit made while fetching the next page', async () => {
     const write = deferred<ReturnType<typeof ok<Schemas['SpreadsheetResult']>>>()
     const nextPage = deferred<ReturnType<typeof ok<QueryResult>>>()
@@ -427,7 +461,7 @@ describe('optimistic row properties', () => {
           : Promise.resolve(ok(rowPageOf(linked.map((item) => ({ ...initialRow, ...item }))))),
       )
       const { client } = setup(rowPage(), [], {
-        property: { id: 'choices', name: 'Choices', type, config, deleted_at: null },
+        properties: [{ id: 'choices', name: 'Choices', type, config, deleted_at: null }],
       })
       fireEvent.click(await screen.findByRole('button', { name: 'Choices' }))
       const [firstOption, secondOption] = await Promise.all(

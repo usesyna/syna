@@ -20,6 +20,7 @@ import type { Schemas } from '@/api/client'
 import { guardHistoryAccount } from '@/lib/historyOwner'
 import type {
   Database,
+  DateValue,
   GroupKey,
   Property,
   QueryGroup,
@@ -747,7 +748,11 @@ function displayCellEdits(edits: PendingCellEdits, row: Row) {
   return row
 }
 
-function patchTaskRow(client: QueryClient, row: Row, dueProperty?: Property) {
+function patchTaskRow(client: QueryClient, row: Row, dueProperties?: Property[]) {
+  const due =
+    dueProperties
+      ?.map((prop) => (row.values[prop.id] as DateValue | null)?.start)
+      .find((start) => typeof start === 'string' && start.length > 0) ?? null
   for (const [key, feed] of client.getQueriesData<Schemas['TaskFeed']>(taskRowQueries())) {
     if (!feed?.tasks.some((task) => task.id === row.id && task.database_id === row.database_id))
       continue
@@ -763,7 +768,6 @@ function patchTaskRow(client: QueryClient, row: Row, dueProperty?: Property) {
         const value = task.status && row.values[task.status.property_id]
         const option = task.status?.options.find((item) => item.id === value)
         const previous = task.status_property && row.values[task.status_property]
-        const due = dueProperty ? (row.values[dueProperty.id] as { start?: string } | null) : null
         return {
           ...task,
           title: row.title,
@@ -773,7 +777,7 @@ function patchTaskRow(client: QueryClient, row: Row, dueProperty?: Property) {
           status: task.status && { ...task.status, value: option?.id ?? null },
           previous_status:
             typeof previous === 'boolean' || typeof previous === 'string' ? previous : null,
-          due: dueProperty ? (due?.start ?? null) : task.due,
+          due: dueProperties ? due : task.due,
         }
       }),
     })
@@ -785,7 +789,7 @@ function publishCellEdits(
   databaseId: string,
   edits: PendingCellEdits,
   touched: RowPatch,
-  dueProperty?: Property,
+  dueProperties?: Property[],
 ) {
   const { base } = edits
   const restore: RowPatch = {
@@ -798,7 +802,7 @@ function publishCellEdits(
   const patch = (row: Row) =>
     displayCellEdits(edits, row.version > base.version ? row : applyDisplay(row, restore))
   patchRow(client, databaseId, base.id, patch)
-  patchTaskRow(client, patch(base), dueProperty)
+  patchTaskRow(client, patch(base), dueProperties)
 }
 
 /** Keep the wire snapshot separate from the values rendered for the queued edits. */
@@ -806,7 +810,7 @@ export function beginCellEdits<T extends CellEdit>(
   client: QueryClient,
   databaseId: string,
   changes: T[],
-  dueProperty?: Property,
+  dueProperties?: Property[],
 ) {
   const optimistic = beginRowEdits(
     client,
@@ -818,7 +822,7 @@ export function beginCellEdits<T extends CellEdit>(
           ? { title: String(display ?? '') }
           : { values: { [prop.id]: display } },
     })),
-    dueProperty,
+    dueProperties,
   )
   return {
     snapshots: changes.map((change, index) => ({ ...change, row: optimistic.snapshots[index]! })),
@@ -853,7 +857,7 @@ function beginRowEdits(
   client: QueryClient,
   databaseId: string,
   changes: { row: Row; patch: RowPatch }[],
-  dueProperty?: Property,
+  dueProperties?: Property[],
 ) {
   let all = cellEditsByClient.get(client)
   if (!all) {
@@ -899,7 +903,7 @@ function beginRowEdits(
   }
   for (const [edits, patch] of pending) {
     void client.cancelQueries({ queryKey: databaseKeys.row(edits.base.id), exact: true })
-    publishCellEdits(client, databaseId, edits, patch, dueProperty)
+    publishCellEdits(client, databaseId, edits, patch, dueProperties)
   }
   return {
     snapshots,
@@ -907,7 +911,7 @@ function beginRowEdits(
       for (const [edits, patch] of pending) {
         if (confirmed) edits.base = applyDisplay(edits.base, confirmed)
         edits.patches.delete(patch)
-        if (isCurrent()) publishCellEdits(client, databaseId, edits, patch, dueProperty)
+        if (isCurrent()) publishCellEdits(client, databaseId, edits, patch, dueProperties)
         if (!edits.patches.size) {
           if (all.get(edits.base.id) === edits) all.delete(edits.base.id)
           edits.release()
@@ -926,7 +930,7 @@ export function mergeSpreadsheetRow(
   client: QueryClient,
   databaseId: string,
   row: RowDetail,
-  dueProperty?: Property,
+  dueProperties?: Property[],
 ) {
   if (row.database_id !== databaseId) return
   const pending = pendingCellEdits(client, row.id)
@@ -938,7 +942,7 @@ export function mergeSpreadsheetRow(
   patchRow(client, databaseId, row.id, merge)
   if (!client.getQueryData(databaseKeys.row(row.id)))
     client.setQueryData(databaseKeys.row(row.id), merge(row))
-  patchTaskRow(client, merge(row), dueProperty)
+  patchTaskRow(client, merge(row), dueProperties)
 }
 
 const chains = new Map<string, Promise<unknown>>()
