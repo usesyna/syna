@@ -1486,8 +1486,18 @@ async def _render(
     if database_ids:
         rows = await call.session.execute(
             select(DatabaseView.database_id, DatabaseView.id, DatabaseView.name)
-            .where(DatabaseView.database_id.in_(database_ids), DatabaseView.deleted_at.is_(None))
-            .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
+            .where(
+                DatabaseView.database_id.in_(database_ids),
+                DatabaseView.deleted_at.is_(None),
+                # The views of blocks: only this page's, after the database's own.
+                DatabaseView.page_id.is_(None) | (DatabaseView.page_id == page.id),
+            )
+            .order_by(
+                DatabaseView.page_id.is_not(None),
+                DatabaseView.position,
+                DatabaseView.created_at,
+                DatabaseView.id,
+            )
         )
         views = {(database_id, view_id): name for database_id, view_id, name in rows}
     markdown = (content.to_markdown_blocks if block_ids else content.to_markdown)(

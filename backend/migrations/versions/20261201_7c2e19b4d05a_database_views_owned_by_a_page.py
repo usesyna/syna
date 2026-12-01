@@ -1,0 +1,39 @@
+"""database views owned by a page
+
+A database shown in a page can carry a view of its own: a saved view of the
+database that belongs to the page showing it, hidden from the database's own
+views and removed with the page.
+
+Revision ID: 7c2e19b4d05a
+Revises: 58a933f8ae43
+Create Date: 2026-12-01 13:00:00.000000
+
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "7c2e19b4d05a"
+down_revision: str | Sequence[str] | None = "58a933f8ae43"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    op.add_column(
+        "database_views",
+        sa.Column(
+            "page_id",
+            sa.Uuid(),
+            sa.ForeignKey("pages.id", name="fk_database_views_page_id_pages", ondelete="CASCADE"),
+            nullable=True,
+        ),
+    )
+    op.create_index("ix_database_views_page_id", "database_views", ["page_id"])
+
+
+def downgrade() -> None:
+    op.drop_index("ix_database_views_page_id", table_name="database_views")
+    op.drop_column("database_views", "page_id")

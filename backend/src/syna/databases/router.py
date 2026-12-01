@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
-from syna import change_history
+from syna import change_history, permissions
 from syna.auth.principal import PrincipalDep
 from syna.databases import (
     calculations,
@@ -179,6 +179,7 @@ async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> Datab
         config=config,
         filter_revision=view.filter_revision,
         has_missing_properties=views.has_missing_properties(config, schema),
+        page_id=view.page_id,
         created_at=view.created_at,
         updated_at=view.updated_at,
     )
@@ -588,12 +589,40 @@ async def _view_and_database(
     *,
     include_deleted: bool = False,
 ) -> tuple[DatabaseView, DatabaseAccess]:
-    """A view and its database. A view of a database out of the caller's reach is answered
-    exactly like one that does not exist: it says nothing about that database."""
+    """One of a database's own views and its database. A view of a database out of the
+    caller's reach is answered exactly like one that does not exist: it says nothing about
+    that database."""
     view = await session.get(DatabaseView, view_id)
-    if view is None or (view.deleted_at is not None and not include_deleted):
+    if view is None or view.page_id is not None:
+        raise not_found("View")
+    if view.deleted_at is not None and not include_deleted:
         raise not_found("View")
     return view, await _owning_database(session, principal, view.database_id, minimum, "View")
+
+
+async def _any_view_and_database(
+    view_id: uuid.UUID, principal: Principal, session: SessionDep, *, edit: bool
+) -> tuple[DatabaseView, DatabaseAccess]:
+    """A view of a database or of a page, for reading it or changing its settings.
+
+    The view of a page is read by those who read both the page and the database, and
+    changed by the editors of the page who read the database.
+    """
+    view = await session.get(DatabaseView, view_id)
+    if view is None or view.deleted_at is not None:
+        raise not_found("View")
+    if view.page_id is None:
+        minimum = Role.EDITOR if edit else Role.VIEWER
+        return view, await _owning_database(session, principal, view.database_id, minimum, "View")
+    found = await _owning_database(session, principal, view.database_id, Role.VIEWER, "View")
+    page = await pages.find_page(session, principal, view.page_id)
+    if page is None or page.page.workspace_id != found.page.workspace_id:
+        raise not_found("View")
+    if edit:
+        permissions.ensure_role(page.access, Role.EDITOR)
+        if page.page.trashed_at is not None:
+            raise conflict("This page is in the trash")
+    return view, found
 
 
 @router.get("/databases/{database_id}/views")
@@ -614,10 +643,24 @@ async def _views(
 
 @router.post("/databases/{database_id}/views", status_code=status.HTTP_201_CREATED)
 async def create_database_view(
-    payload: DatabaseViewCreate, found: EditableDatabase, session: SessionDep
+    payload: DatabaseViewCreate, found: LiveDatabase, session: SessionDep
 ) -> DatabaseViewOut:
+    """Add a view to the database, or, with ``page_id``, make the view of a block in that page
+    (for its editors, who need only read the database)."""
+    if payload.page_id is not None:
+        page = await pages.find_page(session, found.principal, payload.page_id)
+        if page is None or page.page.workspace_id != found.page.workspace_id:
+            raise not_found("Page")
+        permissions.ensure_role(page.access, Role.EDITOR)
+        if page.page.trashed_at is not None:
+            raise conflict("This page is in the trash")
     view = await views.create_view(
-        session, found, name=payload.name, layout=payload.layout, config=payload.config
+        session,
+        found,
+        name=payload.name,
+        layout=payload.layout,
+        config=payload.config,
+        page_id=payload.page_id,
     )
     await session.commit()
     return await _view(
@@ -636,12 +679,26 @@ async def duplicate_database_view(
     return out
 
 
+@router.get("/database-views/{view_id}")
+async def get_database_view(
+    view_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> DatabaseViewOut:
+    """A view of a database, or the view of a database block in a page."""
+    view, found = await _any_view_and_database(view_id, principal, session, edit=False)
+    return await _view(
+        view, Schema(found.database.properties), Computer(session, Reader(principal))
+    )
+
+
 @router.patch("/database-views/{view_id}", responses=responses(409))
 async def update_database_view(
     view_id: uuid.UUID, payload: DatabaseViewUpdate, principal: PrincipalDep, session: SessionDep
 ) -> DatabaseViewOut:
-    """Rename, change the layout, or update the configuration of a view."""
-    view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
+    """Rename, change the layout, or update the configuration of a view.
+
+    The view of a block in a page is changed by the editors of that page.
+    """
+    view, found = await _any_view_and_database(view_id, principal, session, edit=True)
     view = await views.update_view(session, found, view, payload.model_dump(exclude_unset=True))
     await session.refresh(view)
     out = await _view(view, Schema(found.database.properties), Computer(session, Reader(principal)))

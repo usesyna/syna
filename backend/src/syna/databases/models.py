@@ -112,6 +112,11 @@ class DatabaseView(ChangeStamp, UpdatedAtMixin, Base):
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # The page whose ``databaseView`` block owns this view: hidden from the database's own
+    # views, removed with that block and kept until the page itself is purged.
+    page_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("pages.id", ondelete="CASCADE"), index=True
+    )
 
     @property
     def active_config(self) -> dict[str, Any]:

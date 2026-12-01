@@ -1,0 +1,276 @@
+"""The view of a database block: a view of the database that belongs to the page showing it.
+
+Acme's General project has the default level 10: owner (everything), admin (20), editor (10),
+viewer (0).
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.databases.models import DatabaseView
+
+from .conftest import Actor, Api, World
+from .database_support import add_property, create_database, create_row, run_query
+from .test_database_view_block import view_block
+from .test_page_duplicate import content_of, duplicate_of
+from .test_whiteboards_embedding import page, paragraph, store
+
+
+async def block_view(actor: Actor, database: dict, page_id: str, expect: int = 201, **body):
+    response = await actor.client.post(
+        f"/databases/{database['id']}/views",
+        json={"name": "For this page", "page_id": page_id, **body},
+    )
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+async def age(db: AsyncSession, view_id: str) -> None:
+    """Make a view old enough to leave with its block."""
+    await db.execute(
+        update(DatabaseView)
+        .where(DatabaseView.id == uuid.UUID(view_id))
+        .values(created_at=datetime.now(UTC) - timedelta(hours=1))
+    )
+    await db.commit()
+
+
+def shown_views(content: dict) -> list[dict]:
+    found, pending = [], [content]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if node.get("type") == "databaseView":
+                found.append(node["attrs"])
+            pending.extend(reversed(node.get("content") or []))
+    return found
+
+
+async def test_the_view_of_a_block_stays_out_of_the_database_and_its_page_edits_it(
+    world: World,
+) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    await create_row(world.editor, tasks, "Ship")
+    own = await block_view(world.editor, tasks, host["id"], config={"row_limit": 10})
+    assert own["page_id"] == host["id"]
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+
+    # Not among the database's views, wherever they are listed.
+    database = (await world.editor.client.get(f"/databases/{tasks['id']}")).json()
+    assert own["id"] not in [view["id"] for view in database["views"]]
+    listed = (await world.editor.client.get(f"/databases/{tasks['id']}/views")).json()
+    assert own["id"] not in [view["id"] for view in listed]
+    # Read by the readers of the page and the database, its rows like any view's.
+    read = await world.viewer.client.get(f"/database-views/{own['id']}")
+    assert read.status_code == 200, read.text
+    assert read.json()["config"]["row_limit"] == 10
+    rows = await world.viewer.client.post(
+        f"/databases/{tasks['id']}/query", json={"view_id": own["id"]}
+    )
+    assert [row["title"] for row in rows.json()["rows"]] == ["Ship"]
+
+    # Changed by the editors of the page; a reader keeps changes to themselves.
+    refused = await world.viewer.client.patch(
+        f"/database-views/{own['id']}", json={"config": {"row_limit": 50}}
+    )
+    assert refused.status_code == 403
+    changed = await world.editor.client.patch(
+        f"/database-views/{own['id']}", json={"name": "Mine", "config": {"row_limit": 50}}
+    )
+    assert changed.status_code == 200, changed.text
+    assert (changed.json()["name"], changed.json()["config"]["row_limit"]) == ("Mine", 50)
+    # The database's views are left as they were.
+    again = (await world.editor.client.get(f"/databases/{tasks['id']}")).json()["views"]
+    assert again == database["views"]
+
+    # It is not managed as one of the database's views.
+    for response in (
+        await world.editor.client.delete(f"/database-views/{own['id']}"),
+        await world.editor.client.post(
+            f"/database-views/{own['id']}/duplicate", json={"name": "Copy"}
+        ),
+        await world.editor.client.post(f"/database-views/{own['id']}/move", json={}),
+    ):
+        assert response.status_code == 404, response.text
+
+
+async def test_who_may_make_the_view_of_a_block(world: World) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    payroll = await page(world.admin, world.general, "Payroll notes", level_rank=20)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    await block_view(world.viewer, tasks, host["id"], 403)
+    # A page the caller cannot open is answered like a missing one.
+    hidden = await block_view(world.editor, tasks, payroll["id"], 404)
+    missing = await block_view(world.editor, tasks, str(uuid.uuid4()), 404)
+    assert hidden == missing
+    # A form belongs to the database itself.
+    await block_view(world.editor, tasks, host["id"], 422, layout="form")
+    # The view of a page the reader of the database cannot open stays out of reach.
+    own = await block_view(world.admin, tasks, payroll["id"])
+    for actor in (world.editor, world.viewer):
+        response = await actor.client.get(f"/database-views/{own['id']}")
+        assert response.status_code == 404
+        response = await actor.client.patch(f"/database-views/{own['id']}", json={"name": "X"})
+        assert response.status_code == 404
+
+
+async def test_the_view_leaves_with_its_block_and_comes_back_with_it(
+    world: World, db: AsyncSession
+) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    own = await block_view(world.editor, tasks, host["id"])
+    url = f"/database-views/{own['id']}"
+    # A new view waits for its block to be stored.
+    await store(host["id"], paragraph("Not yet"))
+    assert (await world.editor.client.get(url)).status_code == 200
+    await store(host["id"], paragraph("Here"), view_block(tasks["id"], own["id"]))
+    await age(db, own["id"])
+
+    # The block is removed: the view goes with it.
+    await store(host["id"], paragraph("Gone"))
+    assert (await world.editor.client.get(url)).status_code == 404
+    # Back with the block (an undo, a restored revision).
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    assert (await world.editor.client.get(url)).status_code == 200
+
+    # The page in the trash keeps it; restored, the page shows it again.
+    assert (await world.editor.client.delete(f"/pages/{host['id']}")).status_code < 300
+    restored = await world.editor.client.post(f"/pages/{host['id']}/restore")
+    assert restored.status_code < 300, restored.text
+    assert (await world.editor.client.get(url)).status_code == 200
+    # Purged, the page takes it along.
+    assert (await world.editor.client.delete(f"/pages/{host['id']}")).status_code < 300
+    purged = await world.owner.client.post(f"/pages/{host['id']}/purge")
+    assert purged.status_code < 300, purged.text
+    assert (
+        await db.scalar(select(DatabaseView).where(DatabaseView.id == uuid.UUID(own["id"]))) is None
+    )
+
+
+async def test_a_deleted_property_detaches_from_the_view_of_a_block_until_restored(
+    world: World,
+) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    due = await add_property(world.editor, tasks, "Due", "date")
+    own = await block_view(
+        world.editor,
+        tasks,
+        host["id"],
+        config={"sorts": [{"property": due["id"], "direction": "descending"}]},
+    )
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    url = f"/database-views/{own['id']}"
+
+    removed = await world.editor.client.delete(f"/databases/{tasks['id']}/properties/{due['id']}")
+    assert removed.status_code < 300, removed.text
+    assert (await world.editor.client.get(url)).json()["config"]["sorts"] == []
+    restored = await world.editor.client.post(
+        f"/databases/{tasks['id']}/properties/{due['id']}/restore"
+    )
+    assert restored.status_code < 300, restored.text
+    assert (await world.editor.client.get(url)).json()["config"]["sorts"] == [
+        {"property": due["id"], "direction": "descending"}
+    ]
+    # A renamed property is the same property: the view keeps it.
+    renamed = await world.editor.client.patch(
+        f"/databases/{tasks['id']}/properties/{due['id']}", json={"name": "Deadline"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert (await world.editor.client.get(url)).json()["config"]["sorts"][0]["property"] == due[
+        "id"
+    ]
+
+
+async def test_a_copy_of_the_page_has_copies_of_the_views_of_its_blocks(
+    world: World, db: AsyncSession
+) -> None:
+    root = await page(world.owner, world.general, "Handbook", level_rank=0)
+    kept = await create_database(world.owner, world.general, "Kept", level_rank=0)
+    inline = await create_database(
+        world.owner, world.general, "Inline", level_rank=0, parent_id=root["id"]
+    )
+    own = await block_view(world.owner, kept, root["id"], config={"row_limit": 10})
+    inner = await block_view(world.owner, inline, root["id"], layout="board")
+    shared = kept["views"][0]["id"]
+    await store(
+        root["id"],
+        view_block(kept["id"], own["id"]),
+        view_block(inline["id"], inner["id"]),
+        view_block(kept["id"], shared),
+    )
+
+    copy = await duplicate_of(world.owner, root["id"], include_subpages=True)
+    [mine, theirs, saved] = shown_views((await content_of(world.owner, copy["id"]))["content"])
+    # A saved view of the database is shown as it is.
+    assert saved == {"databaseId": kept["id"], "viewId": shared}
+    # The views of the blocks are the copy's own.
+    assert mine["databaseId"] == kept["id"]
+    assert mine["viewId"] != own["id"]
+    copied = await db.get(DatabaseView, uuid.UUID(mine["viewId"]))
+    assert (str(copied.page_id), copied.name, copied.config["row_limit"]) == (
+        copy["id"],
+        "For this page",
+        10,
+    )
+    # The view of a database copied along goes with the copy of that database.
+    [inline_copy] = [
+        node["id"]
+        for node in (await world.owner.client.get(f"/pages/{copy['id']}/children")).json()
+    ]
+    assert theirs["databaseId"] == inline_copy
+    moved = await db.get(DatabaseView, uuid.UUID(theirs["viewId"]))
+    assert (str(moved.database_id), str(moved.page_id), moved.layout) == (
+        inline_copy,
+        copy["id"],
+        "board",
+    )
+    # The original keeps its own.
+    assert shown_views((await content_of(world.owner, root["id"]))["content"])[0] == {
+        "databaseId": kept["id"],
+        "viewId": own["id"],
+    }
+    response = await world.owner.client.get(f"/database-views/{own['id']}")
+    assert response.status_code == 200
+    # A query through the copy's view reads the rows like the original's.
+    await create_row(world.owner, kept, "Row")
+    rows = await run_query(world.owner, kept, view_id=mine["viewId"])
+    assert [row["title"] for row in rows["rows"]] == ["Row"]
+
+
+async def test_agents_read_and_write_back_the_view_of_a_block(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    from .mcp_support import connect, ok
+
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    own = await block_view(world.editor, tasks, host["id"], name="Sprint board")
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    await age(db, own["id"])
+    _, created = await api.token(world.editor)
+
+    async with connect(created["token"]) as client:
+        read = await ok(client, "get_page", id=host["id"])
+        uri = f"syna://database/{tasks['id']}/views/{own['id']}"
+        assert read.data["markdown"] == f"[Sprint board]({uri})"
+        await ok(
+            client,
+            "update_page",
+            id=host["id"],
+            markdown=read.data["markdown"] + "\n\nMore text",
+            base_version=read.data["page"]["version"],
+        )
+        # The database's views listed to agents leave it out.
+        database = await ok(client, "get_database", id=tasks["id"])
+        assert own["id"] not in database.dump()
+
+    content = (await content_of(world.editor, host["id"]))["content"]
+    assert shown_views(content) == [{"databaseId": tasks["id"], "viewId": own["id"]}]
+    assert (await world.editor.client.get(f"/database-views/{own['id']}")).status_code == 200
+

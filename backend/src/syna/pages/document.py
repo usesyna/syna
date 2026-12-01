@@ -140,7 +140,9 @@ Embedded databases
 A database shown in a page (an inline database, or a view of one kept
 elsewhere) is a block of type ``databaseView`` (content ``none``) with the id
 of the database page in ``databaseId`` and, optionally, one of its saved views
-in ``viewId`` (missing, deleted or of another database: the first view)::
+in ``viewId`` (missing, deleted or of another database: the first view). The view
+can also be the block's own: a view of the database that belongs to the page
+(``syna.databases.views``), hidden from the database's own views::
 
     blockContainer {id}
       databaseView {databaseId: "<database page id>", viewId: "<view id>"}
@@ -830,7 +832,8 @@ def for_copy(
     Everything else keeps its ids, so that the copy shows exactly what the original shows to
     each reader: citations, mentions, embedded whiteboards and files. Only a database
     shown in the page that was copied along with it (``databases``: old id to new id, and
-    ``views``: old view id to new view id) points at its copy.
+    ``views``: old view id to new view id) points at its copy, and a block whose own view
+    was copied (in ``views``) shows that copy.
     """
     doc = load(state)
     fragment = _fragment(doc)
@@ -854,11 +857,12 @@ def for_copy(
             if element.tag != DATABASE_VIEW_BLOCK:
                 continue
             database_id = element.attributes.get(DATABASE_ATTRIBUTE)
+            view_id = element.attributes.get(VIEW_ATTRIBUTE)
             if databases and database_id in databases:
                 element.attributes[DATABASE_ATTRIBUTE] = databases[database_id]
-                element.attributes[VIEW_ATTRIBUTE] = (views or {}).get(
-                    element.attributes.get(VIEW_ATTRIBUTE), ""
-                )
+                element.attributes[VIEW_ATTRIBUTE] = (views or {}).get(view_id, "")
+            elif views and view_id in views:
+                element.attributes[VIEW_ATTRIBUTE] = views[view_id]
     return doc
 
 

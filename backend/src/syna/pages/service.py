@@ -2244,6 +2244,10 @@ async def store_content(
         )
         .execution_options(synchronize_session=False)
     )
+    if snapshot is not None:
+        from syna.databases import views as database_views
+
+        await database_views.sync_page_views(session, page_id, snapshot)
     if editor_ids is None:
         editor_ids = (editor_id,) if editor_id is not None else ()
     if (editor_ids or restore_via_cli) and state != page.state:
@@ -2303,7 +2307,8 @@ async def copy_content(
     """Make the document of one page the document of another (see :func:`document.for_copy`).
 
     The page is stored as it is now: flush the realtime room of the source first. No
-    revision of the source is copied.
+    revision of the source is copied. The views that belong to the database blocks of the
+    source are copied for the blocks of the copy.
     """
     found = (
         await session.execute(
@@ -2314,9 +2319,13 @@ async def copy_content(
         await dependencies.inherit(session, found[0], target_id)
     source = (
         await session.execute(
-            select(Page.state, Page.has_inserted_answer, Page.kind, Page.content_text).where(
-                Page.id == source_id
-            )
+            select(
+                Page.state,
+                Page.has_inserted_answer,
+                Page.kind,
+                Page.content_text,
+                Page.content_json,
+            ).where(Page.id == source_id)
         )
     ).one_or_none()
     if source is None:
@@ -2329,7 +2338,17 @@ async def copy_content(
         return
     state, text, snapshot = source.state, source.content_text, None
     if source.kind is not PageKind.HTML:
-        doc = document.for_copy(source.state, databases=databases, views=views)
+        from syna.databases import views as database_views
+
+        owned = await database_views.copy_page_views(
+            session,
+            source_id,
+            target_id,
+            source.content_json,
+            databases=databases or {},
+            user_id=editor_id,
+        )
+        doc = document.for_copy(source.state, databases=databases, views={**(views or {}), **owned})
         text, snapshot = document.derive(doc)
         state = doc.get_update()
     await store_content(

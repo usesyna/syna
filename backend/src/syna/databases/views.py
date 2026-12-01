@@ -26,15 +26,22 @@ an update replaces only the keys it names:
   ``"none"`` leaves a property out.
 
 Options that refer to a deleted property are detached until it is restored.
+
+A view can belong to a page instead (``page_id``): the view of a database block in that
+page (``syna.pages.document``, "Embedded databases"). It is a view like the others, kept
+in step with the schema the same way, but it is not among the database's own views: the
+editors of the page change it, it leaves with the block (in the trash of views, brought
+back when the block comes back) and goes for good with the page. Copying the page copies
+it.
 """
 
 import uuid
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, permissions
@@ -58,6 +65,7 @@ from syna.databases.models import (
 )
 from syna.databases.properties import Property, PropertyType, Schema, invalid
 from syna.errors import ApiError
+from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.workspaces.models import Role
@@ -85,6 +93,8 @@ _DEFAULTS: dict[str, Any] = {
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
 _GROUP_KEY_OPTIONS = ("group_order", "hidden_groups")
+# A new view of a page waits this long for its block to be stored with the page.
+_UNSHOWN_GRACE = timedelta(minutes=10)
 # Saved conditions awaiting repair after a conversion still count toward the limits.
 _QUERY_OPTIONS: dict[str, Callable[..., Any]] = {
     "filter": lambda node, schema, **kwargs: query.clean_filter(
@@ -465,7 +475,7 @@ async def sync_property_references(
     expired: set[str],
 ) -> None:
     """Update views while the owning database's schema is locked for a property change."""
-    for view in await list_views(session, database_id):
+    for view in await list_views(session, database_id, owned=True):
         config, detached_ids = _restorable_config(view)
         if deleted is not None and _prune_config(config, lambda prop: prop == deleted) != config:
             detached_ids.add(deleted)
@@ -631,12 +641,19 @@ async def suspend_property_filters(
     return changes
 
 
-async def list_views(session: AsyncSession, database_id: uuid.UUID) -> list[DatabaseView]:
+async def list_views(
+    session: AsyncSession, database_id: uuid.UUID, *, owned: bool = False
+) -> list[DatabaseView]:
+    """The database's own views; with ``owned``, also the views that belong to pages."""
+    statement = select(DatabaseView).where(
+        DatabaseView.database_id == database_id, DatabaseView.deleted_at.is_(None)
+    )
+    if not owned:
+        statement = statement.where(DatabaseView.page_id.is_(None))
     views = await session.scalars(
-        select(DatabaseView)
-        .where(DatabaseView.database_id == database_id, DatabaseView.deleted_at.is_(None))
-        .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
-        .execution_options(populate_existing=True)
+        statement.order_by(
+            DatabaseView.position, DatabaseView.created_at, DatabaseView.id
+        ).execution_options(populate_existing=True)
     )
     return list(views)
 
@@ -648,13 +665,94 @@ async def get_view(
     *,
     for_update: bool = False,
     deleted: bool = False,
+    owned: bool = False,
 ) -> DatabaseView:
+    """One of the database's own views; with ``owned``, also one that belongs to a page."""
     view = await session.get(
         DatabaseView, view_id, populate_existing=True, with_for_update=for_update
     )
-    if view is None or view.database_id != found.id or (view.deleted_at is not None) != deleted:
+    if (
+        view is None
+        or view.database_id != found.id
+        or (view.deleted_at is not None) != deleted
+        or (view.page_id is not None and not owned)
+    ):
         raise not_found("View")
     return view
+
+
+async def sync_page_views(session: AsyncSession, page_id: uuid.UUID, snapshot: Any) -> None:
+    """Put the views of a page in step with its blocks, as its content is stored.
+
+    A view whose block left the page goes to the trash of views, and comes back with
+    its block (an undo, a restored revision). A new view is left alone for a while: its
+    block may not have been stored yet.
+    """
+    shown = document.block_targets(snapshot, document.DATABASE_VIEW_BLOCK, document.VIEW_ATTRIBUTE)
+    now = datetime.now(UTC)
+    await session.execute(
+        update(DatabaseView)
+        .where(
+            DatabaseView.page_id == page_id,
+            DatabaseView.deleted_at.is_not(None),
+            DatabaseView.id.in_(shown),
+        )
+        .values(deleted_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    await session.execute(
+        update(DatabaseView)
+        .where(
+            DatabaseView.page_id == page_id,
+            DatabaseView.deleted_at.is_(None),
+            DatabaseView.id.not_in(shown),
+            DatabaseView.created_at < now - _UNSHOWN_GRACE,
+        )
+        .values(deleted_at=now)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def copy_page_views(
+    session: AsyncSession,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    snapshot: Any,
+    *,
+    databases: Mapping[str, str],
+    user_id: uuid.UUID | None,
+) -> dict[str, str]:
+    """Copy the views the blocks of a page show to the page copied from it: old id to new id.
+
+    A view of a database copied along with the page (``databases``: old id to new id) is
+    copied into that database, without the options of its deleted properties, as the
+    database's own views are.
+    """
+    shown = document.block_targets(snapshot, document.DATABASE_VIEW_BLOCK, document.VIEW_ATTRIBUTE)
+    if not shown:
+        return {}
+    copies: dict[str, DatabaseView] = {}
+    for view in await session.scalars(
+        select(DatabaseView)
+        .where(
+            DatabaseView.id.in_(shown),
+            DatabaseView.page_id == source_id,
+            DatabaseView.deleted_at.is_(None),
+        )
+        .order_by(DatabaseView.id)
+    ):
+        database_id = databases.get(str(view.database_id))
+        copies[str(view.id)] = DatabaseView(
+            database_id=uuid.UUID(database_id) if database_id else view.database_id,
+            page_id=target_id,
+            name=view.name,
+            layout=view.layout,
+            config=deepcopy(view.active_config if database_id else view.config),
+            created_by_id=user_id,
+        )
+    session.add_all(copies.values())
+    await session.flush()
+    return {old: str(new.id) for old, new in copies.items()}
 
 
 async def _record(
@@ -686,15 +784,27 @@ async def create_view(
     name: str,
     layout: DatabaseViewLayout,
     config: Mapping[str, Any] | None = None,
+    page_id: uuid.UUID | None = None,
 ) -> DatabaseView:
-    permissions.ensure_role(found.access, Role.EDITOR)
+    """A view of the database, or, with ``page_id``, of a block in that page.
+
+    The caller makes sure that the person may edit that page; the database is only read.
+    """
+    if page_id is None:
+        permissions.ensure_role(found.access, Role.EDITOR)
+    elif layout is DatabaseViewLayout.FORM:
+        raise invalid("A form is a view of the database itself")
     database = await load_database(session, found.id, for_share=True)
     schema = Schema(database.properties)
-    position = await session.scalar(
-        select(func.coalesce(func.max(DatabaseView.position), -1) + 1).where(
-            DatabaseView.database_id == found.id, DatabaseView.deleted_at.is_(None)
+    position = 0
+    if page_id is None:
+        position = await session.scalar(
+            select(func.coalesce(func.max(DatabaseView.position), -1) + 1).where(
+                DatabaseView.database_id == found.id,
+                DatabaseView.deleted_at.is_(None),
+                DatabaseView.page_id.is_(None),
+            )
         )
-    )
     view = DatabaseView(
         database_id=found.id,
         name=_name(name),
@@ -702,6 +812,7 @@ async def create_view(
         position=position or 0,
         config=clean_config(config or {}, schema),
         created_by_id=found.access.user_id,
+        page_id=page_id,
     )
     session.add(view)
     await session.flush()
@@ -738,11 +849,16 @@ async def update_view(
     view: DatabaseView,
     changes: Mapping[str, Any],
 ) -> DatabaseView:
-    """Rename, change the layout, or update the configuration of a view."""
-    permissions.ensure_role(found.access, Role.EDITOR)
+    """Rename, change the layout, or update the configuration of a view.
+
+    For the view of a page, the caller makes sure that the person may edit that page.
+    """
+    owned = view.page_id is not None
+    if not owned:
+        permissions.ensure_role(found.access, Role.EDITOR)
     patch = changes.get("config")
     database = await load_database(session, found.id, for_share=True)
-    view = await get_view(session, found, view.id, for_update=True)
+    view = await get_view(session, found, view.id, for_update=True, owned=owned)
     if patch is not None and "filter" in patch:
         if (
             changes.get("filter_revision") != view.filter_revision
@@ -915,7 +1031,9 @@ async def delete_view(
     view = await get_view(session, found, view.id, for_update=True)
     count = await session.scalar(
         select(func.count()).where(
-            DatabaseView.database_id == found.id, DatabaseView.deleted_at.is_(None)
+            DatabaseView.database_id == found.id,
+            DatabaseView.deleted_at.is_(None),
+            DatabaseView.page_id.is_(None),
         )
     )
     if (count or 0) <= 1:

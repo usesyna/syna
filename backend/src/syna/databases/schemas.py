@@ -97,6 +97,11 @@ class DatabaseViewOut(BaseModel):
     has_missing_properties: bool = Field(
         description="Whether the saved view still refers to missing properties."
     )
+    page_id: uuid.UUID | None = Field(
+        default=None,
+        description="The page whose embedded database block owns this view: such a view is "
+        "not among the database's own views.",
+    )
     created_at: datetime
     updated_at: datetime
 
@@ -535,6 +540,11 @@ class DatabaseViewCreate(BaseModel):
     name: Name
     layout: DatabaseViewLayout = DatabaseViewLayout.TABLE
     config: dict[str, Any] = {}
+    page_id: uuid.UUID | None = Field(
+        default=None,
+        description="Make the view of a database block in this page: it belongs to the page, "
+        "whose editors change it, and stays out of the database's own views.",
+    )
 
 
 class DatabaseViewPropertyMove(DatabasePropertyMove):
