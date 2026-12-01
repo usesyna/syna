@@ -41,7 +41,8 @@
   "retry": "Try again",
   "via": {
     "bookmarklet": "From the bookmarklet",
-    "share": "Shared"
+    "share": "Shared",
+    "email": "By e-mail from {{sender}}"
   },
   "edit": {
     "action": "Edit",
@@ -50,6 +51,9 @@
   },
   "delete": "Delete",
   "deleted": "Capture deleted",
+  "deletedWithFiles_one": "Capture and its file deleted",
+  "deletedWithFiles_other": "Capture and its {{count}} files deleted",
+  "files": "Attached files",
   "deleteFailed": "The capture couldn't be deleted",
   "undo": "Undo",
   "undoFailed": "The capture couldn't be brought back",
@@ -83,6 +87,21 @@
     "lead": "Capture any web page in two clicks.",
     "how": "Drag the button below to your bookmarks bar. On any page, click it to send the page, or the text you selected, to your captures.",
     "name": "Capture to Syna"
+  },
+  "address": {
+    "title": "E-mail",
+    "lead": "Forward a mail to your own capture address.",
+    "how": "Send or forward mail from the address of your account to this address and it lands here, with its attachments. Mail from any other sender is ignored. Keep it to yourself: it works like a password.",
+    "label": "Your capture address",
+    "create": "Get my capture address",
+    "off": "Capture by e-mail is not set up on this instance. Ask an instance admin to set a mail domain for it.",
+    "lastUsed": "Last mail {{date}}",
+    "neverUsed": "No mail received yet",
+    "replace": "Replace address",
+    "replaceTitle": "Replace the capture address?",
+    "replaceBody": "The current address stops working at once. Mail already sent to it is not affected.",
+    "replaceConfirm": "Replace address",
+    "replaced": "New capture address ready"
   },
   "tokens": {
     "title": "Capture tokens",

@@ -41,7 +41,8 @@
   "retry": "Riprova",
   "via": {
     "bookmarklet": "Dal bookmarklet",
-    "share": "Condiviso"
+    "share": "Condiviso",
+    "email": "Via e-mail da {{sender}}"
   },
   "edit": {
     "action": "Modifica",
@@ -50,6 +51,9 @@
   },
   "delete": "Elimina",
   "deleted": "Cattura eliminata",
+  "deletedWithFiles_one": "Cattura e relativo file eliminati",
+  "deletedWithFiles_other": "Cattura e i suoi {{count}} file eliminati",
+  "files": "File allegati",
   "deleteFailed": "Non è stato possibile eliminare la cattura",
   "undo": "Annulla",
   "undoFailed": "Non è stato possibile ripristinare la cattura",
@@ -83,6 +87,21 @@
     "lead": "Cattura qualsiasi pagina web in due clic.",
     "how": "Trascina il pulsante qui sotto sulla barra dei preferiti. Su qualsiasi pagina, cliccalo per mandare la pagina, o il testo che hai selezionato, alle tue catture.",
     "name": "Cattura in Syna"
+  },
+  "address": {
+    "title": "E-mail",
+    "lead": "Inoltra una mail al tuo indirizzo di cattura.",
+    "how": "Invia o inoltra una mail dall'indirizzo del tuo account a questo indirizzo e arriva qui, con i suoi allegati. La posta da qualsiasi altro mittente viene ignorata. Tienilo per te: funziona come una password.",
+    "label": "Il tuo indirizzo di cattura",
+    "create": "Ottieni il mio indirizzo di cattura",
+    "off": "La cattura via e-mail non è configurata su questa istanza. Chiedi a un amministratore dell'istanza di impostare un dominio di posta.",
+    "lastUsed": "Ultima mail {{date}}",
+    "neverUsed": "Nessuna mail ricevuta finora",
+    "replace": "Sostituisci indirizzo",
+    "replaceTitle": "Sostituire l'indirizzo di cattura?",
+    "replaceBody": "L'indirizzo attuale smette subito di funzionare. Le mail già inviate non cambiano.",
+    "replaceConfirm": "Sostituisci indirizzo",
+    "replaced": "Nuovo indirizzo di cattura pronto"
   },
   "tokens": {
     "title": "Token di cattura",

@@ -10,11 +10,19 @@ export type CaptureDraft = Schemas['CaptureCreate']
 export type CaptureFiled = Schemas['CaptureFiled']
 export type CaptureFileRequest = Schemas['CaptureFileRequest']
 export type CaptureToken = Schemas['CaptureTokenOut']
+export type CaptureAddress = Schemas['CaptureAddressOut']
 
 export const captureKeys = {
   inbox: ['capture', 'inbox'] as const,
   tokens: ['capture', 'tokens'] as const,
   bookmarklet: ['capture', 'bookmarklet'] as const,
+  address: ['capture', 'address'] as const,
+  connectionAddress: (id: string) => ['capture', 'address', 'connection', id] as const,
+}
+
+/** Where a file of a mailed capture is downloaded: only its owner reaches it. */
+export function captureFileUrl(captureId: string, fileId: string): string {
+  return `/api/v1/capture/${captureId}/files/${fileId}`
 }
 
 /** Whether the server is still reading the link of a capture. */
@@ -154,5 +162,50 @@ export function useBookmarklet() {
     queryKey: captureKeys.bookmarklet,
     queryFn: () => unwrap(api.GET('/api/v1/capture/bookmarklet')),
     staleTime: Infinity,
+  })
+}
+
+/** Your private capture address; `enabled` is false when the instance has no mail domain. */
+export function useCaptureAddress() {
+  return useQuery({
+    queryKey: captureKeys.address,
+    queryFn: () => unwrap(api.GET('/api/v1/capture/address')),
+  })
+}
+
+/** Make your capture address, or replace it: the old one stops at once. */
+export function useRenewCaptureAddress() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/capture/address')),
+    onSuccess: (address) => queryClient.setQueryData(captureKeys.address, address),
+  })
+}
+
+/** The capture address of an e-mail connection, for who manages it. */
+export function useConnectionCaptureAddress(connectionId: string, enabled = true) {
+  return useQuery({
+    queryKey: captureKeys.connectionAddress(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/capture-address', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+export function useRenewConnectionCaptureAddress(connectionId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/connections/{connection_id}/capture-address', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    onSuccess: (address) =>
+      queryClient.setQueryData(captureKeys.connectionAddress(connectionId), address),
   })
 }

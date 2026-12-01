@@ -26,11 +26,18 @@ import { AccountSection } from '@/features/account/Section'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
 import { formatDate } from '@/lib/format'
 import { useToast } from '@/lib/toast'
-import { useCaptureTokens, useCreateCaptureToken, useRevokeCaptureToken } from './api'
+import { AddressField } from './AddressField'
+import {
+  useCaptureAddress,
+  useCaptureTokens,
+  useCreateCaptureToken,
+  useRenewCaptureAddress,
+  useRevokeCaptureToken,
+} from './api'
 import type { CaptureToken } from './api'
 import { Bookmarklet } from './Bookmarklet'
 
-/** How to get things into the inbox from elsewhere: the bookmarklet and capture tokens. */
+/** How to get things into the inbox from elsewhere: the bookmarklet, e-mail and capture tokens. */
 export function CapturePage() {
   const { t } = useTranslation('capture')
   usePageTitle(t('settings.crumb'), t('settings.title'))
@@ -40,9 +47,24 @@ export function CapturePage() {
         <p className="mb-4 max-w-(--measure) text-fg-muted">{t('bookmarklet.how')}</p>
         <Bookmarklet />
       </AccountSection>
+      <AccountSection title={t('address.title')} lead={t('address.lead')}>
+        <MailAddress />
+      </AccountSection>
       <AccountSection title={t('tokens.title')} lead={t('tokens.lead')}>
         <Tokens />
       </AccountSection>
+    </div>
+  )
+}
+
+function MailAddress() {
+  const { t } = useTranslation('capture')
+  const address = useCaptureAddress()
+  const renew = useRenewCaptureAddress()
+  return (
+    <div className="grid gap-4">
+      <p className="max-w-(--measure) text-fg-muted">{t('address.how')}</p>
+      <AddressField query={address} renew={renew} replaceBody={t('address.replaceBody')} />
     </div>
   )
 }

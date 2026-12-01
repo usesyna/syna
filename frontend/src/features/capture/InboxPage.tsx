@@ -1,4 +1,13 @@
-import { ExternalLink, FolderInput, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
+import {
+  ExternalLink,
+  FolderInput,
+  Mail,
+  Paperclip,
+  Pencil,
+  Plus,
+  RotateCw,
+  Trash2,
+} from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
@@ -12,9 +21,10 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { TopBarSlot, usePageTitle } from '@/features/shell/WorkspaceContext'
-import { formatRelative } from '@/lib/format'
+import { formatBytes, formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import {
+  captureFileUrl,
   isReading,
   restoreDraft,
   useCaptureInbox,
@@ -119,6 +129,11 @@ function CaptureRow({
       notify({ tone: 'error', title: t('deleteFailed'), description: errorMessage(error) })
       return
     }
+    // The files of a mail go with it: nothing could bring them back.
+    if (capture.files.length) {
+      notify({ title: t('deletedWithFiles', { count: capture.files.length }) })
+      return
+    }
     notify({
       title: t('deleted'),
       action: {
@@ -168,6 +183,15 @@ function CaptureRow({
               <span>{t(`via.${capture.client}`)}</span>
             </>
           ) : null}
+          {capture.sender ? (
+            <>
+              <DotSeparator />
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <Mail aria-hidden className="size-3 shrink-0" />
+                <span className="truncate">{t('via.email', { sender: capture.sender })}</span>
+              </span>
+            </>
+          ) : null}
         </p>
         {isReading(capture) ? (
           <p role="status" className="mt-2 flex items-center gap-2 text-sm text-fg-muted">
@@ -191,6 +215,24 @@ function CaptureRow({
           <p className="mt-2 line-clamp-3 max-w-(--measure) text-sm leading-normal text-fg-muted">
             {capture.excerpt}
           </p>
+        ) : null}
+        {capture.files.length ? (
+          <ul aria-label={t('files')} className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {capture.files.map((file) => (
+              <li key={file.id} className="inline-flex min-w-0 items-center gap-1.5">
+                <Paperclip aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
+                <a
+                  href={captureFileUrl(capture.id, file.id)}
+                  className="truncate rounded-xs text-fg underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                >
+                  {file.name}
+                </a>
+                <span className="shrink-0 text-xs text-fg-subtle tabular-nums">
+                  {formatBytes(file.size_bytes, i18n.language)}
+                </span>
+              </li>
+            ))}
+          </ul>
         ) : null}
         {capture.note ? (
           <p className="mt-2 max-w-(--measure) border-l-2 border-border-strong pl-2.5 text-sm whitespace-pre-line text-fg">
