@@ -4,16 +4,19 @@ Acme's General project has the default level 10: owner (everything), admin (20),
 viewer (0).
 """
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases.models import DatabaseView
+from syna.pages import service as pages
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_for_waiters
 from .database_support import add_property, create_database, create_row, run_query
 from .test_database_view_block import view_block
 from .test_page_duplicate import content_of, duplicate_of
@@ -117,6 +120,37 @@ async def test_who_may_make_the_view_of_a_block(world: World) -> None:
         assert response.status_code == 404
         response = await actor.client.patch(f"/database-views/{own['id']}", json={"name": "X"})
         assert response.status_code == 404
+
+
+@pytest.mark.parametrize("change", ["create", "update"])
+async def test_a_view_of_a_page_waits_for_a_level_change_of_the_page_and_checks_again(
+    world: World, db: AsyncSession, change: str
+) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    own = await block_view(world.editor, tasks, host["id"])
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    found = await pages.get_page(db, world.owner.principal, uuid.UUID(host["id"]))
+    await pages.change_level(
+        db, world.owner.principal, found, 20, confirm_lowering=False, dry_run=False
+    )
+
+    pending = asyncio.create_task(
+        world.editor.client.post(
+            f"/databases/{tasks['id']}/views", json={"name": "Late", "page_id": host["id"]}
+        )
+        if change == "create"
+        else world.editor.client.patch(f"/database-views/{own['id']}", json={"name": "Late"})
+    )
+    await wait_for_waiters(1)
+    await db.commit()
+
+    result = await pending
+    assert result.status_code == 404, result.text
+    names = await db.scalars(
+        select(DatabaseView.name).where(DatabaseView.page_id == uuid.UUID(host["id"]))
+    )
+    assert names.all() == ["For this page"]
 
 
 async def test_a_reader_of_the_database_alone_cannot_run_the_view_of_a_hidden_page(

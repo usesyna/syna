@@ -50,6 +50,7 @@ from syna.databases.access import (
     DatabaseAccess,
     Reader,
     conflict,
+    get_database,
     load_database,
     not_found,
     recheck_schema_edit,
@@ -792,6 +793,22 @@ def _name(name: str) -> str:
     return cleaned
 
 
+async def _hold_page(
+    session: AsyncSession, found: DatabaseAccess, page_id: uuid.UUID
+) -> DatabaseAccess:
+    """Before a change to the view of a page: hold the page as for a change of its content
+    (no move, level change or trash runs in between), then the database, and check again
+    that the person edits the page and reads the database."""
+    page = await pages.find_page(session, found.principal, page_id)
+    if page is None or page.page.workspace_id != found.page.workspace_id:
+        raise not_found("Page")
+    await pages.lock_for_content(session, page)
+    await load_database(session, found.id, for_share=True)
+    await permissions.lock_membership(session, found.principal, found.page.workspace_id)
+    await pages.get_page(session, found.principal, page_id, Role.EDITOR, in_trash=False)
+    return await get_database(session, found.principal, found.id, Role.VIEWER)
+
+
 async def create_view(
     session: AsyncSession,
     found: DatabaseAccess,
@@ -809,6 +826,8 @@ async def create_view(
         permissions.ensure_role(found.access, Role.EDITOR)
     elif layout is DatabaseViewLayout.FORM:
         raise invalid("A form is a view of the database itself")
+    else:
+        found = await _hold_page(session, found, page_id)
     database = await load_database(session, found.id, for_share=True)
     schema = Schema(database.properties)
     position = 0
@@ -869,8 +888,10 @@ async def update_view(
     For the view of a page, the caller makes sure that the person may edit that page.
     """
     owned = view.page_id is not None
-    if not owned:
+    if view.page_id is None:
         permissions.ensure_role(found.access, Role.EDITOR)
+    else:
+        found = await _hold_page(session, found, view.page_id)
     patch = changes.get("config")
     database = await load_database(session, found.id, for_share=True)
     view = await get_view(session, found, view.id, for_update=True, owned=owned)
