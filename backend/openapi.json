@@ -15840,6 +15840,60 @@
         "title": "GlobalThread",
         "type": "object"
       },
+      "GoogleAccountOut": {
+        "properties": {
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "connected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected At"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address of the connected Google account.",
+            "title": "Email"
+          },
+          "meet": {
+            "description": "Starting a call can create a Google Meet meeting with it.",
+            "title": "Meet",
+            "type": "boolean"
+          },
+          "scopes": {
+            "description": "What the person allowed Syna to do.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connected",
+          "email",
+          "scopes",
+          "meet",
+          "connected_at"
+        ],
+        "title": "GoogleAccountOut",
+        "type": "object"
+      },
       "GraphCluster": {
         "properties": {
           "count": {
@@ -39039,7 +39093,8 @@
               "off",
               "rooms",
               "personal",
-              "both"
+              "both",
+              "google_meet"
             ],
             "title": "Calls",
             "type": "string"
@@ -39328,7 +39383,8 @@
               "off",
               "rooms",
               "personal",
-              "both"
+              "both",
+              "google_meet"
             ],
             "title": "Calls",
             "type": "string"
@@ -39434,12 +39490,13 @@
           },
           "calls": {
             "default": "off",
-            "description": "Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.",
+            "description": "Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise; `google_meet`, a new Google Meet meeting of the person's connected Google account, or their own link (only where the instance has Google sign-in).",
             "enum": [
               "off",
               "rooms",
               "personal",
-              "both"
+              "both",
+              "google_meet"
             ],
             "title": "Calls",
             "type": "string"
@@ -39617,12 +39674,13 @@
             "title": "Call Link Template"
           },
           "calls": {
-            "description": "Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.",
+            "description": "Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise; `google_meet`, a new Google Meet meeting of the person's connected Google account, or their own link (only where the instance has Google sign-in).",
             "enum": [
               "off",
               "rooms",
               "personal",
-              "both"
+              "both",
+              "google_meet"
             ],
             "title": "Calls",
             "type": "string"
@@ -51715,7 +51773,7 @@
     },
     "/api/v1/conversations/{conversation_id}/calls": {
       "post": {
-        "description": "Post a call message: its \"Join\" opens the service the workspace uses for calls\n(setting `calls`) in a new tab. A browser session only; the rules of posting a\nmessage apply. 409 `call.off` when calls are off, `call.link_required` when the\ncaller must save their own meeting link first; 422 `call.host_not_allowed` when the\nworkspace does not allow the host of that link.",
+        "description": "Post a call message: its \"Join\" opens the service the workspace uses for calls\n(setting `calls`) in a new tab. A browser session only; the rules of posting a\nmessage apply. 409 `call.off` when calls are off, `call.link_required` when the\ncaller must save their own meeting link first, `call.google_required` when Google Meet\ncalls need the caller to connect their Google account (or save their own link) first,\n`call.google_reconnect` when Google no longer accepts that connection; 422\n`call.host_not_allowed` when the workspace does not allow the host of that link; 502\n`call.google_failed` when Google could not create the meeting.",
         "operationId": "start_call",
         "parameters": [
           {
@@ -51809,6 +51867,16 @@
               }
             },
             "description": "Too many attempts: retry after `params.retry_after` seconds."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service Syna relies on refused or did not answer."
           }
         },
         "security": [
@@ -60018,6 +60086,262 @@
         "summary": "Mark All Global Messages Read",
         "tags": [
           "messaging"
+        ]
+      }
+    },
+    "/api/v1/google/account": {
+      "delete": {
+        "description": "Revoke the grant at Google and forget it. Nothing to do when none is connected.",
+        "operationId": "disconnect_google_account",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Disconnect Google Account",
+        "tags": [
+          "google"
+        ]
+      },
+      "get": {
+        "description": "The caller's connected Google account, if any. Tokens never leave the server.",
+        "operationId": "get_google_account",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Google Account",
+        "tags": [
+          "google"
+        ]
+      }
+    },
+    "/api/v1/google/callback": {
+      "get": {
+        "description": "The redirect URI registered in the Google OAuth client of the instance.\n\nLands on the path the connection started from, with `google=connected` or\n`google_error=<code>`: `google.invalid_state`, `google.denied`, `google.scope_denied`,\n`google.refused`, `google.email_missing`, `google.unreachable` or\n`google.not_configured`.",
+        "operationId": "complete_google_connection",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Complete Google Connection",
+        "tags": [
+          "google"
+        ]
+      }
+    },
+    "/api/v1/google/connect": {
+      "get": {
+        "description": "Navigate the browser here to connect a Google account, for Google Meet calls.\n\nRedirects to Google, which sends the browser back to `/google/callback`; `next` is the\npath of the app to land on afterwards, with `google=connected` or\n`google_error=<code>` added (`google.not_configured` when the instance has no Google\nOAuth client).",
+        "operationId": "connect_google_account",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "next",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Connect Google Account",
+        "tags": [
+          "google"
         ]
       }
     },

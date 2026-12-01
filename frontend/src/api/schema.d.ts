@@ -2542,8 +2542,11 @@ export interface paths {
      * @description Post a call message: its "Join" opens the service the workspace uses for calls
      *     (setting `calls`) in a new tab. A browser session only; the rules of posting a
      *     message apply. 409 `call.off` when calls are off, `call.link_required` when the
-     *     caller must save their own meeting link first; 422 `call.host_not_allowed` when the
-     *     workspace does not allow the host of that link.
+     *     caller must save their own meeting link first, `call.google_required` when Google Meet
+     *     calls need the caller to connect their Google account (or save their own link) first,
+     *     `call.google_reconnect` when Google no longer accepts that connection; 422
+     *     `call.host_not_allowed` when the workspace does not allow the host of that link; 502
+     *     `call.google_failed` when Google could not create the meeting.
      */
     post: operations['start_call']
     delete?: never
@@ -3906,6 +3909,80 @@ export interface paths {
     get?: never
     /** Mark All Global Messages Read */
     put: operations['mark_all_global_messages_read']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/google/account': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Google Account
+     * @description The caller's connected Google account, if any. Tokens never leave the server.
+     */
+    get: operations['get_google_account']
+    put?: never
+    post?: never
+    /**
+     * Disconnect Google Account
+     * @description Revoke the grant at Google and forget it. Nothing to do when none is connected.
+     */
+    delete: operations['disconnect_google_account']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/google/callback': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Complete Google Connection
+     * @description The redirect URI registered in the Google OAuth client of the instance.
+     *
+     *     Lands on the path the connection started from, with `google=connected` or
+     *     `google_error=<code>`: `google.invalid_state`, `google.denied`, `google.scope_denied`,
+     *     `google.refused`, `google.email_missing`, `google.unreachable` or
+     *     `google.not_configured`.
+     */
+    get: operations['complete_google_connection']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/google/connect': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Connect Google Account
+     * @description Navigate the browser here to connect a Google account, for Google Meet calls.
+     *
+     *     Redirects to Google, which sends the browser back to `/google/callback`; `next` is the
+     *     path of the app to land on afterwards, with `google=connected` or
+     *     `google_error=<code>` added (`google.not_configured` when the instance has no Google
+     *     OAuth client).
+     */
+    get: operations['connect_google_account']
+    put?: never
     post?: never
     delete?: never
     options?: never
@@ -15971,6 +16048,28 @@ export interface components {
       /** Writable */
       writable: boolean
     }
+    /** GoogleAccountOut */
+    GoogleAccountOut: {
+      /** Connected */
+      connected: boolean
+      /** Connected At */
+      connected_at: string | null
+      /**
+       * Email
+       * @description The address of the connected Google account.
+       */
+      email: string | null
+      /**
+       * Meet
+       * @description Starting a call can create a Google Meet meeting with it.
+       */
+      meet: boolean
+      /**
+       * Scopes
+       * @description What the person allowed Syna to do.
+       */
+      scopes: string[]
+    }
     /** GraphCluster */
     GraphCluster: {
       /**
@@ -25603,7 +25702,7 @@ export interface components {
        * @default off
        * @enum {string}
        */
-      calls: 'off' | 'rooms' | 'personal' | 'both'
+      calls: 'off' | 'rooms' | 'personal' | 'both' | 'google_meet'
       /**
        * Clearance Rank
        * @description 2147483647 for owners, whose clearance is unlimited.
@@ -25740,7 +25839,7 @@ export interface components {
        * Calls
        * @enum {string}
        */
-      calls: 'off' | 'rooms' | 'personal' | 'both'
+      calls: 'off' | 'rooms' | 'personal' | 'both' | 'google_meet'
       /**
        * Custom Emoji
        * @enum {string}
@@ -25784,11 +25883,11 @@ export interface components {
       call_link_template: string | null
       /**
        * Calls
-       * @description Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.
+       * @description Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise; `google_meet`, a new Google Meet meeting of the person's connected Google account, or their own link (only where the instance has Google sign-in).
        * @default off
        * @enum {string}
        */
-      calls: 'off' | 'rooms' | 'personal' | 'both'
+      calls: 'off' | 'rooms' | 'personal' | 'both' | 'google_meet'
       /**
        * Custom Emoji
        * @description Who adds custom emoji: every member (guests never), or admins only.
@@ -25893,10 +25992,10 @@ export interface components {
       call_link_template?: string | null
       /**
        * Calls
-       * @description Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.
+       * @description Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise; `google_meet`, a new Google Meet meeting of the person's connected Google account, or their own link (only where the instance has Google sign-in).
        * @enum {string}
        */
-      calls?: 'off' | 'rooms' | 'personal' | 'both'
+      calls?: 'off' | 'rooms' | 'personal' | 'both' | 'google_meet'
       /**
        * Custom Emoji
        * @description Who adds custom emoji: every member (guests never), or admins only.
@@ -34210,6 +34309,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description A service Syna relies on refused or did not answer. */
+      502: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   check_conversation_readers: {
@@ -39205,6 +39313,167 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_google_account: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GoogleAccountOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  disconnect_google_account: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  complete_google_connection: {
+    parameters: {
+      query?: {
+        code?: string | null
+        state?: string | null
+        error?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      302: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  connect_google_account: {
+    parameters: {
+      query?: {
+        next?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      302: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }
