@@ -794,17 +794,32 @@ def _name(name: str) -> str:
 
 
 async def _hold_page(
-    session: AsyncSession, found: DatabaseAccess, page_id: uuid.UUID
-) -> DatabaseAccess:
+    session: AsyncSession,
+    found: DatabaseAccess,
+    page_id: uuid.UUID,
+    *,
+    source_id: uuid.UUID | None = None,
+) -> tuple[DatabaseAccess, DatabaseView | None]:
     """Before a change to the view of a page: hold the projects of the page and of the
-    database, in one order, as for a change of their content (no move, level change or trash
-    runs in between), then the database, and check again that the person edits the page and
-    reads the database."""
+    database, and of the page of ``source_id`` (the view a new one starts from), in one order
+    as for a change of their content (no move, level change or trash runs in between), then
+    the database, and check again that the person edits the page and reads the database and
+    the source, which is read again as it is now."""
     workspace_id = found.page.workspace_id
     page = await pages.find_page(session, found.principal, page_id)
     if page is None or page.page.workspace_id != workspace_id:
         raise not_found("Page")
     held = {page_id: page.page.project_id, found.id: found.page.project_id}
+    source_page = None
+    if source_id is not None:
+        source_page = await session.scalar(
+            select(DatabaseView.page_id).where(DatabaseView.id == source_id)
+        )
+        if source_page is not None:
+            owner = await pages.find_page(session, found.principal, source_page)
+            if owner is None or owner.page.workspace_id != workspace_id:
+                raise not_found("View")
+            held[source_page] = owner.page.project_id
     for project_id in sorted(set(held.values())):
         if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
             raise not_found("Page")
@@ -812,9 +827,27 @@ async def _hold_page(
     await permissions.lock_membership(session, found.principal, workspace_id)
     fresh = await pages.get_page(session, found.principal, page_id, Role.EDITOR, in_trash=False)
     database = await get_database(session, found.principal, found.id, Role.VIEWER)
-    if {page_id: fresh.page.project_id, found.id: database.page.project_id} != held:
+    readable = {page_id: fresh.page.project_id, found.id: database.page.project_id}
+    source = None
+    if source_id is not None:
+        source = await session.get(
+            DatabaseView, source_id, populate_existing=True, with_for_update={"read": True}
+        )
+        if (
+            source is None
+            or source.deleted_at is not None
+            or source.database_id != found.id
+            or source.page_id != source_page
+        ):
+            raise not_found("View")
+        if source_page is not None:
+            owner = await pages.find_page(session, found.principal, source_page)
+            if owner is None:
+                raise not_found("View")
+            readable[source_page] = owner.page.project_id
+    if readable != held:
         raise conflict("The page was moved in the meantime: try again")
-    return database
+    return database, source
 
 
 async def create_view(
@@ -836,16 +869,19 @@ async def create_view(
     awaiting repair): ``config`` then changes it as :func:`update_view` does, a filter
     based on ``filter_revision`` of the source and ``schema_version``.
 
-    The caller makes sure that the person may edit that page; the database is only read.
+    The caller makes sure that the person may edit that page; the database is only read. The
+    source is read again under the locks of the change, and must still be readable then.
     """
     if page_id is None:
         permissions.ensure_role(found.access, Role.EDITOR)
-    elif layout is DatabaseViewLayout.FORM or (
-        source is not None and source.layout is DatabaseViewLayout.FORM
-    ):
-        raise invalid("A form is a view of the database itself")
     else:
-        found = await _hold_page(session, found, page_id)
+        if layout is DatabaseViewLayout.FORM:
+            raise invalid("A form is a view of the database itself")
+        found, source = await _hold_page(
+            session, found, page_id, source_id=source.id if source else None
+        )
+        if source is not None and source.layout is DatabaseViewLayout.FORM:
+            raise invalid("A form is a view of the database itself")
     database = await load_database(session, found.id, for_share=True)
     schema = Schema(database.properties)
     position = 0
@@ -917,7 +953,7 @@ async def update_view(
     if view.page_id is None:
         permissions.ensure_role(found.access, Role.EDITOR)
     else:
-        found = await _hold_page(session, found, view.page_id)
+        found, _ = await _hold_page(session, found, view.page_id)
     patch = changes.get("config")
     database = await load_database(session, found.id, for_share=True)
     view = await get_view(session, found, view.id, for_update=True, owned=owned)

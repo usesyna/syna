@@ -178,6 +178,70 @@ async def test_a_view_of_a_page_waits_for_a_level_change_of_its_database_elsewhe
     assert name == "For this page"
 
 
+async def test_a_view_started_from_another_waits_for_a_level_change_of_its_page(
+    world: World, db: AsyncSession
+) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    other = await page(world.editor, world.general, "Plans", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    source = await block_view(world.editor, tasks, other["id"], name="Plans board")
+    await store(other["id"], view_block(tasks["id"], source["id"]))
+    found = await pages.get_page(db, world.owner.principal, uuid.UUID(other["id"]))
+    await pages.change_level(
+        db, world.owner.principal, found, 20, confirm_lowering=False, dry_run=False
+    )
+
+    pending = asyncio.create_task(
+        world.editor.client.post(
+            f"/databases/{tasks['id']}/views",
+            json={"name": "Copy", "page_id": host["id"], "source_view_id": source["id"]},
+        )
+    )
+    await wait_for_waiters(1)
+    await db.commit()
+
+    result = await pending
+    assert result.status_code == 404, result.text
+    names = await db.scalars(
+        select(DatabaseView.name).where(DatabaseView.page_id == uuid.UUID(host["id"]))
+    )
+    assert names.all() == []
+
+
+async def test_a_view_started_from_another_copies_it_as_it_is_once_a_property_goes(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.databases.access import load_database
+
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    due = await add_property(world.editor, tasks, "Due", "date")
+    sorts = [{"property": due["id"], "direction": "ascending"}]
+    saved = await world.editor.client.post(
+        f"/databases/{tasks['id']}/views", json={"name": "By date", "config": {"sorts": sorts}}
+    )
+    assert saved.status_code == 201, saved.text
+    # A property change holds the schema while the copy is asked for.
+    await load_database(db, uuid.UUID(tasks["id"]), for_update=True)
+    pending = asyncio.create_task(
+        world.editor.client.post(
+            f"/databases/{tasks['id']}/views",
+            json={"name": "Copy", "page_id": host["id"], "source_view_id": saved.json()["id"]},
+        )
+    )
+    await wait_for_waiters(1)
+    await db.execute(
+        update(DatabaseView)
+        .where(DatabaseView.id == uuid.UUID(saved.json()["id"]))
+        .values(config={"sorts": []})
+    )
+    await db.commit()
+
+    result = await pending
+    assert result.status_code == 201, result.text
+    assert result.json()["config"]["sorts"] == []
+
+
 async def test_a_reader_of_the_database_alone_cannot_run_the_view_of_a_hidden_page(
     world: World, api: Api
 ) -> None:
