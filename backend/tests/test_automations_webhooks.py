@@ -176,6 +176,32 @@ async def test_admins_create_webhooks_within_their_clearance_and_the_secret_is_s
     assert "/syna" not in audit
 
 
+async def test_an_admin_cannot_redirect_a_webhook_above_their_clearance(world: World) -> None:
+    created = await world.owner.client.post(
+        f"/workspaces/{world.acme}/automation-webhooks",
+        json={"name": "Board", "url": URL, "level_rank": 20},
+    )
+    assert created.status_code == 201, created.text
+    webhook = created.json()
+    lowered = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"clearance_rank": 10}
+    )
+    assert lowered.status_code == 200, lowered.text
+    moved = await world.admin.client.patch(
+        f"/automation-webhooks/{webhook['id']}", json={"url": "https://elsewhere.example.com/x"}
+    )
+    assert moved.status_code == 422
+    assert moved.json()["code"] == "automation_webhook.level_above_clearance"
+    renamed = await world.admin.client.patch(
+        f"/automation-webhooks/{webhook['id']}", json={"name": "Board sync"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    [listed] = (
+        await world.admin.client.get(f"/workspaces/{world.acme}/automation-webhooks")
+    ).json()
+    assert (listed["url"], listed["name"]) == (URL, "Board sync")
+
+
 # --- Rules ------------------------------------------------------------------
 
 

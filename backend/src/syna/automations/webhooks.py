@@ -390,7 +390,11 @@ async def update_webhook(
     payload: AutomationWebhookUpdate,
 ) -> AutomationWebhook:
     """Rename it, send to another address, or change its level. A new address or a lower
-    level drops what waits; what it may send now is audited."""
+    level drops what waits; what it may send now is audited.
+
+    Who sends to another address or at another level decides who reads what the webhook
+    carries: the level it then has must be within their own clearance, and its project
+    within their reach, even when only the address changes."""
     webhook = await get_webhook(session, principal, webhook_id, lock=True)
     changes: dict[str, Any] = {}
     if payload.name is not None and payload.name != webhook.name:
@@ -398,15 +402,22 @@ async def update_webhook(
         changes["name"] = {"from": webhook.name, "to": payload.name}
         webhook.name = payload.name
     reach_changed = False
-    if payload.url is not None and payload.url != webhook.url:
+    new_url = payload.url is not None and payload.url != webhook.url
+    new_level = payload.level_rank is not None and payload.level_rank != webhook.level_rank
+    if new_url or new_level:
         await _ensure_confirmed(session, principal)
+        if webhook.project_id is not None:
+            await permissions.require_project_access(session, principal, webhook.project_id)
+        level_rank = payload.level_rank if payload.level_rank is not None else webhook.level_rank
+        await _check_level(session, principal, webhook.workspace_id, level_rank)
+    if new_url:
+        assert payload.url is not None
         await _check_url(payload.url)
         changes["host"] = {"from": _host(webhook.url), "to": _host(payload.url)}
         await _drop_pending(session, webhook, "Not sent: the address of the webhook changed")
         webhook.url = payload.url
-    if payload.level_rank is not None and payload.level_rank != webhook.level_rank:
-        await _ensure_confirmed(session, principal)
-        await _check_level(session, principal, webhook.workspace_id, payload.level_rank)
+    if new_level:
+        assert payload.level_rank is not None
         if payload.level_rank < webhook.level_rank:
             await _drop_pending(session, webhook, "Not sent: the level of the webhook was lowered")
         changes["level_rank"] = {"from": webhook.level_rank, "to": payload.level_rank}
