@@ -418,6 +418,37 @@ async def test_block_edits_keep_what_the_agent_cannot_read(
     assert uuid.UUID(str(hidden.id)) in content.references(snapshot)[0]
 
 
+async def test_a_block_shows_its_id_unless_hiding_citations_leaves_nothing(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    hidden = await note(db, world.owner, world.general, "Board minutes", "Merger", level_rank=30)
+    cite = f"[minutes](syna://memory/{hidden.id})"
+    async with connect(await token(api, world.editor)) as client:
+        page = (
+            await ok(
+                client,
+                "create_page",
+                project_id=world.general,
+                title="Plan",
+                markdown=f"Intro.\n\n{cite} {cite}\n\n:::paragraph\n{cite}\n\nVisible child.\n:::",
+            )
+        ).data["page"]
+        plain = await ok(client, "get_page", id=page["id"])
+        marked = await ok(client, "get_page", id=page["id"], with_block_ids=True)
+
+    await rooms.flush(uuid.UUID(page["id"]))
+    snapshot = await db.scalar(select(Page.content_json).where(Page.id == uuid.UUID(page["id"])))
+    intro, spaced, parent = (node["attrs"]["id"] for node in document.top_level_nodes(snapshot))
+    # Two hidden citations and the space between them read as nothing: no id. The parent of
+    # a readable paragraph keeps its id, though the citation it holds stays hidden.
+    assert MARKER.findall(marked.data["markdown"]) == [intro, parent]
+    assert spaced not in marked.dump()
+    assert MARKER.sub("", marked.data["markdown"]) == plain.data["markdown"]
+    assert "Visible child." in marked.data["markdown"]
+    assert str(hidden.id) not in marked.dump()
+    assert "Board minutes" not in marked.dump()
+
+
 async def test_a_token_that_cannot_replace_a_page_cannot_change_a_block(
     api: Api, world: World, db: AsyncSession
 ) -> None:

@@ -213,7 +213,7 @@ def to_markdown_blocks(
         for before, after in zip(
             document.top_level_nodes(content), document.top_level_nodes(linked), strict=True
         )
-        if _paragraph_inline(before) and not _paragraph_inline(after)
+        if before != after and not _block_markdown(after).strip()
     }
 
     def label(block: Json) -> str | None:
@@ -230,12 +230,10 @@ def _block_id(block: Json) -> str | None:
     return block_id if isinstance(block_id, str) and _BLOCK_ID.fullmatch(block_id) else None
 
 
-def _paragraph_inline(block: Json) -> list[Json]:
-    """The inline content of a block holding a paragraph."""
-    for child in block.get("content") or []:
-        if child.get("type") == "paragraph":
-            return child.get("content") or []
-    return []
+def _block_markdown(block: Json) -> str:
+    """The Markdown of one top-level block, with what it holds."""
+    group = {"type": "blockGroup", "content": [block]}
+    return page_content_to_markdown({"type": "doc", "content": [group]}, directives=True)
 
 
 def _linked(
