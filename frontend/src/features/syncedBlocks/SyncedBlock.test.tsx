@@ -10,6 +10,7 @@ import { syncedBlockKeys } from './api'
 import { changedLines, splitLine } from './content'
 import { syncedBlockSpec, SyncedBlockSlot, SyncedBlockView } from './SyncedBlock'
 import { SyncedBlockPreview } from './preview'
+import { SyncedBlockPicker } from './SyncedBlockHost'
 import { forSession, setSyncedUi } from './state'
 
 const block: SyncedBlock = {
@@ -76,9 +77,9 @@ it('registers a block that keeps only the id', () => {
   expect(Object.keys(spec.config.propSchema)).toEqual(['syncedBlockId'])
 })
 
-it('shows the content with the label of each line in bold', () => {
+it('shows the content with the label of each line in bold', async () => {
   show(() => Response.json(block), block)
-  expect(screen.getByText('Status on 20 November')).toBeInTheDocument()
+  expect(await screen.findByText('Status on 20 November')).toBeInTheDocument()
   expect(screen.getByText('Launch date:').tagName).toBe('B')
   expect(screen.getByText('Pricing under review')).toBeInTheDocument()
   expect(screen.getByText('Synced')).toBeInTheDocument()
@@ -321,6 +322,62 @@ it('shows a content read long ago only once the server confirms it again', async
   expect(screen.queryByText('Status on 20 November')).toBeNull()
 })
 
+it('shows nothing read before this visit of the page, even a second before', async () => {
+  // Read a second ago on another visit; access to the original was revoked since.
+  show(
+    () =>
+      Response.json({ detail: 'x', code: 'synced_block.not_found', params: {} }, { status: 404 }),
+    block,
+    Date.now() - 1000,
+  )
+  expect(screen.queryByText('Status on 20 November')).toBeNull()
+  expect(await screen.findByText('Not available to you')).toBeInTheDocument()
+  expect(screen.queryByText('Status on 20 November')).toBeNull()
+})
+
+it('reads the history again each time it opens, showing nothing kept from before', async () => {
+  let answered = 0
+  show((path) => {
+    if (!path.endsWith('/revisions')) return Response.json(block)
+    answered += 1
+    return answered === 1
+      ? Response.json({ version: 1, revisions: [revision(1, ['Kept from before'])] })
+      : Response.json({ detail: 'x', code: 'synced_block.not_found', params: {} }, { status: 404 })
+  }, block)
+  act(() => setSyncedUi(PLACE, { dialog: 'versions' }))
+  expect(await screen.findByText('Kept from before')).toBeInTheDocument()
+  act(() => setSyncedUi(PLACE, { dialog: null }))
+  act(() => setSyncedUi(PLACE, { dialog: 'versions' }))
+  expect(screen.queryByText('Kept from before')).toBeNull()
+  expect(await screen.findByText("Couldn't load the versions.")).toBeInTheDocument()
+  expect(screen.queryByText('Kept from before')).toBeNull()
+  act(() => setSyncedUi(PLACE, { dialog: null }))
+})
+
+it('lists in the picker only what it read since it opened', async () => {
+  let answered = 0
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (!new URL(request.url).pathname.endsWith('/synced-blocks')) return Response.json([])
+    answered += 1
+    return answered === 1
+      ? Response.json([{ id: 'block', title: 'Kept from before', source: block.source }])
+      : new Promise<Response>(() => {})
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const open = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <SyncedBlockPicker workspaceId="acme" onClose={() => {}} onPick={() => {}} />
+      </QueryClientProvider>,
+    )
+  const first = open()
+  expect(await screen.findByText('Kept from before')).toBeInTheDocument()
+  first.unmount()
+  open()
+  await waitFor(() => expect(answered).toBe(2))
+  expect(screen.queryByText('Kept from before')).toBeNull()
+})
+
 it('shows only a reference, asking nothing, while the instance keeps synced blocks off', () => {
   vi.stubGlobal('fetch', async (request: Request) => {
     requests.push({ method: request.method, path: new URL(request.url).pathname, body: null })
@@ -367,7 +424,7 @@ it('copies a link that names the block, and brings the block into view from it',
   Element.prototype.scrollIntoView = scrollIntoView
   show(() => Response.json(block), block, Date.now(), '/pages/host#synced-block')
   expect(scrollIntoView).toHaveBeenCalledTimes(1)
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Synced block options' }), {
+  fireEvent.pointerDown(await screen.findByRole('button', { name: 'Synced block options' }), {
     button: 0,
     ctrlKey: false,
   })

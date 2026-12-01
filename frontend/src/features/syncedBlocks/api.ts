@@ -13,9 +13,12 @@ export type SyncedBlockDetach = Schemas['SyncedBlockDetach']
 export const syncedBlockKeys = {
   all: ['synced-blocks'] as const,
   block: (id: string) => ['synced-blocks', 'block', id] as const,
-  choices: (workspaceId: string, query: string) =>
-    ['synced-blocks', 'choices', workspaceId, query] as const,
+  /** `opened`: when the picker opened, so that each opening reads its own. */
+  choices: (workspaceId: string, query: string, opened: number) =>
+    ['synced-blocks', 'choices', workspaceId, query, opened] as const,
   revisions: (id: string) => ['synced-blocks', 'revisions', id] as const,
+  /** `opened`: when the history opened, so that each opening reads its own. */
+  history: (id: string, opened: number) => ['synced-blocks', 'revisions', id, opened] as const,
   detach: (id: string, pageId: string) => ['synced-blocks', 'detach', id, pageId] as const,
 }
 
@@ -27,14 +30,27 @@ export function useSyncedBlocksEnabled(): boolean {
 /** How long an answer of the server stands for the reader's access to a synced block. */
 export const SYNCED_FRESH_MS = 20_000
 
+// When each visit of a page began, by the editor that shows it: a new visit has its own.
+const visits = new WeakMap<object, number>()
+
+/** When the visit of the page shown by `editor` began. */
+export function visitOf(editor: object): number {
+  let start = visits.get(editor)
+  if (start === undefined) {
+    start = Date.now()
+    visits.set(editor, start)
+  }
+  return start
+}
+
 /**
  * The content of a synced block, for a reader of its original page. Anyone else gets a 404,
  * which never changes on a retry. Other pages may change it, and the reader may lose access
  * to the original: it is read again every {@link SYNCED_FRESH_MS}, in a tab in the background
- * too. An answer older than that is stale: the block shows it only once read again
- * (`isAuthorized`).
+ * too. The block shows only an answer read during this visit of the page, which began at
+ * `since` (`isAuthorized`): one kept from before, even a second before, is read again first.
  */
-export function useSyncedBlock(id: string, enabled = true) {
+export function useSyncedBlock(id: string, since: number, enabled = true) {
   const query = useQuery({
     queryKey: syncedBlockKeys.block(id),
     queryFn: () =>
@@ -43,15 +59,20 @@ export function useSyncedBlock(id: string, enabled = true) {
     retry: (count, error) => failureOf(error) === 'other' && count < 2,
     refetchInterval: SYNCED_FRESH_MS,
     refetchIntervalInBackground: true,
-    staleTime: SYNCED_FRESH_MS,
+    staleTime: ({ state }) => (state.dataUpdatedAt > since ? SYNCED_FRESH_MS : 0),
   })
-  return { ...query, isAuthorized: !query.isStale || query.isFetchedAfterMount }
+  return { ...query, isAuthorized: query.isSuccess && query.dataUpdatedAt > since }
 }
 
-/** The synced blocks this person can read in a workspace, matching the query. */
-export function useSyncedBlockChoices(workspaceId: string | undefined, query: string) {
+/** The synced blocks this person can read in a workspace, matching the query: read for each
+ * opening of the picker, at `opened`, never shown from an earlier one, nor kept after. */
+export function useSyncedBlockChoices(
+  workspaceId: string | undefined,
+  query: string,
+  opened: number,
+) {
   return useQuery({
-    queryKey: syncedBlockKeys.choices(workspaceId ?? '', query),
+    queryKey: syncedBlockKeys.choices(workspaceId ?? '', query, opened),
     queryFn: ({ signal }) =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/synced-blocks', {
@@ -61,18 +82,22 @@ export function useSyncedBlockChoices(workspaceId: string | undefined, query: st
       ),
     enabled: Boolean(workspaceId),
     placeholderData: (previous) => previous,
+    gcTime: 0,
   })
 }
 
-export function useSyncedBlockRevisions(id: string) {
+/** The history of a synced block: read for each opening, at `opened`, never shown from an
+ * earlier one, nor kept after. */
+export function useSyncedBlockRevisions(id: string, opened: number) {
   return useQuery({
-    queryKey: syncedBlockKeys.revisions(id),
+    queryKey: syncedBlockKeys.history(id, opened),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/synced-blocks/{block_id}/revisions', {
           params: { path: { block_id: id } },
         }),
       ),
+    gcTime: 0,
   })
 }
 

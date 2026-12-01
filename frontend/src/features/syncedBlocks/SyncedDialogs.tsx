@@ -269,7 +269,8 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
       : isApiError(error, 409) && error.code === 'synced_block.revision_level'
         ? t('versions.revisionLevel')
         : errorMessage(error)
-  const revisions = useSyncedBlockRevisions(block.id)
+  const [opened] = useState(Date.now)
+  const revisions = useSyncedBlockRevisions(block.id, opened)
   const restore = useRestoreSyncedBlock(block.id)
   const notify = useToast()
   const [chosen, setChosen] = useState(0)

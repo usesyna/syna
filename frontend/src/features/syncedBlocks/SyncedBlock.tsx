@@ -33,7 +33,7 @@ import type { PageEditor } from '@/features/pages/editor/schema'
 import i18n from '@/i18n'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { useSyncedBlock, useSyncedBlocksEnabled, useUpdateSyncedBlock } from './api'
+import { useSyncedBlock, useSyncedBlocksEnabled, useUpdateSyncedBlock, visitOf } from './api'
 import type { SyncedBlock } from './api'
 import { splitLine } from './content'
 import { SyncedBlockPreview } from './preview'
@@ -171,7 +171,7 @@ export function SyncedBlockView({
   const { t } = useTranslation('syncedBlocks')
   const [ref, near] = useNear<HTMLDivElement>()
   const host = useHost()
-  const synced = useSyncedBlock(id, near)
+  const synced = useSyncedBlock(id, visitOf(editor), near)
   const pageId = host.references?.pageId ?? ''
   const session = useMe().data?.user.id ?? ''
   const place: SyncedPlace = { session, hostId: pageId, containerId: blockId, blockId: id }

@@ -79,7 +79,8 @@ export function SyncedBlockPicker({
   const { t: tCommon } = useTranslation('common')
   const { t: tPages } = useTranslation('pages')
   const [query, setQuery] = useState('')
-  const choices = useSyncedBlockChoices(workspaceId, query.trim())
+  const [opened] = useState(Date.now)
+  const choices = useSyncedBlockChoices(workspaceId, query.trim(), opened)
   const levels = useLevels(workspaceId)
   const level = (rank: number) => {
     const found = levels.data?.find((item) => item.rank === rank)
