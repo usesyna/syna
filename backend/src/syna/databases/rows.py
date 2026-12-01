@@ -332,7 +332,9 @@ def merge(
         if prop is not None and prop.type in REFERENCE_TYPES:
             kept = [item for item in _ids(current.get(property_id)) if item not in readable]
             value = list(dict.fromkeys([*value, *kept]))
-            if prop.type in (T.FILES, T.PAGE) and len(value) > MAX_LIST:
+            # The pages the caller chose are limited as they come in (clean_input); those
+            # hidden from it are kept apart, so a full cell does not tell how many it holds.
+            if prop.type is T.FILES and len(value) > MAX_LIST:
                 raise invalid(f"{prop.name}: at most {MAX_LIST} items")
         if is_empty(value):
             result.pop(property_id, None)

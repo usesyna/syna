@@ -297,3 +297,25 @@ async def test_an_export_reads_cells_naming_more_pages_than_a_statement_takes(
         "Row 0": "Handbook",
         "Row 1": "",
     }
+
+
+async def test_links_hidden_from_an_editor_do_not_count_against_its_choice(world: World) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    key = prop["id"]
+    hidden = [
+        (await page(owner, world.general, f"Minutes {index}", level_rank=20))["id"]
+        for index in range(100)
+    ]
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    row = await create_row(owner, database, "Launch", level_rank=0)
+    await update_row(owner, row, {key: hidden})
+
+    # The cell looks empty to the editor, and takes a link like any empty cell.
+    assert (await get_row(editor, row))["values"][key] == []
+    assert await write(editor, row, {key: [handbook["id"]]}) == 200
+    stored = [item["id"] for item in (await get_row(owner, row))["values"][key]]
+    assert stored == [handbook["id"], *hidden]
+    # What one chooses is still at most 100 pages.
+    assert await write(owner, row, {key: stored}) == 422
