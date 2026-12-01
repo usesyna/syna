@@ -496,3 +496,35 @@ async def test_an_assignee_the_provider_gave_is_the_owner_even_if_nobody_has_tha
     )
     # A transcript imported before that, or text that only looks like an owner, stays text.
     assert found["Book the room (Annex)"]["owner_name"] is None
+
+
+async def test_the_approver_is_the_reporter_of_the_issue(world: World, db) -> None:
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    item_id = await meeting(db, world.general)
+    found = await proposals(world.admin, item_id)
+    [target] = found["targets"]
+    support = next(i for i in found["items"] if i["text"].startswith("Prepare"))
+    reporter = next(p for p in tracker["properties"] if p["name"] == "Reporter")
+
+    # The admin approves an action given to the editor, and tries to name someone else.
+    created = await approve(
+        world.admin,
+        item_id,
+        tracker["id"],
+        [
+            {
+                "id": support["id"],
+                "title": "Prepare the answer",
+                "values": {
+                    target["assignee_property_id"]: [support["user_id"]],
+                    reporter["id"]: [str(world.viewer.id)],
+                },
+            }
+        ],
+    )
+    assert created.status_code == 201, created.text
+    detail = (
+        await world.admin.client.get(f"/database-rows/{created.json()['rows'][0]['id']}")
+    ).json()
+    assert detail["values"][target["assignee_property_id"]] == [str(world.editor.id)]
+    assert detail["values"][reporter["id"]] == [str(world.admin.id)]

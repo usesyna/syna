@@ -46,6 +46,8 @@ from syna.workspaces.models import (
 TRANSCRIPT = "transcript"
 # The name of the "type" property of a tracker, in the languages of the presets.
 _TYPE_NAMES = frozenset({"type", "tipo"})
+# The name of the "reporter" property of a tracker: the person who raised the issue.
+_REPORTER_NAMES = frozenset({"reporter", "segnalata da"})
 
 
 def _provenance(item: MemoryItem) -> Provenance:
@@ -250,6 +252,28 @@ def _assigned(item: MemoryItem) -> set[tuple[str, str]]:
     }
 
 
+async def _reporter(
+    session: AsyncSession, principal: Principal, database: Database
+) -> Property | None:
+    """The property that names who raised an issue, when the approver is a person to name."""
+    active = Schema(database.properties).active
+    assignee = _tracker_assignee(active, database.task_settings)
+    prop = next(
+        (
+            prop
+            for prop in active
+            if prop.type is T.PERSON
+            and prop.name.strip().casefold() in _REPORTER_NAMES
+            and (assignee is None or prop.id != assignee.id)
+        ),
+        None,
+    )
+    if prop is None:
+        return None
+    kind = await session.scalar(select(User.kind).where(User.id == principal.user_id))
+    return prop if kind is UserKind.PERSON else None
+
+
 async def _read(
     session: AsyncSession, principal: Principal, item: MemoryItem
 ) -> list[ActionProposal]:
@@ -370,14 +394,19 @@ async def approve(
             )
         )
     )
+    reporter = await _reporter(session, principal, database)
     created: list[uuid.UUID] = []
     for approval in payload.items:
+        values = dict(approval.values)
+        if reporter is not None:
+            # Who approves raises the issue, whoever the meeting gave it to.
+            values[reporter.id] = [str(principal.user_id)]
         row_id = await rows.create_row(
             session,
             principal,
             found,
             title=approval.title,
-            values=approval.values,
+            values=values,
             level_rank=level,
         )
         await _cite(session, row_id, item.id, principal.user_id)
