@@ -2271,6 +2271,30 @@ async def test_an_older_version_than_a_withheld_restriction_never_lifts_it(
     assert state is RestrictionState.RESTRICTED
 
 
+async def test_an_instance_connection_without_rules_withholds_a_restriction_from_an_old_copy(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await create_instance(world, project_id=world.general)
+    await sync(connection_id)
+    url = f"/connections/{connection_id}"
+    response = await world.owner.client.patch(url, json={"workspace_id": world.other})
+    assert response.status_code == 200, response.text
+    response = await world.owner.client.patch(url, json={"project_id": world.other_general})
+    assert response.status_code == 200, response.text
+
+    scenario.pages.append([item(1, restricted=True, title="Secret plan")])
+    await sync(connection_id)
+
+    # The copy in Acme keeps what it said, at the top level there.
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.workspace_id), stored.title, stored.level_rank) == (
+        world.acme,
+        "Item 1",
+        30,
+    )
+
+
 async def test_filing_what_waits_waits_for_a_change_of_the_grants_of_who_files_it(
     db: AsyncSession, world: World, api, monkeypatch
 ) -> None:

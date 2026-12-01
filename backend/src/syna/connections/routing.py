@@ -44,6 +44,7 @@ from syna.auth.principal import Principal, principal_of_user
 from syna.connections.errors import Sentence
 from syna.connections.models import (
     Connection,
+    ConnectionScope,
     RoutedItem,
     RouteState,
     RouteVia,
@@ -403,7 +404,12 @@ class Routes:
                 .order_by(RoutingRule.position, RoutingRule.created_at, RoutingRule.id)
             )
         )
-        if not rules and connection.project_id is not None:
+        if (
+            not rules
+            and connection.project_id is not None
+            # An instance connection's fallback moves: what it filed may be elsewhere.
+            and connection.scope is not ConnectionScope.INSTANCE
+        ):
             routed = await session.scalar(
                 select(
                     exists().where(RoutedItem.connection_id == connection.id)
