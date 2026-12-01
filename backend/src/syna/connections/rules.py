@@ -46,7 +46,7 @@ from syna.connections.routing import (
 )
 from syna.memory import access as memory_access
 from syna.memory.content import Author, SourceItem
-from syna.memory.models import MemoryItem
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.permissions import Role
 from syna.workspaces.models import ConfidentialityLevel, Project
 from syna.workspaces.service import ensure_level_exists
@@ -528,6 +528,152 @@ async def routed_items(
         .limit(ROUTED_ITEMS)
     )
     return list(rows)
+
+
+# --- Re-routing what was imported --------------------------------------------
+
+#: Items one re-routing plan proposes to move at once; the rest comes in the next plan.
+MAX_REROUTE = 1000
+REROUTE_EXAMPLES = 3
+
+#: Where a rule files: workspace, project, level, and whether for the owner alone.
+_Place = tuple[uuid.UUID, uuid.UUID, int, bool]
+
+
+@dataclass(slots=True)
+class Reroute:
+    """Imported items the rules now file in another project of the same workspace."""
+
+    workspace_id: uuid.UUID
+    source_project_id: uuid.UUID
+    target_project_id: uuid.UUID
+    # The level of the rule that now takes them: the move raises what is below it.
+    level_rank: int
+    item_ids: list[uuid.UUID]
+    examples: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class ReroutePlan:
+    checked: int
+    groups: list[Reroute]
+    # Beyond what one plan proposes: they come in the next one.
+    more: int
+    # The rules now file them in another workspace: an item never changes workspace.
+    elsewhere: int
+    # They stay where they are: what now takes them cannot file, would keep them for the
+    # owner alone, files where the caller cannot move them, or nothing takes them.
+    kept: int
+
+
+async def reroute_plan(
+    session: AsyncSession, principal: Principal, connection_id: uuid.UUID
+) -> ReroutePlan:
+    """Where the rules as they are now would file what the connection already imported,
+    for who manages it: the top-level items the caller reads that they would put in another
+    project of the same workspace, grouped by where they are and where they would go.
+
+    Nothing moves here: each group is moved with the move of imported items, with its
+    confirmation and audit, and its trees, facts and checks. Only what the caller may move
+    is proposed: they edit both projects and are cleared for the level it ends at.
+    """
+    connection = await service.get_connection(session, principal, connection_id, manage=True)
+    # The first rule that takes an item decides, as for a new one; None files nowhere.
+    places: list[tuple[Matcher | None, _Place | None]] = []
+    for rule in await session.scalars(
+        select(RoutingRule)
+        .where(RoutingRule.connection_id == connection.id)
+        .order_by(RoutingRule.position, RoutingRule.created_at, RoutingRule.id)
+    ):
+        try:
+            matcher: Matcher | None = Matcher.of(rule.conditions)
+        except ValidationError:
+            places.append((None, None))  # Unreadable: it takes everything, and files nothing.
+            continue
+        place = None
+        if (
+            rule.state is RouteState.ACTIVE
+            and rule.project_id is not None
+            and await rule_problem(session, rule, connection) is None
+        ):
+            place = (
+                rule.workspace_id,
+                rule.project_id,
+                rule.level_rank,
+                rule.audience_id is not None,
+            )
+        places.append((matcher, place))
+    default = _default_place(connection)
+    access = {
+        project.project_id: project
+        for project in await permissions.list_project_access(session, principal)
+        if project.role.at_least(Role.EDITOR)
+    }
+    groups: dict[tuple[uuid.UUID, uuid.UUID, int], Reroute] = {}
+    checked = proposed = more = elsewhere = kept = 0
+    items = await session.stream_scalars(
+        memory_access.readable_items(principal)
+        .where(
+            MemoryItem.connection_id == connection.id,
+            MemoryItem.kind == MemoryKind.SOURCE,
+            MemoryItem.source_type != memory_access.CONVERSATION_SOURCE_TYPE,
+            MemoryItem.parent_id.is_(None),
+        )
+        .order_by(MemoryItem.created_at.desc(), MemoryItem.id.desc())
+        .execution_options(yield_per=500)
+    )
+    async for item in items:
+        checked += 1
+        source = _as_source(item)
+        taken = next(
+            (place for matcher, place in places if matcher is None or matcher.matches(source)),
+            default,
+        )
+        if taken is None:
+            kept += 1
+            continue
+        workspace_id, project_id, level_rank, private = taken
+        if project_id == item.project_id:
+            continue
+        if workspace_id != item.workspace_id:
+            elsewhere += 1
+            continue
+        target = access.get(project_id)
+        if (
+            private
+            or item.audience_id is not None
+            or item.project_id not in access
+            or target is None
+            or target.clearance_rank < max(level_rank, item.level_rank)
+        ):
+            kept += 1
+            continue
+        if proposed >= MAX_REROUTE:
+            more += 1
+            continue
+        proposed += 1
+        key = (item.project_id, project_id, level_rank)
+        group = groups.get(key)
+        if group is None:
+            group = groups[key] = Reroute(
+                workspace_id, item.project_id, project_id, level_rank, [], []
+            )
+        group.item_ids.append(item.id)
+        if len(group.examples) < REROUTE_EXAMPLES:
+            group.examples.append(item.title or item.item_type)
+    return ReroutePlan(checked, list(groups.values()), more, elsewhere, kept)
+
+
+def _default_place(connection: Connection) -> _Place | None:
+    """Where what no rule takes goes: the connection's own project, when it has one."""
+    if connection.project_id is None or connection.level_rank is None:
+        return None
+    return (
+        connection.workspace_id,
+        connection.project_id,
+        connection.level_rank,
+        connection.audience_id is not None,
+    )
 
 
 # --- Items waiting for a destination ----------------------------------------

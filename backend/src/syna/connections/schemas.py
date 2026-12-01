@@ -597,6 +597,61 @@ class RoutingPreviewOut(BaseModel):
     examples: list[str] = Field(description="Titles of a few items they take.")
 
 
+class RerouteGroupOut(BaseModel):
+    """Imported items the rules now file in another project of the same workspace. Move
+    them with the move of imported items of their project, giving ``item_ids``,
+    ``target_project_id`` and ``level_rank``."""
+
+    workspace_id: uuid.UUID
+    source_project_id: uuid.UUID = Field(description="The project they are in.")
+    target_project_id: uuid.UUID = Field(description="The project the rules now file them in.")
+    level_rank: int = Field(
+        description="The level the rules now file them at: a move raises what is below it."
+    )
+    item_ids: list[uuid.UUID] = Field(description="The top-level items; their trees move too.")
+    examples: list[str] = Field(description="Titles of a few of them.")
+
+
+class ReroutePlanOut(BaseModel):
+    """Where the rules as they are now would file what the connection already imported,
+    among the top-level items the caller reads. Items never change workspace."""
+
+    checked: int = Field(description="Top-level imported items looked at.")
+    groups: list[RerouteGroupOut] = Field(
+        description="What the caller may move, by where it is and where it would go."
+    )
+    more: int = Field(description="Beyond what one plan proposes: they come in the next one.")
+    elsewhere: int = Field(
+        description="Those the rules now file in another workspace: they stay where they are."
+    )
+    kept: int = Field(
+        description=(
+            "Those that stay for another reason: what takes them now cannot file or keeps them "
+            "for the owner alone, the caller cannot move them, or nothing takes them."
+        )
+    )
+
+    @classmethod
+    def of(cls, plan: rules.ReroutePlan) -> Self:
+        return cls(
+            checked=plan.checked,
+            groups=[
+                RerouteGroupOut(
+                    workspace_id=group.workspace_id,
+                    source_project_id=group.source_project_id,
+                    target_project_id=group.target_project_id,
+                    level_rank=group.level_rank,
+                    item_ids=group.item_ids,
+                    examples=group.examples,
+                )
+                for group in plan.groups
+            ],
+            more=plan.more,
+            elsewhere=plan.elsewhere,
+            kept=plan.kept,
+        )
+
+
 class RoutingRuleOrder(BaseModel):
     rule_ids: list[uuid.UUID] = Field(
         max_length=rules.MAX_RULES, description="Every rule of the connection, once."

@@ -44,6 +44,7 @@ from syna.connections.schemas import (
     EstimateOut,
     FiledItemOut,
     InstanceConnectionCreate,
+    ReroutePlanOut,
     RoutedItemOut,
     RoutingPreviewOut,
     RoutingPreviewRequest,
@@ -662,6 +663,19 @@ async def list_routed_items(
     return [
         RoutedItemOut.of(row) for row in await rules.routed_items(session, principal, connection_id)
     ]
+
+
+# --- Re-routing what was imported ----------------------------------------------
+
+
+@router.get("/connections/{connection_id}/reroute", responses=errors.responses(403, 404))
+async def plan_reroute(
+    connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> ReroutePlanOut:
+    """After the rules change: the imported items they would now file in another project of
+    the same workspace, among those you can read and move. Nothing moves here; move each
+    group with the move of imported items of its project. Results depend on your access."""
+    return ReroutePlanOut.of(await rules.reroute_plan(session, principal, connection_id))
 
 
 # --- Items waiting for a destination ----------------------------------------
