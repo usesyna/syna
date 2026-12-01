@@ -73,6 +73,8 @@ export function callError(error: unknown, t: TFunction<'calls'>): string {
         return t('errors.googleReconnect')
       case 'call.google_failed':
         return t('errors.googleFailed')
+      case 'call.google_not_allowed':
+        return t('errors.googleNotAllowed')
     }
   }
   return errorMessage(error)

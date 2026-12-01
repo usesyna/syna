@@ -48,6 +48,7 @@ class FakeGoogle:
         self.revoked: list[str] = []
         self.spaces: list[dict[str, Any]] = []
         self.meet_status = 200
+        self.meet_reason: str | None = None
         self.meeting_uri = MEET_LINK
         self.requests: list[httpx.Request] = []
         # Claims the next id tokens are issued with, over the usual ones.
@@ -135,7 +136,17 @@ class FakeGoogle:
         if token not in self.access_tokens:
             return Response(401, json={"error": {"status": "UNAUTHENTICATED"}})
         if self.meet_status != 200:
-            return Response(self.meet_status, json={"error": {"status": "UNAVAILABLE"}})
+            error: dict[str, Any] = {"code": self.meet_status, "status": "UNAVAILABLE"}
+            if self.meet_reason:
+                error["status"] = "PERMISSION_DENIED"
+                error["details"] = [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                        "reason": self.meet_reason,
+                        "domain": "googleapis.com",
+                    }
+                ]
+            return Response(self.meet_status, json={"error": error})
         space = {
             "name": f"spaces/{len(self.spaces)}",
             "meetingUri": self.meeting_uri,
@@ -527,6 +538,26 @@ async def test_a_revoked_grant_asks_to_connect_again(world: World, google: FakeG
     response = await start(world.editor, channel)
     assert response.status_code == 409
     assert response.json()["code"] == "call.google_reconnect"
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [
+        ("ACCESS_TOKEN_SCOPE_INSUFFICIENT", "call.google_reconnect"),
+        ("SERVICE_DISABLED", "call.google_not_allowed"),
+        ("IAM_PERMISSION_DENIED", "call.google_not_allowed"),
+        (None, "call.google_not_allowed"),
+    ],
+)
+async def test_only_a_refusal_consent_can_fix_asks_to_connect_again(
+    world: World, google: FakeGoogle, reason: str | None, code: str
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    google.meet_status, google.meet_reason = 403, reason
+    response = await start(world.editor, channel)
+    assert response.status_code == 409
+    assert response.json()["code"] == code
 
 
 async def test_a_google_failure_posts_no_call(world: World, google: FakeGoogle) -> None:

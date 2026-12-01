@@ -341,6 +341,13 @@ async def _meet_link(account: GoogleAccount) -> str:
                 "call.google_reconnect",
                 "Google no longer lets Syna create meetings for you: connect your account again",
             ) from None
+        if failure.code == "google.meet_forbidden":
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "call.google_not_allowed",
+                "Google does not allow your account to create meetings, or Google Meet is not "
+                "enabled for this server: ask whoever runs your Google organisation or Syna",
+            ) from None
         raise ApiError(
             status.HTTP_502_BAD_GATEWAY,
             "call.google_failed",

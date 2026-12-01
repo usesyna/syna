@@ -41,7 +41,8 @@
     "rateLimited": "Troppe chiamate in poco tempo. Riprova tra un momento.",
     "googleRequired": "Collega il tuo account Google, oppure aggiungi il tuo link per le riunioni, per avviare una chiamata.",
     "googleReconnect": "Google non permette più a Syna di creare riunioni per te. Collega di nuovo il tuo account Google.",
-    "googleFailed": "Google non è riuscito a creare la riunione. Riprova tra poco."
+    "googleFailed": "Google non è riuscito a creare la riunione. Riprova tra poco.",
+    "googleNotAllowed": "Google non consente al tuo account di creare riunioni, oppure Google Meet non è abilitato per questo server. Chiedi a chi gestisce la tua organizzazione Google o Syna."
   },
   "settings": {
     "title": "Chiamate",

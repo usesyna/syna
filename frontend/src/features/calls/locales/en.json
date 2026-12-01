@@ -41,7 +41,8 @@
     "rateLimited": "Too many calls in a short time. Try again in a moment.",
     "googleRequired": "Connect your Google account, or add your meeting link, to start a call.",
     "googleReconnect": "Google no longer lets Syna create meetings for you. Connect your Google account again.",
-    "googleFailed": "Google couldn't create the meeting. Try again in a moment."
+    "googleFailed": "Google couldn't create the meeting. Try again in a moment.",
+    "googleNotAllowed": "Google doesn't allow your account to create meetings, or Google Meet isn't enabled for this server. Ask whoever runs your Google organisation or Syna."
   },
   "settings": {
     "title": "Calls",

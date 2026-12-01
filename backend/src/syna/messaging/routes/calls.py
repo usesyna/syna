@@ -57,7 +57,9 @@ async def start_call(
     message apply. 409 `call.off` when calls are off, `call.link_required` when the
     caller must save their own meeting link first, `call.google_required` when Google Meet
     calls need the caller to connect their Google account (or save their own link) first,
-    `call.google_reconnect` when Google no longer accepts that connection; 422
+    `call.google_reconnect` when Google no longer accepts that connection,
+    `call.google_not_allowed` when Google refuses for a reason connecting again cannot fix
+    (the Meet API is off for the instance, a policy of the Google organisation); 422
     `call.host_not_allowed` when the workspace does not allow the host of that link; 502
     `call.google_failed` when Google could not create the meeting."""
     # Like posting: a 404 for whoever cannot read it, then the person's lock, then access
