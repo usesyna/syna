@@ -433,8 +433,8 @@ def test_the_writer_leaves_the_list_out_without_directives() -> None:
 def test_file_and_image_directives_take_only_what_the_resolver_accepts() -> None:
     url = "https://example.org/report.pdf"
     assert kinds(f":::file preview=false\n[Report]({url})\n\nQ1\n:::") == ["file"]
-    file = markdown_to_page_content(f":::file\n[{url}]({url})\n:::")["content"][0]["content"][0]
-    assert file["content"][0]["attrs"] == {
+    file = markdown_to_page_content(f":::file unnamed\n[{url}]({url})\n:::")
+    assert file["content"][0]["content"][0]["content"][0]["attrs"] == {
         "url": url,
         "name": "",
         "caption": "",
@@ -467,6 +467,15 @@ def test_any_stored_preview_width_survives() -> None:
     for width in ("0", "-5", "inf", "nan", "1e400"):
         image = markdown_to_page_content(f":::image width={width}\n![a]({URL})\n:::")
         assert "previewWidth" not in image["content"][0]["content"][0]["content"][0]["attrs"]
+
+
+def test_a_file_named_by_its_address_keeps_its_name() -> None:
+    url = "https://example.org/report.pdf"
+    named = {"url": url, "name": url, "caption": "", "showPreview": False}
+    assert media_round_trip({"type": "file", "attrs": named}) == f":::file\n[{url}]({url})\n:::\n"
+    unnamed = {**named, "name": ""}
+    written = media_round_trip({"type": "file", "attrs": unnamed})
+    assert written == f":::file unnamed\n[{url}]({url})\n:::\n"
 
 
 def test_the_export_keeps_files_and_images_as_lines() -> None:

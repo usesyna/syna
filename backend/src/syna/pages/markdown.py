@@ -55,7 +55,8 @@ sub-pages of the page (``childPages``, see ``syna.pages.document``): it holds no
 is written as the opening line and the closing line, and read as well from its opening line
 alone when the next line is not a closing line of the same length. ``:::image`` and ``:::file``
 hold an image or a link to the file, then optionally its caption: ``width`` is the width of the
-image preview and ``preview=false`` hides the preview. A file block is always written as a
+image preview, ``preview=false`` hides the preview and ``unnamed`` says a file has no name of its
+own (its link then shows the address). A file block is always written as a
 directive, an image only when it has a caption or such a setting; the target goes through the
 image resolver. A directive that does
 not parse (an unknown name, no closing line, fewer than two columns) leaves its blocks in
@@ -486,10 +487,9 @@ class _Converter:
         target = self.resolve_image(href, False)
         if target is None:
             return None
-        label = node["text"]
         attrs: Json = {
             "url": target.url,
-            "name": "" if label in (href, target.url) else label,
+            "name": "" if "unnamed" in attributes else node["text"],
             "caption": caption,
             "showPreview": False,
         }
@@ -885,6 +885,8 @@ def _media_markdown(block: Json) -> str:
         preview = attrs.get("showPreview")
     else:
         line = f"[{_escape(name or url)}]({_destination(url)})"
+        if not name:
+            header.append("unnamed")
         preview = attrs.get("showFilePreview")
     if preview is False:
         header.append("preview=false")

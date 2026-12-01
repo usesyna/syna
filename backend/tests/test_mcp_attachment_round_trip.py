@@ -43,8 +43,8 @@ def _path(attachment: dict) -> str:
     return f"/api/v1/attachments/{attachment['id']}/content"
 
 
-def _file(url: str, label: str) -> str:
-    return f":::file\n[{label}]({url})\n:::"
+def _file(url: str, label: str, unnamed: bool = False) -> str:
+    return f":::file{' unnamed' if unnamed else ''}\n[{label}]({url})\n:::"
 
 
 def _container(block: dict) -> dict:
@@ -155,11 +155,11 @@ async def test_links_never_become_files(api: Api, world: World) -> None:
             "create_page",
             project_id=world.general,
             title="Links",
-            markdown=f"{links}\n\n{_file(absolute, absolute)}\n\n![preview]({absolute})",
+            markdown=f"{links}\n\n{_file(absolute, absolute, True)}\n\n![preview]({absolute})",
         )
         page_id = page.data["page"]["id"]
         markdown = await _round_trip(client, page_id)
-    assert markdown == f"{links}\n\n{_file(path, path)}\n\n![preview]({path})"
+    assert markdown == f"{links}\n\n{_file(path, path, True)}\n\n![preview]({path})"
     blocks = await _blocks(world.editor, page_id)
     assert [b["type"] for b in blocks] == [
         *["paragraph"] * 4,
