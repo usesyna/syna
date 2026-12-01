@@ -119,9 +119,10 @@ class SyncedBlockRevisionOut(BaseModel):
 
 class SyncedBlockDetach(BaseModel):
     allowed: bool
-    reason: Literal["audience", "public"] | None = Field(
+    reason: Literal["audience", "public", "original"] | None = Field(
         description="`audience`: some readers of the page cannot read the original; "
-        "`public`: the page is published with a link or a site."
+        "`public`: the page is published with a link or a site; `original`: the page is "
+        "the original of the block, which keeps it."
     )
 
 

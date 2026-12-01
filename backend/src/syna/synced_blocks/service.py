@@ -412,7 +412,7 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-type DetachRefusal = Literal["audience", "public"]
+type DetachRefusal = Literal["audience", "public", "original"]
 
 
 async def _published(session: AsyncSession, page: Page) -> bool:
@@ -434,8 +434,10 @@ async def _refusal(
 ) -> DetachRefusal | None:
     """Why the content of ``source`` may not become ordinary text of ``host``, or None.
 
-    Ordinary text is read by whoever reads the page, the public of a link or a site
-    included: never where it is published. On another page it is written by the rule
+    The original keeps the block itself: there it never becomes text, which would then
+    stand there without the original as its source. Ordinary text is read by whoever
+    reads the page, the public of a link or a site included: never where it is published.
+    It is written by the rule
     every copied or derived text follows (``syna.ask.provenance.check_target``), which
     looks at where the pages are, never at who happens to be a member today: the same
     workspace, a level at or above the original's, a project whose readers all read the
@@ -443,10 +445,10 @@ async def _refusal(
     """
     from syna.ask.provenance import Place, Provenance, check_target
 
+    if host.id == source.id:
+        return "original"
     if await _published(session, host):
         return "public"
-    if host.id == source.id:
-        return None
     provenance = Provenance()
     provenance.add(source)
     refused = await check_target(
@@ -514,8 +516,7 @@ async def detach(
                 "synced_block.placement_missing",
                 "The page no longer shows the synced block there",
             )
-        if fresh_host.page.id != fresh.source.page.id:
-            await dependencies.inherit(locked, fresh.source.page, fresh_host.page.id)
+        await dependencies.inherit(locked, fresh.source.page, fresh_host.page.id)
 
     try:
         return await rooms.write(

@@ -82,6 +82,8 @@
     "audienceBody": "The text would become readable by people who can't open the original.",
     "public": "This page is public",
     "publicBody": "A public link or a site would serve the text to people outside the workspace.",
+    "original": "This page is the original",
+    "originalBody": "The original keeps the block. Unsync it on the pages that show it.",
     "refusedHint": "Keep it synced, or remove it from the page.",
     "keep": "Keep synced",
     "checking": "Checking who can read this page",

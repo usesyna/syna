@@ -415,11 +415,26 @@ async def test_detaching_looks_at_what_is_really_published(world: World, enabled
     assert await check(home) == {"allowed": False, "reason": "public"}
     assert await check(beside) == {"allowed": True, "reason": None}
 
-    # The original itself, once published, holds the content as text only privately.
-    assert await check(origin) == {"allowed": True, "reason": None}
-    await share(world.editor, origin["id"])
-    assert await check(origin) == {"allowed": False, "reason": "public"}
     public_limiter.clear()
+
+
+async def test_the_original_never_turns_its_block_into_text(
+    world: World, db: AsyncSession, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=0)
+    block = await make(world.editor, origin["id"])
+    url = f"/synced-blocks/{block['id']}/detach"
+    checked = await world.editor.client.get(url, params={"page_id": origin["id"]})
+    assert checked.json() == {"allowed": False, "reason": "original"}
+    container = document.top_level_nodes(await stored_json(db, origin["id"]))[-1]
+    refused = await world.editor.client.post(
+        url,
+        json={"page_id": origin["id"], "container_id": container["attrs"]["id"], "base_version": 1},
+    )
+    assert (refused.status_code, refused.json()["params"]) == (409, {"reason": "original"})
+    assert document.embedded_synced_blocks(await stored_json(db, origin["id"])) == [
+        uuid.UUID(block["id"])
+    ]
 
 
 async def stored_json(db: AsyncSession, page_id: str) -> dict:

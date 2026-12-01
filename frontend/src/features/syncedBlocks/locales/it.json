@@ -82,6 +82,8 @@
     "audienceBody": "Il testo diventerebbe leggibile a persone che non possono aprire l’originale.",
     "public": "Questa pagina è pubblica",
     "publicBody": "Un link pubblico o un sito mostrerebbe il testo a persone fuori dallo spazio di lavoro.",
+    "original": "Questa pagina è l’originale",
+    "originalBody": "L’originale mantiene il blocco. Scollegalo nelle pagine che lo mostrano.",
     "refusedHint": "Mantieni il collegamento oppure toglilo dalla pagina.",
     "keep": "Mantieni collegato",
     "checking": "Verifica di chi può leggere questa pagina",

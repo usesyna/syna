@@ -202,7 +202,7 @@ function DetachDialog({
     )
   }
   const told = refused(detach.error) ? (detach.error as ApiError).params.reason : check.data.reason
-  const reason = told === 'public' ? 'public' : 'audience'
+  const reason = told === 'public' || told === 'original' ? told : 'audience'
   return (
     <Shell
       title={t('detach.refusedTitle')}
