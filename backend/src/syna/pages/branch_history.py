@@ -30,11 +30,13 @@ async def lock_schemas(
     *,
     containing: Collection[uuid.UUID] = (),
 ) -> None:
-    """Exclude schema writes and cross-project writes to the paired rows of a branch."""
+    """Exclude schema writes and cross-project writes to the paired rows of a branch, and
+    writes to the views of its pages (held with their databases)."""
     tree = select(_branch(root_ids).c.id)
+    shown = select(DatabaseView.database_id).where(DatabaseView.page_id.in_(tree))
     await session.execute(
         select(Database.id)
-        .where(Database.id.in_(tree) | Database.id.in_(containing))
+        .where(Database.id.in_(tree) | Database.id.in_(containing) | Database.id.in_(shown))
         .order_by(Database.id)
         .with_for_update()
     )
@@ -54,7 +56,11 @@ def subtree(root_id: uuid.UUID) -> tuple[Select, ...]:
 
 
 def database_objects(ids: Select) -> tuple[Select, ...]:
-    views = select(DatabaseView.id).where(DatabaseView.database_id.in_(ids))
+    """The databases among ``ids`` with their views, forms and templates, and the views
+    that belong to the pages among them."""
+    views = select(DatabaseView.id).where(
+        DatabaseView.database_id.in_(ids) | DatabaseView.page_id.in_(ids)
+    )
     return (
         revisions(Database, Database.id.in_(ids)),
         revisions(DatabaseView, DatabaseView.id.in_(views)),

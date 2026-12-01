@@ -451,3 +451,27 @@ async def test_a_link_shows_the_view_of_a_block_only_while_its_block_shows_it(
     await assert_gone(anonymous, token, f"/pages/{tasks['id']}/views/{unshown['id']}")
     listed = await read(anonymous, token, f"/pages/{tasks['id']}")
     assert "Never shown" not in listed.text
+
+
+async def test_undoing_a_move_is_refused_once_the_view_of_a_moved_block_changed(
+    api: Api, world: World
+) -> None:
+    from .test_page_move_files import move
+
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.owner, world.general, "Tasks", level_rank=0)
+    own = await block_view(world.owner, tasks, host["id"])
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    moved = await move(world.owner, host["id"], lab, remember=True)
+    # The database stayed behind; the view of the block moved with its page.
+    changed = await world.owner.client.patch(
+        f"/database-views/{own['id']}", json={"name": "Changed after the move"}
+    )
+    assert changed.status_code == 200, changed.text
+
+    undone = await world.owner.client.post(
+        f"/pages/{host['id']}/move", json={"parent_id": None, "undo_token": moved["undo_token"]}
+    )
+    assert undone.status_code == 409, undone.text
+    assert undone.json()["code"] == "page.move_history_changed"
