@@ -74,6 +74,14 @@ describe('buildChecklist', () => {
     expect(done({ pendingInvites: 1 }, 'invite')).toBe(true)
   })
 
+  it('lets either proof of content complete the step, and stays unknown only when neither does', () => {
+    expect(done({ readableItems: true, hasPages: undefined }, 'content')).toBe(true)
+    expect(done({ readableItems: undefined, hasPages: true }, 'content')).toBe(true)
+    expect(done({ readableItems: false, hasPages: undefined }, 'content')).toBeUndefined()
+    expect(done({ readableItems: undefined, hasPages: false }, 'content')).toBeUndefined()
+    expect(done({ readableItems: false, hasPages: false }, 'content')).toBe(false)
+  })
+
   it('counts the first answer only when it finished with a readable source', () => {
     expect(done({ answered: true }, 'answer')).toBe(true)
     expect(done({ answered: false }, 'answer')).toBe(false)

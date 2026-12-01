@@ -76,11 +76,14 @@ export function buildChecklist(input: ChecklistInput): Step[] {
   const admin = audience === 'admin'
   const company = input.kind === 'company'
   const sourceDone = known(input.sourceCount, (count) => count > 0)
-  // What the model can read, whoever put it there.
+  // What the model can read, whoever put it there: either proof settles it, and it stays unknown
+  // only while neither has shown that there is content and one of them could still say so.
   const available =
-    input.hasPages === undefined || input.readableItems === undefined
-      ? undefined
-      : input.hasPages || input.readableItems
+    input.hasPages === true || input.readableItems === true
+      ? true
+      : input.hasPages === undefined || input.readableItems === undefined
+        ? undefined
+        : false
   // A reader's step is looking at it; an editor's is adding their own; whoever runs the workspace,
   // alone or with a team, has content once the workspace has some, whoever wrote it.
   const content =

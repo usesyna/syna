@@ -353,6 +353,20 @@ it('offers a retry when the page tree could not be read', async () => {
   }
 })
 
+it('completes the content step from a readable item when the page tree cannot be read', async () => {
+  await i18n.changeLanguage('en')
+  memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/pages') ? Response.json({}, { status: 500 }) : quiet(url),
+  )
+  try {
+    expect(await screen.findByText('2 of 4 done')).toBeVisible()
+    expect(screen.queryByText("We couldn't check your progress.")).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
 const viewer = { ...workspace, role: 'viewer' } as Workspace
 
 it('guides a viewer through the projects, shared content and the first answer', async () => {
