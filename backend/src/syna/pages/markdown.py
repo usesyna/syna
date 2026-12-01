@@ -54,13 +54,12 @@ no text of its own, is left out. ``:::child-pages`` stands for the block that li
 sub-pages of the page (``childPages``, see ``syna.pages.document``): it holds nothing, so it
 is written as the opening line and the closing line, and read as well from its opening line
 alone when the next line is not a closing line of the same length. ``:::image`` and ``:::file``
-hold an image or a link to the file, then optionally its caption: ``width`` is the width of the
-image preview, ``preview=false`` hides the preview and ``unnamed`` says a file has no name of its
-own (its link then shows the address). A file block is always written as a
+hold an image or a link to the file, then optionally its caption as plain text: ``width`` is
+the width of the image preview, ``preview=false`` hides the preview and ``unnamed`` says a file
+has no name of its own (its link then shows the address). A file block is always written as a
 directive, an image only when it has a caption or such a setting; the target goes through the
-image resolver. A directive that does
-not parse (an unknown name, no closing line, fewer than two columns) leaves its blocks in
-the page as plain blocks.
+image resolver. A directive that does not parse (an unknown name, no closing line, fewer than
+two columns) leaves its blocks in the page as plain blocks.
 
 Markdown is untrusted input: raw HTML is kept as text, link and image targets go
 through resolvers, and only ``http``, ``https``, ``mailto`` and relative
@@ -896,17 +895,32 @@ def _media_markdown(block: Json) -> str:
     if preview is False:
         header.append("preview=false")
     caption = attrs.get("caption")
-    lines = caption.split("\n") if isinstance(caption, str) and caption.strip() else []
-    inline: list[Json] = []
-    for text in lines:
-        if inline:
-            inline.append({"type": "hardBreak"})
-        inline.append({"type": "text", "text": text})
-    caption_markdown = _escape_line_starts(_inline_markdown(inline))
+    caption_markdown = _literal(caption) if isinstance(caption, str) else ""
     if kind == "image" and len(header) == 1 and not caption_markdown:
         return line
     body = "\n\n".join(part for part in (line, caption_markdown) if part)
     return _directive_markdown(" ".join(header), body)
+
+
+def _literal(text: str) -> str:
+    """Plain text that reads back as it is: its lines are joined by hard breaks, and the spaces
+    at either end of a line or of the text, which Markdown drops or reads as code, are written
+    as character references."""
+
+    def ends(value: str) -> tuple[str, str, str]:
+        inner = value.strip()
+        start = value[: len(value) - len(value.lstrip())]
+        return start, inner, value[len(start) + len(inner) :]
+
+    def references(value: str) -> str:
+        return "".join(f"&#{ord(char)};" for char in value)
+
+    start, inner, end = ends(text)
+    lines = []
+    for line in inner.split("\n"):
+        before, words, after = ends(line)
+        lines.append(_escape_line_starts(references(before) + _escape(words) + references(after)))
+    return references(start) + "\\\n".join(lines) + references(end)
 
 
 _LIST_ITEMS = ("bulletListItem", "numberedListItem", "checkListItem")

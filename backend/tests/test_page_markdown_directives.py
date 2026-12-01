@@ -469,6 +469,29 @@ def test_any_stored_preview_width_survives() -> None:
         assert "previewWidth" not in image["content"][0]["content"][0]["content"][0]["attrs"]
 
 
+def test_captions_keep_their_spaces_breaks_and_punctuation() -> None:
+    captions = [
+        "    Indented like code",
+        "1. Front view",
+        "12) Back - side",
+        "First\n    second\n\nfourth",
+        "Ends with spaces  \nand a break\n",
+        "\tTabbed\t",
+        "   ",
+        "- * + # > :::",
+        "**not bold** `not code` [not](a link) <b>not html</b> &amp; \\",
+    ]
+    for caption in captions:
+        file = {"url": URL, "name": "a.png", "caption": caption, "showPreview": False}
+        media_round_trip({"type": "file", "attrs": file})
+        image = {**IMAGE, "caption": caption, "showPreview": True}
+        media_round_trip({"type": "image", "attrs": image})
+    file = {"url": URL, "name": "a.png", "caption": "    1. Front", "showPreview": False}
+    assert media_round_trip({"type": "file", "attrs": file}) == (
+        f":::file\n[a.png]({URL})\n\n&#32;&#32;&#32;&#32;1\\. Front\n:::\n"
+    )
+
+
 def test_a_file_named_by_its_address_keeps_its_name() -> None:
     url = "https://example.org/report.pdf"
     named = {"url": url, "name": url, "caption": "", "showPreview": False}
