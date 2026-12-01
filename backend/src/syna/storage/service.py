@@ -1,6 +1,7 @@
 """Attachments: upload, lookup through the access scope, trash, purge and usage."""
 
 import hashlib
+import logging
 import re
 import unicodedata
 import uuid
@@ -30,6 +31,8 @@ from syna.storage.models import (
 )
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, Workspace
+
+logger = logging.getLogger(__name__)
 
 TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 # A file uploaded within this time of the uploader's previous one joins its batch.
@@ -125,7 +128,11 @@ def _discard_uncommitted_blobs(session: Session, transaction: SessionTransaction
         # lost: an unreferenced blob is harmless, a missing one is not.
         return
     for key in keys:
-        await_only(get_storage().delete(key))
+        # Each blob on its own, and never in place of the error that ended the transaction.
+        try:
+            await_only(get_storage().delete(key))
+        except Exception:
+            logger.exception("Removing an uncommitted blob failed")
 
 
 def _track_blob(session: AsyncSession, key: str, connection: Connection) -> None:

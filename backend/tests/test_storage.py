@@ -217,6 +217,33 @@ async def test_blob_cleanup_follows_savepoints(
     assert _files(storage_dir) == [committed]
 
 
+async def test_blob_cleanup_goes_on_past_a_blob_it_cannot_remove(
+    world: World, db: AsyncSession, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = []
+    for name in ("first.txt", "second.txt"):
+        attachment = await service.create_owned_attachment(
+            db,
+            UploadFile(BytesIO(b"notes")),
+            workspace_id=uuid.UUID(world.acme),
+            user_id=world.editor.id,
+            file_name=name,
+            content_type="text/plain",
+        )
+        keys.append(attachment.storage_key)
+    delete = LocalStorage.delete
+
+    async def unreliable(self: LocalStorage, key: str) -> None:
+        if key == keys[0]:
+            raise OSError("storage unavailable")
+        await delete(self, key)
+
+    monkeypatch.setattr(LocalStorage, "delete", unreliable)
+    await db.rollback()
+
+    assert _files(storage_dir) == [storage_dir / keys[0]]
+
+
 @pytest.fixture(params=["main", "worker"])
 async def commit_engine(request: pytest.FixtureRequest) -> AsyncIterator[AsyncEngine]:
     if request.param == "main":
