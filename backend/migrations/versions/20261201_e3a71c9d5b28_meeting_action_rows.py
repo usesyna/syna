@@ -45,9 +45,6 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_meeting_action_rows")),
-        sa.UniqueConstraint(
-            "item_id", "fingerprint", name=op.f("uq_meeting_action_rows_item_id_fingerprint")
-        ),
     )
     op.create_index(
         op.f("ix_meeting_action_rows_item_id"), "meeting_action_rows", ["item_id"], unique=False

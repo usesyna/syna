@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -77,12 +77,18 @@ async def _members(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, 
 
 
 async def _links(session: AsyncSession, item_id: uuid.UUID) -> dict[str, uuid.UUID]:
-    """The rows created from a meeting, by action item. A row in the trash counts for nothing."""
+    """The rows created from a meeting, by action item. A row in the trash counts for nothing.
+
+    An action item created again after its row was trashed has both rows linked: if the first
+    is restored, it is the one shown.
+    """
     found = await session.execute(
         select(MeetingActionRow.fingerprint, MeetingActionRow.row_id)
         .join(Page, Page.id == MeetingActionRow.row_id)
         .where(MeetingActionRow.item_id == item_id, Page.trashed_at.is_(None))
+        .order_by(MeetingActionRow.created_at.desc(), MeetingActionRow.id)
     )
+    # The oldest comes last, so it is the one kept.
     return dict(found.all())
 
 
@@ -355,12 +361,6 @@ async def approve(
         raise ApiError(422, "meeting_actions.unknown", "Not an action item of this meeting")
     if any(wanted[key].created for key in chosen):
         raise _conflict("already_created", "An action item was already created in a database")
-    # A row from the trash makes room for the new one.
-    await session.execute(
-        delete(MeetingActionRow).where(
-            MeetingActionRow.item_id == item.id, MeetingActionRow.fingerprint.in_(chosen)
-        )
-    )
     private = list(
         await session.scalars(
             select(Project.id).where(

@@ -194,6 +194,24 @@ async def test_a_trashed_row_lets_the_item_be_created_again(world: World, db) ->
         world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "B"}]
     )
     assert second.status_code == 201, second.text
+    replacement = second.json()["rows"][0]["id"]
+
+    # Restoring the first row keeps the link of both: the meeting shows the original one and
+    # the action item is still created once.
+    restored = await world.editor.client.post(f"/database-rows/{row_id}/restore")
+    assert restored.status_code == 200, restored.text
+    both = (await proposals(world.editor, item_id))["items"][0]
+    assert both["created"]
+    assert both["row"]["id"] == row_id
+    links = set(await db.scalars(select(MeetingActionRow.row_id)))
+    assert links == {uuid.UUID(row_id), uuid.UUID(replacement)}
+    again = await approve(world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "C"}])
+    assert again.status_code == 409
+
+    # Trashing the original leaves the replacement as the row of the action item.
+    assert (await world.editor.client.delete(f"/database-rows/{row_id}")).status_code == 204
+    left = (await proposals(world.editor, item_id))["items"][0]
+    assert left["row"]["id"] == replacement
 
 
 async def test_approving_needs_rights_on_the_database(world: World, db) -> None:
