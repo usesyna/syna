@@ -141,7 +141,9 @@ async def _copy_rows(
     )
     copied: dict[uuid.UUID, uuid.UUID] = {}
     for row_page, row in found.all():
-        values = await rows.copyable_values(session, principal, schema, row.values)
+        values = await rows.copyable_values(
+            session, principal, schema, row.values, project_id=target.page.project_id
+        )
         row_id = await rows.create_row(
             session,
             principal,

@@ -188,3 +188,76 @@ async def test_rows_that_name_a_page_are_among_its_readable_backlinks(world: Wor
     removed = await owner.client.delete(f"/databases/{database['id']}/properties/{prop['id']}")
     assert removed.status_code == 200, removed.text
     assert await backlinks(owner) == []
+
+
+async def move(actor: Actor, item: dict, project_id: str) -> None:
+    response = await actor.client.post(
+        f"/pages/{item['id']}/move",
+        json={"project_id": project_id, "parent_id": None, "confirm_widening": True},
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_a_page_or_a_database_moved_to_another_project_unlinks_for_every_reader(
+    world: World,
+) -> None:
+    owner = world.owner
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    key = prop["id"]
+    titles = await add_property(owner, database, "Titles", "formula", expression='prop("Docs")')
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    plan = await page(owner, world.general, "Plan", level_rank=0)
+    row = await create_row(owner, database, "Launch", level_rank=0)
+    await update_row(owner, row, {key: [handbook["id"], plan["id"]]})
+    template = await owner.client.post(
+        f"/databases/{database['id']}/templates",
+        json={"name": "Linked", "values": {key: [handbook["id"], plan["id"]]}},
+    )
+    assert template.status_code == 201, template.text
+
+    async def shown() -> dict:
+        cell = (await get_row(owner, row))["values"]
+        exported = (await owner.client.get(f"/databases/{database['id']}/export")).text
+        templates = (await owner.client.get(f"/databases/{database['id']}/templates")).json()
+        found = await run_query(
+            owner,
+            database,
+            filter={"property": key, "operator": "contains", "value": handbook["id"]},
+        )
+        return {
+            "cell": [item["id"] for item in cell[key]],
+            "formula": cell[titles["id"]],
+            "export": exported,
+            "template": templates[0]["values"].get(key, []),
+            "found": [item["id"] for item in found["rows"]],
+        }
+
+    # The owner reads both projects: the moved page is still readable, just elsewhere.
+    await move(owner, handbook, world.secret)
+    after = await shown()
+    assert after["cell"] == [plan["id"]]
+    assert "Handbook" not in str(after["formula"])
+    assert "Handbook" not in after["export"]
+    assert handbook["id"] not in after["export"]
+    assert after["template"] == [plan["id"]]
+    assert after["found"] == []
+    # A copy of the row does not take it, and an edit keeps it as a link it cannot see.
+    copied = await owner.client.post(f"/database-rows/{row['id']}/duplicate")
+    assert copied.status_code in (200, 201), copied.text
+    copy = await get_row(owner, {"id": copied.json()["id"]})
+    assert [item["id"] for item in copy["values"].get(key, [])] == [plan["id"]]
+    await update_row(owner, row, {key: [plan["id"]]})
+    # Back in the project, the link it kept shows again.
+    await move(owner, handbook, world.general)
+    assert (await shown())["cell"] == [plan["id"], handbook["id"]]
+
+    # The database moved away: its rows no longer name the pages it left behind.
+    await move(owner, database, world.secret)
+    after = await shown()
+    assert after["cell"] == []
+    assert "Plan" not in str(after["formula"])
+    assert after["template"] == []
+    assert after["found"] == []
+    empty = await run_query(owner, database, filter={"property": key, "operator": "is_empty"})
+    assert [item["title"] for item in empty["rows"]] == ["Launch", "Launch"]

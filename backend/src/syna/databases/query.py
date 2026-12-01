@@ -412,7 +412,10 @@ def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[
             ctx.reader.page_visible(
                 target.c.id, target.c.project_id, target.c.level_rank, target.c.audience_id
             ),
-            target.c.kind == PageKind.DOC if prop.type is T.PAGE else true(),
+            # A page cell names standalone pages of the project of its row.
+            and_(target.c.kind == PageKind.DOC, target.c.project_id == Page.project_id)
+            if prop.type is T.PAGE
+            else true(),
         )
     return exists(select(1).select_from(items).join(target, condition))
 
@@ -1154,8 +1157,14 @@ async def plan_for_reader(
             except ApiError:
                 continue
             (page_targets if prop.type is T.PAGE else relation_targets).append(target)
-    if page_targets:
-        linked = await computer.linked_pages(page_targets)
+    # A page cell names pages of the project of its row, which is that of the database.
+    project_id = (
+        await session.scalar(select(Page.project_id).where(Page.id == database.id))
+        if any(prop.type is T.PAGE for prop in schema.all)
+        else None
+    )
+    if page_targets and project_id is not None:
+        linked = await computer.linked_pages(page_targets, project_id)
         # Which rows contain a page depends on it being readable: linked_pages notes it.
         ctx.readable_targets.update(str(page.id) for page in linked)
     if relation_targets:
@@ -1173,7 +1182,7 @@ async def plan_for_reader(
         session, computer, base, schema, leaves, sorts, ctx.today
     )
     if track:
-        await _reference_targets(session, computer, base, schema, leaves)
+        await _reference_targets(session, computer, base, schema, leaves, project_id)
         if any(
             (prop := schema.get(item["property"])) is not None and prop.type is T.SUB_PAGES
             for item in (*leaves, *sorts)
@@ -1199,6 +1208,7 @@ async def _reference_targets(
     base: Select,
     schema: Schema,
     leaves: Sequence[Mapping[str, Any]],
+    project_id: uuid.UUID | None,
 ) -> None:
     """Whether a relation, page or files cell is empty is decided in SQL by the rows, pages
     and files it points to that the reader can read (:func:`_references`): which rows match
@@ -1221,7 +1231,8 @@ async def _reference_targets(
                 computer.consume_files(batch)
                 continue
             if prop.type is T.PAGE:
-                await computer.linked_pages(list(batch))
+                if project_id is not None:
+                    await computer.linked_pages(list(batch), project_id)
                 continue
             await computer.load_rows(batch)
             for row_id in batch:

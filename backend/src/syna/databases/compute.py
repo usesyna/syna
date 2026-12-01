@@ -464,11 +464,16 @@ class Computer:
         for page_id in missing:
             self.pages.setdefault(page_id, None)
 
-    async def linked_pages(self, value: Any) -> list[Any]:
-        """The readable standalone pages a page cell names; hidden ones are left out silently."""
+    async def linked_pages(self, value: Any, project_id: uuid.UUID) -> list[Any]:
+        """The readable standalone pages a page cell of a row of ``project_id`` names: a page
+        of another project (moved since, or the row) is left out silently like a hidden one."""
         ids = _uuids(value)
         await self.load_pages(ids)
-        pages = [page for page in (self.pages.get(page_id) for page_id in ids) if page]
+        pages = [
+            page
+            for page in (self.pages.get(page_id) for page_id in ids)
+            if page is not None and page.project_id == project_id
+        ]
         self.consumed_pages.update((page.id, (page.project_id, page.level_rank)) for page in pages)
         return pages
 
@@ -592,7 +597,7 @@ class Computer:
         if kind is T.PAGE:
             return [
                 {"id": str(page.id), "title": page.title, "icon": page.icon}
-                for page in await self.linked_pages(stored)
+                for page in await self.linked_pages(stored, row.project_id)
             ]
         if kind is T.SUB_PAGES:
             return [
@@ -655,7 +660,9 @@ class Computer:
         elif kind is T.RELATION:
             names = {str(item.id): item.title for item in await self.related(row, prop)}
         elif kind is T.PAGE:
-            names = {str(page.id): page.title for page in await self.linked_pages(stored)}
+            names = {
+                str(page.id): page.title for page in await self.linked_pages(stored, row.project_id)
+            }
         return render(prop, stored, names)
 
     # --- Values, as formulas and rollups read them -------------------------
@@ -810,7 +817,7 @@ class Computer:
         if kind is T.RELATION:
             return [item.title for item in await self.related(row, prop)]
         if kind is T.PAGE:
-            return [page.title for page in await self.linked_pages(stored)]
+            return [page.title for page in await self.linked_pages(stored, row.project_id)]
         if kind is T.SUB_PAGES:
             children = await self.readable_subpages(row)
             self._spend(len(children))

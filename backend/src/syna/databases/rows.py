@@ -235,21 +235,39 @@ async def linkable_pages(
 
 
 async def readable_references(
-    session: AsyncSession, reader: Reader, schema: Schema, values: Iterable[Mapping[str, Any]]
+    session: AsyncSession,
+    reader: Reader,
+    schema: Schema,
+    values: Iterable[Mapping[str, Any]],
+    *,
+    project_id: uuid.UUID,
 ) -> set[str]:
-    """Which of the rows and files referenced by these values the reader can read."""
+    """Which of the rows, pages and files referenced by these values the reader can read: a
+    page only when it is a standalone page of the project of the rows (``project_id``)."""
     rows: set[uuid.UUID] = set()
+    linked: set[uuid.UUID] = set()
     files: set[uuid.UUID] = set()
     for value in values:
         for prop in schema.all:
             if prop.type in REFERENCE_TYPES:
-                target = files if prop.type is T.FILES else rows
+                target = {T.FILES: files, T.PAGE: linked}.get(prop.type, rows)
                 target.update(uuid.UUID(item) for item in _ids(value.get(prop.id)))
     readable: set[str] = set()
     if rows:
         found = await session.scalars(
             select(Page.id).where(
                 Page.id.in_(rows),
+                Page.trashed_at.is_(None),
+                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+            )
+        )
+        readable.update(str(item) for item in found)
+    if linked:
+        found = await session.scalars(
+            select(Page.id).where(
+                Page.id.in_(linked),
+                Page.kind == PageKind.DOC,
+                Page.project_id == project_id,
                 Page.trashed_at.is_(None),
                 reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
             )
@@ -273,7 +291,12 @@ def _ids(value: Any) -> list[str]:
 
 
 async def visible_values(
-    session: AsyncSession, reader: Reader, schema: Schema, values: Mapping[str, Any]
+    session: AsyncSession,
+    reader: Reader,
+    schema: Schema,
+    values: Mapping[str, Any],
+    *,
+    project_id: uuid.UUID,
 ) -> dict[str, Any]:
     """Stored values (of a template) as a reader may see them.
 
@@ -281,7 +304,7 @@ async def visible_values(
     (a value kept from before a change of type or a removal is left out), and
     without the rows and files the reader cannot read or the options that are gone.
     """
-    readable = await readable_references(session, reader, schema, [values])
+    readable = await readable_references(session, reader, schema, [values], project_id=project_id)
     shown: dict[str, Any] = {}
     for key, value in values.items():
         prop = schema.get(key)
@@ -837,7 +860,13 @@ async def create_row(
         raw: dict[str, Any] = {}
         if template is not None:
             # A link of the template the caller cannot read is left out of the new row.
-            shown = await visible_values(session, Reader(principal), schema, template.values)
+            shown = await visible_values(
+                session,
+                Reader(principal),
+                schema,
+                template.values,
+                project_id=found.page.project_id,
+            )
             raw.update(clean_input(schema, shown, skip_unknown=True)[0])
         cleaned, value_title = clean_input(schema, values or {})
         return {**raw, **cleaned}, value_title
@@ -1057,7 +1086,9 @@ async def update_row(
         cleaned,
         project_id=found.page.project_id,
     )
-    readable = await readable_references(session, Reader(principal), schema, [row.values])
+    readable = await readable_references(
+        session, Reader(principal), schema, [row.values], project_id=found.page.project_id
+    )
     before = dict(row.values)
     after = merge(schema, before, cleaned, readable)
     if file_upload is not None:
@@ -1296,11 +1327,19 @@ async def set_row_position(
 
 
 async def copyable_values(
-    session: AsyncSession, principal: Principal, schema: Schema, current: Mapping[str, Any]
+    session: AsyncSession,
+    principal: Principal,
+    schema: Schema,
+    current: Mapping[str, Any],
+    *,
+    project_id: uuid.UUID,
 ) -> dict[str, Any]:
     """The values of a row that a copy of it takes, as the caller sees them: what is stored
-    (not computed or automatic) and still fits, with the references the caller can read."""
-    readable = await readable_references(session, Reader(principal), schema, [dict(current)])
+    (not computed or automatic) and still fits, with the references the caller can read and,
+    for pages, those of the project of the copy (``project_id``)."""
+    readable = await readable_references(
+        session, Reader(principal), schema, [dict(current)], project_id=project_id
+    )
     values: dict[str, Any] = {}
     for key, value in current.items():
         prop = schema.get(key)
@@ -1326,7 +1365,9 @@ async def duplicate_row(
     level = found.page.level_rank
     schema = Schema(database.database.properties)
     current = found.row.values if found.row is not None else {}
-    values = await copyable_values(session, principal, schema, current)
+    values = await copyable_values(
+        session, principal, schema, current, project_id=database.page.project_id
+    )
     row_id = await create_row(
         session,
         principal,
@@ -1423,7 +1464,11 @@ async def bulk_update(
     )
     locked = [await _lock_row(session, page.id) for page in rows_]
     readable = await readable_references(
-        session, Reader(principal), schema, [row.values for row in locked]
+        session,
+        Reader(principal),
+        schema,
+        [row.values for row in locked],
+        project_id=database.page.project_id,
     )
     changed = []
     changed_properties: dict[str, list[str]] = {}
@@ -1933,7 +1978,9 @@ async def save_template(
         values = await _template_values(session, principal, database, schema, changes["values"])
         # The editor replaces what they see: links they cannot read stay as they were.
         stored = template.values or {}
-        shown = await visible_values(session, Reader(principal), schema, stored)
+        shown = await visible_values(
+            session, Reader(principal), schema, stored, project_id=database.page.project_id
+        )
         for key, value in stored.items():
             prop = schema.get(key, deleted=True)
             if prop is None or prop.type not in REFERENCE_TYPES:
