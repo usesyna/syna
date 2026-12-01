@@ -191,13 +191,51 @@ async def create_rule(
     return rule
 
 
+async def _lock_rule(
+    session: AsyncSession, connection_id: uuid.UUID, rule_id: uuid.UUID
+) -> RoutingRule:
+    """The rule, locked after its connection: every change takes the connection first, then
+    its rules by id, so two changes never wait for each other in a circle."""
+    rule = await session.get(RoutingRule, rule_id, with_for_update=True, populate_existing=True)
+    if rule is None or rule.connection_id != connection_id:
+        raise _not_found()
+    return rule
+
+
+async def _lock_connection(session: AsyncSession, connection_id: uuid.UUID) -> Connection:
+    connection = await session.get(
+        Connection, connection_id, with_for_update={"key_share": True}, populate_existing=True
+    )
+    if connection is None:
+        raise _not_found()
+    return connection
+
+
 async def _own_rule(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID, rule_id: uuid.UUID
 ) -> tuple[Connection, RoutingRule]:
     connection = await _managed(session, principal, connection_id)
-    rule = await session.get(RoutingRule, rule_id, with_for_update=True, populate_existing=True)
-    if rule is None or rule.connection_id != connection.id:
-        raise _not_found()
+    return connection, await _lock_rule(session, connection.id, rule_id)
+
+
+async def _target_admin_rule(
+    session: AsyncSession, principal: Principal, connection_id: uuid.UUID, rule_id: uuid.UUID
+) -> tuple[Connection, RoutingRule] | None:
+    """The rule, locked, when the caller administers the workspace it files into; None
+    otherwise. Checked again once it is locked: it may have been retargeted meanwhile."""
+    workspace_id = await session.scalar(
+        select(RoutingRule.workspace_id).where(
+            RoutingRule.id == rule_id, RoutingRule.connection_id == connection_id
+        )
+    )
+    if workspace_id is None or not await _is_admin(session, principal, workspace_id):
+        return None
+    connection = await _lock_connection(session, connection_id)
+    rule = await _lock_rule(session, connection.id, rule_id)
+    if rule.workspace_id != workspace_id and not await _is_admin(
+        session, principal, rule.workspace_id
+    ):
+        return None
     return connection, rule
 
 
@@ -249,7 +287,10 @@ async def reorder_rules(
     rules = {
         rule.id: rule
         for rule in await session.scalars(
-            select(RoutingRule).where(RoutingRule.connection_id == connection.id).with_for_update()
+            select(RoutingRule)
+            .where(RoutingRule.connection_id == connection.id)
+            .order_by(RoutingRule.id)
+            .with_for_update()
         )
     }
     if len(rule_ids) != len(rules) or set(rule_ids) != set(rules):
@@ -274,14 +315,8 @@ async def delete_rule(
     """Remove a rule: for who manages the connection, and for the owners and admins of the
     workspace it files into. What it filed stays where it is."""
     permissions.ensure_browser_session(principal)
-    rule = await session.get(RoutingRule, rule_id, with_for_update=True, populate_existing=True)
-    if rule is None or rule.connection_id != connection_id:
-        raise _not_found()
-    if await _is_admin(session, principal, rule.workspace_id):
-        connection = await session.get(Connection, connection_id)
-        assert connection is not None
-    else:
-        connection, rule = await _own_rule(session, principal, connection_id, rule_id)
+    found = await _target_admin_rule(session, principal, connection_id, rule_id)
+    connection, rule = found or await _own_rule(session, principal, connection_id, rule_id)
     await audit(session, connection, rule, "delete")
     await session.delete(rule)
     await session.flush()
@@ -292,17 +327,14 @@ async def accept_rule(
 ) -> RoutingRule:
     """For an owner or admin of the workspace a pending rule files into: let it file."""
     permissions.ensure_browser_session(principal)
-    rule = await session.get(RoutingRule, rule_id, with_for_update=True, populate_existing=True)
-    if rule is None or rule.connection_id != connection_id:
+    found = await _target_admin_rule(session, principal, connection_id, rule_id)
+    if found is None:
         raise _not_found()
-    if not await _is_admin(session, principal, rule.workspace_id):
-        raise _not_found()
+    connection, rule = found
     if rule.state is not RouteState.PENDING or rule.project_id is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "This rule is not waiting to be accepted")
     access = await permissions.require_project_access(session, principal, rule.project_id)
     permissions.ensure_can_assign_level(access, rule.level_rank)
-    connection = await session.get(Connection, connection_id)
-    assert connection is not None
     _ensure_open(connection)
     rule.state = RouteState.ACTIVE
     rule.accepted_by_id = principal.user_id

@@ -1,5 +1,6 @@
 """Routing rules: where the new items of a connection go, and who may decide it."""
 
+import asyncio
 import secrets
 import time
 import uuid
@@ -28,7 +29,7 @@ from syna.memory.content import Author, SourceItem
 from syna.workspaces import trash
 from syna.workspaces.models import Role, Workspace, WorkspaceMember
 
-from .conftest import Actor, World
+from .conftest import Actor, World, wait_for_waiters
 from .connection_fakes import TOKEN, Scenario, install, item, items_of, load
 from .migration_support import run_migration
 from .test_connections_engine import connect, sync
@@ -526,6 +527,43 @@ async def test_a_private_personal_connection_files_into_another_workspace_for_it
         select(AudienceMember.user_id).where(AudienceMember.audience_id == stored.audience_id)
     )
     assert list(members) == [world.owner.id]
+
+
+@pytest.mark.parametrize("change", ["delete", "accept"])
+async def test_a_change_of_a_rule_locks_its_connection_before_the_rule(
+    db: AsyncSession, world: World, monkeypatch, change: str
+) -> None:
+    install(monkeypatch)
+    connection_id = await connect(db, world)
+    rule = await add_rule(world.owner, connection_id, project_id=world.general)
+    await db.execute(
+        update(RoutingRule)
+        .where(RoutingRule.id == uuid.UUID(rule["id"]))
+        .values(state=RouteState.PENDING)
+    )
+    await db.commit()
+    url = f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    async with engine.SessionLocal() as holder:
+        await holder.execute(
+            select(Connection).where(Connection.id == connection_id).with_for_update()
+        )
+        if change == "delete":
+            task = asyncio.create_task(world.owner.client.delete(url))
+        else:
+            task = asyncio.create_task(world.owner.client.post(f"{url}/accept"))
+        await wait_for_waiters(1)
+        # The rule is still free while the change waits for the connection, so a removal of
+        # the connection that holds it and deletes the rule never waits for the change.
+        async with engine.SessionLocal() as other:
+            await other.execute(
+                select(RoutingRule)
+                .where(RoutingRule.id == uuid.UUID(rule["id"]))
+                .with_for_update(nowait=True)
+            )
+            await other.rollback()
+        await holder.rollback()
+    response = await task
+    assert response.status_code in (200, 204), response.text
 
 
 # --- Instance connections ---------------------------------------------------
