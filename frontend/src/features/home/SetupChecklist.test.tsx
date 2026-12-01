@@ -3,8 +3,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
+import type { AskRequest, AskTurn } from '@/features/ask/api'
+import * as stream from '@/features/ask/stream'
+import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import { isDismissed } from './dismissal'
 import { SetupChecklist } from './SetupChecklist'
 
@@ -20,10 +24,14 @@ let memory: {
 let posted: string[] = []
 /** Every request the checklist made. */
 let seen: string[] = []
+/** The questions asked from the checklist, as sent to Ask. */
+let asks: AskRequest[] = []
 
 afterEach(() => {
   posted = []
   seen = []
+  asks = []
+  vi.restoreAllMocks()
   memory = []
   vi.unstubAllGlobals()
   localStorage.clear()
@@ -55,6 +63,68 @@ const notes = {
   role: 'owner',
   workspace_id: 'studio',
   default_level_rank: 0,
+}
+
+const source = {
+  state: 'available',
+  number: 1,
+  title: 'Listino 2027',
+  excerpt: 'Arco costs 1,480 euro.',
+  kind: 'page',
+  item_id: 'listino',
+  chunk_id: null,
+  conversation_id: null,
+  level_rank: 0,
+  occurred_at: null,
+  origin: null,
+  page_id: null,
+  project_id: 'notes',
+  source_type: 'manual',
+  url: null,
+  verification_state: null,
+  verified: null,
+  whiteboard_id: null,
+  workspace_id: 'studio',
+} as AskTurn['sources'][number]
+
+/** Ask answers whatever is asked, from the given sources, and keeps what it was asked. */
+function answering(sources: AskTurn['sources'] = [source], answer = 'Arco costs 1,480 euro [1].') {
+  vi.spyOn(stream, 'askStream').mockImplementation(async (request) => {
+    asks.push(request)
+    return {
+      id: 't1',
+      conversation_id: 'c1',
+      question: request.question,
+      created_at: '2026-11-30T10:00:00Z',
+      mode: 'answer',
+      outcome: 'answered',
+      stopped: false,
+      answer,
+      ceiling_limited: false,
+      conversation_title: request.question,
+      feedback: null,
+      logged_unanswered: false,
+      model: null,
+      model_level_rank: null,
+      model_workspace_id: null,
+      notice: null,
+      proposals: [],
+      query: request.question,
+      retryable: false,
+      sources,
+      sources_unavailable: false,
+      steps: [],
+      withheld: false,
+      workspaces_left_out: false,
+    } as AskTurn
+  })
+}
+
+const questionField = () => screen.findByRole('textbox', { name: 'Your question' })
+
+async function ask(question: string) {
+  fireEvent.change(await questionField(), { target: { value: question } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
 }
 
 function Where() {
@@ -89,10 +159,20 @@ function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <Toaster>
-          <Where />
-          <SetupChecklist workspace={who} />
-        </Toaster>
+        <ShellPageContext.Provider
+          value={{
+            workspace: who,
+            setTitle: () => {},
+            topBarSlots: { actions: null, level: null, presence: null },
+          }}
+        >
+          <TooltipProvider>
+            <Toaster>
+              <Where />
+              <SetupChecklist workspace={who} />
+            </Toaster>
+          </TooltipProvider>
+        </ShellPageContext.Provider>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -180,6 +260,7 @@ const page = { id: 'p1', title: 'Plan', level_rank: 0, has_children: false, node
 
 it('asks across the workspace and takes an editor model from the workspace rules', async () => {
   await i18n.changeLanguage('en')
+  answering()
   const unmount = mount((url) => {
     const path = url.pathname
     if (path.endsWith('/instance')) {
@@ -202,10 +283,10 @@ it('asks across the workspace and takes an editor model from the workspace rules
     return Response.json([])
   }, editor)
   try {
-    expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
-      'href',
-      '/w/studio/ask',
-    )
+    expect(await questionField()).toBeVisible()
+    await ask('What is in the workspace?')
+    await waitFor(() => expect(asks).toHaveLength(1))
+    expect(asks[0]).toMatchObject({ workspace_id: 'studio', project_id: null })
     expect(screen.queryByText('An admin needs to set up a model')).toBeNull()
   } finally {
     unmount()
@@ -222,34 +303,31 @@ const editorProjects = (url: URL) =>
       ? Response.json([{ rank: 0, name: 'Public', slug: 'public' }])
       : quiet(url)
 
-it('opens Ask in the project of the page written from the guide, kept for next time', async () => {
+it('asks in the project of the page written from the guide, kept for next time', async () => {
   await i18n.changeLanguage('en')
+  answering()
   memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
   const writer = mount(editorProjects, editor)
   try {
     // A page written elsewhere, or none, leaves the question on the whole workspace.
-    expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
-      'href',
-      '/w/studio/ask',
-    )
+    await ask('First')
+    await waitFor(() => expect(asks).toHaveLength(1))
+    expect(asks[0]).toMatchObject({ workspace_id: 'studio', project_id: null })
     fireEvent.click(screen.getByRole('button', { name: /Write a page/ }))
     fireEvent.click(await screen.findByRole('radio', { name: /Notes/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Create page' }))
-    await waitFor(() =>
-      expect(screen.getByRole('link', { name: /Open Ask/ })).toHaveAttribute(
-        'href',
-        '/w/studio/ask?project=notes',
-      ),
-    )
+    await waitFor(() => expect(posted).toEqual(['/api/v1/projects/notes/pages']))
+    await ask('Second')
+    await waitFor(() => expect(asks).toHaveLength(2))
+    expect(asks[1]).toMatchObject({ workspace_id: 'studio', project_id: 'notes' })
   } finally {
     writer()
   }
   const later = mount(editorProjects, editor)
   try {
-    expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
-      'href',
-      '/w/studio/ask?project=notes',
-    )
+    await ask('Third')
+    await waitFor(() => expect(asks).toHaveLength(3))
+    expect(asks[2]).toMatchObject({ workspace_id: 'studio', project_id: 'notes' })
   } finally {
     later()
   }
@@ -257,6 +335,7 @@ it('opens Ask in the project of the page written from the guide, kept for next t
 
 it('keeps the project of a page started at once, and not for another person', async () => {
   await i18n.changeLanguage('en')
+  answering()
   memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
   // Only one project takes pages from this editor: the page starts there without asking.
   const only = (url: URL) =>
@@ -269,12 +348,10 @@ it('keeps the project of a page started at once, and not for another person', as
   const writer = mount(only, editor)
   try {
     fireEvent.click(await screen.findByRole('button', { name: /Write a page/ }))
-    await waitFor(() =>
-      expect(screen.getByRole('link', { name: /Open Ask/ })).toHaveAttribute(
-        'href',
-        '/w/studio/ask?project=general',
-      ),
-    )
+    await waitFor(() => expect(posted).toEqual(['/api/v1/projects/general/pages']))
+    await ask('Where is it?')
+    await waitFor(() => expect(asks).toHaveLength(1))
+    expect(asks[0]).toMatchObject({ workspace_id: 'studio', project_id: 'general' })
   } finally {
     writer()
   }
@@ -459,6 +536,60 @@ it('counts seven steps for an owner and four for someone using Syna alone', asyn
   }
 })
 
+it('asks the first question in its row, with suggestions, and keeps the answer and source in view', async () => {
+  await i18n.changeLanguage('en')
+  answering()
+  const unmount = mount((url) => {
+    const path = url.pathname
+    if (path.endsWith('/ask/conversations')) {
+      return Response.json({ items: asks.length ? [{ id: 'c1' }] : [], total: asks.length })
+    }
+    if (path.endsWith('/ask/conversations/c1')) {
+      return Response.json({ id: 'c1', turns: [turn([{ state: 'available' }])] })
+    }
+    return quiet(url)
+  })
+  try {
+    expect(await screen.findByText('2 of 6 done')).toBeVisible()
+    expect(screen.queryByRole('link', { name: /Open Ask/ })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'What is this workspace about?' }))
+    expect(await questionField()).toHaveValue('What is this workspace about?')
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    expect(await screen.findByText(/Arco costs 1,480 euro/)).toBeVisible()
+    expect(asks[0]).toMatchObject({ question: 'What is this workspace about?', mode: 'answer' })
+    expect(screen.getByText('Listino 2027')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Continue in Ask' })).toHaveAttribute(
+      'href',
+      '/w/studio/ask/c1',
+    )
+    // Once the answer is verified the guide ticks it, and stays until the person is done reading.
+    expect(await screen.findByText('3 of 6 done')).toBeVisible()
+    expect(screen.getByRole('region', { name: 'First steps' })).toBeVisible()
+  } finally {
+    unmount()
+  }
+})
+
+it('keeps the question locked until a model is ready', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/models')
+      ? Response.json([{ slot: 'chat', configured: false }])
+      : url.pathname.endsWith('/rules')
+        ? Response.json({
+            external_processing_max_rank: null,
+            models: [{ slot: 'chat', configured: false }],
+          })
+        : quiet(url),
+  )
+  try {
+    expect(await screen.findByText('Needs a model for answers')).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: 'Your question' })).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
 const viewer = { ...workspace, role: 'viewer' } as Workspace
 
 it('guides a viewer through the projects, shared content and the first answer', async () => {
@@ -477,7 +608,7 @@ it('guides a viewer through the projects, shared content and the first answer', 
       'href',
       '/w/studio/p/general',
     )
-    expect(screen.getByRole('link', { name: /Open Ask/ })).toBeVisible()
+    expect(await questionField()).toBeVisible()
     expect(screen.queryByText('Waiting for something shared with you')).toBeNull()
     expect(screen.getByText('0 of 3 done')).toBeVisible()
     // Following the link alone is not progress: the screens it leads to record it.
@@ -579,7 +710,7 @@ it('does not count a source whose items are above what the model may process', a
   })
   try {
     expect(await screen.findByText('Needs readable content')).toBeVisible()
-    expect(screen.queryByRole('link', { name: /Open Ask/ })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Your question' })).toBeNull()
   } finally {
     unmount()
   }
@@ -605,7 +736,7 @@ it('finds an older readable item behind many newer ones above the processing cei
     return url.pathname.endsWith('/pages') ? Response.json([]) : quiet(url)
   }, viewer)
   try {
-    expect(await screen.findByRole('link', { name: /Open Ask/ })).toBeVisible()
+    expect(await questionField()).toBeVisible()
     expect(screen.queryByText('Needs readable content')).toBeNull()
   } finally {
     unmount()

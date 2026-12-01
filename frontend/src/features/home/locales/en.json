@@ -114,7 +114,21 @@
     "restoreTitle": "First steps",
     "restoreLead": "Bring back the guide you hid in a workspace.",
     "noAccess": "You have nothing to open here yet. Ask whoever invited you to share a project with you.",
-    "search": "Search this workspace"
+    "search": "Search this workspace",
+    "ask": {
+      "label": "Your question",
+      "placeholder": "Ask about what you wrote or imported…",
+      "suggestions": "Ways to begin",
+      "suggestion": {
+        "main": "What is this workspace about?",
+        "decisions": "What has been decided so far?",
+        "start": "What should someone new read first?"
+      },
+      "note": "Answers come from what you can read here, with the sources to check.",
+      "send": "Ask",
+      "continue": "Continue in Ask",
+      "rate": "Too many questions at once. Try again in a moment."
+    }
   },
   "sample": {
     "bannerTitle": "This is a sample workspace",

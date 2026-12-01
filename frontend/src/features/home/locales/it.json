@@ -114,7 +114,21 @@
     "restoreTitle": "Primi passi",
     "restoreLead": "Riporta la guida che hai nascosto in uno spazio di lavoro.",
     "noAccess": "Qui non hai ancora contenuti da aprire. Chiedi a chi ti ha invitato di condividere un progetto con te.",
-    "search": "Cerca in questo spazio"
+    "search": "Cerca in questo spazio",
+    "ask": {
+      "label": "La tua domanda",
+      "placeholder": "Chiedi di quello che hai scritto o importato…",
+      "suggestions": "Per cominciare",
+      "suggestion": {
+        "main": "Di cosa parla questo spazio di lavoro?",
+        "decisions": "Cosa è stato deciso finora?",
+        "start": "Cosa dovrebbe leggere per prima chi arriva?"
+      },
+      "note": "Le risposte vengono da quello che puoi leggere qui, con le fonti da controllare.",
+      "send": "Chiedi",
+      "continue": "Continua in Chiedi",
+      "rate": "Troppe domande insieme. Riprova tra un attimo."
+    }
   },
   "sample": {
     "bannerTitle": "Questo è uno spazio di esempio",

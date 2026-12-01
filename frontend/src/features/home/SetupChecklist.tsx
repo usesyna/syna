@@ -42,6 +42,7 @@ import { audienceOf, buildChecklist, isSettled, indexingSources } from './checkl
 import type { Step, StepId } from './checklist'
 import { useReadableItems, useVerifiedAnswer, useWroteContent } from './api'
 import { useFirstPage } from './firstPage'
+import { InlineAsk } from './InlineAsk'
 import { useChecklistDismissed } from './dismissal'
 import { useProgress } from './progress'
 
@@ -108,6 +109,8 @@ function Checklist({
   const navigate = useNavigate()
   const workspaceLabel = useWorkspaceLabel()
   const [creatingProject, setCreatingProject] = useState(false)
+  // A question asked here keeps its answer on screen, though the guide would otherwise be done.
+  const [asked, setAsked] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const notify = useToast()
   const instance = useInstance()
@@ -209,7 +212,7 @@ function Checklist({
   // The meter counts the approved rows of the guide, the optional ones and a source offered above included.
   const done = all.filter((step) => step.done).length
   // A verified answer ends the guide at once, whatever optional request is still loading or failed.
-  const shown = answered !== true && (!settled || !finished)
+  const shown = asked || (answered !== true && (!settled || !finished))
 
   // Nothing shared with a reader yet: say so, and offer the search rather than steps they cannot do.
   const noAccess = audience === 'reader' && projects.data?.length === 0
@@ -298,14 +301,12 @@ function Checklist({
   }
   // Where a reader finds what was shared: a project of their own, not the default one first.
   const opening = projects.data?.find((project) => !project.is_default) ?? projects.data?.[0]
-  const where: Record<StepId, string> = {
+  const where: Record<Exclude<StepId, 'answer'>, string> = {
     project: paths.projects(workspace.slug),
     content: working ? paths.project(workspace.slug, working.slug) : paths.projects(workspace.slug),
     browse: paths.projects(workspace.slug),
     shared: opening ? paths.project(workspace.slug, opening.slug) : paths.projects(workspace.slug),
     model: paths.settings(workspace.slug, 'models'),
-    // Next to what the person wrote, so the first question reads that project; else the workspace.
-    answer: paths.ask(workspace.slug, contributed?.slug),
     source: working
       ? sourcePaths.catalogue(workspace.slug, working.slug)
       : paths.sources(workspace.slug),
@@ -316,6 +317,8 @@ function Checklist({
 
   // Most steps lead to a place; creating a project or a page starts the work right here.
   const action = (step: Step, isNext: boolean) => {
+    // The first question is asked in its row, not somewhere else.
+    if (step.id === 'answer') return null
     const variant = isNext && !quiet ? 'primary' : 'secondary'
     const label = t(`checklist.steps.${step.id}.action`)
     const arrow = isNext ? <ArrowRight aria-hidden /> : null
@@ -345,11 +348,14 @@ function Checklist({
   const row = (step: Step & { done: boolean }, withBody: boolean) => {
     const Glyph = glyphs[step.id]
     const isNext = step === next
+    // The question's field spans the row once the model and readable content are there.
+    const asking = step.id === 'answer' && !step.wait
     return (
       <li
         key={step.id}
         className={cn(
-          'flex flex-wrap items-start gap-x-4 gap-y-3 border-b border-border px-5 py-4 last:border-b-0 sm:flex-nowrap',
+          'flex flex-wrap items-start gap-x-4 gap-y-3 border-b border-border px-5 py-4 last:border-b-0',
+          !asking && 'sm:flex-nowrap',
           isNext && 'bg-subtle',
         )}
       >
@@ -399,6 +405,16 @@ function Checklist({
             </>
           )}
         </div>
+        {asking ? (
+          <div className="ml-11 min-w-0 basis-full">
+            <InlineAsk
+              workspace={workspace}
+              project={contributed}
+              admin={admin}
+              onAsked={() => setAsked(true)}
+            />
+          </div>
+        ) : null}
       </li>
     )
   }
