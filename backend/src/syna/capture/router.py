@@ -384,7 +384,7 @@ def _not_set_up() -> ApiError:
 @router.post(
     "/capture/mail/inbound",
     status_code=status.HTTP_202_ACCEPTED,
-    responses=responses(401, 404, 413),
+    responses=responses(401, 404, 413, 429),
 )
 async def receive_mail(
     request: Request,
@@ -394,12 +394,23 @@ async def receive_mail(
     """Where a mail provider or relay posts each message it receives, as raw MIME.
 
     Authenticated with the instance's inbound secret, as a Bearer token or the password
-    of basic authentication. The answer never says what became of the mail.
+    of basic authentication. The answer never says what became of the mail. A client that
+    gave a wrong secret too often in the last minute waits (429 `capture.mail_throttled`).
     """
     secret = inbound.webhook_secret()
     if secret is None or service.mail_domain() is None:
         raise _not_set_up()
+    client = request.client.host if request.client else "unknown"
+    if (wait := inbound.secret_failures.waiting(client)) is not None:
+        raise ApiError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "capture.mail_throttled",
+            "Too many requests",
+            params={"retry_after": wait},
+            headers={"Retry-After": str(wait)},
+        )
     if not inbound.shared_secret_matches(request.headers.get("authorization"), secret):
+        inbound.secret_failures.hit(client)
         raise ApiError(
             status.HTTP_401_UNAUTHORIZED,
             "auth.invalid_token",

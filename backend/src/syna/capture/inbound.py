@@ -85,6 +85,7 @@ from syna.connections import engine
 from syna.connections.errors import Sentence
 from syna.connections.models import Connection, ConnectionState
 from syna.instance import settings as instance_settings
+from syna.ratelimit import RateLimiter
 from syna.storage.service import upload_limit_bytes
 
 logger = logging.getLogger(__name__)
@@ -105,6 +106,9 @@ FIRST_POLL_WINDOW = timedelta(days=1)
 IMAP_CURSOR_KEY = "capture_mail_imap_cursor"
 _PUBLIC_ONLY = net.Allowlist()
 _POLL_LOCK = "capture.poll_mailbox"
+# Wrong webhook secrets one client may try in a minute; beyond them it waits, right or not.
+SECRET_FAILURES_PER_MINUTE = 10
+secret_failures = RateLimiter(SECRET_FAILURES_PER_MINUTE, 60.0)
 
 
 @dataclass(slots=True)

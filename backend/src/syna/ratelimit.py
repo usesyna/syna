@@ -38,5 +38,15 @@ class RateLimiter:
         hits.append(now)
         return None
 
+    def waiting(self, key: str) -> int | None:
+        """The seconds to wait when ``key`` has reached the limit, without counting a hit."""
+        if key not in self._hits:
+            return None
+        now = time.monotonic()
+        hits = self._recent(key, now)
+        if len(hits) >= self.limit:
+            return max(1, round(hits[0] + self.window - now))
+        return None
+
     def clear(self) -> None:
         self._hits.clear()

@@ -45,6 +45,7 @@ def _mail_on(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setattr(settings, "capture_mail_webhook_secret", SecretStr(SECRET))
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "blobs")
     service.hourly_limiter.clear()
+    inbound.secret_failures.clear()
 
 
 def message(
@@ -339,6 +340,25 @@ async def test_the_inbound_webhook_needs_its_secret_and_the_setup(
 
     monkeypatch.setattr(get_settings(), "capture_mail_webhook_secret", None)
     assert (await post_mail(anonymous, raw)).status_code == 404
+
+
+async def test_wrong_secrets_make_their_client_wait(
+    world: World, anonymous: httpx.AsyncClient
+) -> None:
+    address = await address_of(world.editor)
+    raw = message(world.editor.email, address)
+
+    for _ in range(inbound.SECRET_FAILURES_PER_MINUTE):
+        assert (await post_mail(anonymous, raw, secret="guess")).status_code == 401
+    # Even the right secret waits now: guessing gains nothing.
+    throttled = await post_mail(anonymous, raw)
+    assert throttled.status_code == 429
+    assert throttled.json()["code"] == "capture.mail_throttled"
+    assert int(throttled.headers["retry-after"]) > 0
+    assert await inbox(world.editor) == []
+
+    inbound.secret_failures.clear()
+    assert (await post_mail(anonymous, raw)).status_code == 202
 
 
 async def test_envelope_recipients_find_a_blind_copied_address(
