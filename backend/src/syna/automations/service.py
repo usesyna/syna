@@ -28,7 +28,7 @@ from syna import derived, events, permissions
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.principal import principal_of_user
-from syna.automations import actions, defaults, engine, living
+from syna.automations import actions, defaults, engine, living, publications
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.automations.schedule import next_run_at
 from syna.automations.schemas import (
@@ -457,6 +457,8 @@ async def _check_references(
             raise _invalid("digest_page", "The digest page must be in the rule's project")
     if action.type in ("notify", "digest") and action.conversation_id is not None:
         await _check_channel(session, principal, workspace_id, project_id, definition)
+    if action.type == "digest" and action.approval is not None:
+        await _check_approver(session, workspace_id, definition)
     if action.type == "notify":
         members = set(
             await session.scalars(
@@ -470,6 +472,25 @@ async def _check_references(
             raise _invalid("unknown_recipient", "Every recipient must be a member of the workspace")
     if action.type == "connection_action":
         await _check_connection(session, principal, workspace_id, project_id, definition)
+
+
+async def _check_approver(
+    session: AsyncSession, workspace_id: uuid.UUID, definition: RuleDefinition
+) -> None:
+    """The approver of a digest is a member who edits its page, or reads its channel."""
+    action = definition.action
+    approver = await principal_of_user(session, action.approval.approver_id)
+    if await permissions.get_workspace_access(session, approver, workspace_id) is None:
+        raise _invalid("unknown_approver", "The approver must be a member of the workspace")
+    if action.page_id is not None:
+        found = await pages.find_page(session, approver, action.page_id)
+        if found is None or not found.access.role.at_least(Role.EDITOR):
+            raise _invalid("approver_access", "The approver must be able to edit the digest page")
+    elif (
+        action.conversation_id is not None
+        and await conversation_access.get_access(session, approver, action.conversation_id) is None
+    ):
+        raise _invalid("approver_access", "The approver must be able to read the channel")
 
 
 async def _check_connection(
@@ -968,6 +989,8 @@ async def update_rule(
         await _check_enabled_owner(session, rule, definition)
     await _schedule(session, rule, definition)
     await session.flush()
+    if behaviour:
+        await publications.withdraw(session, rule.id)
     await _emit(session, "update", rule, changed=changed)
     return rule
 

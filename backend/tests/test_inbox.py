@@ -335,6 +335,7 @@ async def test_inbox_pages_and_badges_apply_scope_before_rendering(world, db, mo
             "captures": 0,
             "people": 3,
             "review": 1,
+            "approvals": 0,
             "visible_tasks": 0,
         }
     ]

@@ -28,7 +28,9 @@ from sqlalchemy.orm import aliased
 
 from syna import permissions
 from syna.auth.models import User
-from syna.auth.principal import Principal, PrincipalDep
+from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
+from syna.automations import publications
+from syna.automations.publications import InboxPublication
 from syna.capture.models import Capture
 from syna.capture.router import CaptureOut
 from syna.comments.models import Comment
@@ -72,6 +74,7 @@ class InboxFeed(BaseModel):
     facts: list[InboxFact]
     tasks: list[HomeAssignedRow]
     captures: list[CaptureOut] = []
+    publications: list[InboxPublication] = []
     has_more: bool = False
     next_cursor: str | None = None
     revision: str
@@ -80,7 +83,7 @@ class InboxFeed(BaseModel):
 class InboxCursor(FeedCursor):
     at: datetime
     id: uuid.UUID
-    kind: Literal["notice", "fact", "task", "capture"]
+    kind: Literal["notice", "fact", "task", "capture", "publication"]
 
 
 class InboxCount(BaseModel):
@@ -90,6 +93,7 @@ class InboxCount(BaseModel):
     captures: int
     people: int
     review: int
+    approvals: int
     visible_tasks: int
 
 
@@ -202,6 +206,19 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
             .join(Capture, Capture.owner_id == principal.user_id)
             .where(Workspace.kind == WorkspaceKind.PERSONAL)
         )
+        drafts = publications.pending_drafts(principal).subquery()
+        branches.append(
+            select(
+                drafts.c.id,
+                drafts.c.workspace_id,
+                drafts.c.created_at,
+                literal("publication"),
+                drafts.c.created_at,
+                literal(None),
+                literal(None),
+                literal(None),
+            ).join_from(drafts, spaces, spaces.c.workspace_id == drafts.c.workspace_id)
+        )
     return union_all(*branches).subquery()
 
 
@@ -222,6 +239,26 @@ async def review_inbox_fact(
         expected_updated_at=payload.expected_updated_at,
     )
     await session.commit()
+
+
+@router.post("/me/inbox/publications/{publication_id}/approve", responses=responses(403, 404, 409))
+async def approve_inbox_publication(
+    publication_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> publications.PublicationOutcome:
+    """Publish a draft prepared by a rule. A draft that can no longer be published
+    (its rule changed, its destination or a source is out of reach) ends as ``failed``."""
+    return await publications.approve(session, principal, publication_id)
+
+
+@router.post(
+    "/me/inbox/publications/{publication_id}/reject",
+    status_code=204,
+    responses=responses(403, 404, 409),
+)
+async def reject_inbox_publication(
+    publication_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> None:
+    await publications.reject(session, principal, publication_id)
 
 
 def _notice_revision(entries):
@@ -318,6 +355,7 @@ async def inbox_counts(
         func.count().filter(shown, entry.kind == "capture").label("captures"),
         func.count().filter(shown, entry.kind == "notice").label("people"),
         func.count().filter(shown, entry.kind == "fact").label("review"),
+        func.count().filter(shown, entry.kind == "publication").label("approvals"),
         func.count().filter(shown, entry.kind == "task").label("visible_tasks"),
     ).group_by(entry.workspace_id)
     # Compiling the shared visibility predicates costs more than executing them.
@@ -334,7 +372,7 @@ async def get_inbox(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     cursor: str | None = None,
-    kind: Literal["people", "review", "task", "file"] | None = None,
+    kind: Literal["people", "review", "task", "file", "approval"] | None = None,
     hidden: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> InboxFeed:
     zone = _zone(time_zone)
@@ -346,7 +384,13 @@ async def get_inbox(
     if kind:
         stmt = stmt.where(
             entries.c.kind
-            == {"people": "notice", "review": "fact", "task": "task", "file": "capture"}[kind]
+            == {
+                "people": "notice",
+                "review": "fact",
+                "task": "task",
+                "file": "capture",
+                "approval": "publication",
+            }[kind]
         )
     entries = stmt.cte()
     entries = select(entries, _notice_revision(entries).label("notice_revision")).cte()
@@ -417,6 +461,9 @@ async def get_inbox(
         else [],
         captures=[CaptureOut.of(c) for c in await session.scalars(captures)]
         if "capture" in ids
+        else [],
+        publications=await publications.inbox_items(session, principal, ids["publication"])
+        if "publication" in ids
         else [],
         has_more=next_cursor is not None,
         next_cursor=next_cursor,

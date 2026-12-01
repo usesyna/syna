@@ -1,0 +1,397 @@
+"""Digests that wait for an editor's approval before they are published.
+
+A digest rule with ``approval`` does not write its page or post in its channel: its
+run keeps the digest as a draft (``AutomationPublication``) for the approver, who
+finds it in their inbox with its destination and deadline. Approving it publishes
+exactly the draft, with the checks of a run made again at that moment: the rule is
+unchanged and its owner still runs it, the destination is still there, and every
+source is still readable by the destination's readers and by the approver.
+Rejected, expired (``expire_due``), replaced by a newer draft or withdrawn when its
+rule changes (``withdraw``), it is never published.
+
+Events
+------
+``automation_publication.prepare``, ``.replace``, ``.withdraw``, ``.approve``,
+``.reject``, ``.expire`` and ``.publish`` (its outcome says whether it was published) are audited.
+"""
+
+import logging
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+
+from pydantic import BaseModel
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.auth.models import User
+from syna.automations.models import AutomationPublication, AutomationRule, PublicationState
+from syna.db import SessionLocal
+from syna.errors import ApiError
+from syna.messaging import access as conversation_access
+from syna.pages import service as pages
+from syna.permissions import Principal
+from syna.search import service as search
+from syna.workspaces.models import Project, Workspace
+
+logger = logging.getLogger(__name__)
+
+# Why an approved draft was not published.
+Reason = Literal[
+    "rule_changed",
+    "owner_lost_access",
+    "destination_unavailable",
+    "sources_changed",
+    "block_removed",
+    "failed",
+]
+EXPIRE_BATCH = 500
+
+
+class PublicationStatement(BaseModel):
+    text: str
+    source_ids: list[uuid.UUID]
+
+
+class InboxPublication(BaseModel):
+    """A draft waiting for the caller's approval. ``withheld``: the caller no longer reads
+    everything it was prepared from, so its statements are not shown."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    rule_id: uuid.UUID
+    rule_name: str
+    title: str
+    target: Literal["page", "channel"]
+    destination_id: uuid.UUID
+    # None when the caller cannot open the destination.
+    destination: str | None
+    project_slug: str | None
+    approver_id: uuid.UUID
+    approver: str
+    statements: list[PublicationStatement]
+    withheld: bool
+    created_at: datetime
+    expires_at: datetime
+
+
+class PublicationOutcome(BaseModel):
+    state: Literal["published", "failed"]
+    reason: Reason | None = None
+
+
+def _metadata(draft: AutomationPublication, **extra: Any) -> dict[str, Any]:
+    return {
+        "rule_id": draft.rule_id,
+        "target": draft.target,
+        "page_id": draft.page_id,
+        "conversation_id": draft.conversation_id,
+        "approver_id": draft.approver_id,
+        **extra,
+    }
+
+
+async def _emit(
+    session: AsyncSession,
+    verb: str,
+    draft: AutomationPublication,
+    *,
+    actor_user_id: uuid.UUID | None = None,
+    outcome: Literal["success", "failure"] = "success",
+    **extra: Any,
+) -> None:
+    await events.emit(
+        session,
+        f"automation_publication.{verb}",
+        workspace_id=draft.workspace_id,
+        target_type="automation_publication",
+        target_id=draft.id,
+        outcome=outcome,
+        actor_user_id=actor_user_id,
+        metadata=_metadata(draft, **extra),
+    )
+
+
+async def prepare(
+    ctx: Any,
+    *,
+    target: Literal["page", "channel"],
+    statements: list[tuple[str, list[uuid.UUID]]],
+    input_ids: list[uuid.UUID],
+    provenance: list[dict[str, Any]],
+    title: str,
+    page_id: uuid.UUID | None = None,
+    conversation_id: uuid.UUID | None = None,
+) -> None:
+    """Keep what a run would have published as a draft for the rule's approver.
+
+    ``title`` names the draft: the heading of a message, the title of a page.
+
+    ``ctx`` is the run (``actions.RunContext``); the drafts of the rule still waiting
+    are replaced by this one.
+    """
+    if not statements:
+        ctx.skip("unchanged")
+        return
+    approval = ctx.action.approval
+    now = datetime.now(UTC)
+    session: AsyncSession = ctx.session
+    replaced = list(
+        await session.scalars(
+            update(AutomationPublication)
+            .where(
+                AutomationPublication.rule_id == ctx.rule.id,
+                AutomationPublication.state == PublicationState.PENDING,
+            )
+            .values(state=PublicationState.REPLACED, decided_at=now)
+            .returning(AutomationPublication)
+        )
+    )
+    for old in replaced:
+        await _emit(session, "replace", old, actor_user_id=ctx.principal.user_id)
+    draft = AutomationPublication(
+        workspace_id=ctx.workspace.id,
+        rule_id=ctx.rule.id,
+        definition_revision=ctx.rule.definition_revision,
+        run_id=ctx.run_id,
+        approver_id=approval.approver_id,
+        target=target,
+        page_id=page_id,
+        conversation_id=conversation_id,
+        title=title[:120],
+        statements=[[text, [str(item) for item in cited]] for text, cited in statements],
+        input_ids=list(input_ids),
+        provenance=provenance,
+        expires_at=now + timedelta(hours=approval.valid_hours),
+    )
+    session.add(draft)
+    await session.flush()
+    await _emit(
+        session,
+        "prepare",
+        draft,
+        actor_user_id=ctx.principal.user_id,
+        run_id=ctx.run_id,
+        expires_at=draft.expires_at,
+        input_ids=draft.input_ids,
+    )
+    ctx.skip("awaiting_approval", blocking=False)
+
+
+async def withdraw(session: AsyncSession, rule_id: uuid.UUID) -> None:
+    """The rule changed what it does: its waiting drafts are no longer what it would publish."""
+    withdrawn = await session.scalars(
+        update(AutomationPublication)
+        .where(
+            AutomationPublication.rule_id == rule_id,
+            AutomationPublication.state == PublicationState.PENDING,
+        )
+        .values(state=PublicationState.WITHDRAWN, decided_at=datetime.now(UTC))
+        .returning(AutomationPublication)
+    )
+    for draft in list(withdrawn):
+        await _emit(session, "withdraw", draft)
+
+
+async def expire_due(session: AsyncSession) -> int:
+    """Close the drafts whose deadline passed; the caller commits."""
+    due = (
+        select(AutomationPublication.id)
+        .where(
+            AutomationPublication.state == PublicationState.PENDING,
+            AutomationPublication.expires_at <= datetime.now(UTC),
+        )
+        .limit(EXPIRE_BATCH)
+        .with_for_update(skip_locked=True)
+        .scalar_subquery()
+    )
+    expired = list(
+        await session.scalars(
+            update(AutomationPublication)
+            .where(AutomationPublication.id.in_(due))
+            .values(state=PublicationState.EXPIRED, decided_at=datetime.now(UTC))
+            .returning(AutomationPublication)
+        )
+    )
+    for draft in expired:
+        await _emit(session, "expire", draft)
+    return len(expired)
+
+
+def pending_drafts(principal: Principal):
+    """The drafts waiting for the caller: theirs to approve, not yet expired."""
+    return select(AutomationPublication).where(
+        AutomationPublication.approver_id == principal.user_id,
+        AutomationPublication.state == PublicationState.PENDING,
+        AutomationPublication.expires_at > datetime.now(UTC),
+    )
+
+
+async def _pending(
+    session: AsyncSession, principal: Principal, publication_id: uuid.UUID
+) -> AutomationPublication:
+    """The caller's draft, locked, while it can still be decided."""
+    draft = await session.scalar(
+        select(AutomationPublication)
+        .where(
+            AutomationPublication.id == publication_id,
+            AutomationPublication.approver_id == principal.user_id,
+        )
+        .with_for_update()
+    )
+    if (
+        draft is None
+        or await permissions.get_workspace_access(session, principal, draft.workspace_id) is None
+    ):
+        raise ApiError(404, "inbox.publication_not_found", "Draft not found")
+    if draft.state is not PublicationState.PENDING:
+        raise ApiError(409, "inbox.publication_decided", "This draft was already decided")
+    if draft.expires_at <= datetime.now(UTC):
+        draft.state = PublicationState.EXPIRED
+        draft.decided_at = datetime.now(UTC)
+        await _emit(session, "expire", draft)
+        await session.commit()
+        raise ApiError(409, "inbox.publication_expired", "This draft expired")
+    return draft
+
+
+async def reject(session: AsyncSession, principal: Principal, publication_id: uuid.UUID) -> None:
+    draft = await _pending(session, principal, publication_id)
+    draft.state = PublicationState.REJECTED
+    draft.decided_at = datetime.now(UTC)
+    draft.decided_by = principal.user_id
+    await _emit(session, "reject", draft)
+    await session.commit()
+
+
+async def approve(
+    session: AsyncSession, principal: Principal, publication_id: uuid.UUID
+) -> PublicationOutcome:
+    """Approve the draft and publish it now, as its rule would have."""
+    draft = await _pending(session, principal, publication_id)
+    draft.state = PublicationState.APPROVED
+    draft.decided_at = datetime.now(UTC)
+    draft.decided_by = principal.user_id
+    await _emit(session, "approve", draft)
+    # Committed before publishing: a second approval finds it decided.
+    await session.commit()
+    reason = await _publish(draft.id, principal)
+    return PublicationOutcome(state="failed" if reason else "published", reason=reason)
+
+
+async def _publish(publication_id: uuid.UUID, approver: Principal) -> Reason | None:
+    from syna.automations import actions, engine
+
+    async with SessionLocal() as session:
+        draft = await session.get_one(AutomationPublication, publication_id)
+        rule = await session.get(AutomationRule, draft.rule_id)
+        reason: Reason | None = None
+        if (
+            rule is None
+            or not rule.enabled
+            or rule.paused_at is not None
+            or rule.definition_revision != draft.definition_revision
+        ):
+            reason = "rule_changed"
+        else:
+            owner, _, _ = await engine.owner_access(session, rule)
+            workspace = await session.get(Workspace, rule.workspace_id)
+            if owner is None or workspace is None:
+                reason = "owner_lost_access"
+            else:
+                ctx = await engine._context(
+                    session, rule, owner, workspace, ready=False, dry_run=False
+                )
+                # Published only with what the approver reads too.
+                ctx.caller = approver
+                try:
+                    await actions.publish_draft(ctx, draft)
+                except actions.SourcesChanged:
+                    reason = "sources_changed"
+                except actions.BlockRemoved:
+                    reason = "block_removed"
+                except Exception:
+                    logger.exception("Publishing the draft %s failed", publication_id)
+                    reason = "failed"
+                else:
+                    if not ctx.written and set(ctx.skipped) - {"unchanged"}:
+                        reason = "destination_unavailable"
+        if reason is not None:
+            await session.rollback()
+        draft = await session.get_one(AutomationPublication, publication_id, populate_existing=True)
+        draft.state = PublicationState.FAILED if reason else PublicationState.PUBLISHED
+        draft.reason = reason
+        await _emit(
+            session,
+            "publish",
+            draft,
+            outcome="failure" if reason else "success",
+            reason=reason,
+        )
+        await session.commit()
+        return reason
+
+
+async def inbox_items(
+    session: AsyncSession, principal: Principal, ids: list[uuid.UUID]
+) -> list[InboxPublication]:
+    """The caller's drafts among ``ids``, with only what they can read of them."""
+    rows = (
+        await session.execute(
+            select(AutomationPublication, AutomationRule.name, User.name)
+            .join(AutomationRule, AutomationRule.id == AutomationPublication.rule_id)
+            .join(User, User.id == AutomationPublication.approver_id)
+            .where(
+                AutomationPublication.id.in_(ids),
+                AutomationPublication.approver_id == principal.user_id,
+            )
+        )
+    ).all()
+    result = []
+    for draft, rule_name, approver_name in rows:
+        destination = project_slug = None
+        if draft.target == "page":
+            assert draft.page_id is not None
+            destination_id = draft.page_id
+            found = await pages.find_page(session, principal, draft.page_id)
+            if found is not None and found.page.trashed_at is None:
+                destination = found.page.title
+                project_slug = await session.scalar(
+                    select(Project.slug).where(Project.id == found.page.project_id)
+                )
+        else:
+            assert draft.conversation_id is not None
+            destination_id = draft.conversation_id
+            access = await conversation_access.get_access(session, principal, draft.conversation_id)
+            if access is not None:
+                destination = access.conversation.name
+        statements = [
+            PublicationStatement(text=text, source_ids=[uuid.UUID(i) for i in cited])
+            for text, cited in draft.statements
+        ]
+        needed = set(draft.input_ids) | {i for s in statements for i in s.source_ids}
+        readable = await search.readable_now(
+            session, principal, needed, workspace_ids=[draft.workspace_id]
+        )
+        withheld = readable.keys() != needed
+        result.append(
+            InboxPublication(
+                id=draft.id,
+                workspace_id=draft.workspace_id,
+                rule_id=draft.rule_id,
+                rule_name=rule_name,
+                title=draft.title,
+                target=draft.target,
+                destination_id=destination_id,
+                destination=destination,
+                project_slug=project_slug,
+                approver_id=principal.user_id,
+                approver=approver_name,
+                statements=[] if withheld else statements,
+                withheld=withheld,
+                created_at=draft.created_at,
+                expires_at=draft.expires_at,
+            )
+        )
+    return result

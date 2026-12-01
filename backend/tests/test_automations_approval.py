@@ -1,0 +1,336 @@
+"""Digests that wait for an editor's approval: prepared by the rule, published only once
+their approver approves them before the deadline, never when rejected, expired or stale."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audit.models import AuditEvent
+from syna.automations import publications
+from syna.automations.models import AutomationPublication, PublicationState, RunStatus
+from syna.db import SessionLocal
+from syna.memory.models import MemoryItem
+
+from .automation_support import create_rule, only_defaults, run_due, runs_of
+from .conftest import Actor, World
+from .messaging import create_channel
+from .search_support import note
+from .test_automations_channels import rule_messages
+from .test_automations_living import citations, content
+from .test_inbox import inbox
+from .test_pages import create
+
+
+async def channel_rule(world: World, channel: dict, approver: Actor, hours: int = 48) -> dict:
+    return await create_rule(
+        world.admin,
+        world.acme,
+        name="Customer update",
+        trigger={"type": "manual"},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "title": "Friday update",
+            "approval": {"approver_id": str(approver.id), "valid_hours": hours},
+        },
+    )
+
+
+async def run(actor: Actor, rule: dict) -> None:
+    assert (await actor.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+
+async def drafts(rule: dict) -> list[AutomationPublication]:
+    async with SessionLocal() as session:
+        return list(
+            await session.scalars(
+                select(AutomationPublication)
+                .where(AutomationPublication.rule_id == uuid.UUID(rule["id"]))
+                .order_by(AutomationPublication.created_at)
+            )
+        )
+
+
+async def audited(draft_id: uuid.UUID) -> list[tuple[str, str]]:
+    async with SessionLocal() as session:
+        return [
+            (event.action, event.outcome)
+            for event in await session.scalars(
+                select(AuditEvent)
+                .where(AuditEvent.target_id == str(draft_id))
+                .order_by(AuditEvent.created_at)
+            )
+        ]
+
+
+async def test_a_channel_digest_is_posted_only_once_its_approver_approves_it(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    item = await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+
+    assert await rule_messages(db, channel) == []
+    [last] = await runs_of(rule["id"])
+    assert last.status is RunStatus.SUCCEEDED
+    assert last.skipped == {"awaiting_approval": 1}
+    feed = await inbox(world.editor)
+    [card] = feed["publications"]
+    assert card["rule_name"] == "Customer update"
+    assert card["title"] == "Friday update"
+    assert card["target"] == "channel"
+    assert card["destination"] == "customers"
+    assert card["approver_id"] == str(world.editor.id)
+    assert not card["withheld"]
+    assert any("Roadmap" in statement["text"] for statement in card["statements"])
+    assert str(item.id) in {i for s in card["statements"] for i in s["source_ids"]}
+    counts = (await world.editor.client.get("/me/inbox/counts")).json()
+    assert sum(row["approvals"] for row in counts) == 1
+    approvals = await world.editor.client.get("/me/inbox", params={"kind": "approval"})
+    assert [row["id"] for row in approvals.json()["publications"]] == [card["id"]]
+    # Nobody else sees or decides it.
+    assert not (await inbox(world.admin))["publications"]
+    other = await world.admin.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert other.status_code == 404
+
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert approved.status_code == 200, approved.text
+    assert approved.json() == {"state": "published", "reason": None}
+    [message] = await rule_messages(db, channel)
+    assert "Friday update" in message.body
+    assert f"[[memory:{item.id}]]" in message.body
+    assert not (await inbox(world.editor))["publications"]
+    again = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert again.status_code == 409
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.PUBLISHED
+    assert draft.decided_by == world.editor.id
+    assert await audited(draft.id) == [
+        ("automation_publication.prepare", "success"),
+        ("automation_publication.approve", "success"),
+        ("automation_publication.publish", "success"),
+    ]
+
+
+async def test_a_rejected_draft_is_never_posted_and_a_new_run_replaces_a_waiting_one(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    await note(db, world.editor, world.general, "Launch", "Friday.", level_rank=0)
+    await run(world.admin, rule)
+
+    first, second = await drafts(rule)
+    assert first.state is PublicationState.REPLACED
+    assert second.state is PublicationState.PENDING
+    [card] = (await inbox(world.editor))["publications"]
+    assert card["id"] == str(second.id)
+    rejected = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/reject")
+    assert rejected.status_code == 204, rejected.text
+    assert await rule_messages(db, channel) == []
+    assert not (await inbox(world.editor))["publications"]
+    assert (
+        await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    ).status_code == 409
+    assert await audited(second.id) == [
+        ("automation_publication.prepare", "success"),
+        ("automation_publication.reject", "success"),
+    ]
+    assert await audited(first.id) == [
+        ("automation_publication.prepare", "success"),
+        ("automation_publication.replace", "success"),
+    ]
+
+
+async def test_an_expired_draft_can_no_longer_be_approved(world: World, db: AsyncSession) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor, hours=1)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [draft] = await drafts(rule)
+    assert abs(draft.expires_at - draft.created_at - timedelta(hours=1)) < timedelta(minutes=1)
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationPublication)
+            .where(AutomationPublication.id == draft.id)
+            .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await session.commit()
+
+    assert not (await inbox(world.editor))["publications"]
+    response = await world.editor.client.post(f"/me/inbox/publications/{draft.id}/approve")
+    assert response.status_code == 409
+    assert response.json()["code"] == "inbox.publication_expired"
+    assert await rule_messages(db, channel) == []
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.EXPIRED
+    assert await audited(draft.id) == [
+        ("automation_publication.prepare", "success"),
+        ("automation_publication.expire", "success"),
+    ]
+
+
+async def test_the_tick_closes_drafts_past_their_deadline(world: World, db: AsyncSession) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [draft] = await drafts(rule)
+    async with SessionLocal() as session:
+        assert await publications.expire_due(session) == 0
+        await session.execute(
+            update(AutomationPublication)
+            .where(AutomationPublication.id == draft.id)
+            .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        assert await publications.expire_due(session) == 1
+        await session.commit()
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.EXPIRED
+    assert ("automation_publication.expire", "success") in await audited(draft.id)
+
+
+async def test_changing_the_rule_withdraws_its_waiting_draft(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    changed = await world.admin.client.patch(
+        f"/automation-rules/{rule['id']}",
+        json={"action": {**rule["action"], "title": "Monday update"}},
+    )
+    assert changed.status_code == 200, changed.text
+
+    assert not (await inbox(world.editor))["publications"]
+    response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert response.status_code == 409
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.WITHDRAWN
+    assert ("automation_publication.withdraw", "success") in await audited(draft.id)
+
+
+async def test_a_draft_of_a_disabled_rule_is_not_published(world: World, db: AsyncSession) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    disabled = await world.admin.client.patch(
+        f"/automation-rules/{rule['id']}", json={"enabled": False}
+    )
+    assert disabled.status_code == 200, disabled.text
+
+    response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert response.json() == {"state": "failed", "reason": "rule_changed"}
+    assert await rule_messages(db, channel) == []
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.FAILED
+    assert ("automation_publication.publish", "failure") in await audited(draft.id)
+
+
+async def test_a_draft_whose_source_was_raised_is_withheld_and_never_posted(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    item = await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=20)
+        )
+        await session.commit()
+
+    [card] = (await inbox(world.editor))["publications"]
+    assert card["withheld"]
+    assert card["statements"] == []
+    response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert response.json() == {"state": "failed", "reason": "sources_changed"}
+    assert await rule_messages(db, channel) == []
+
+
+async def test_a_page_digest_is_written_only_once_approved(world: World, db: AsyncSession) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Customer page")
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Customer page",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={
+            "type": "digest",
+            "page_id": page["id"],
+            "approval": {"approver_id": str(world.editor.id)},
+        },
+    )
+    visible = await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    await run(world.admin, rule)
+
+    assert citations((await content(world.admin, page))["content"]) == set()
+    [card] = (await inbox(world.editor))["publications"]
+    assert card["target"] == "page"
+    assert card["destination"] == "Customer page"
+    assert card["title"] == "Customer page"
+    assert card["project_slug"]
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert approved.json() == {"state": "published", "reason": None}, approved.text
+    assert citations((await content(world.admin, page))["content"]) == {str(visible.id)}
+
+
+async def test_an_approver_is_a_member_who_reaches_the_destination(world: World) -> None:
+    channel = await create_channel(world.admin, world.general, "board", level_rank=20)
+    page = await create(world.admin, world.general, "Weekly")
+    base = {"name": "Digest", "trigger": {"type": "manual"}}
+    cases = [
+        ({"type": "digest", "approval": {"approver_id": str(world.editor.id)}}, None),
+        (
+            {
+                "type": "digest",
+                "page_id": page["id"],
+                "approval": {"approver_id": str(world.outsider.id)},
+            },
+            "unknown_approver",
+        ),
+        (
+            {
+                "type": "digest",
+                "page_id": page["id"],
+                "approval": {"approver_id": str(world.viewer.id)},
+            },
+            "approver_access",
+        ),
+        (
+            {
+                "type": "digest",
+                "target": "channel",
+                "conversation_id": channel["id"],
+                "approval": {"approver_id": str(world.editor.id)},
+            },
+            "approver_access",
+        ),
+    ]
+    for action, code in cases:
+        response = await world.admin.client.post(
+            f"/workspaces/{world.acme}/automation-rules", json={**base, "action": action}
+        )
+        assert response.status_code == 422, response.text
+        expected = f"automation_rule.{code}" if code else "request.invalid"
+        assert response.json()["code"] == expected, response.text

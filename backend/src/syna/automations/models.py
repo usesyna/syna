@@ -313,3 +313,67 @@ class AutomationRowDeadline(Base):
     )
     row_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("database_rows.id", ondelete="CASCADE"))
     occurrence: Mapped[str] = mapped_column(String(100))
+
+
+class PublicationState(enum.StrEnum):
+    PENDING = "pending"
+    # Approved and being published; then ``published`` or ``failed``.
+    APPROVED = "approved"
+    PUBLISHED = "published"
+    FAILED = "failed"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    # A later run of the rule prepared a newer draft.
+    REPLACED = "replaced"
+    # The rule was changed: the draft no longer is what it does.
+    WITHDRAWN = "withdrawn"
+
+
+class AutomationPublication(Base):
+    """A digest a rule prepared, waiting for its approver before it is written or posted.
+
+    It keeps what the run wrote and what it read: approval publishes exactly this, after
+    the same checks as a run (owner, destination, every source still readable there and
+    by the approver). Past ``expires_at`` it can no longer be approved.
+    """
+
+    __tablename__ = "automation_publications"
+    __table_args__ = (
+        Index(None, "approver_id", "state"),
+        Index(None, "expires_at", postgresql_where=text("state = 'pending'")),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="CASCADE"), index=True
+    )
+    # The definition the draft was prepared with: a changed rule cannot publish it.
+    definition_revision: Mapped[int] = mapped_column(BigInteger)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("automation_runs.id", ondelete="SET NULL")
+    )
+    approver_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    target: Mapped[str] = mapped_column(String(16))
+    page_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    title: Mapped[str] = mapped_column(String(120))
+    # [[text, [source ids]], ...], as the run wrote them.
+    statements: Mapped[list[Any]] = mapped_column(JSONB)
+    input_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
+    provenance: Mapped[list[Any]] = mapped_column(JSONB)
+    state: Mapped[PublicationState] = mapped_column(
+        string_enum(PublicationState, "state"), server_default=text("'pending'")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # Why a publication failed, as a code (``publications.REASONS``).
+    reason: Mapped[str | None] = mapped_column(String(32))

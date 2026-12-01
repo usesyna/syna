@@ -34,6 +34,7 @@ from syna.automations.models import (
     AutomationModelUsage,
     AutomationOutboundWrite,
     AutomationPageBlock,
+    AutomationPublication,
     AutomationRule,
     AutomationRun,
     RunStatus,
@@ -1685,22 +1686,39 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     if not statements:
         ctx.skip("unchanged")
         return
+    if action.approval is not None and not ctx.dry_run:
+        from syna.automations import publications
+
+        await publications.prepare(
+            ctx,
+            target="channel",
+            title=action.title,
+            conversation_id=channel.id,
+            statements=statements,
+            input_ids=inputs,
+            provenance=provenance,
+        )
+        return
     if not ctx.dry_run:
-        # Titles, snippets and statements are untrusted: written literally, never parsed.
-        # The only references are the citations of the items read above.
-        lines = [
-            f"- {literal(text)} " + " ".join(f"[[memory:{item_id}]]" for item_id in item_ids)
-            for text, item_ids in statements
-        ]
         with rule_writes():
             await _post(
                 ctx,
                 channel,
-                f"**{literal(action.title)}**\n\n" + "\n".join(lines),
+                _digest_message(action.title, statements),
                 input_ids=inputs,
                 provenance=provenance,
             )
     ctx.written += 1
+
+
+def _digest_message(title: str, statements: list[tuple[str, list[uuid.UUID]]]) -> str:
+    """Titles, snippets and statements are untrusted: written literally, never parsed.
+    The only references are the citations of the items read."""
+    lines = [
+        f"- {literal(text)} " + " ".join(f"[[memory:{item_id}]]" for item_id in item_ids)
+        for text, item_ids in statements
+    ]
+    return f"**{literal(title)}**\n\n" + "\n".join(lines)
 
 
 def _digest_provenance(items, private):
@@ -1796,6 +1814,13 @@ async def digest(ctx: RunContext) -> None:
                 scope = await page_scope(
                     ctx.session, ctx.workspace.id, target.id, level, uuid.uuid4()
                 )
+        elif action.approval is not None:
+            # The page is written only once the draft is approved (``publish_draft``).
+            assert action.page_id is not None
+            page = await _editable_page(ctx, action.page_id)
+            if page is None:
+                ctx.skip("page_unavailable")
+                continue
         else:
             binding = await _digest_page(ctx, project_id, existing, database_level)
             if binding is None:
@@ -1847,12 +1872,99 @@ async def digest(ctx: RunContext) -> None:
         if ctx.dry_run:
             _preview_write(ctx, existing, statements)
             continue
+        inputs = [item.id for item in changed]
+        if action.approval is not None:
+            assert page is not None
+            await _prepare_page_draft(ctx, page, scope, statements, inputs, provenance)
+            continue
         if binding is None:
             ctx.written += 1
             continue
         assert page is not None
-        inputs = [item.id for item in changed]
         await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs, provenance)
+
+
+async def _prepare_page_draft(
+    ctx: RunContext,
+    page: Page,
+    scope: PageScope,
+    statements: list[tuple[str, list[uuid.UUID]]],
+    inputs: list[uuid.UUID],
+    provenance,
+) -> None:
+    """A digest for a page, kept for its approver while every reader of the page reads it."""
+    from syna.ask.provenance import Place, Provenance, check_target
+    from syna.automations import publications
+
+    if await current_levels(ctx, inputs, scope) is None or await check_target(
+        ctx.session,
+        ctx.principal,
+        Provenance.load(provenance),
+        Place(page.workspace_id, page.project_id, page.level_rank),
+    ):
+        raise SourcesChanged()
+    await publications.prepare(
+        ctx,
+        target="page",
+        title=page.title or "",
+        page_id=page.id,
+        statements=statements,
+        input_ids=inputs,
+        provenance=provenance,
+    )
+
+
+async def publish_draft(ctx: RunContext, draft: AutomationPublication) -> None:
+    """Publish an approved digest as its rule's run would have, with the checks made now.
+
+    ``ctx.caller`` is the approver: what is published is read by them too.
+    """
+    statements = [(text, [uuid.UUID(item) for item in cited]) for text, cited in draft.statements]
+    inputs = list(draft.input_ids)
+    if draft.target == "channel":
+        assert draft.conversation_id is not None
+        if not await permissions.lock_active_tenancy(
+            ctx.session, ctx.workspace.id, ctx.rule.project_id
+        ):
+            ctx.skip("channel_unavailable")
+            return
+        channel = await _channel(ctx, draft.conversation_id)
+        if channel is None:
+            return
+        if await channel_has_guests(ctx.session, channel):
+            ctx.skip("confidentiality")
+            return
+        if await current_levels(ctx, inputs, channel=channel, lock=True) is None:
+            raise SourcesChanged()
+        with rule_writes():
+            await _post(
+                ctx,
+                channel,
+                _digest_message(draft.title, statements),
+                input_ids=inputs,
+                provenance=draft.provenance,
+            )
+        ctx.written += 1
+        await ctx.session.commit()
+        return
+    assert draft.page_id is not None
+    if not await _caller_reads_page(ctx, draft.page_id):
+        ctx.skip("page_unavailable")
+        return
+    existing = await ctx.session.scalar(
+        select(AutomationPageBlock).where(
+            AutomationPageBlock.rule_id == ctx.rule.id,
+            AutomationPageBlock.page_id == draft.page_id,
+        )
+    )
+    binding = await _digest_page(ctx, ctx.rule.project_id, existing, None)
+    if binding is None:
+        return
+    page = await _editable_page(ctx, binding.page_id)
+    if page is None:
+        ctx.skip("page_unavailable")
+        return
+    await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs, draft.provenance)
 
 
 PAGE_ACTIONS = {"living_block": living_block, "digest": digest}

@@ -6,7 +6,7 @@ import uuid
 from sqlalchemy import select
 
 from syna import jobs
-from syna.automations import engine, triggers
+from syna.automations import engine, publications, triggers
 from syna.automations.models import AutomationRule
 from syna.db import SessionLocal
 from syna.pages import mirror
@@ -79,10 +79,11 @@ async def replay_imported_row(*, page_id: str, runs: list[tuple[str, int, str, s
 
 @jobs.periodic("automations.tick", cron="* * * * *")
 async def tick() -> None:
-    """Enqueue the scheduled rules that are due, give older workspaces their default rules
-    and run again what a dead worker left running."""
+    """Enqueue the scheduled rules that are due, give older workspaces their default rules,
+    run again what a dead worker left running and close the drafts past their deadline."""
     async with SessionLocal() as session:
         await triggers.enqueue_due(session)
         await triggers.ensure_missing_defaults(session)
         await engine.recover_abandoned(session)
+        await publications.expire_due(session)
         await session.commit()

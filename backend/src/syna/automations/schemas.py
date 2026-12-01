@@ -192,6 +192,13 @@ class RuleRowScope(_Shape):
     filters: list[RowFilter] = Field(default_factory=list)
 
 
+class RuleApproval(_Shape):
+    """What the rule prepares waits for this person to approve it, at most ``valid_hours``."""
+
+    approver_id: uuid.UUID
+    valid_hours: int = Field(default=48, ge=1, le=720)
+
+
 class RuleDigestAction(_Shape):
     """Write what changed in the scope since the last run, with citations, into a page
     (``target`` ``page``) or post it in a channel (``target`` ``channel``).
@@ -200,6 +207,9 @@ class RuleDigestAction(_Shape):
     channel the digest is a message of the rule (``author_kind`` ``integration``)
     built only from what every reader of the channel can read; nothing is posted
     when nothing changed.
+
+    With ``approval`` a run prepares the digest as a draft (``publications``): it is
+    written or posted only when the approver approves it before it expires.
     """
 
     type: Literal["digest"] = "digest"
@@ -214,9 +224,18 @@ class RuleDigestAction(_Shape):
     per_project: bool = False
     title: Name = "Weekly digest"
     max_items: int = Field(default=40, ge=1, le=200)
+    approval: RuleApproval | None = Field(
+        default=None, description="Published only once this person approves it in time."
+    )
 
     @model_validator(mode="after")
     def _target(self) -> "RuleDigestAction":
+        if self.approval is not None and (
+            self.per_project or (self.target == "page" and self.page_id is None)
+        ):
+            raise ValueError(
+                "A digest waiting for approval goes to a page that exists or a channel"
+            )
         if self.target == "channel":
             if self.conversation_id is None:
                 raise ValueError("A digest posted in a channel needs conversation_id")
