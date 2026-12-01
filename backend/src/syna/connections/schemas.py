@@ -134,6 +134,13 @@ class ConnectionUpdate(BaseModel):
     )
     level_rank: int | None = None
     private: bool | None = None
+    workspace_id: uuid.UUID | None = Field(
+        default=None,
+        description=(
+            "Instance connections only: the fallback workspace, which you administer. What "
+            "no rule takes waits there from now on; what already waits stays where it is."
+        ),
+    )
 
 
 class ConnectionProblem(BaseModel):

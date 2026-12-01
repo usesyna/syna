@@ -529,9 +529,9 @@ async def update_connection(
     """Change the name, interval, settings, secrets or target of a connection.
 
     Keys: ``name``, ``sync_interval_minutes``, ``config``, ``secrets`` (a map of
-    field to value, None clears), ``project_id``, ``level_rank``, ``private``; for an
-    instance connection, an explicit None project leaves it without a default, so what
-    no rule takes waits to be sorted.
+    field to value, None clears), ``project_id``, ``level_rank``, ``private``, and for
+    an instance connection ``workspace_id``, its fallback; an explicit None project
+    leaves it without a default, so what no rule takes waits to be sorted.
     New settings make the next sync a full one. A new target applies to what is
     imported from then on; it is audited with the audience before and after.
     Either stops a running sync before its next write: what it had not committed
@@ -561,12 +561,33 @@ async def update_connection(
     if changes.get("secrets"):
         secret_changes = _apply_secrets(connection, connector, changes["secrets"])
         changed.append("secrets")
+    if changes.get("workspace_id") not in (None, connection.workspace_id):
+        await _move_fallback(session, principal, connection, changes["workspace_id"])
     if {"project_id", "level_rank", "private"} & changes.keys():
         await _retarget(session, principal, connection, changes)
     await session.flush()
     if changed:
         await _emit(session, "update", connection, changed=changed, secrets=secret_changes)
     return connection
+
+
+async def _move_fallback(
+    session: AsyncSession, principal: Principal, connection: Connection, workspace_id: uuid.UUID
+) -> None:
+    """Make another workspace the fallback of an instance connection, for an instance admin
+    who administers it: what no rule takes goes there from now on, without a default
+    project unless one is given with it. What already waits stays where it waits."""
+    if connection.scope is not ConnectionScope.INSTANCE:
+        raise _invalid("Only an instance connection can change its workspace")
+    permissions.ensure_browser_session(principal)
+    await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
+    previous = connection.workspace_id
+    connection.workspace_id = workspace_id
+    connection.project_id = connection.level_rank = None
+    if engine.release_lease(connection) and connection.state is ConnectionState.ACTIVE:
+        await _schedule_now(session, connection, RunTrigger.MANUAL)
+    await session.flush()
+    await _emit(session, "move_fallback", connection, **{"from": previous, "to": workspace_id})
 
 
 async def _file_waiting(session: AsyncSession, connection: Connection) -> None:

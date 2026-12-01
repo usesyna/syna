@@ -1646,6 +1646,37 @@ async def test_an_instance_connection_gains_and_loses_a_default_for_what_no_rule
     assert set(await held(db)) == {"2"}
 
 
+async def test_the_fallback_of_an_instance_connection_moves_and_what_waits_stays(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await create_instance(world, project_id=world.general)
+    await sync(connection_id)
+    await world.owner.client.patch(f"/connections/{connection_id}", json={"project_id": None})
+    scenario.pages.append([item(2)])
+    await sync(connection_id)
+
+    response = await world.owner.client.patch(
+        f"/connections/{connection_id}", json={"workspace_id": world.other}
+    )
+    assert response.status_code == 200, response.text
+    assert (response.json()["workspace_id"], response.json()["project_id"]) == (world.other, None)
+    scenario.pages.append([item(3)])
+    await sync(connection_id)
+
+    waiting = await held(db)
+    assert {key: str(row.workspace_id) for key, row in waiting.items()} == {
+        "2": world.acme,
+        "3": world.other,
+    }
+    # A shared connection stays in its workspace.
+    shared = await connect(db, world)
+    response = await world.owner.client.patch(
+        f"/connections/{shared}", json={"workspace_id": world.other}
+    )
+    assert response.status_code == 422
+
+
 async def test_purging_its_workspace_removes_an_instance_connection_without_a_project(
     db: AsyncSession, world: World
 ) -> None:

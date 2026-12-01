@@ -66,7 +66,8 @@ For other domains
   the work of the other jobs, inline.
 
 Events: ``connection.create``, ``update``, ``retarget`` (target before and
-after with the audience sizes), ``activate``, ``request_sync``, ``pause``,
+after with the audience sizes), ``move_fallback`` (the workspace of an instance
+connection, before and after), ``activate``, ``request_sync``, ``pause``,
 ``resume``, ``retry``, ``delete``, ``purge``, ``sync`` (one per run, with its
 totals), ``run_action``, ``accept_unrestricted``, ``keep_restricted``,
 ``rule_create``, ``rule_update``, ``rule_delete``, ``rule_accept``, ``rule_pause``
