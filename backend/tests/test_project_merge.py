@@ -792,6 +792,13 @@ async def test_cross_workspace_move(
         level_rank=15,
     )
     db.add(revision)
+    # Who learns which agent changed the page last follows the levels too.
+    written = {"agent": "mcp", "token_id": None, "client_name": "Feed", "user_id": None}
+    await db.execute(
+        update(Page)
+        .where(Page.id == uuid.UUID(root["id"]))
+        .values(updated_by_agent={**written, "level_rank": 15})
+    )
     await db.commit()
     ciphertext = connection.secrets
     thread = await open_thread(world.admin, root["id"])
@@ -915,6 +922,9 @@ async def test_cross_workspace_move(
     assert connection.secrets == ciphertext
     await db.refresh(revision)
     assert revision.level_rank == 20
+    assert await db.scalar(
+        select(Page.updated_by_agent).where(Page.id == uuid.UUID(root["id"]))
+    ) == {**written, "level_rank": 20}
     asset = await db.scalar(
         select(ImportAsset)
         .where(ImportAsset.attachment_id == uuid.UUID(attachment_id))

@@ -5,7 +5,19 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
-from sqlalchemy import case, delete, exists, func, literal, or_, select, union, union_all, update
+from sqlalchemy import (
+    case,
+    delete,
+    exists,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    union,
+    union_all,
+    update,
+)
 from sqlalchemy.orm import aliased
 
 from syna import permissions
@@ -184,6 +196,11 @@ async def _level_plan(session, principal, source, source_access, destination, sc
         .where(Page.project_id == source.id)
     )
     required.update(await session.scalars(revisions.distinct()))
+    # The level a page had when an agent last changed it says who learns which agent it was.
+    writers = select(Page.updated_by_agent["level_rank"].as_integer()).where(
+        Page.project_id == source.id, Page.updated_by_agent.is_not(None)
+    )
+    required.update(rank for rank in await session.scalars(writers.distinct()) if rank is not None)
     # The floor an imported file keeps is mapped with the move, even when nothing else uses it.
     floors = select(ImportAsset.level_floor).where(
         ImportAsset.attachment_id.in_(_ids(source.id)), ImportAsset.level_floor.is_not(None)
@@ -620,6 +637,7 @@ async def move_content(session, source, target, ranks, container_id):
         )
     )
 
+    written_at = Page.updated_by_agent["level_rank"].as_integer()
     # The composite parent foreign keys are checked at the end of each statement.
     boards = (
         update(Whiteboard)
@@ -640,6 +658,11 @@ async def move_content(session, source, target, ranks, container_id):
             **location,
             level_rank=mapped_rank(Page, ranks),
             parent_id=func.coalesce(Page.parent_id, container_id, type_=Page.parent_id.type),
+            updated_by_agent=func.jsonb_set(
+                Page.updated_by_agent,
+                literal_column("'{level_rank}'::text[]"),
+                func.to_jsonb(case(ranks, value=written_at, else_=written_at)),
+            ),
         )
         .add_cte(boards)
     )
