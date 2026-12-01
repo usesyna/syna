@@ -30,7 +30,7 @@ from syna.storage.models import (
     AttachmentPurpose,
 )
 from syna.workspaces import service as workspaces
-from syna.workspaces.models import Project, Workspace
+from syna.workspaces.models import Project, Workspace, WorkspaceKind
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,8 @@ class Readable(Protocol):
 class WorkspaceStorageUsage(BaseModel):
     workspace_id: uuid.UUID
     name: str
+    # A personal workspace is named after the person: the kind tells it from a company one.
+    kind: WorkspaceKind
     attachments: int
     bytes: int
     trashed_bytes: int
@@ -616,6 +618,7 @@ async def usage(session: AsyncSession) -> StorageUsage:
             select(
                 Workspace.id,
                 Workspace.name,
+                Workspace.kind,
                 func.count(Attachment.id),
                 func.coalesce(func.sum(Attachment.size_bytes), 0),
                 func.coalesce(
@@ -623,18 +626,28 @@ async def usage(session: AsyncSession) -> StorageUsage:
                 ),
             )
             .outerjoin(Attachment, Attachment.workspace_id == Workspace.id)
-            .group_by(Workspace.id, Workspace.name)
-            .order_by(func.coalesce(func.sum(Attachment.size_bytes), 0).desc(), Workspace.name)
+            .group_by(Workspace.id, Workspace.name, Workspace.kind)
+            # Company workspaces first, then the personal ones, each by the space they take.
+            .order_by(
+                Workspace.kind == WorkspaceKind.PERSONAL,
+                func.coalesce(func.sum(Attachment.size_bytes), 0).desc(),
+                Workspace.name,
+            )
         )
     ).all()
     disk = await get_storage().disk_usage()
     return StorageUsage(
-        attachments=sum(w[2] for w in per_workspace),
-        bytes=sum(w[3] for w in per_workspace),
-        trashed_bytes=sum(w[4] for w in per_workspace),
+        attachments=sum(w[3] for w in per_workspace),
+        bytes=sum(w[4] for w in per_workspace),
+        trashed_bytes=sum(w[5] for w in per_workspace),
         workspaces=[
             WorkspaceStorageUsage(
-                workspace_id=w[0], name=w[1], attachments=w[2], bytes=w[3], trashed_bytes=w[4]
+                workspace_id=w[0],
+                name=w[1],
+                kind=w[2],
+                attachments=w[3],
+                bytes=w[4],
+                trashed_bytes=w[5],
             )
             for w in per_workspace
         ],

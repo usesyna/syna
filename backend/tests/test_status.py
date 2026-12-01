@@ -39,6 +39,18 @@ async def test_status_of_a_quiet_instance(world: World) -> None:
     assert body["sections"] == {}
 
 
+async def test_storage_lists_company_workspaces_before_personal_ones_and_says_which(
+    world: World,
+) -> None:
+    response = await world.owner.client.get("/instance/status")
+    assert response.status_code == 200, response.text
+    listed = [(w["workspace_id"], w["kind"]) for w in response.json()["storage"]["workspaces"]]
+    kinds = [kind for _, kind in listed]
+    assert (world.acme, "company") in listed
+    assert "personal" in kinds
+    assert kinds == sorted(kinds)
+
+
 async def test_status_is_for_instance_admins_only(world: World) -> None:
     assert (await world.admin.client.get("/instance/status")).status_code == 403
     assert (await world.admin.client.post("/instance/status/jobs/1/retry")).status_code == 403
