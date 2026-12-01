@@ -201,6 +201,22 @@ async def test_import_floor_migration_downgrade(world: World, db: AsyncSession, 
         await asyncio.to_thread(command.upgrade, config, "head")
 
 
+async def test_import_floor_migration_downgrade_does_not_wait_for_imported_files() -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    async with engine.connect() as holder:
+        await holder.execute(text("LOCK TABLE import_assets IN ROW SHARE MODE"))
+        try:
+            with pytest.raises(DBAPIError, match="could not obtain lock"):
+                await asyncio.to_thread(command.downgrade, config, IMPORT_FLOOR_PARENT)
+        finally:
+            await holder.rollback()
+    await asyncio.to_thread(command.upgrade, config, "head")
+    async with engine.connect() as connection:
+        assert await connection.scalar(
+            text("SELECT version_num FROM alembic_version")
+        ) == await asyncio.to_thread(head_revision)
+
+
 async def test_first_site_migration_reserves_addresses_before_upgrade(
     world: World, db: AsyncSession
 ) -> None:

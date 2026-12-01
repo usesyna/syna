@@ -41,7 +41,9 @@ def downgrade() -> None:
     # The levels the check reads stay as they are until the column is gone. Taken before the
     # imported files, as an import writes its pages and files before recording them.
     op.execute("LOCK TABLE pages, attachments IN SHARE MODE")
-    op.execute("LOCK TABLE import_assets IN ACCESS EXCLUSIVE MODE")
+    # Not waited for: a page move reads imported files before it writes pages, so waiting
+    # here could deadlock with it. A busy table fails the downgrade, which can be retried.
+    op.execute("LOCK TABLE import_assets IN ACCESS EXCLUSIVE MODE NOWAIT")
     op.execute("""
         DO $$
         BEGIN
