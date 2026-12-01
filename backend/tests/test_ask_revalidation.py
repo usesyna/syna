@@ -356,6 +356,54 @@ async def test_a_rewrite_losing_access_to_recorded_sources_is_not_streamed(
     assert "Nightingale" not in fake.prompts()[-1]
 
 
+async def test_a_rewrite_losing_access_does_not_keep_the_passages_it_selected(
+    monkeypatch: pytest.MonkeyPatch,
+    db: AsyncSession,
+    world: World,
+    fake: FakeChat,
+    gate: uuid.UUID,
+) -> None:
+    await note(
+        db,
+        world.owner,
+        world.general,
+        "Zephyr profile",
+        "Zephyr Holdings is a listed company.",
+        level_rank=0,
+    )
+    await run_jobs()
+    fake.reply = "The old passphrase was Nightingale [1]."
+    first = await ask(world.editor.client, "gate code", workspace_id=world.acme)
+    assert "Nightingale" in first["answer"]
+
+    async def lower(session: AsyncSession) -> None:
+        await memory.lower_level(session, world.owner.principal, gate, 0)
+        await session.execute(
+            update(WorkspaceMember)
+            .where(
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                WorkspaceMember.user_id == world.editor.id,
+            )
+            .values(clearance_rank=0)
+        )
+
+    after_retrieval(monkeypatch, lower)
+    fake.rewrite = "Zephyr Holdings"
+    fake.reply = None
+    events = await ask_stream(
+        world.editor.client,
+        "What colour is the falcon?",
+        conversation_id=first["conversation_id"],
+        mode="answer",
+    )
+
+    assert events[0][1]["query"] == "What colour is the falcon?"
+    assert "Zephyr" not in json.dumps(events)
+    assert not any("Zephyr" in prompt for prompt in fake.prompts())
+    saved = await db.get_one(AskTurn, uuid.UUID(events[-1][1]["id"]))
+    assert "Zephyr" not in json.dumps([saved.answer, saved.query, saved.sources])
+
+
 async def test_only_the_replayed_turn_contributes_provenance_for_a_shared_item(
     api: Api, db: AsyncSession, world: World, fake: FakeChat, gate: uuid.UUID
 ) -> None:

@@ -536,6 +536,11 @@ class _Query:
         return search.Rewritten(question, self.workspace_id, self.level_rank)
 
 
+def _demoted(before: _Query, after: _Query) -> bool:
+    """The query written from earlier answers was put back to the asker's own words."""
+    return bool(before.items or before.provenance) and not (after.items or after.provenance)
+
+
 async def _still(
     session: AsyncSession,
     principal: Principal | None,
@@ -922,7 +927,22 @@ async def _run(
     if not answerer.configured:
         sources = _numbered(passages)
         current = (await recheck(query.items) or {}) if query.items else {}
-        query = await _still(session, principal, query, question, current)
+        checked = await _still(session, principal, query, question, current)
+        if _demoted(query, checked):
+            async for event in _asked_alone(
+                session,
+                retriever,
+                recheck,
+                question,
+                workspaces,
+                mode,
+                principal,
+                question_rank,
+                about,
+            ):
+                yield event
+            return
+        query = checked
         read = _read(current, (), query)
         yield AskStart(query.text, sources, query.items, query.level_rank, provenance=read)
         yield AskResult(
@@ -936,9 +956,17 @@ async def _run(
             provenance=read,
         )
         return
+    before = query
     answerer, query, shown, current = await _rechecked(
         session, principal, recheck, answerer, question, query
     )
+    if _demoted(before, query):
+        # What was retrieved was selected by the rewrite: retrieve again with the question.
+        async for event in _asked_alone(
+            session, retriever, recheck, question, workspaces, mode, principal, question_rank, about
+        ):
+            yield event
+        return
     read = _read(current, answerer.passages, query)
     if not answerer.passages:
         yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
@@ -960,6 +988,32 @@ async def _run(
         question, query, shown, answerer, ceiling_limited, user_id, read, about
     ):
         yield event
+
+
+def _asked_alone(
+    session: AsyncSession,
+    retriever: Retriever,
+    recheck: Recheck,
+    question: str,
+    workspaces: list[Workspace],
+    mode: Mode,
+    principal: Principal | None,
+    question_rank: int | None,
+    about: str | None,
+) -> AsyncIterator[AskStart | str | AskResult]:
+    """The question again with no history: nothing the rewrite selected is kept."""
+    return _run(
+        session,
+        retriever,
+        recheck,
+        question,
+        workspaces=workspaces,
+        history=(),
+        mode=mode,
+        principal=principal,
+        question_rank=question_rank,
+        about=about,
+    )
 
 
 def stopped(start: AskStart, question: str, text: str) -> AskResult:
