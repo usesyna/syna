@@ -15927,6 +15927,20 @@
         "title": "GoogleConnectOut",
         "type": "object"
       },
+      "GoogleDisconnectOut": {
+        "properties": {
+          "revoked": {
+            "description": "Google confirmed the access ended (or none was connected). Otherwise Syna has stopped using it all the same, and keeps telling Google until it confirms.",
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "title": "GoogleDisconnectOut",
+        "type": "object"
+      },
       "GraphCluster": {
         "properties": {
           "count": {
@@ -60124,10 +60138,17 @@
     },
     "/api/v1/google/account": {
       "delete": {
-        "description": "Revoke the grant at Google and forget it. Nothing to do when none is connected.",
+        "description": "Stop using the connected Google account at once and revoke its grant at Google.",
         "operationId": "disconnect_google_account",
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleDisconnectOut"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "401": {

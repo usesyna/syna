@@ -3934,7 +3934,7 @@ export interface paths {
     post?: never
     /**
      * Disconnect Google Account
-     * @description Revoke the grant at Google and forget it. Nothing to do when none is connected.
+     * @description Stop using the connected Google account at once and revoke its grant at Google.
      */
     delete: operations['disconnect_google_account']
     options?: never
@@ -16089,6 +16089,14 @@ export interface components {
        * @description Google's consent page, for the browser to navigate to.
        */
       url: string
+    }
+    /** GoogleDisconnectOut */
+    GoogleDisconnectOut: {
+      /**
+       * Revoked
+       * @description Google confirmed the access ended (or none was connected). Otherwise Syna has stopped using it all the same, and keeps telling Google until it confirms.
+       */
+      revoked: boolean
     }
     /** GraphCluster */
     GraphCluster: {
@@ -39390,11 +39398,13 @@ export interface operations {
     requestBody?: never
     responses: {
       /** @description Successful Response */
-      204: {
+      200: {
         headers: {
           [name: string]: unknown
         }
-        content?: never
+        content: {
+          'application/json': components['schemas']['GoogleDisconnectOut']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
