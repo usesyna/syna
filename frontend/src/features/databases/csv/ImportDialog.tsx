@@ -107,6 +107,10 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
       onClose()
     } catch (failure) {
       setError(failure)
+      // Someone changed since the preview: read the file again, so the choice is offered anew.
+      if (failure instanceof ApiError && String(failure.code).startsWith('database_property.')) {
+        void check.refetch()
+      }
     } finally {
       setImporting(false)
     }
@@ -255,7 +259,11 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                               <Select
                                 key={name}
                                 aria-label={t('csv.choosePerson', { name })}
-                                value={people[name] ?? ''}
+                                value={
+                                  choices.some((member) => member.user_id === people[name])
+                                    ? people[name]
+                                    : ''
+                                }
                                 onChange={(event) =>
                                   setPeople((current) => ({
                                     ...current,

@@ -154,3 +154,75 @@ it('previews the second file when the dialog is reopened while the first preview
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
   expect(post.mock.lastCall?.[1].body.csv).toContain('second')
 })
+
+it('asks again when the person chosen no longer has the name at import', async () => {
+  await i18n.changeLanguage('en')
+  const user = userEvent.setup()
+  post.mockReset()
+  let renamed = false
+  const column = (blocked: string | null, ids: string[]) => ({
+    name: 'Owner',
+    action: 'map',
+    property_id: 'owner',
+    type: 'person',
+    invalid: blocked ? 1 : 0,
+    new_options: [],
+    blocking_reason: blocked
+      ? { code: blocked, detail: 'English detail', params: { name: 'Rossi, Andrea' } }
+      : null,
+    ambiguous_people: blocked ? [{ name: 'Rossi, Andrea', user_ids: ids }] : [],
+  })
+  post.mockImplementation(async (_url, { body }) => {
+    const chosen = body.people['Rossi, Andrea']
+    if (!body.dry_run) {
+      // Between the preview and the import, the one chosen renames.
+      renamed = true
+      return {
+        error: {
+          code: 'database_property.person_choice_changed',
+          detail: 'English detail',
+          params: { name: 'Rossi, Andrea' },
+        },
+        response: new Response(null, { status: 422 }),
+      }
+    }
+    const blocked = !chosen
+      ? 'database_property.ambiguous_person'
+      : renamed && chosen === 'two'
+        ? 'database_property.person_choice_changed'
+        : null
+    return {
+      data: { rows: 1, created: 0, columns: [column(blocked, renamed ? ['one'] : ['one', 'two'])] },
+      response: { ok: true },
+    }
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportDialog onClose={vi.fn()} />
+    </QueryClientProvider>,
+  )
+  await user.upload(
+    screen.getByLabelText('Choose a CSV file'),
+    new File(['Owner\n"Rossi, Andrea"'], 'data.csv', { type: 'text/csv' }),
+  )
+  await user.selectOptions(
+    await screen.findByRole('combobox', { name: 'Choose who “Rossi, Andrea” is' }),
+    'two',
+  )
+  const submit = screen.getByRole('button', { name: 'Import 1 row' })
+  await waitFor(() => expect(submit).toBeEnabled())
+  await user.click(submit)
+
+  // The preview is read again: only the one who still has the name is offered, nothing chosen.
+  expect(
+    await screen.findAllByText(/The person chosen for “Rossi, Andrea” doesn’t have that name/),
+  ).not.toHaveLength(0)
+  const choose = await screen.findByRole('combobox', { name: 'Choose who “Rossi, Andrea” is' })
+  await waitFor(() =>
+    expect(
+      Array.from(choose.querySelectorAll('option:not([disabled])'), (option) => option.value),
+    ).toEqual(['one']),
+  )
+  expect(choose).toHaveValue('')
+  expect(submit).toBeDisabled()
+})

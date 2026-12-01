@@ -244,6 +244,7 @@
     "resetAdminNeedsTwoStep": "La verifica in due passaggi di un amministratore può essere azzerata solo da un amministratore che ha la verifica in due passaggi attiva. Attivala sul tuo account, oppure chiedi a un altro amministratore.",
     "conversionNeedsFullAccess": "Cambiare il tipo di una proprietà riscrive ogni riga, quindi serve qualcuno che possa leggere tutte le righe di questo database, cestino compreso. Chiedi a chi può farlo, per esempio un proprietario dello spazio di lavoro.",
     "ambiguousPerson": "Più persone si chiamano «{{name}}». Usa l’indirizzo email per identificare la persona.",
+    "personChoiceChanged": "La persona scelta per «{{name}}» non ha più quel nome. Scegli di nuovo.",
     "mappingPersonUnavailable": "Scegli persone che hanno accesso a questo spazio di lavoro.",
     "mappingTooManyValues": "La mappatura produce troppi valori per una cella. Scegli meno destinazioni.",
     "conversionUndoConflict": "Non puoi più annullare questa conversione. La proprietà o i suoi valori potrebbero essere cambiati.",
