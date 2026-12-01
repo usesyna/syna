@@ -1,10 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ExternalLink, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
-import { isAdminRole, useLevels, useProjects, useWorkspaces } from '@/api/hooks'
+import { isAdminRole, projectQuery, useLevels, useProjects, useWorkspaces } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { levelName } from '@/components/LevelTag'
 import { ListLoading } from '@/components/ListLoading'
@@ -28,7 +28,7 @@ import {
   useRoutingRules,
 } from './api'
 import type { Connection, RouteConditions, RoutingRule, UnroutedItem } from './api'
-import { clausesOf, conditionsOf, moved } from './ruleClauses'
+import { clausesOf, conditionsOf, moved, ruleTargets } from './ruleClauses'
 import type { Clause, ClauseKind } from './ruleClauses'
 import { assignableLevels } from './target'
 
@@ -255,18 +255,26 @@ function RuleComposer({ connection }: { connection: Connection }) {
   const notify = useToast()
   const refresh = useRefresh()
   const current = useCurrentWorkspace()
-  // A rule files where its author administers; another workspace's admins accept it.
-  const workspaces = useWorkspaces().filter(
-    (item) => item.kind === 'company' && isAdminRole(item.role),
+  const companies = useWorkspaces().filter(
+    (item) => item.kind === 'company' && item.role !== 'guest',
+  )
+  const projectLists = useQueries({ queries: companies.map((item) => projectQuery(item.id)) })
+  // A rule files where its author administers the project; the workspace's admins accept it.
+  const workspaces = ruleTargets(
+    companies,
+    (id) => projectLists[companies.findIndex((item) => item.id === id)]?.data,
   )
   const [kind, setKind] = useState<ClauseKind>('labels')
   const [field, setField] = useState('')
   const [text, setText] = useState('')
-  const [workspaceId, setWorkspaceId] = useState(
-    workspaces.some((item) => item.id === current.id) ? current.id : (workspaces[0]?.id ?? ''),
-  )
+  const [chosen, setWorkspaceId] = useState<string | null>(null)
+  const workspaceId =
+    chosen ??
+    (workspaces.some((item) => item.id === current.id) ? current.id : (workspaces[0]?.id ?? ''))
   const workspace = workspaces.find((item) => item.id === workspaceId)
-  const projects = useProjects(workspaceId || undefined).data ?? []
+  const projects = (useProjects(workspaceId || undefined).data ?? []).filter((item) =>
+    isAdminRole(item.role),
+  )
   const levels = assignableLevels(
     useLevels(workspaceId || undefined).data ?? [],
     workspace ?? current,

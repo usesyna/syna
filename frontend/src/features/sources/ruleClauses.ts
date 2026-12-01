@@ -1,3 +1,5 @@
+import { isAdminRole } from '@/api/hooks'
+import type { Role } from '@/api/hooks'
 import type { RouteConditions } from './api'
 
 /** What a rule tests, as the composer offers it and the sentence says it. */
@@ -55,4 +57,20 @@ export function moved<T>(items: T[], index: number, step: -1 | 1): T[] | null {
   const next = [...items]
   ;[next[index], next[target]] = [next[target]!, next[index]!]
   return next
+}
+
+/**
+ * Where a person may point a rule: a company workspace they administer, or one where they
+ * administer a project. A rule into a workspace they do not administer waits for its admins.
+ */
+export function ruleTargets<W extends { id: string; kind: string; role: Role }>(
+  workspaces: W[],
+  projectsOf: (workspaceId: string) => { role: Role }[] | undefined,
+): W[] {
+  return workspaces.filter(
+    (workspace) =>
+      workspace.kind === 'company' &&
+      (isAdminRole(workspace.role) ||
+        (projectsOf(workspace.id) ?? []).some((project) => isAdminRole(project.role))),
+  )
 }

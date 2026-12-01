@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clausesOf, conditionsOf, moved, splitValues } from './ruleClauses'
+import { clausesOf, conditionsOf, moved, ruleTargets, splitValues } from './ruleClauses'
 
 describe('the clauses of a routing rule', () => {
   it('come in the order the sentence says them, empty ones left out', () => {
@@ -42,5 +42,24 @@ describe('moving a rule', () => {
     expect(moved(['a', 'b', 'c'], 1, 1)).toEqual(['a', 'c', 'b'])
     expect(moved(['a', 'b'], 0, -1)).toBeNull()
     expect(moved(['a', 'b'], 1, 1)).toBeNull()
+  })
+})
+
+describe('where a rule may file', () => {
+  it('includes a workspace where the person administers only a project', () => {
+    const workspaces = [
+      { id: 'own', kind: 'company', role: 'admin' as const },
+      { id: 'project', kind: 'company', role: 'editor' as const },
+      { id: 'none', kind: 'company', role: 'editor' as const },
+      { id: 'me', kind: 'personal', role: 'owner' as const },
+    ]
+    const projects: Record<string, { role: 'admin' | 'editor' }[]> = {
+      project: [{ role: 'editor' }, { role: 'admin' }],
+      none: [{ role: 'editor' }],
+    }
+    expect(ruleTargets(workspaces, (id) => projects[id]).map((item) => item.id)).toEqual([
+      'own',
+      'project',
+    ])
   })
 })
