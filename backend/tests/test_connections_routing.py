@@ -1416,6 +1416,38 @@ async def test_a_pending_rule_holds_its_items_until_an_admin_of_the_workspace_ac
     assert await held(db) == {}
 
 
+async def test_a_rule_kept_for_the_owner_stays_theirs_when_it_moves_to_another_project(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch)
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "private": False,
+            "secrets": {"token": TOKEN},
+        },
+    )
+    connection_id = uuid.UUID(response.json()["id"])
+    rule = await add_rule(world.owner, connection_id, project_id=world.general, private=True)
+    url = f"/connections/{connection_id}/routing-rules/{rule['id']}"
+
+    moved = await world.owner.client.patch(url, json={"project_id": world.other_general})
+
+    assert moved.status_code == 200, moved.text
+    saved = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
+    assert (str(saved.workspace_id), moved.json()["private"]) == (world.other, True)
+    members = await db.scalars(
+        select(AudienceMember.user_id).where(AudienceMember.audience_id == saved.audience_id)
+    )
+    assert list(members) == [world.owner.id]
+    # Shared only when asked.
+    shared = await world.owner.client.patch(url, json={"private": False})
+    assert (shared.status_code, shared.json()["private"]) == (200, False)
+
+
 async def test_a_private_personal_connection_files_into_another_workspace_for_its_owner_alone(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
