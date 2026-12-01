@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -517,6 +518,27 @@ async def test_failures_are_retried_with_backoff_then_pause_the_webhook(
     assert latest.skipped == {"webhook_paused": 1}
     resumed = await world.admin.client.post(f"/automation-webhooks/{webhook['id']}/resume")
     assert resumed.json()["active"] is True
+
+
+async def test_the_address_of_a_webhook_stays_out_of_the_logs(
+    world: World, receiver: Receiver, db: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="httpx")
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world, url="https://hooks.example.com/s3cret-path?token=t0ken")
+    await create_rule(world.admin, world.acme, **webhook_rule(world, webhook, project_id=None))
+    await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await run_due()
+    await attempt_all(webhook)
+    receiver.status = 500
+    await world.admin.client.post(f"/automation-webhooks/{webhook['id']}/test")
+    assert len(receiver.requests) == 2
+    logged = [record.getMessage() for record in caplog.records if record.name == "httpx"]
+    # A success and a failure, each with the host only.
+    sent = [message for message in logged if "hooks.example.com" in message]
+    assert [message.rsplit('"', 2)[1].split()[1] for message in sent] == ["200", "500"]
+    assert "s3cret" not in caplog.text
+    assert "t0ken" not in caplog.text
 
 
 async def test_a_test_request_is_signed_and_logged(world: World, receiver: Receiver) -> None:

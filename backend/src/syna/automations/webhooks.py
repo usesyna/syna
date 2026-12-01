@@ -49,8 +49,10 @@ plain-language error for :data:`LOG_RETENTION`, never the content.
 """
 
 import json
+import logging
 import time
 import uuid
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -108,6 +110,33 @@ SECRET_PREFIX = "syna_whsec_"
 MAX_BODY_CHARS = 20_000
 
 _ERROR_LENGTH = 300
+
+
+# Set while a request to a webhook is made: see :class:`_HideAddress`.
+_sending: ContextVar[bool] = ContextVar("automation_webhook_sending", default=False)
+
+
+class _HideAddress(logging.Filter):
+    """The address of a webhook may carry a secret in its path or query: the HTTP client
+    logs each request it makes with its address, which keeps only the host here."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if _sending.get() and isinstance(record.args, tuple):
+            record.args = tuple(_hidden(arg) for arg in record.args)
+        return True
+
+
+def _hidden(arg: object) -> object:
+    if isinstance(arg, httpx.URL) or (
+        isinstance(arg, str) and arg.startswith(("http://", "https://"))
+    ):
+        url = httpx.URL(str(arg))
+        port = f":{url.port}" if url.port else ""
+        return f"{url.scheme}://{url.host}{port}/[hidden]"
+    return arg
+
+
+logging.getLogger("httpx").addFilter(_HideAddress())
 
 
 def allowlist() -> net.Allowlist:
@@ -718,6 +747,7 @@ async def _send(
         "X-Syna-Timestamp": timestamp,
         "X-Syna-Signature": sign(crypto.decrypt(webhook.secret), timestamp, body),
     }
+    sending = _sending.set(True)
     try:
         async with (
             client() as http,
@@ -730,6 +760,8 @@ async def _send(
         return None, f"The address did not answer within {int(SEND_TIMEOUT)} seconds"
     except (httpx.HTTPError, OSError):
         return None, "The address could not be reached"
+    finally:
+        _sending.reset(sending)
     if 200 <= code < 300:
         return code, None
     if 300 <= code < 400:
